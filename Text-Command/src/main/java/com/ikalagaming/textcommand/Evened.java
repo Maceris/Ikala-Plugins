@@ -63,4 +63,16 @@ record Evened(
     String typed(int from, int to) {
         return typed.substring(origins[from], origins[to]).strip();
     }
+
+    /**
+     * Where a part of the text was typed.
+     *
+     * @param from Where the part starts.
+     * @param to Where it ends.
+     * @return The same in what was typed, without spaces around it.
+     */
+    Explanation.Span span(int from, int to) {
+        final int start = origins[Math.min(pastSpace(from), to)];
+        return new Explanation.Span(start, start + typed(from, to).length());
+    }
 }

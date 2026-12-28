@@ -17,6 +17,7 @@ import java.util.Set;
  * @param relation How it is at a place, or null.
  * @param place The place, or null for whoever acts.
  * @param words How it was typed.
+ * @param at Where it was typed.
  */
 record Phrase(
         @NonNull Kind kind,
@@ -27,7 +28,8 @@ record Phrase(
         Set<Form> forms,
         String relation,
         Phrase place,
-        @NonNull String words) {
+        @NonNull String words,
+        @NonNull Explanation.Span at) {
 
     /** Every one there is. */
     static final int ALL = Integer.MAX_VALUE;
@@ -51,7 +53,8 @@ record Phrase(
      * @return The changed name.
      */
     Phrase withForms(Set<Form> now) {
-        return new Phrase(kind, nouns, adjectives, count, canCount, now, relation, place, words);
+        return new Phrase(
+                kind, nouns, adjectives, count, canCount, now, relation, place, words, at);
     }
 
     /**
@@ -61,10 +64,16 @@ record Phrase(
      * @param where The place, or null for whoever acts.
      * @param number How many there are to be, or 0 for as many as it says already.
      * @param typed How all of it was typed.
+     * @param span Where that is.
      * @return The changed name.
      */
-    Phrase at(@NonNull String how, Phrase where, int number, @NonNull String typed) {
+    Phrase at(
+            @NonNull String how,
+            Phrase where,
+            int number,
+            @NonNull String typed,
+            @NonNull Explanation.Span span) {
         final int now = number == 0 ? count : number;
-        return new Phrase(kind, nouns, adjectives, now, canCount, forms, how, where, typed);
+        return new Phrase(kind, nouns, adjectives, now, canCount, forms, how, where, typed, span);
     }
 }

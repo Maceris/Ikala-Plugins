@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.language;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.rpg.LoadedPacks;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Has someone who knows only some things of the small test packs say what they want. */
 class KnownWorldTest {
@@ -122,6 +124,36 @@ class KnownWorldTest {
         assertEquals(List.of(act("kick", own, null)), steps("kick the fire"));
         assertEquals(List.of(act("kick", own, null)), steps("kick the wooden mug on the table"));
         assertEquals(List.of(act("kick", GOOSE, null)), steps("kick the creature"));
+    }
+
+    /** Whatever counts against something is told, and nothing else. */
+    @Test
+    void objectionsTellWhatCounts() throws PackException {
+        see(GOOSE, "rules:goose", null, null);
+        see(MUG, "rules:mug", Relation.HELD_BY, GOOSE, UNLIT);
+        final KnownWorld world = world();
+        final Map<String, ThingId> mug = Map.of("patient", MUG);
+        assertEquals(1, world.against("rules:take", mug));
+        assertEquals(
+                List.of("another creature has " + MUG.id()), world.objections("rules:take", mug));
+        final Map<String, ThingId> table = Map.of("patient", TABLE);
+        assertEquals(0, world.against("rules:kick", table));
+        assertEquals(List.of(), world.objections("rules:kick", table));
+        assertTrue(
+                world.objections("rules:grab", Map.of("patient", TABLE, "instrument", TABLE))
+                        .contains(TABLE.id() + " would be used on itself"));
+    }
+
+    /** Someone who knows a whole map stands where they are put. */
+    @Test
+    void wholeMapsCanBeKnown() throws PackException {
+        packs = files.load(TestPacks.INN);
+        final Point at = new Point(1000, 2000);
+        final KnownWorld world = KnownWorld.ofMap(packs, TestPacks.ROOM, at);
+        assertEquals(at, world.view(world.self()).at().at());
+        assertEquals(TestPacks.ROOM, world.self().map());
+        assertTrue(world.known().contains(MUG));
+        assertNull(world.view(id("nothing")));
     }
 
     /** Kinds of things without a name are called the same as what they build on, others aren't. */

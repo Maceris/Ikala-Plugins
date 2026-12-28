@@ -1,0 +1,15 @@
+rootProject.name = 'RPG-Debug'
+include ':Ikala-Core'
+project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Content'
+project(':Ikala-Content').projectDir = new File('../Ikala-Content')
+include ':EntityComponentSystem'
+project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')
+include ':Random'
+project(':Random').projectDir = new File('../Random')
+include ':Ikala-Graphics'
+project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')
+include ':Text-Command'
+project(':Text-Command').projectDir = new File('../Text-Command')
+include ':RPG-Core'
+project(':RPG-Core').projectDir = new File('../RPG-Core')

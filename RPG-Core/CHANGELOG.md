@@ -19,5 +19,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Actions that take several rounds, that take some of a round's walking, and that one does to oneself
 - States that slow creatures down or leave them helpless
 - Pools such as hit points, which go down and are saved
-- What players type, understood with the words of every pack, and `packs explain` to see how
+- What players type, understood with the words of every pack, `packs explain` to see how, and what speaks against a meaning in words
 - Which part of a sentence the things in an action are (`said`)

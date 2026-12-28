@@ -1,0 +1,36 @@
+# RPG-Debug
+
+Windows for whoever makes the RPG or packs for it. The game doesn't need this plugin, and it does nothing unless it is asked
+for with a Java option.
+
+## Sentences
+
+Shows how something typed is understood while it is typed:
+
+- what each word is for, in the color of its role, and which word isn't known or where a sentence stops making sense
+- every way to read it, with what makes it unlikely. Clicking one shows how it comes about
+- for each name, everything it could have been, why it is this one, and why the others aren't
+
+Whatever the mouse is over is marked on a plain drawing of the map, through walls and lids. Arrows go from whoever speaks to
+what they do something to (green) and with (blue). What would have done as well is yellow, and what was ruled out is red.
+
+"Do it" goes on as if it had been done, to try out "it" and what is in hand. That only changes what the speaker knows, the
+way the parser expects it, and carries out no rules.
+
+In the RPG's repository, `bin/sentences [map] [text]` starts it. The options are:
+
+| Java option | Is |
+| --- | --- |
+| `rpg.debug.sentences` | The map to show, such as `test_world:fire`. Without it, nothing happens |
+| `rpg.debug.text` | What is typed to start with |
+| `rpg.debug.pictures` | A folder to save pictures to, going through the window like someone with a mouse. The game stops afterwards |
+
+With `-Dikala.headless=1920x1080`, pictures need no window.
+
+The right mouse button turns the view, the middle one moves it, and the wheel zooms.
+
+## Rules for changes
+
+- **`Sentences` knows no window and no graphics,** so tests can use it.
+- **The window only says what to mark** (`highlights`), and `MapScene` marks it, so that something else can draw the map.
+- **Reasons come from the parser and what is known** (`Explanation`, `KnownWorld.objections`). Nothing here works them out again.

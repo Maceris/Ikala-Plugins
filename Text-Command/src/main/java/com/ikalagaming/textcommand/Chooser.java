@@ -1,6 +1,8 @@
 package com.ikalagaming.textcommand;
 
 import com.ikalagaming.textcommand.Answer.Reason;
+import com.ikalagaming.textcommand.Explanation.Miss;
+import com.ikalagaming.textcommand.Explanation.Why;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
 /**
  * Works out what the names in a clause mean, out of what someone knows. It prefers what makes
@@ -52,6 +55,18 @@ final class Chooser<T> {
 
     /** What it comes after. */
     @NonNull private final Attempt<T> before;
+
+    /** Whether to keep how it was found. */
+    private final boolean isExplained;
+
+    /** How each name was worked out, if that is wanted. */
+    private final List<Explanation.Choice<T>> choices = new ArrayList<>();
+
+    /** What rules out things that are called the right name, for the name being worked out. */
+    private final Map<T, Miss> misses = new LinkedHashMap<>();
+
+    /** What decided on the name being worked out. */
+    private Why why = Why.NOTHING;
 
     /** Who and what is involved, by role. */
     private final Map<String, List<T>> chosen = new LinkedHashMap<>();
@@ -92,7 +107,8 @@ final class Chooser<T> {
                 fillIn(role.name(), part);
             }
         }
-        cost += AGAINST * against(first);
+        final int speaksAgainst = AGAINST * against(first);
+        cost += speaksAgainst;
         World<T> world = before.world();
         final List<Order<T>> orders = new ArrayList<>(before.orders());
         final Answer.Unclear<T> problem = before.unclear() == null ? unclear : before.unclear();
@@ -104,12 +120,24 @@ final class Chooser<T> {
                 world = world.after(order);
             }
         }
+        final List<Explanation.Step<T>> steps = new ArrayList<>(before.steps());
+        if (isExplained) {
+            steps.add(
+                    new Explanation.Step<>(
+                            action(),
+                            clause.said(),
+                            found.cost(),
+                            choices,
+                            speaksAgainst,
+                            before.world().objections(action(), first)));
+        }
         return new Attempt<>(
                 found.end(),
                 world,
                 mentioned(),
                 List.copyOf(orders),
                 problem,
+                List.copyOf(steps),
                 before.cost() + found.cost() + cost);
     }
 
@@ -122,9 +150,58 @@ final class Chooser<T> {
     }
 
     private int against(@NonNull String role, @NonNull T thing) {
+        return against(with(role, thing));
+    }
+
+    private Map<String, T> with(@NonNull String role, @NonNull T thing) {
         final Map<String, T> things = new TreeMap<>(first);
         things.put(role, thing);
-        return against(things);
+        return things;
+    }
+
+    /**
+     * Keep how something was worked out, if anyone wants to know.
+     *
+     * @param role The role it has.
+     * @param at Where it was typed, or null if it wasn't.
+     * @param chosen What it is.
+     * @param options What else it could have been.
+     * @param worse What it added to the cost.
+     */
+    private void note(
+            @NonNull String role,
+            Explanation.Span at,
+            @NonNull Collection<T> chosen,
+            @NonNull Collection<T> options,
+            int worse) {
+        if (!isExplained) {
+            return;
+        }
+        // If it is asked, the rest is worked out with one of them, but none is chosen
+        final Collection<T> meant = why == Why.ASKED ? List.of() : chosen;
+        final Set<T> all = new LinkedHashSet<>(chosen);
+        all.addAll(options);
+        all.addAll(misses.keySet());
+        // Where something is taken from has no role in the action
+        final boolean isRole = clause.verb().said.containsKey(role);
+        final List<Explanation.Option<T>> out = new ArrayList<>();
+        for (T thing : all) {
+            out.add(
+                    new Explanation.Option<>(
+                            thing,
+                            meant.contains(thing),
+                            meant.contains(thing) ? null : misses.get(thing),
+                            isRole ? against(role, thing) : 0,
+                            isRole
+                                    ? before.world().objections(action(), with(role, thing))
+                                    : List.of()));
+        }
+        // What was chosen, then what could have been, then what couldn't
+        out.sort(
+                Comparator.comparing((Explanation.Option<T> option) -> !option.isChosen())
+                        .thenComparing(option -> option.miss() != null)
+                        .thenComparingInt(Explanation.Option::against));
+        choices.add(new Explanation.Choice<>(role, at, why, worse, out));
     }
 
     /**
@@ -163,7 +240,9 @@ final class Chooser<T> {
     private void named(@NonNull String role, @NonNull String part, @NonNull List<Phrase> names) {
         final Set<T> out = new LinkedHashSet<>();
         for (Phrase name : names) {
-            List<T> options = options(name);
+            final int cheaper = cost;
+            misses.clear();
+            List<T> options = options(name, true);
             if (Language.OBJECT.equals(part) && !clause.verb().said.containsValue(Language.FROM)) {
                 options = from(options);
             }
@@ -173,9 +252,13 @@ final class Chooser<T> {
                                 ? Reason.NOTHING_MENTIONED
                                 : Reason.NOTHING_CALLED;
                 ask(reason, role, name.words(), List.of(), NOTHING);
+                why = Why.NOTHING;
+                note(role, name.at(), List.of(), List.of(), cost - cheaper);
                 continue;
             }
-            out.addAll(pick(role, name, options, count(part, name)));
+            final List<T> picked = pick(role, name, options, count(part, name));
+            note(role, name.at(), picked, options, cost - cheaper);
+            out.addAll(picked);
         }
         if (!out.isEmpty()) {
             set(role, List.copyOf(out));
@@ -210,29 +293,70 @@ final class Chooser<T> {
         if (places == null) {
             return things;
         }
-        final List<T> there = places.stream().flatMap(place -> options(place).stream()).toList();
-        return things.stream()
-                .filter(thing -> there.stream().anyMatch(at -> before.world().isFrom(thing, at)))
-                .toList();
+        final List<T> there = new ArrayList<>();
+        final boolean isNew =
+                choices.stream().noneMatch(choice -> Language.FROM.equals(choice.role()));
+        for (Phrase place : places) {
+            final List<T> found = options(place, false);
+            there.addAll(found);
+            if (isNew) {
+                final Map<T, Miss> kept = new LinkedHashMap<>(misses);
+                misses.clear();
+                why = found.isEmpty() ? Why.NOTHING : Why.ALL;
+                note(Language.FROM, place.at(), found, List.of(), 0);
+                misses.putAll(kept);
+            }
+        }
+        return keep(
+                things,
+                thing -> there.stream().anyMatch(at -> before.world().isFrom(thing, at)),
+                Miss.FROM);
+    }
+
+    /**
+     * Leave out what something rules out, and keep in mind that it did.
+     *
+     * @param things The things.
+     * @param test What has to be true of them.
+     * @param miss What rules out the others, or null if that doesn't matter.
+     * @return The rest.
+     */
+    private List<T> keep(@NonNull Collection<T> things, @NonNull Predicate<T> test, Miss miss) {
+        final List<T> out = new ArrayList<>();
+        for (T thing : things) {
+            if (test.test(thing)) {
+                out.add(thing);
+            } else if (miss != null) {
+                misses.put(thing, miss);
+            }
+        }
+        return out;
     }
 
     /**
      * Everything a name could mean.
      *
      * @param name The name.
+     * @param isNoted Whether to keep in mind what is only ruled out by the rest of the name.
      * @return The things, whether or not they make sense.
      */
-    private List<T> options(@NonNull Phrase name) {
+    private List<T> options(@NonNull Phrase name, boolean isNoted) {
         final World<T> world = before.world();
         final List<T> out =
                 switch (name.kind()) {
                     case SELF -> world.self() == null ? List.of() : List.of(world.self());
                     case LAST -> before.mentioned().stream().flatMap(List::stream).toList();
                     case ANY, NAMED ->
-                            world.known().stream()
-                                    .filter(thing -> !thing.equals(world.self()))
-                                    .filter(thing -> isCalled(thing, name))
-                                    .toList();
+                            keep(
+                                    world.known().stream()
+                                            .filter(thing -> !thing.equals(world.self()))
+                                            .filter(thing -> isCalled(thing, name))
+                                            .toList(),
+                                    thing -> isLike(thing, name),
+                                    // "The burning one" would rule out nearly everything
+                                    isNoted && name.kind() == Phrase.Kind.NAMED
+                                            ? Miss.ADJECTIVE
+                                            : null);
                 };
         if (name.relation() == null) {
             return out;
@@ -241,23 +365,24 @@ final class Chooser<T> {
         if (name.place() == null) {
             places = world.self() == null ? List.of() : List.of(world.self());
         } else {
-            places = options(name.place());
+            places = options(name.place(), false);
         }
-        return out.stream()
-                .filter(
-                        thing ->
-                                places.stream()
-                                        .anyMatch(
-                                                place -> world.isAt(thing, name.relation(), place)))
-                .toList();
+        return keep(
+                out,
+                thing ->
+                        places.stream()
+                                .anyMatch(place -> world.isAt(thing, name.relation(), place)),
+                isNoted ? Miss.PLACE : null);
     }
 
     private boolean isCalled(@NonNull T thing, @NonNull Phrase name) {
-        final World<T> world = before.world();
-        return (name.kind() == Phrase.Kind.ANY
-                        || name.nouns().stream().anyMatch(noun -> world.isCalled(thing, noun)))
-                && name.adjectives().stream()
-                        .allMatch(words -> words.stream().anyMatch(word -> world.is(thing, word)));
+        return name.kind() == Phrase.Kind.ANY
+                || name.nouns().stream().anyMatch(noun -> before.world().isCalled(thing, noun));
+    }
+
+    private boolean isLike(@NonNull T thing, @NonNull Phrase name) {
+        return name.adjectives().stream()
+                .allMatch(words -> words.stream().anyMatch(word -> before.world().is(thing, word)));
     }
 
     /**
@@ -281,19 +406,27 @@ final class Chooser<T> {
         sorted.sort(Comparator.<T>comparingInt(against::get).thenComparing(byDistance));
         final int least = against.get(sorted.getFirst());
         if (count == Phrase.ALL) {
+            why = Why.ALL;
             // All that make sense, or simply all if none do
             return least > 0
                     ? sorted
                     : sorted.stream().filter(thing -> against.get(thing) == 0).toList();
         }
         if (count > 0) {
+            why = Why.COUNTED;
             return List.copyOf(sorted.subList(0, Math.min(count, sorted.size())));
         }
-        return List.of(
+        final T out =
                 single(
                         role,
                         name.words(),
-                        sorted.stream().filter(thing -> against.get(thing) == least).toList()));
+                        sorted.stream().filter(thing -> against.get(thing) == least).toList());
+        if (name.kind() == Phrase.Kind.SELF) {
+            why = Why.SELF;
+        } else if (why == Why.ONLY && options.size() > 1) {
+            why = Why.SENSIBLE;
+        }
+        return List.of(out);
     }
 
     /**
@@ -307,6 +440,11 @@ final class Chooser<T> {
      * @return The best one.
      */
     private T single(@NonNull String role, @NonNull String words, @NonNull List<T> options) {
+        if (options.size() == 1) {
+            why = Why.ONLY;
+            return options.getFirst();
+        }
+        why = Why.MENTIONED;
         for (List<T> group : before.mentioned()) {
             for (T thing : group) {
                 if (options.contains(thing)) {
@@ -328,9 +466,11 @@ final class Chooser<T> {
                                                                         thing)));
         final List<T> best = isAtHand ? carried : options;
         final T out = best.getFirst();
+        why = isAtHand ? Why.IN_HAND : Why.CLOSEST;
         if (!best.stream().allMatch(thing -> before.world().areAlike(out, thing))) {
             // Another action isn't meant just because it leaves only one to choose from
             ask(Reason.WHICH, role, words, best, 0);
+            why = Why.ASKED;
         }
         return out;
     }
@@ -344,6 +484,7 @@ final class Chooser<T> {
      * @return The things.
      */
     private List<T> pickMentioned(@NonNull String role, int count) {
+        why = Why.LAST;
         List<T> out = List.of();
         int least = Integer.MAX_VALUE;
         for (List<T> group : before.mentioned()) {
@@ -363,11 +504,16 @@ final class Chooser<T> {
      * @param part Which part of the sentence it is.
      */
     private void omitted(@NonNull String role, @NonNull String part) {
+        misses.clear();
         if (language.mayOmit.contains(part) && !before.mentioned().isEmpty()) {
-            set(role, pickMentioned(role, clause.count()));
+            final List<T> last = pickMentioned(role, clause.count());
+            note(role, null, last, before.mentioned().stream().flatMap(List::stream).toList(), 1);
+            set(role, last);
             ++cost;
         } else {
             ask(Reason.MISSING, role, "", List.of(), MISSING);
+            why = Why.NOTHING;
+            note(role, null, List.of(), List.of(), MISSING);
         }
     }
 
@@ -381,19 +527,26 @@ final class Chooser<T> {
         final World<T> world = before.world();
         // What is wrong with the rest isn't its fault
         final int usual = against(first);
+        misses.clear();
         final List<T> options =
-                world.known().stream()
-                        .filter(thing -> !first.containsValue(thing))
-                        .filter(thing -> against(role, thing) <= usual)
-                        .sorted(Comparator.comparingLong(world::distance))
-                        .toList();
+                keep(
+                        world.known().stream()
+                                .filter(thing -> !first.containsValue(thing))
+                                .sorted(Comparator.comparingLong(world::distance))
+                                .toList(),
+                        thing -> against(role, thing) <= usual,
+                        Miss.UNFIT);
         if (options.isEmpty()) {
             ask(Reason.MISSING, role, "", List.of(), MISSING);
+            why = Why.NOTHING;
+            note(role, null, List.of(), List.of(), MISSING);
             return;
         }
         final T best = single(role, "", options);
         guessed.add(role);
-        cost += Language.TOOL.equals(part) ? 1 : UNSAID;
+        final int worse = Language.TOOL.equals(part) ? 1 : UNSAID;
+        cost += worse;
+        note(role, null, List.of(best), options, worse);
         set(role, List.of(best));
     }
 

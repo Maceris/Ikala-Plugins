@@ -1,0 +1,7 @@
+---
+name: RPG-Debug
+version: 0.0.1-alpha
+description: Windows for looking into how the RPG works
+authors: [maceris]
+main-class: com.ikalagaming.rpg.debug.RpgDebugPlugin
+dependencies: [Ikala-Graphics, Ikala-Content, EntityComponentSystem, Text-Command, RPG-Core]

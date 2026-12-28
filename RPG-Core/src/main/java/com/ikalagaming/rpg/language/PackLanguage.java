@@ -425,9 +425,13 @@ public final class PackLanguage {
      *
      * @param text The text.
      * @param world What they know.
+     * @param mentioned What "it" could mean, from the last answer that was understood.
      * @return How it was understood.
      */
-    public Explanation<ThingId> explain(@NonNull String text, @NonNull KnownWorld world) {
-        return new Parser(language).explain(text, world, List.of());
+    public Explanation<ThingId> explain(
+            @NonNull String text,
+            @NonNull KnownWorld world,
+            @NonNull List<List<ThingId>> mentioned) {
+        return new Parser(language).explain(text, world, mentioned);
     }
 }

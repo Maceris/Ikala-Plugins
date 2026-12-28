@@ -45,7 +45,7 @@ public final class Parser {
             return new Answer.Senseless<>();
         }
         final SentenceMatcher matcher = matcher(typed);
-        final List<Attempt<T>> readings = readings(matcher, world, mentioned);
+        final List<Attempt<T>> readings = readings(matcher, world, mentioned, false);
         return readings.isEmpty() ? nothing(matcher) : readings.getFirst().answer();
     }
 
@@ -62,15 +62,19 @@ public final class Parser {
             @NonNull String typed, @NonNull World<T> world, @NonNull List<List<T>> mentioned) {
         final String text = typed.substring(0, Math.min(typed.length(), LONGEST));
         final SentenceMatcher matcher = matcher(text);
-        final List<Attempt<T>> readings = readings(matcher, world, mentioned);
+        final List<Attempt<T>> readings = readings(matcher, world, mentioned, true);
         return new Explanation<>(
                 language.writing.word(text),
                 matcher.words().stream()
                         .map(word -> new Explanation.Word(word.at(), word.word(), word.use()))
                         .toList(),
                 readings.stream()
-                        .map(reading -> new Explanation.Reading<>(reading.answer(), reading.cost()))
+                        .map(
+                                reading ->
+                                        new Explanation.Reading<>(
+                                                reading.answer(), reading.cost(), reading.steps()))
                         .toList(),
+                matcher.readTo(),
                 readings.isEmpty() ? nothing(matcher) : readings.getFirst().answer());
     }
 
@@ -89,17 +93,19 @@ public final class Parser {
      * @param matcher Reads the text.
      * @param world What whoever typed it knows.
      * @param mentioned What "it" could mean.
+     * @param isExplained Whether to keep how each was found.
      * @param <T> What the game calls things.
      * @return The ways, the best first.
      */
     private <T> List<Attempt<T>> readings(
             @NonNull SentenceMatcher matcher,
             @NonNull World<T> world,
-            @NonNull List<List<T>> mentioned) {
+            @NonNull List<List<T>> mentioned,
+            boolean isExplained) {
         final List<List<T>> known = mentioned.stream().filter(group -> !group.isEmpty()).toList();
         final List<Attempt<T>> start = new ArrayList<>();
         if (matcher.isSensible(0)) {
-            start.add(new Attempt<>(0, world, known, List.of(), null, 0));
+            start.add(new Attempt<>(0, world, known, List.of(), null, List.of(), 0));
         }
         matcher.addressed().forEach(who -> open(who, world, known).ifPresent(start::add));
         List<Attempt<T>> open = start;
@@ -114,7 +120,8 @@ public final class Parser {
                         continue;
                     }
                     final Attempt<T> now =
-                            new Chooser<>(language, clause.what(), attempt).choose(clause);
+                            new Chooser<>(language, clause.what(), attempt, isExplained)
+                                    .choose(clause);
                     if (isEnd) {
                         done.add(now);
                     }
@@ -126,6 +133,7 @@ public final class Parser {
                                         now.mentioned(),
                                         now.orders(),
                                         now.unclear(),
+                                        now.steps(),
                                         now.cost() + 1));
                     }
                 }
@@ -159,7 +167,14 @@ public final class Parser {
             final World<T> theirs = world.as(thing).orElse(null);
             if (theirs != null) {
                 return Optional.of(
-                        new Attempt<>(who.end(), theirs, mentioned, List.of(), null, who.cost()));
+                        new Attempt<>(
+                                who.end(),
+                                theirs,
+                                mentioned,
+                                List.of(),
+                                null,
+                                List.of(),
+                                who.cost()));
             }
         }
         final Answer.Unclear<T> unclear =
@@ -171,7 +186,13 @@ public final class Parser {
                         called);
         return Optional.of(
                 new Attempt<>(
-                        who.end(), world, mentioned, List.of(), unclear, who.cost() + NOT_THEIRS));
+                        who.end(),
+                        world,
+                        mentioned,
+                        List.of(),
+                        unclear,
+                        List.of(),
+                        who.cost() + NOT_THEIRS));
     }
 
     /**

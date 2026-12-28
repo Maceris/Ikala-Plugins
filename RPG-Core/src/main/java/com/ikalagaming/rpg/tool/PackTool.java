@@ -4,22 +4,17 @@ import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.check.PackChecker;
-import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
-import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.Problems;
-import com.ikalagaming.rpg.state.GameState;
-import com.ikalagaming.rpg.state.Held;
-import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Explanation;
@@ -34,7 +29,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
@@ -294,56 +288,14 @@ public final class PackTool {
                                 "PACKS_NO_LANGUAGE", PackLanguage.LANGUAGE_FILE, language));
                 return BAD;
             }
-            explain(found.explain(words.get(2), world(packs, id)));
+            explain(
+                    found.explain(
+                            words.get(2), KnownWorld.ofMap(packs, id, Point.ZERO), List.of()));
             return problems.errors().isEmpty() ? GOOD : BAD;
         } catch (PackException e) {
             report(e.getProblems());
             return BAD;
         }
-    }
-
-    /**
-     * Everything on a map, and someone who knows it.
-     *
-     * @param packs The packs.
-     * @param map The map's ID.
-     * @return What they know.
-     */
-    private static KnownWorld world(@NonNull LoadedPacks packs, @NonNull String map) {
-        final GameState state = new GameState(packs);
-        state.open(map);
-        final String own = map.substring(0, map.indexOf(':') + 1);
-        // Someone of the campaign's own, or whoever there is
-        final Blueprint speaker =
-                packs.definitions().blueprints().values().stream()
-                        .filter(kind -> kind.canBeMade() && kind.has(CREATURE))
-                        .min(Comparator.comparing((Blueprint kind) -> !kind.id().startsWith(own)))
-                        .orElse(null);
-        final ThingId self =
-                speaker == null
-                        ? null
-                        : id(state, state.make(speaker.id(), new Position(map, Point.ZERO, 0, 0)));
-        final List<ThingView> known = new ArrayList<>();
-        for (long thing : state.things()) {
-            final Position at = state.whereIs(thing);
-            if (map.equals(at.map())) {
-                final Held held = state.get(GameState.HELD, thing);
-                known.add(
-                        new ThingView(
-                                id(state, thing),
-                                state.blueprint(thing).id(),
-                                at,
-                                held == null ? null : held.relation(),
-                                held == null ? null : id(state, held.holder()),
-                                state.get(GameState.STATES, thing).values(),
-                                ThingView.IN_SIGHT));
-            }
-        }
-        return new KnownWorld(packs, self, List.of(), known);
-    }
-
-    private static ThingId id(@NonNull GameState state, long thing) {
-        return state.get(GameState.KIND, thing).id();
     }
 
     private void explain(@NonNull Explanation<ThingId> explanation) {

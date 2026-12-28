@@ -53,6 +53,9 @@ final class SentenceMatcher {
     /** How many steps it took so far. */
     private int steps;
 
+    /** The furthest place any thing to do could be read up to. */
+    private int furthest;
+
     /** What is known of a name so far. */
     private record Draft(
             int end,
@@ -64,16 +67,27 @@ final class SentenceMatcher {
             int cost) {}
 
     /** What is known of a clause so far. */
-    private record Start(int end, Map<String, List<Phrase>> parts, int count, int cost) {
+    private record Start(
+            int end,
+            Map<String, List<Phrase>> parts,
+            List<Explanation.Span> said,
+            int count,
+            int cost) {
 
         Start on(int now, int more) {
-            return new Start(now, parts, count, cost + more);
+            return new Start(now, parts, said, count, cost + more);
+        }
+
+        Start said(int now, Explanation.Span piece) {
+            final List<Explanation.Span> out = new ArrayList<>(said);
+            out.add(piece);
+            return new Start(now, parts, List.copyOf(out), count, cost + 1);
         }
 
         Start with(String part, Match<List<Phrase>> found) {
             final Map<String, List<Phrase>> out = new LinkedHashMap<>(parts);
             out.put(part, found.what());
-            return new Start(found.end(), out, count, cost + found.cost());
+            return new Start(found.end(), out, said, count, cost + found.cost());
         }
     }
 
@@ -245,7 +259,8 @@ final class SentenceMatcher {
                                         stand.forms(),
                                         null,
                                         null,
-                                        text.typed(at, end)),
+                                        text.typed(at, end),
+                                        text.span(at, end)),
                                 end,
                                 1));
         final List<Match<Phrase>> found = List.copyOf(out.values());
@@ -354,7 +369,8 @@ final class SentenceMatcher {
                             from.forms(),
                             null,
                             null,
-                            text.typed(start, from.end())),
+                            text.typed(start, from.end()),
+                            text.span(start, from.end())),
                     from.end(),
                     from.cost());
         }
@@ -555,7 +571,8 @@ final class SentenceMatcher {
                                         how.relation(),
                                         from.place(),
                                         from.count(),
-                                        text.typed(how.start(), from.end())),
+                                        text.typed(how.start(), from.end()),
+                                        text.span(how.start(), from.end())),
                         from.end(),
                         from.cost());
             }
@@ -703,7 +720,7 @@ final class SentenceMatcher {
             for (List<Token> sentence :
                     verb.sentences == null ? language.sentences : verb.sentences) {
                 if (isFor(sentence, verb)) {
-                    clause(verb, sentence, 0, new Start(at, Map.of(), 0, 0), out);
+                    clause(verb, sentence, 0, new Start(at, Map.of(), List.of(), 0, 0), out);
                 }
             }
         }
@@ -754,6 +771,7 @@ final class SentenceMatcher {
         if (++steps > MOST_STEPS) {
             return;
         }
+        furthest = Math.max(furthest, from.end());
         for (String word : language.skip) {
             final int end = word(word, from.end());
             if (end > from.end()) {
@@ -761,13 +779,17 @@ final class SentenceMatcher {
             }
         }
         if (index == sentence.size()) {
-            add(to, new Clause(verb, from.parts(), from.count()), from.end(), from.cost());
+            add(
+                    to,
+                    new Clause(verb, from.parts(), from.said(), from.count()),
+                    from.end(),
+                    from.cost());
             return;
         }
         if (sentence.get(index) instanceof Token.Word word) {
             final int end = word(word.word(), from.end());
             if (end >= 0) {
-                clause(verb, sentence, index + 1, from.on(end, 1), to);
+                clause(verb, sentence, index + 1, from.said(end, text.span(from.end(), end)), to);
             }
             return;
         }
@@ -776,14 +798,16 @@ final class SentenceMatcher {
             case LanguageReader.VERB -> {
                 final int end = word(verb.word, from.end());
                 if (end > from.end()) {
-                    clause(verb, sentence, index + 1, from.on(end, 1), to);
+                    final Start next = from.said(end, text.span(from.end(), end));
+                    clause(verb, sentence, index + 1, next, to);
                 }
             }
             case LanguageReader.END -> {
                 final int end = verb.end == null ? from.end() : word(verb.end, from.end());
                 if (end >= 0) {
-                    final int cost = verb.end == null ? 0 : 1;
-                    clause(verb, sentence, index + 1, from.on(end, cost), to);
+                    final Start next =
+                            verb.end == null ? from : from.said(end, text.span(from.end(), end));
+                    clause(verb, sentence, index + 1, next, to);
                 }
             }
             case LanguageReader.OTHERS, LanguageReader.ANY -> {
@@ -848,6 +872,7 @@ final class SentenceMatcher {
                                         new Start(
                                                 end,
                                                 from.parts(),
+                                                from.said(),
                                                 number.what(),
                                                 from.cost() + mark.worse() + 1));
                             }
@@ -861,6 +886,15 @@ final class SentenceMatcher {
             part(verb, part, slot, from.end()).forEach(found -> out.add(from.with(part, found)));
         }
         return out;
+    }
+
+    /**
+     * How far the text could be read, whether or not it makes sense up to there.
+     *
+     * @return The place in what was typed.
+     */
+    int readTo() {
+        return text.span(0, furthest).end();
     }
 
     /**
@@ -928,7 +962,12 @@ final class SentenceMatcher {
                 language.all.find(
                         text,
                         i,
-                        (end, use) -> out.add(new Found(start, text.typed(start, end), use)));
+                        (end, use) ->
+                                out.add(
+                                        new Found(
+                                                text.span(start, end).at(),
+                                                text.typed(start, end),
+                                                use)));
             }
         }
         return out;
@@ -937,7 +976,7 @@ final class SentenceMatcher {
     /**
      * A word.
      *
-     * @param at Where it starts.
+     * @param at Where it starts in what was typed.
      * @param word How it was typed.
      * @param use What it is for.
      */

@@ -6,6 +6,7 @@ import com.ikalagaming.rpg.content.State;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
@@ -34,6 +35,33 @@ public record Selector(
     public Selector {
         tags = List.copyOf(tags);
         states = List.copyOf(states);
+    }
+
+    /**
+     * What it asks for, for whoever writes the rules.
+     *
+     * @return The same words a file has, without what doesn't matter.
+     */
+    @Override
+    public String toString() {
+        final List<String> out = new ArrayList<>();
+        if (thing != null) {
+            out.add("thing: " + thing);
+        }
+        if (is != null) {
+            out.add("is: " + is);
+        }
+        if (!tags.isEmpty()) {
+            out.add("tag: " + String.join(", ", tags));
+        }
+        states.forEach(state -> out.add("state: " + state));
+        if (product != null) {
+            out.add("product: " + product);
+        }
+        if (isOpening) {
+            out.add("opening: true");
+        }
+        return "{ " + String.join(", ", out) + " }";
     }
 
     /**

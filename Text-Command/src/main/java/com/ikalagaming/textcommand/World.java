@@ -3,6 +3,7 @@ package com.ikalagaming.textcommand;
 import lombok.NonNull;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -107,6 +108,18 @@ public interface World<T> {
      * @return How many things, or 0 if it makes sense.
      */
     int against(@NonNull String action, @NonNull Map<String, T> things);
+
+    /**
+     * What speaks against doing something, in words for whoever looks into why something was
+     * understood the way it was. It should be the same that {@link #against} counts.
+     *
+     * @param action The ID of the action.
+     * @param things What it would involve, by the name of the role.
+     * @return The reasons, or none if it makes sense or the game doesn't tell.
+     */
+    default List<String> objections(@NonNull String action, @NonNull Map<String, T> things) {
+        return List.of();
+    }
 
     /**
      * What they would know after doing something.

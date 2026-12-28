@@ -1,9 +1,11 @@
 package com.ikalagaming.rpg.language;
 
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.rules.ActionKind;
@@ -13,6 +15,8 @@ import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
+import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
@@ -92,6 +96,64 @@ public final class KnownWorld implements World<ThingId> {
         this.party = party;
         this.things = Collections.unmodifiableMap(things);
         this.take = take;
+    }
+
+    /**
+     * Everything on a map as it starts, and someone who knows all of it. This is for trying out
+     * what can be said there, not for playing.
+     *
+     * @param packs The packs.
+     * @param map The map's ID.
+     * @param at Where the one who knows it stands.
+     * @return What they know. There is nobody if the packs have no creatures.
+     */
+    public static KnownWorld ofMap(
+            @NonNull LoadedPacks packs, @NonNull String map, @NonNull Point at) {
+        final GameState state = new GameState(packs);
+        state.open(map);
+        final String own = map.substring(0, map.indexOf(':') + 1);
+        // Someone of the campaign's own, or whoever there is
+        final Blueprint speaker =
+                packs.definitions().blueprints().values().stream()
+                        .filter(kind -> kind.canBeMade())
+                        .filter(kind -> kind.has(Relation.HELD_BY.getHolderTag()))
+                        .min(Comparator.comparing((Blueprint kind) -> !kind.id().startsWith(own)))
+                        .orElse(null);
+        final ThingId self =
+                speaker == null
+                        ? null
+                        : id(state, state.make(speaker.id(), new Position(map, at, 0, 0)));
+        final List<ThingView> known = new ArrayList<>();
+        for (long thing : state.things()) {
+            final Position where = state.whereIs(thing);
+            if (map.equals(where.map())) {
+                final Held held = state.get(GameState.HELD, thing);
+                known.add(
+                        new ThingView(
+                                id(state, thing),
+                                state.blueprint(thing).id(),
+                                where,
+                                held == null ? null : held.relation(),
+                                held == null ? null : id(state, held.holder()),
+                                state.get(GameState.STATES, thing).values(),
+                                ThingView.IN_SIGHT));
+            }
+        }
+        return new KnownWorld(packs, self, List.of(), known);
+    }
+
+    private static ThingId id(@NonNull GameState state, long thing) {
+        return state.get(GameState.KIND, thing).id();
+    }
+
+    /**
+     * What is known about a thing.
+     *
+     * @param thing One of {@link #known()}.
+     * @return How it was when last seen, or null if nothing is known of it.
+     */
+    public ThingView view(@NonNull ThingId thing) {
+        return things.get(thing);
     }
 
     /**
@@ -256,46 +318,96 @@ public final class KnownWorld implements World<ThingId> {
 
     @Override
     public int against(@NonNull String action, @NonNull Map<String, ThingId> involved) {
+        final int[] out = new int[1];
+        judge(action, involved, (weight, key, arguments) -> out[0] += weight);
+        return out[0];
+    }
+
+    @Override
+    public List<String> objections(@NonNull String action, @NonNull Map<String, ThingId> involved) {
+        final List<String> out = new ArrayList<>();
+        judge(
+                action,
+                involved,
+                (weight, key, arguments) -> out.add(RpgStrings.format(key, arguments)));
+        return out;
+    }
+
+    /** Told about each thing that speaks against doing something. */
+    @FunctionalInterface
+    private interface Objections {
+        /**
+         * Something speaks against it.
+         *
+         * @param weight How much.
+         * @param key The key of the message that tells what.
+         * @param arguments What goes into the message.
+         */
+        void add(int weight, @NonNull String key, Object... arguments);
+    }
+
+    /**
+     * Find everything that speaks against doing something, as far as the player can know.
+     *
+     * @param action The action's ID.
+     * @param involved Who and what it involves, by role.
+     * @param out Told about each thing.
+     */
+    private void judge(
+            @NonNull String action,
+            @NonNull Map<String, ThingId> involved,
+            @NonNull Objections out) {
         final ActionKind kind = packs.rules().actions().get(action);
         final Scene scene = new Scene(kind, involved);
         final ThingId patient = scene.patient;
         final ThingId instrument = involved.get(Rules.INSTRUMENT);
-        int out = 0;
         if (patient != null) {
-            out += unfit(kind.patient(), patient);
-            if (self != null) {
-                final boolean isSelf = patient.equals(self);
-                out += count(kind.self() == ActionKind.Self.NEVER && isSelf);
-                out += count(kind.self() == ActionKind.Self.ONLY && !isSelf);
+            judge(kind.patient(), patient, out);
+            final boolean isSelf = patient.equals(self);
+            if (kind.self() == ActionKind.Self.NEVER && isSelf) {
+                out.add(1, "AGAINST_SELF");
             }
-            out += count(isSomeoneElses(patient));
-            out += count(patient.equals(instrument));
+            if (kind.self() == ActionKind.Self.ONLY && self != null && !isSelf) {
+                out.add(1, "AGAINST_OTHERS");
+            }
+            if (isSomeoneElses(patient)) {
+                out.add(1, "AGAINST_SOMEONE_ELSES", patient.id());
+            }
+            if (patient.equals(instrument)) {
+                out.add(1, "AGAINST_SAME", patient.id());
+            }
         }
         if (instrument != null) {
-            out += kind.instrument() == null ? 0 : unfit(kind.instrument(), instrument);
-            out += count(!isHeld(instrument) && !canTake(instrument));
+            if (kind.instrument() != null) {
+                judge(kind.instrument(), instrument, out);
+            }
+            if (!isHeld(instrument) && !canTake(instrument)) {
+                out.add(1, "AGAINST_OUT_OF_REACH", instrument.id());
+            }
         }
-        return out + count(scene.isRefused(kind));
-    }
-
-    private static int count(boolean isAgainst) {
-        return isAgainst ? 1 : 0;
+        scene.judge(kind, out);
     }
 
     /**
-     * How badly a thing fits.
+     * Find out whether a thing is what it should be. It is worse if it never could than if it is
+     * only in the wrong state.
      *
      * @param selector What it should be.
      * @param thing The thing.
-     * @return 0 if it fits, and more if it never could than if it is only in the wrong state.
+     * @param out Told if it isn't.
      */
-    private int unfit(@NonNull Selector selector, @NonNull ThingId thing) {
+    private void judge(
+            @NonNull Selector selector, @NonNull ThingId thing, @NonNull Objections out) {
         final Blueprint kind = kind(thing);
         if (selector.fits(
                 thing.toString(), kind, group -> state(thing, group), packs.definitions())) {
-            return 0;
+            return;
         }
-        return selector.canBe(kind, packs.definitions()) ? 1 : 2;
+        if (selector.canBe(kind, packs.definitions())) {
+            out.add(1, "AGAINST_STATE", thing.id(), selector);
+        } else {
+            out.add(2, "AGAINST_KIND", thing.id(), selector);
+        }
     }
 
     private boolean canTake(@NonNull ThingId thing) {
@@ -336,18 +448,24 @@ public final class KnownWorld implements World<ThingId> {
         }
 
         /**
-         * Whether the first thing anyone would be told is why it can't be done.
+         * Find out whether the first thing anyone would be told is why it can't be done.
          *
          * @param kind The action.
-         * @return True if the player can know that.
+         * @param out Told if the player can know that.
          */
-        private boolean isRefused(@NonNull ActionKind kind) {
-            return kind.needs().stream().anyMatch(need -> !mayBe(need.test()))
-                    || kind.outcome(ActionKind.ALWAYS).effects().stream()
-                            .anyMatch(
-                                    effect ->
-                                            effect instanceof Effect.Move move
-                                                    && isPointless(move));
+        private void judge(@NonNull ActionKind kind, @NonNull Objections out) {
+            for (ActionKind.Need need : kind.needs()) {
+                if (!mayBe(need.test())) {
+                    out.add(1, "AGAINST_NEED", need.test());
+                    return;
+                }
+            }
+            for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
+                if (effect instanceof Effect.Move move && isPointless(move)) {
+                    out.add(1, "AGAINST_POINTLESS");
+                    return;
+                }
+            }
         }
 
         /**

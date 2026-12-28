@@ -10,6 +10,11 @@ import java.util.Map;
  *
  * @param verb How it was said.
  * @param parts The names by the part of the sentence they are.
+ * @param said Where the verb was typed, in as many pieces as it has.
  * @param count How many objects, if that was said apart from their name, or 0.
  */
-record Clause(@NonNull Verb verb, @NonNull Map<String, List<Phrase>> parts, int count) {}
+record Clause(
+        @NonNull Verb verb,
+        @NonNull Map<String, List<Phrase>> parts,
+        @NonNull List<Explanation.Span> said,
+        int count) {}

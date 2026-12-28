@@ -3,6 +3,7 @@ package com.ikalagaming.textcommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,7 +98,32 @@ class ParserTest {
                             parser(language).explain(text, Room.usual(), List.of());
                     assertEquals(meaning, text(out.answer()), out::toString);
                     assertFalse(out.isTied(), out::toString);
+                    assertEquals(
+                            parser(language).understand(text, Room.usual(), List.of()),
+                            out.answer(),
+                            "Explaining changes nothing");
+                    checkCosts(out);
                 });
+    }
+
+    /**
+     * Check that the parts of an explanation add up, and that what they are about was typed.
+     *
+     * @param out The explanation.
+     */
+    private static void checkCosts(Explanation<String> out) {
+        for (Explanation.Reading<String> reading : out.readings()) {
+            final int steps =
+                    reading.steps().stream().mapToInt(Explanation.Step::cost).sum()
+                            + reading.steps().size()
+                            - 1;
+            // Whom it is for comes on top
+            assertTrue(steps <= reading.cost(), out::toString);
+            if (reading.answer() instanceof Answer.Understood<String> clear
+                    && Room.ME.equals(clear.who())) {
+                assertEquals(steps, reading.cost(), out::toString);
+            }
+        }
     }
 
     /** What was mentioned before is what "it" means, if that makes sense. */
@@ -242,6 +269,89 @@ class ParserTest {
         assertEquals("lege den becher in die truhe", out.text());
         assertTrue(
                 out.words().contains(new Explanation.Word(9, "BECHER", "noun mug")), out::toString);
-        assertEquals("put_in(chest, mug3)", text(out.readings().getFirst().answer()));
+        final Explanation.Reading<String> best = out.readings().getFirst();
+        assertEquals("put_in(chest, mug3)", text(best.answer()));
+        final Explanation.Step<String> step = best.steps().getFirst();
+        assertEquals(List.of(new Explanation.Span(0, 4)), step.said());
+        assertEquals(
+                List.of(new Explanation.Span(5, 15), new Explanation.Span(19, 28)),
+                step.choices().stream()
+                        .map(Explanation.Choice::at)
+                        .sorted(Comparator.comparingInt(Explanation.Span::at))
+                        .toList());
+    }
+
+    /** Each choice tells what decided, and what else it could have been. */
+    @Test
+    void explainsChoices() {
+        final Explanation.Step<String> light = step("light the scraps");
+        assertEquals("patient ONLY scraps*", choices(light).getFirst());
+        assertTrue(
+                choices(light).getLast().startsWith("instrument IN_HAND torch* tinderbox "),
+                () -> choices(light).toString());
+        assertNull(light.choices().getLast().at());
+        assertTrue(
+                choices(step("take the mug on the bar")).getFirst().contains("mug1 PLACE"),
+                () -> choices(step("take the mug on the bar")).toString());
+        final List<String> from = choices(step("take the mug from the bar"));
+        assertEquals("from ALL bar*", from.getFirst());
+        assertTrue(from.getLast().contains("mug1 FROM"), from::toString);
+        assertEquals("patient SELF me*", choices(step("break me")).getFirst());
+        assertEquals("patient NOTHING", choices(step("break it")).getFirst());
+    }
+
+    /** If it is asked which one is meant, none of them is chosen. */
+    @Test
+    void nothingIsChosenWhileItIsAsked() {
+        final Explanation.Choice<String> asked =
+                step("put the mug").choices().stream()
+                        .filter(choice -> choice.why() == Explanation.Why.ASKED)
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(asked.options().size() > 1, asked::toString);
+        assertTrue(
+                asked.options().stream().noneMatch(Explanation.Option::isChosen), asked::toString);
+    }
+
+    private static Explanation.Step<String> step(String text) {
+        return parser("en")
+                .explain(text, Room.usual(), List.of())
+                .readings()
+                .getFirst()
+                .steps()
+                .getLast();
+    }
+
+    private static List<String> choices(Explanation.Step<String> step) {
+        return step.choices().stream()
+                .map(
+                        choice ->
+                                choice.role()
+                                        + " "
+                                        + choice.why()
+                                        + choice.options().stream()
+                                                .map(
+                                                        option ->
+                                                                " "
+                                                                        + option.thing()
+                                                                        + (option.isChosen()
+                                                                                ? "*"
+                                                                                : "")
+                                                                        + (option.miss() == null
+                                                                                ? ""
+                                                                                : " "
+                                                                                        + option
+                                                                                                .miss()))
+                                                .collect(Collectors.joining()))
+                .toList();
+    }
+
+    /** It tells how far a sentence made sense. */
+    @Test
+    void tellsWhereItStopsMakingSense() {
+        final Explanation<String> out =
+                parser("en").explain("take the mug the", Room.usual(), List.of());
+        assertInstanceOf(Answer.Senseless.class, out.answer());
+        assertEquals("take the mug".length(), out.readTo());
     }
 }

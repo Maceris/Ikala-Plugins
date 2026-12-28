@@ -30,7 +30,9 @@ doing something with them. It never changes; `after` gives another one, as it wo
 2. `SentenceMatcher` tries every word at every place against the language's sentences. Only what makes a whole sentence
    counts, so languages without spaces need nothing extra.
 3. `Chooser` works out what the names mean, prefers what makes sense, and asks if it matters which one is meant.
-4. The cheapest reading wins. `Parser.explain` shows all of them with their costs.
+4. The cheapest reading wins. `Parser.explain` shows all of them, with where each part was typed, what decided what a name
+   means, what else it could have been, and what each of that costs. It goes the same way as `understand`, and a game can say
+   what speaks against something in words (`World.objections`).
 
 **There must be no Java that only one language uses.** If a sentence seems to need it, the grammar's format lacks something.
 

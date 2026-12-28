@@ -12,6 +12,7 @@ import java.util.List;
  * @param mentioned What "it" could mean, the most likely first.
  * @param orders What to do.
  * @param unclear The first thing that isn't clear, or null.
+ * @param steps How each clause was understood. Empty unless someone wants to know.
  * @param cost How unlikely it is that this was meant.
  * @param <T> What the game calls things.
  */
@@ -21,6 +22,7 @@ record Attempt<T>(
         @NonNull List<List<T>> mentioned,
         @NonNull List<Order<T>> orders,
         Answer.Unclear<T> unclear,
+        @NonNull List<Explanation.Step<T>> steps,
         int cost) {
 
     /**
