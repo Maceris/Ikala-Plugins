@@ -4,6 +4,7 @@ import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;
 import com.ikalagaming.factory.networking.base.RequestHandler;
+import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
@@ -23,12 +24,17 @@ import java.util.function.Consumer;
  * thread (inputs and states on the network thread, since they are packed against what this end last
  * sent and received) and queued on the network thread, which owns the {@link PacketEndpoint};
  * requests that arrive go to the local handler from the network thread.
+ *
+ * <p>Sending a {@link Disconnect} closes the connection once the far end has it, or after a while.
  */
 @Slf4j
 public final class UdpConnection implements Connection {
 
     /** How many times a disconnect is sent, since it gets no answer. */
     private static final int DISCONNECT_COPIES = 3;
+
+    /** The longest a connection waits for the far end to get why it is closing. */
+    private static final long CLOSING_NANOS = 2_000_000_000L;
 
     /** How often the byte rates are measured. */
     private static final long RATE_NANOS = 1_000_000_000L;
@@ -75,6 +81,12 @@ public final class UdpConnection implements Connection {
 
     /** Whether the connection has closed. */
     private volatile boolean closed;
+
+    /** Whether a {@link Disconnect} was sent, after which this closes. Network thread only. */
+    private boolean closing;
+
+    /** When the {@link Disconnect} was sent. Network thread only. */
+    private long closingSince;
 
     /** When the connection was made, by {@link System#nanoTime()}. */
     private final long openedNanos = System.nanoTime();
@@ -207,7 +219,12 @@ public final class UdpConnection implements Connection {
                                         e);
                                 return;
                             }
-                            flush(System.nanoTime());
+                            final long now = System.nanoTime();
+                            flush(now);
+                            if (request instanceof Disconnect && !closing) {
+                                closing = true;
+                                closingSince = now;
+                            }
                         });
     }
 
@@ -258,6 +275,8 @@ public final class UdpConnection implements Connection {
         if (endpoint.isBroken()) {
             log.warn("{} sent packets this can't make sense of; closing", remote);
             close(true);
+        } else if (!closed && endpoint.isAckDue()) {
+            flush(now);
         }
     }
 
@@ -277,6 +296,10 @@ public final class UdpConnection implements Connection {
             return;
         }
         flush(now);
+        if (closing && (endpoint.pendingFragments() == 0 || now - closingSince > CLOSING_NANOS)) {
+            close(true);
+            return;
+        }
         final long elapsed = now - rateSince;
         if (elapsed >= RATE_NANOS) {
             sendRate = (endpoint.getBytesSent() - sentAtRate) * 1e9 / elapsed;

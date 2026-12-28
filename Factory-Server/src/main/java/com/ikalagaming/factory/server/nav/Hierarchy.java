@@ -97,7 +97,10 @@ public final class Hierarchy {
     /** The groups in {@link #merged}, by their chunk. Guarded by {@link #keeping}. */
     private final Map<ChunkPos, List<GroupRef>> mergedIn = new HashMap<>();
 
-    /** Counts changes, so a build that overlaps one isn't kept. */
+    /**
+     * Counts changes, so a build that overlaps one isn't kept. Raised once all a change drops is
+     * gone, as a build that begins before then may still use it. Raised under {@link #keeping}.
+     */
     private final AtomicLong changes = new AtomicLong();
 
     /** Each kept chunk's level 1 boxes to build again before it is used, a bit per box. */
@@ -362,11 +365,11 @@ public final class Hierarchy {
                 groups.put(pos, built);
                 dirty.remove(pos);
                 if (renumbered) {
-                    changes.incrementAndGet();
                     forNeighbors(pos, this::dropLinked);
-                } else if (known != null && !same) {
                     changes.incrementAndGet();
+                } else if (known != null && !same) {
                     dropLinked(pos);
+                    changes.incrementAndGet();
                 }
             }
         } finally {
@@ -384,7 +387,6 @@ public final class Hierarchy {
     public void changed(@NonNull ChunkPos pos) {
         keeping.lock();
         try {
-            changes.incrementAndGet();
             forNeighbors(
                     pos,
                     near -> {
@@ -392,6 +394,7 @@ public final class Hierarchy {
                         dirty.remove(near);
                         dropLinked(near);
                     });
+            changes.incrementAndGet();
         } finally {
             keeping.unlock();
         }
@@ -465,7 +468,6 @@ public final class Hierarchy {
     public void edited(@NonNull Collection<int[]> cells, @NonNull LongConsumer boxes) {
         keeping.lock();
         try {
-            changes.incrementAndGet();
             final NavView view = new NavView(navChunks);
             for (int[] cell : cells) {
                 mark(
@@ -488,6 +490,7 @@ public final class Hierarchy {
                             boxes);
                 }
             }
+            changes.incrementAndGet();
         } finally {
             keeping.unlock();
         }

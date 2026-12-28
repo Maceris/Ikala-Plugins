@@ -88,8 +88,11 @@ public final class PacketEndpoint {
      */
     public record Delivered(byte[] data, boolean reliable) {}
 
-    /** How many sent packets are remembered for acks. */
-    private static final int SENT_SLOTS = 1024;
+    /**
+     * How many sent packets are remembered for acks: at the default rate, over a second of full
+     * packets, as an ack that comes after its packet is forgotten counts for nothing.
+     */
+    private static final int SENT_SLOTS = 4096;
 
     /** How many reliable fragments may be unacked at once. */
     static final int SEND_WINDOW = 1024;
@@ -406,7 +409,7 @@ public final class PacketEndpoint {
                 scan = Sequences.add(scan, 1);
             }
             final boolean ackDue =
-                    receivedSinceSend >= ACK_EVERY
+                    isAckDue()
                             || (receivedSinceSend > 0 && now - lastSendNanos >= ACK_DELAY_NANOS)
                             || now - lastSendNanos >= KEEPALIVE_NANOS;
             if (!payload && !ackDue) {
@@ -489,6 +492,17 @@ public final class PacketEndpoint {
         }
         handOver(out);
         return out;
+    }
+
+    /**
+     * Whether enough packets arrived that acks should go back now, by {@link #poll(long)}. One ack
+     * tells of {@value Integer#SIZE} packets before the newest, so in a longer burst the first ones
+     * would go unanswered, and be sent again, if this waited for its end.
+     *
+     * @return True if so.
+     */
+    boolean isAckDue() {
+        return receivedSinceSend >= ACK_EVERY;
     }
 
     /**

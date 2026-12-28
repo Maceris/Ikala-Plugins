@@ -187,6 +187,41 @@ class TestPacketEndpoint {
                 "round trip " + pair.a.roundTripMillis());
     }
 
+    /** A burst that arrives all at once is acked whole, so none of it goes again. */
+    @Test
+    void testBurstIsAckedWhole() {
+        final PacketEndpoint a = new PacketEndpoint(ID, PacketEndpoint.Settings.DEFAULT, 0);
+        final PacketEndpoint b = new PacketEndpoint(ID, PacketEndpoint.Settings.DEFAULT, 0);
+        a.queue(message(1, 60_000), true);
+        final List<byte[]> burst = a.poll(MS);
+        assertTrue(burst.size() > Integer.SIZE + 1, "only " + burst.size() + " packets");
+        final List<byte[]> acks = new ArrayList<>();
+        for (byte[] packet : burst) {
+            b.receive(packet, 2 * MS);
+            if (b.isAckDue()) {
+                acks.addAll(b.poll(2 * MS));
+            }
+        }
+        acks.addAll(b.poll(40 * MS));
+        for (byte[] ack : acks) {
+            a.receive(ack, 41 * MS);
+        }
+        assertEquals(0, a.pendingFragments());
+    }
+
+    /** A long trip under full load is measured from the first acks, however much went meanwhile. */
+    @Test
+    void testRoundTripUnderLoad() {
+        final Pair pair = new Pair(new Network(250, 0, 0, 0), PacketEndpoint.Settings.DEFAULT);
+        for (int i = 0; i < 5000; ++i) {
+            pair.a.queue(message(i, 1000), true);
+        }
+        pair.run(600);
+        assertTrue(
+                pair.a.roundTripMillis() >= 500 && pair.a.roundTripMillis() < 540,
+                "round trip " + pair.a.roundTripMillis());
+    }
+
     /** The budget paces reliable traffic, while unreliable messages still go at once. */
     @Test
     void testPacing() {

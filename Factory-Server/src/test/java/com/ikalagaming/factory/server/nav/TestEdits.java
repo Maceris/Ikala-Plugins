@@ -169,6 +169,42 @@ class TestEdits {
     }
 
     /**
+     * Groups being built again while an edit marks more of them stay marked: the build began before
+     * the edit was done, so it isn't kept.
+     */
+    @Test
+    void testBuildDuringEditIsNotKept() throws InterruptedException {
+        final Map<ChunkPos, Chunk> world = TestHierarchy.generated(11, SIDE);
+        final Navigation navigation = TestHierarchy.navigation(world);
+        final Hierarchy hierarchy = navigation.hierarchy(sized(SizeClass.SMALL));
+        final ChunkPos pos = TestHierarchy.middle(SIDE).getFirst();
+        assertTrue(hierarchy.groups(pos).isPresent());
+        final int x = (int) pos.blockX();
+        final int y = (int) pos.blockY();
+        final int z = (int) pos.blockZ();
+        final int last = World.CHUNK_SIZE - 1;
+        hierarchy.edited(List.of(new int[] {x, y, z}));
+        final int before = hierarchy.partialBuilds();
+
+        final Thread builder = new Thread(() -> hierarchy.groups(pos));
+        hierarchy.edited(
+                List.of(new int[] {x + last, y + last, z + last}),
+                box -> {
+                    if (builder.getState() == Thread.State.NEW) {
+                        builder.start();
+                        // It has built once it waits to keep what it built
+                        while (builder.getState() != Thread.State.WAITING) {
+                            Thread.onSpinWait();
+                        }
+                    }
+                });
+        builder.join();
+        assertEquals(before + 1, hierarchy.partialBuilds());
+        assertTrue(hierarchy.groups(pos).isPresent());
+        assertEquals(before + 2, hierarchy.partialBuilds(), "The second edit was forgotten");
+    }
+
+    /**
      * Run seeded random edits and check each profile's hierarchy against fresh builds after every
      * frame.
      *

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.networking.RequestRegistry;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestHandler;
+import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.clientbound.UpdateTagRegistry;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
@@ -211,6 +212,33 @@ class TestUdpLoopback {
             // The client leaves; the server hears
             client.disconnect();
             assertTrue(serverSawClose.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(clientSawClose.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
+    }
+
+    /** Turning a client away tells it why, even over a bad network, then closes the connection. */
+    @Test
+    void testDisconnectCloses() throws Exception {
+        final BlockingQueue<Request> atClient = new LinkedBlockingQueue<>();
+        final CountDownLatch serverSawClose = new CountDownLatch(1);
+        final CountDownLatch clientSawClose = new CountDownLatch(1);
+        try (UdpServer server =
+                        new UdpServer(
+                                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                                connection -> request -> connection.send(new Disconnect("No room")),
+                                connection -> serverSawClose.countDown(),
+                                SETTINGS,
+                                DROP_SHARE);
+                Client client =
+                        Client.connect(
+                                server.getPort(),
+                                atClient::add,
+                                connection -> clientSawClose.countDown(),
+                                DROP_SHARE)) {
+            client.connection().send(new Hello("Player"));
+            assertEquals("No room", next(atClient, Disconnect.class).getReason());
+            assertTrue(serverSawClose.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(0, server.connectionCount());
             assertTrue(clientSawClose.await(WAIT_SECONDS, TimeUnit.SECONDS));
         }
     }
