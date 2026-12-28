@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -9,6 +8,7 @@ import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.SharedBuffer;
@@ -26,14 +26,10 @@ import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Skinned meshes, like characters, in ray tracing's scene: each frame, the shadow casting parts
@@ -49,11 +45,44 @@ import java.nio.LongBuffer;
  */
 @Slf4j
 public class SkinnedGeometry {
+    /** Where the skinned instances' address is in the push constants. */
+    private static final int PUSH_CONSTANT_DATA_OFFSET = 0;
+
+    /** Where the draw records' address is in the push constants. */
+    private static final int PUSH_CONSTANT_DRAWS_OFFSET = Long.BYTES;
+
+    /** Where the vertices' address is in the push constants. */
+    private static final int PUSH_CONSTANT_VERTICES_OFFSET = 2 * Long.BYTES;
+
+    /** Where the parts' address is in the push constants. */
+    private static final int PUSH_CONSTANT_PARTS_OFFSET = 3 * Long.BYTES;
+
+    /** Where the posed vertices' address is in the push constants. */
+    private static final int PUSH_CONSTANT_POSED_OFFSET = 4 * Long.BYTES;
+
+    /** Where the count of parts is in the push constants. */
+    private static final int PUSH_CONSTANT_PART_COUNT_OFFSET = 5 * Long.BYTES;
+
     /** The push constants: five addresses and the part count, padded. */
     private static final int PUSH_CONSTANTS_SIZE = 5 * Long.BYTES + 2 * Integer.BYTES;
 
     /** Threads in a group of the posing shader, along a part's vertices. */
     private static final int WORKGROUP_SIZE = 64;
+
+    /** Where the skinned instances' address is in the part table's header. */
+    private static final int HEADER_DATA_OFFSET = 0;
+
+    /** Where the draw records' address is in the part table's header. */
+    private static final int HEADER_DRAWS_OFFSET = Long.BYTES;
+
+    /** Where the vertices' address is in the part table's header. */
+    private static final int HEADER_VERTICES_OFFSET = 2 * Long.BYTES;
+
+    /** Where the indices' address is in the part table's header. */
+    private static final int HEADER_INDICES_OFFSET = 3 * Long.BYTES;
+
+    /** Where the posed vertices' address is in the part table's header. */
+    private static final int HEADER_POSED_OFFSET = 4 * Long.BYTES;
 
     /**
      * The size of the part table's header: the skinned instances', draw records', vertices',
@@ -84,23 +113,11 @@ public class SkinnedGeometry {
         /** How many vertices {@link #posed} holds. */
         private int posedCapacity;
 
-        /** The structure's memory. */
-        private SharedBuffer storage;
-
-        /** The structure, VK_NULL_HANDLE for none yet. */
-        private long handle = VK_NULL_HANDLE;
-
-        /** How many bytes {@link #storage} holds. */
-        private long storageCapacity;
-
-        /** Build scratch. */
-        private SharedBuffer scratch;
+        /** The structure and its build scratch. */
+        private final GrowingStructure structure = new GrowingStructure();
 
         /** The part table's address for rays' hits, 0 when no part is in the structure. */
         private long hits;
-
-        /** How many bytes {@link #scratch} holds. */
-        private long scratchCapacity;
     }
 
     /** The posing shader. */
@@ -112,11 +129,8 @@ public class SkinnedGeometry {
     /** Scratch for one part, see {@link SkinnedPacker#shadowPart}. */
     private final int[] part = new int[SkinnedPacker.SHADOW_PART_INTS];
 
-    /** VkPipelineLayout. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** Where each part's posed vertices start, kept to avoid reading the mapped table back. */
     private int[] firsts = new int[64];
@@ -136,32 +150,7 @@ public class SkinnedGeometry {
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0)
-                    .sType$Default()
-                    .stage(this.shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -202,11 +191,8 @@ public class SkinnedGeometry {
             // Which parts fit, and where their posed vertices go
             final int tableSize = HEADER_SIZE + count * PART_SIZE;
             frame.parts =
-                    frame.parts == null
-                            ? SharedBuffer.allocate(
-                                    tableSize, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-                            : frame.parts;
-            frame.parts.ensureCapacity(tableSize, state);
+                    SharedBuffer.ensure(
+                            frame.parts, tableSize, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             final ByteBuffer table = frame.parts.mapped(tableSize).order(ByteOrder.LITTLE_ENDIAN);
             if (firsts.length < count) {
                 firsts = new int[count * 2];
@@ -253,11 +239,11 @@ public class SkinnedGeometry {
                 return 0;
             }
             ensurePosed(state, frame, vertices);
-            table.putLong(0, skins.dataAddress(frameIndex));
-            table.putLong(Long.BYTES, skins.drawsAddress(frameIndex));
-            table.putLong(2 * Long.BYTES, arena.getVertices().deviceAddress);
-            table.putLong(3 * Long.BYTES, arena.getIndices().deviceAddress);
-            table.putLong(4 * Long.BYTES, frame.posed.deviceAddress);
+            table.putLong(HEADER_DATA_OFFSET, skins.dataAddress(frameIndex));
+            table.putLong(HEADER_DRAWS_OFFSET, skins.drawsAddress(frameIndex));
+            table.putLong(HEADER_VERTICES_OFFSET, arena.getVertices().deviceAddress);
+            table.putLong(HEADER_INDICES_OFFSET, arena.getIndices().deviceAddress);
+            table.putLong(HEADER_POSED_OFFSET, frame.posed.deviceAddress);
             // The posed addresses are known only now the buffer is
             for (int i = 0; i < parts; ++i) {
                 geometries
@@ -285,15 +271,14 @@ public class SkinnedGeometry {
                     infos.get(0),
                     triangleCounts,
                     sizes);
-            ensureStructure(state, frame, sizes, stack);
+            frame.structure.ensure(state, sizes, stack);
 
             pose(state, commandBuffer, frame, parts, mostVertices, stack);
 
-            final long alignment = state.device.physical.accelerationScratchAlignment;
             infos.get(0)
-                    .dstAccelerationStructure(frame.handle)
+                    .dstAccelerationStructure(frame.structure.getHandle())
                     .scratchData()
-                    .deviceAddress(SharedBuffer.align(frame.scratch.deviceAddress, alignment));
+                    .deviceAddress(frame.structure.scratchAddress(state));
             final PointerBuffer rangePointers = stack.pointers(ranges.address());
             vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
             // The top level build reads it
@@ -304,7 +289,7 @@ public class SkinnedGeometry {
                     VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
             frame.hits = frame.parts.deviceAddress;
-            return RayTracingGeometry.structureAddress(state, frame.handle, stack);
+            return RayTracingGeometry.structureAddress(state, frame.structure.getHandle(), stack);
         } finally {
             geometries.free();
             ranges.free();
@@ -353,16 +338,16 @@ public class SkinnedGeometry {
             int mostVertices,
             MemoryStack stack) {
         final SkinnedRenderer skins = state.skins;
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         final ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
-        constants.putLong(0, skins.dataAddress(state.frameIndex));
-        constants.putLong(Long.BYTES, skins.drawsAddress(state.frameIndex));
-        constants.putLong(2 * Long.BYTES, skins.getArena().getVertices().deviceAddress);
-        constants.putLong(3 * Long.BYTES, frame.parts.deviceAddress + HEADER_SIZE);
-        constants.putLong(4 * Long.BYTES, frame.posed.deviceAddress);
-        constants.putInt(5 * Long.BYTES, parts);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        constants.putLong(PUSH_CONSTANT_DATA_OFFSET, skins.dataAddress(state.frameIndex));
+        constants.putLong(PUSH_CONSTANT_DRAWS_OFFSET, skins.drawsAddress(state.frameIndex));
+        constants.putLong(
+                PUSH_CONSTANT_VERTICES_OFFSET, skins.getArena().getVertices().deviceAddress);
+        constants.putLong(PUSH_CONSTANT_PARTS_OFFSET, frame.parts.deviceAddress + HEADER_SIZE);
+        constants.putLong(PUSH_CONSTANT_POSED_OFFSET, frame.posed.deviceAddress);
+        constants.putInt(PUSH_CONSTANT_PART_COUNT_OFFSET, parts);
+        compute.push(commandBuffer, constants);
         vkCmdDispatch(
                 commandBuffer, (mostVertices + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, parts, 1);
         Commands.memoryBarrier(
@@ -398,100 +383,21 @@ public class SkinnedGeometry {
     }
 
     /**
-     * Make a frame's structure and scratch big enough for a build.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param sizes What the build needs.
-     * @param stack The stack.
-     */
-    private static void ensureStructure(
-            VulkanState state,
-            Frame frame,
-            VkAccelerationStructureBuildSizesInfoKHR sizes,
-            MemoryStack stack) {
-        final long alignment = state.device.physical.accelerationScratchAlignment;
-        final long scratchNeeded = sizes.buildScratchSize() + alignment;
-        if (frame.scratch == null || frame.scratchCapacity < scratchNeeded) {
-            if (frame.scratch != null) {
-                final SharedBuffer old = frame.scratch;
-                state.deferFree(() -> SharedBuffer.free(old, state));
-            }
-            frame.scratchCapacity = scratchNeeded + scratchNeeded / 2;
-            frame.scratch =
-                    SharedBuffer.allocateDeviceLocal(
-                            frame.scratchCapacity, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        }
-        final long needed = sizes.accelerationStructureSize();
-        if (frame.handle != VK_NULL_HANDLE && frame.storageCapacity >= needed) {
-            return;
-        }
-        freeStructure(state, frame, true);
-        frame.storageCapacity = needed + needed / 2;
-        frame.storage =
-                SharedBuffer.allocateDeviceLocal(
-                        frame.storageCapacity,
-                        state,
-                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-        frame.handle =
-                RayTracingGeometry.createStructure(
-                        state,
-                        frame.storage,
-                        frame.storageCapacity,
-                        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                        stack.mallocLong(1),
-                        stack);
-    }
-
-    /**
-     * Free a frame's structure.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param deferred Whether to wait for frames in flight, else the device is idle.
-     */
-    private static void freeStructure(VulkanState state, Frame frame, boolean deferred) {
-        if (frame.handle == VK_NULL_HANDLE) {
-            return;
-        }
-        final long handle = frame.handle;
-        final SharedBuffer storage = frame.storage;
-        final Runnable release =
-                () -> {
-                    vkDestroyAccelerationStructureKHR(state.device.logical, handle, null);
-                    SharedBuffer.free(storage, state);
-                };
-        if (deferred) {
-            state.deferFree(release);
-        } else {
-            release.run();
-        }
-        frame.handle = VK_NULL_HANDLE;
-        frame.storage = null;
-        frame.storageCapacity = 0;
-    }
-
-    /**
      * Free everything. The device must be idle.
      *
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
         for (Frame frame : frames) {
-            freeStructure(state, frame, false);
-            for (SharedBuffer buffer :
-                    new SharedBuffer[] {frame.parts, frame.posed, frame.scratch}) {
+            frame.structure.cleanup(state);
+            for (SharedBuffer buffer : new SharedBuffer[] {frame.parts, frame.posed}) {
                 if (buffer != null) {
                     SharedBuffer.free(buffer, state);
                 }
             }
             frame.parts = null;
             frame.posed = null;
-            frame.scratch = null;
         }
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 }

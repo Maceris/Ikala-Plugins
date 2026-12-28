@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.scene.debug.DebugVisualizers;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.DebugGeometry;
 import com.ikalagaming.graphics.vulkan.DebugVisualizerShapes;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -53,6 +54,9 @@ public class DebugRender implements RenderStage {
      * and instance list addresses, then the vertex base, line length and mode.
      */
     private static final int NORMALS_PUSH_CONSTANT_SIZE = 16 * Float.BYTES + 3 * Long.BYTES + 12;
+
+    /** Where the matrix goes in the normal line push constants. */
+    private static final int NORMALS_MATRIX_OFFSET = 0;
 
     /** Where the vertex buffer address goes in the normal line push constants. */
     private static final int NORMALS_VERTICES_OFFSET = 16 * Float.BYTES;
@@ -291,7 +295,7 @@ public class DebugRender implements RenderStage {
         }
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineNormals);
         ByteBuffer pushConstants = stack.calloc(NORMALS_PUSH_CONSTANT_SIZE);
-        projectionView.get(0, pushConstants);
+        projectionView.get(NORMALS_MATRIX_OFFSET, pushConstants);
         pushConstants.putLong(NORMALS_MATRICES_OFFSET, frameData.sceneModelMatrices.deviceAddress);
         // Every model is listed while the lines are shown, and its commands find its entries here
         pushConstants.putLong(NORMALS_INSTANCES_OFFSET, frameData.visibleInstances.deviceAddress);
@@ -399,135 +403,24 @@ public class DebugRender implements RenderStage {
             long layout,
             boolean depthTest,
             boolean vertexInput) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            VkVertexInputAttributeDescription.Buffer vertexAttributes =
-                    VkVertexInputAttributeDescription.calloc(2, stack);
-            vertexAttributes
-                    .get(0)
-                    .binding(0)
-                    .location(0)
-                    .format(VK_FORMAT_R32G32B32_SFLOAT)
-                    .offset(0);
-            vertexAttributes
-                    .get(1)
-                    .binding(0)
-                    .location(1)
-                    .format(VK_FORMAT_R32_UINT)
-                    .offset(3 * Float.BYTES);
-
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride(VERTEX_SIZE)
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-
-            VkPipelineVertexInputStateCreateInfo vertexInputState =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            if (vertexInput) {
-                vertexInputState
-                        .pVertexBindingDescriptions(vertexBindings)
-                        .pVertexAttributeDescriptions(vertexAttributes);
-            }
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_LINE_LIST);
-
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            // Never writes depth, the depth stays as the scene left it
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(depthTest)
-                            .depthWriteEnable(false)
-                            .depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pColorAttachmentFormats(
-                                    stack.ints(PipelineManagerVulkan.SCREEN_FORMAT))
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(1, stack);
-            blendAttachments
-                    .get(0)
-                    .blendEnable(true)
-                    .srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
-                    .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                    .colorBlendOp(VK_BLEND_OP_ADD)
-                    .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                    .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                    .alphaBlendOp(VK_BLEND_OP_ADD)
-                    .colorWriteMask(
-                            VK_COLOR_COMPONENT_R_BIT
-                                    | VK_COLOR_COMPONENT_G_BIT
-                                    | VK_COLOR_COMPONENT_B_BIT
-                                    | VK_COLOR_COMPONENT_A_BIT);
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-
-            // Lines are 1 pixel wide, wide lines aren't available on MoltenVK
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_NONE)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(pipelineShader.shaderModules.length)
-                    .pStages(pipelineShader.shaderStages)
-                    .pVertexInputState(vertexInputState)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(layout)
-                    .renderPass(VK_NULL_HANDLE);
-
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            return longOutput.get(0);
+        final GraphicsPipelineBuilder builder =
+                new GraphicsPipelineBuilder(pipelineShader, layout)
+                        .topology(VK_PRIMITIVE_TOPOLOGY_LINE_LIST)
+                        // Never writes depth, the depth stays as the scene left it
+                        .depth(depthTest, false, VK_COMPARE_OP_LESS_OR_EQUAL)
+                        .colorFormats(PipelineManagerVulkan.SCREEN_FORMAT)
+                        .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT)
+                        .blend(
+                                VK_BLEND_FACTOR_SRC_ALPHA,
+                                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+                                VK_BLEND_FACTOR_ONE,
+                                VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+        if (vertexInput) {
+            builder.vertices(VERTEX_SIZE)
+                    .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0)
+                    .attribute(1, VK_FORMAT_R32_UINT, 3 * Float.BYTES);
         }
+        return builder.create(state);
     }
 
     /** A growable list of line vertices, kept between frames to avoid reallocating. */

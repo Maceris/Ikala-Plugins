@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -12,6 +11,7 @@ import com.ikalagaming.graphics.scene.lights.LightRegistry;
 import com.ikalagaming.graphics.scene.lights.LightType;
 import com.ikalagaming.graphics.vulkan.ClusterMath;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.LightHierarchy;
 import com.ikalagaming.graphics.vulkan.MediumLights;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
@@ -33,7 +33,6 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -62,11 +61,8 @@ public class LightCull implements RenderStage {
     /** The shader to run. */
     @NonNull private final ShaderVulkan shader;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the stage.
@@ -75,48 +71,17 @@ public class LightCull implements RenderStage {
      */
     public LightCull(@NonNull ShaderVulkan shader) {
         this.shader = shader;
-        pipelineLayout = VK_NULL_HANDLE;
-        pipeline = VK_NULL_HANDLE;
     }
 
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing light culling");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.LightCull.PUSH_CONSTANTS_SIZE);
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(state, shader, ShaderBindings.LightCull.PUSH_CONSTANTS_SIZE);
     }
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 
     @Override
@@ -171,9 +136,8 @@ public class LightCull implements RenderStage {
                     ShaderBindings.LightCull.PUSH_CONSTANT_CUT_ERROR_OFFSET,
                     Math.max(settings.lightCutError, 0));
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.bind(commandBuffer);
+            compute.push(commandBuffer, constants);
             final int groupSize = ShaderBindings.LightCull.WORKGROUP_SIZE;
             vkCmdDispatch(commandBuffer, (ClusterMath.COUNT + groupSize - 1) / groupSize, 1, 1);
 

@@ -1,11 +1,11 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.LodBakes;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
@@ -19,7 +19,6 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 
 /**
@@ -32,11 +31,35 @@ public class LodBake implements RenderStage {
     /** The most texels baked in a frame, though a frame always bakes at least one tile. */
     private static final long TEXELS_PER_FRAME = 1L << 22;
 
-    /**
-     * The size of the push constants: three addresses, the tile's corner and its size, whether it
-     * emits, how many splats it has.
-     */
-    private static final int CONSTANTS_SIZE = 4 * Long.BYTES + 7 * Integer.BYTES;
+    /** Where the address of the baked texels' records is in the push constants. */
+    private static final int TEXELS_OFFSET = 0;
+
+    /** Where the source materials' address is in the push constants. */
+    private static final int SOURCES_OFFSET = Long.BYTES;
+
+    /** Where the splats' address is in the push constants. */
+    private static final int SPLATS_OFFSET = 2 * Long.BYTES;
+
+    /** Where the source indices' address is in the push constants. */
+    private static final int SOURCE_INDICES_OFFSET = 3 * Long.BYTES;
+
+    /** Where the tile's corner is in the push constants. */
+    private static final int ORIGIN_OFFSET = 4 * Long.BYTES;
+
+    /** Where the tile's size is in the push constants. */
+    private static final int EXTENT_OFFSET = ORIGIN_OFFSET + 2 * Integer.BYTES;
+
+    /** Where whether the tile emits light is in the push constants. */
+    private static final int EMITTING_OFFSET = EXTENT_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the tile's count of splats is in the push constants. */
+    private static final int SPLAT_COUNT_OFFSET = EMITTING_OFFSET + Integer.BYTES;
+
+    /** Where whether the bake is indexed is in the push constants. */
+    private static final int INDEXED_OFFSET = SPLAT_COUNT_OFFSET + Integer.BYTES;
+
+    /** The size of the push constants. */
+    private static final int CONSTANTS_SIZE = INDEXED_OFFSET + Integer.BYTES;
 
     /** Threads in a workgroup, see lod_bake.comp. */
     private static final int GROUP = 64;
@@ -44,11 +67,8 @@ public class LodBake implements RenderStage {
     /** The bake shader. */
     @NonNull private final ShaderVulkan shader;
 
-    /** VkPipelineLayout of the bake pass. */
-    private long layout;
-
-    /** VkPipeline of the bake pass. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the stage.
@@ -62,37 +82,17 @@ public class LodBake implements RenderStage {
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing level of detail bakes");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer output = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).offset(0).size(CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pSetLayouts(
-                                            stack.longs(
-                                                    state.lodBakes.getSetLayout(state),
-                                                    state.bindlessTextures
-                                                            .getDescriptorSetLayout()))
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            output));
-            layout = output.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(layout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, output));
-            pipeline = output.get(0);
-        }
+        compute.create(
+                state,
+                shader,
+                CONSTANTS_SIZE,
+                state.lodBakes.getSetLayout(state),
+                state.bindlessTextures.getDescriptorSetLayout());
     }
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, layout, null);
+        compute.destroy(state);
     }
 
     @Override
@@ -114,72 +114,46 @@ public class LodBake implements RenderStage {
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Earlier frames sample the pages, maybe where tiles given back are written again
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            compute.bind(commandBuffer);
             final ByteBuffer constants = stack.calloc(CONSTANTS_SIZE);
             for (int i = 0; i < jobs.size(); ++i) {
                 final LodBakes.Job job = jobs.get(i);
-                Commands.bindDescriptorSets(
+                compute.bindSets(
                         commandBuffer,
-                        VK_PIPELINE_BIND_POINT_COMPUTE,
-                        layout,
                         0,
                         bakes.setOf(job),
                         state.bindlessTextures.getDescriptorSet());
                 final int at = i * LodBakes.OFFSETS;
-                constants.putLong(0, buffer.deviceAddress + offsets[at + 1]);
-                constants.putLong(Long.BYTES, buffer.deviceAddress + offsets[at]);
-                constants.putLong(2 * Long.BYTES, buffer.deviceAddress + offsets[at + 2]);
-                constants.putLong(3 * Long.BYTES, buffer.deviceAddress + offsets[at + 3]);
-                constants.putInt(4 * Long.BYTES, job.tile().x());
-                constants.putInt(4 * Long.BYTES + Integer.BYTES, job.tile().y());
-                constants.putInt(4 * Long.BYTES + 2 * Integer.BYTES, job.tile().width());
-                constants.putInt(4 * Long.BYTES + 3 * Integer.BYTES, job.tile().height());
-                constants.putInt(
-                        4 * Long.BYTES + 4 * Integer.BYTES, job.baked().emissive() ? 1 : 0);
-                constants.putInt(4 * Long.BYTES + 5 * Integer.BYTES, job.baked().splatCount());
-                constants.putInt(4 * Long.BYTES + 6 * Integer.BYTES, job.baked().indexed() ? 1 : 0);
-                vkCmdPushConstants(
-                        commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                constants.putLong(TEXELS_OFFSET, buffer.deviceAddress + offsets[at + 1]);
+                constants.putLong(SOURCES_OFFSET, buffer.deviceAddress + offsets[at]);
+                constants.putLong(SPLATS_OFFSET, buffer.deviceAddress + offsets[at + 2]);
+                constants.putLong(SOURCE_INDICES_OFFSET, buffer.deviceAddress + offsets[at + 3]);
+                constants.putInt(ORIGIN_OFFSET, job.tile().x());
+                constants.putInt(ORIGIN_OFFSET + Integer.BYTES, job.tile().y());
+                constants.putInt(EXTENT_OFFSET, job.tile().width());
+                constants.putInt(EXTENT_OFFSET + Integer.BYTES, job.tile().height());
+                constants.putInt(EMITTING_OFFSET, job.baked().emissive() ? 1 : 0);
+                constants.putInt(SPLAT_COUNT_OFFSET, job.baked().splatCount());
+                constants.putInt(INDEXED_OFFSET, job.baked().indexed() ? 1 : 0);
+                compute.push(commandBuffer, constants);
                 final int texels = job.tile().texels();
                 vkCmdDispatch(commandBuffer, (texels + GROUP - 1) / GROUP, 1, 1);
             }
             // What was baked is drawn this frame
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
-    }
-
-    /**
-     * Record a global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source stages.
-     * @param srcAccess The source access.
-     * @param dstStage The destination stages.
-     * @param dstAccess The destination access.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 }

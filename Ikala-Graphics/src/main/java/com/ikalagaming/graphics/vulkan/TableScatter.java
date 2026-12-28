@@ -1,17 +1,12 @@
 package com.ikalagaming.graphics.vulkan;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import lombok.NonNull;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Writes scattered table entries with a compute dispatch, see {@code table_scatter.comp}, for
@@ -41,11 +36,8 @@ public class TableScatter {
     /** Entries a workgroup writes. Matches table_scatter.comp. */
     private static final int WORKGROUP_SIZE = 64;
 
-    /** VkPipelineLayout pointer. */
-    private final long pipelineLayout;
-
-    /** VkPipeline pointer. */
-    private final long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Make the pipeline.
@@ -54,29 +46,7 @@ public class TableScatter {
      * @param shader The scatter compute shader.
      */
     public TableScatter(@NonNull VulkanState state, @NonNull ShaderVulkan shader) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            longOutput));
-            pipelineLayout = longOutput.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -98,15 +68,14 @@ public class TableScatter {
             int count,
             int entrySize,
             @NonNull MemoryStack stack) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
         constants.putLong(SOURCE_OFFSET, source);
         constants.putLong(INDICES_OFFSET, indices);
         constants.putLong(TABLE_OFFSET, table);
         constants.putInt(COUNT_OFFSET, count);
         constants.putInt(ENTRY_WORDS_OFFSET, entrySize / Integer.BYTES);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        compute.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, (count + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
     }
 
@@ -116,7 +85,6 @@ public class TableScatter {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
+        compute.destroy(state);
     }
 }

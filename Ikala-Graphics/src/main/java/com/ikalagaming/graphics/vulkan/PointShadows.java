@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan;
 
-import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.scene.lights.LightRegistry;
 import com.ikalagaming.graphics.scene.lights.LightTree;
 
@@ -114,25 +113,8 @@ public class PointShadows {
         int[] members = new int[0];
 
         /** The instances that move within its reach this frame. */
-        final List<Dynamic> dynamics = new ArrayList<>();
+        final List<MovingCasters.Dynamic> dynamics = new ArrayList<>();
     }
-
-    /**
-     * Something that moves, to draw into a map's dynamic layer.
-     *
-     * @param slot Its instance slot, for its model matrix.
-     * @param position Where it is, in the world.
-     * @param radius How far its meshes reach from there, in meters.
-     * @param meshes Its standard meshes.
-     * @param materials The material index of each of those meshes, whose texture can cut holes in
-     *     its shadow. Shared between instances, so don't change it.
-     */
-    public record Dynamic(
-            int slot,
-            @NonNull Vector3dc position,
-            double radius,
-            @NonNull List<MeshHandle> meshes,
-            @NonNull List<Integer> materials) {}
 
     /**
      * One face to draw this frame.
@@ -163,6 +145,42 @@ public class PointShadows {
     /** How many shadow-casting lights a map reaches this frame. */
     @Getter private int shadowedLights;
 
+    /** The shadow-casting lights that can reach what is seen, gathered each frame. */
+    private final List<LightTree.Light> lights = new ArrayList<>();
+
+    /** The frustum planes the lights are gathered with. */
+    private float[] gatherPlanes;
+
+    /** The render space origin the lights are gathered with. */
+    private final Vector3d gatherCamera = new Vector3d();
+
+    /** Gathers a light, kept so gathering makes nothing for the ones that cast no shadows. */
+    private final LightRegistry.LightVisitor gatherer = this::gather;
+
+    /**
+     * Add a light to {@link #lights} if it casts shadows and can reach what is seen.
+     *
+     * @param light The light.
+     */
+    private void gather(@NonNull LightRegistry.View light) {
+        if (!light.castsShadows() || light.intensity() <= 0) {
+            return;
+        }
+        final Vector3dc at = light.position();
+        final float range = light.range();
+        if (!sphereInside(
+                gatherPlanes,
+                (float) (at.x() - gatherCamera.x),
+                (float) (at.y() - gatherCamera.y),
+                (float) (at.z() - gatherCamera.z),
+                range)) {
+            return;
+        }
+        lights.add(
+                new LightTree.Light(
+                        light.slot(), at.x(), at.y(), at.z(), light.intensity(), range));
+    }
+
     /**
      * Pick this frame's maps from the shadow-casting lights that can reach what is seen.
      *
@@ -180,31 +198,10 @@ public class PointShadows {
             @NonNull Vector3dc camera,
             int budget,
             double shareExtent) {
-        final List<LightTree.Light> lights = new ArrayList<>();
-        registry.visit(
-                light -> {
-                    if (!light.castsShadows() || light.intensity() <= 0) {
-                        return;
-                    }
-                    final Vector3dc at = light.position();
-                    final float range = light.range();
-                    if (!sphereInside(
-                            planes,
-                            (float) (at.x() - camera.x()),
-                            (float) (at.y() - camera.y()),
-                            (float) (at.z() - camera.z()),
-                            range)) {
-                        return;
-                    }
-                    lights.add(
-                            new LightTree.Light(
-                                    light.slot(),
-                                    at.x(),
-                                    at.y(),
-                                    at.z(),
-                                    light.intensity(),
-                                    range));
-                });
+        lights.clear();
+        gatherPlanes = planes;
+        gatherCamera.set(camera);
+        registry.visit(gatherer);
         castingLights = lights.size();
         if (lights.isEmpty()) {
             // What an empty cut comes to, without making the tree for it every frame
@@ -215,13 +212,10 @@ public class PointShadows {
             mapCount = 0;
             return;
         }
-        // Most scenes have no shadowed point lights, so the set is made only when some are
-        final Set<Integer> kept = lights.isEmpty() ? Set.of() : new HashSet<>();
-        if (!lights.isEmpty()) {
-            for (CubeMap map : maps) {
-                if (map != null) {
-                    kept.add(map.representative);
-                }
+        final Set<Integer> kept = new HashSet<>();
+        for (CubeMap map : maps) {
+            if (map != null) {
+                kept.add(map.representative);
             }
         }
         final LightTree tree = new LightTree(lights);
@@ -357,13 +351,13 @@ public class PointShadows {
      *
      * @param dynamics Everything that moves, with where it is.
      */
-    public void setDynamics(@NonNull List<Dynamic> dynamics) {
+    public void setDynamics(@NonNull List<MovingCasters.Dynamic> dynamics) {
         for (CubeMap map : maps) {
             if (map == null) {
                 continue;
             }
             map.dynamics.clear();
-            for (Dynamic dynamic : dynamics) {
+            for (MovingCasters.Dynamic dynamic : dynamics) {
                 if (dynamic.position().distance(map.center) <= map.range + dynamic.radius()) {
                     map.dynamics.add(dynamic);
                 }
@@ -441,7 +435,7 @@ public class PointShadows {
      * @param map The map.
      * @return The instances.
      */
-    public List<Dynamic> dynamics(int map) {
+    public List<MovingCasters.Dynamic> dynamics(int map) {
         return maps[map].dynamics;
     }
 

@@ -12,7 +12,9 @@ import com.ikalagaming.graphics.scene.WaterBody;
 import com.ikalagaming.graphics.scene.WaterRegistry;
 import com.ikalagaming.graphics.scene.WaterTile;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.FrustumPlanes;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -235,10 +237,8 @@ public class WaterRender implements RenderStage {
     /** The shader that fills the wave profiles. */
     @NonNull private final ShaderVulkan wavesShader;
 
-    /** The waves pass's pipeline layout and pipeline, VK_NULL_HANDLE until set up. */
-    private long wavesLayout = VK_NULL_HANDLE;
-
-    private long wavesPipeline = VK_NULL_HANDLE;
+    /** Adds up the waves. */
+    private final ComputePass wavesPass = new ComputePass();
 
     /** Each frame in flight's climates, waves and profiles, or null before its first waves. */
     private final SharedBuffer[] climateBuffers =
@@ -549,29 +549,8 @@ public class WaterRender implements RenderStage {
                 pipelines[variant] = createPipeline(state, stack, shader, false, variant);
                 gatePipelines[variant] = createPipeline(state, stack, shader, true, variant);
             }
-
-            VkPushConstantRange.Buffer wavesRanges = VkPushConstantRange.calloc(1, stack);
-            wavesRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.Water.WAVES_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(wavesRanges),
-                            null,
-                            longOutput));
-            wavesLayout = longOutput.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(wavesShader.shaderStages.get(0)).layout(wavesLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-            wavesPipeline = longOutput.get(0);
         }
+        wavesPass.create(state, wavesShader, ShaderBindings.Water.WAVES_CONSTANTS_SIZE);
         grid.initialize(state);
     }
 
@@ -613,10 +592,7 @@ public class WaterRender implements RenderStage {
         vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
         grid.cleanup(state);
-        vkDestroyPipeline(state.device.logical, wavesPipeline, null);
-        wavesPipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, wavesLayout, null);
-        wavesLayout = VK_NULL_HANDLE;
+        wavesPass.destroy(state);
     }
 
     @Override
@@ -781,8 +757,7 @@ public class WaterRender implements RenderStage {
                     climateBuffers[frame].deviceAddress,
                     paints,
                     profileBuffers[frame].deviceAddress,
-                    state.particlePool,
-                    stack);
+                    state.particlePool);
         }
         preparedFrame = state.frameNumber;
         preparedWidth = width;
@@ -823,18 +798,7 @@ public class WaterRender implements RenderStage {
         }
         ShaderVulkan traced = null;
         try {
-            traced =
-                    new ShaderVulkan(
-                            List.of(
-                                    new ShaderVulkan.ShaderModuleData(
-                                            TRACED_VERTEX_SHADER,
-                                            ShaderVulkan.Type.VERTEX,
-                                            ShaderVulkan.Location.BUNDLED),
-                                    new ShaderVulkan.ShaderModuleData(
-                                            TRACED_FRAGMENT_SHADER,
-                                            ShaderVulkan.Type.FRAGMENT,
-                                            ShaderVulkan.Location.BUNDLED)),
-                            state);
+            traced = ShaderVulkan.bundled(state, TRACED_VERTEX_SHADER, TRACED_FRAGMENT_SHADER);
             for (int variant = 0; variant < VARIANTS; ++variant) {
                 tracedPipelines[variant] = createPipeline(state, stack, traced, false, variant);
             }
@@ -1097,7 +1061,7 @@ public class WaterRender implements RenderStage {
         final long barrier = Commands.imageBarriers(stack, 1);
         if (toDraw) {
             // Whatever it held before: last frame's, or what the transparent stages read
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barrier, 0),
                     frameData.waterGate.texture,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1108,7 +1072,7 @@ public class WaterRender implements RenderStage {
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
         } else {
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barrier, 0),
                     frameData.waterGate.texture,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1286,11 +1250,9 @@ public class WaterRender implements RenderStage {
             @NonNull Vector3dc camera,
             int @NonNull [] tileLevels) {
         final long bytes = Math.max(1L, tiles.size()) * ShaderBindings.Water.DRAW_INDEXED_SIZE;
-        if (drawBuffers[frame] == null) {
-            drawBuffers[frame] =
-                    SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
-        }
-        drawBuffers[frame].ensureCapacity(bytes, state);
+        drawBuffers[frame] =
+                SharedBuffer.ensure(
+                        drawBuffers[frame], bytes, state, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         final long address = drawBuffers[frame].allocationInfo.pMappedData();
         final int[] meshLevels = mesh.levels();
         int draws = 0;
@@ -1445,22 +1407,22 @@ public class WaterRender implements RenderStage {
             @NonNull VulkanState state, int frame, @NonNull Vector3dc camera, double seconds) {
         final int count = Math.max(1, climates.size());
         climateBuffers[frame] =
-                ensure(
-                        state,
+                SharedBuffer.ensure(
                         climateBuffers[frame],
                         (long) count * ShaderBindings.Water.CLIMATE_SIZE,
-                        false);
-        sampleBuffers[frame] =
-                ensure(
                         state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        sampleBuffers[frame] =
+                SharedBuffer.ensure(
                         sampleBuffers[frame],
                         (long) count
                                 * WaveMath.DEPTHS
                                 * WaveMath.WAVES
                                 * ShaderBindings.Water.WAVE_SAMPLE_SIZE,
-                        false);
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         profileBuffers[frame] =
-                ensure(
+                ensureDeviceLocal(
                         state,
                         profileBuffers[frame],
                         LONG_PROFILES_BYTES
@@ -1469,8 +1431,7 @@ public class WaterRender implements RenderStage {
                                         * WaveMath.DIRECTIONS
                                         * WaveMath.LAYERS
                                         * WaveMath.PROFILE_SAMPLES
-                                        * ShaderBindings.Water.PROFILE_SAMPLE_SIZE,
-                        true);
+                                        * ShaderBindings.Water.PROFILE_SAMPLE_SIZE);
         final long climateAddress = climateBuffers[frame].allocationInfo.pMappedData();
         final long sampleAddress = sampleBuffers[frame].allocationInfo.pMappedData();
         MemoryUtil.memSet(
@@ -1587,7 +1548,7 @@ public class WaterRender implements RenderStage {
         if (climates.isEmpty()) {
             return;
         }
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavesPipeline);
+        wavesPass.bind(commandBuffer);
         final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         constants.putLong(
                 ShaderBindings.Water.WAVES_SAMPLES_OFFSET, sampleBuffers[frame].deviceAddress);
@@ -1600,8 +1561,7 @@ public class WaterRender implements RenderStage {
         final int lastPass = swellDrawn ? WAVES_SWELL_PASS : WAVES_LONG_PASS;
         for (int pass = WAVES_LONG_PASS; pass <= lastPass; ++pass) {
             constants.putInt(ShaderBindings.Water.WAVES_LONG_OFFSET, pass);
-            vkCmdPushConstants(
-                    commandBuffer, wavesLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            wavesPass.push(commandBuffer, constants);
             vkCmdDispatch(
                     commandBuffer,
                     WaveMath.LONG_PROFILE_SAMPLES / WaveMath.WORKGROUP_SIZE,
@@ -1609,7 +1569,7 @@ public class WaterRender implements RenderStage {
                     1);
         }
         constants.putInt(ShaderBindings.Water.WAVES_LONG_OFFSET, 0);
-        vkCmdPushConstants(commandBuffer, wavesLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        wavesPass.push(commandBuffer, constants);
         vkCmdDispatch(
                 commandBuffer,
                 WaveMath.PROFILE_SAMPLES / WaveMath.WORKGROUP_SIZE,
@@ -1626,26 +1586,19 @@ public class WaterRender implements RenderStage {
     }
 
     /**
-     * A buffer of at least a size, made or grown as needed, in the same kind of memory. What it
-     * held is lost when it grows.
+     * A buffer only the GPU uses of at least a size, made or grown as needed. What it held is lost
+     * when it grows.
      *
      * @param state The Vulkan state.
      * @param buffer The buffer so far, or null.
      * @param bytes The size needed.
-     * @param deviceLocal Whether only the GPU uses it.
      * @return The buffer.
      */
-    private static SharedBuffer ensure(
-            @NonNull VulkanState state, SharedBuffer buffer, long bytes, boolean deviceLocal) {
+    private static SharedBuffer ensureDeviceLocal(
+            @NonNull VulkanState state, SharedBuffer buffer, long bytes) {
         if (buffer == null) {
-            return deviceLocal
-                    ? SharedBuffer.allocateDeviceLocal(
-                            bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-                    : SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        }
-        if (!deviceLocal) {
-            buffer.ensureCapacity(bytes, state);
-            return buffer;
+            return SharedBuffer.allocateDeviceLocal(
+                    bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
         return bytes <= buffer.allocationInfo.size()
                 ? buffer
@@ -1693,7 +1646,7 @@ public class WaterRender implements RenderStage {
         final TextureInfoVulkan behindColor = frameData.waterBehindColor;
         final TextureInfoVulkan behindDepth = frameData.waterBehindDepth;
         final long before = Commands.imageBarriers(stack, 4);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(before, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1703,7 +1656,7 @@ public class WaterRender implements RenderStage {
                 VK_ACCESS_2_TRANSFER_READ_BIT,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(before, 1),
                 depth.texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1719,7 +1672,7 @@ public class WaterRender implements RenderStage {
                         : VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         for (int i = 0; i < 2; ++i) {
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(before, 2 + i),
                     i == 0 ? behindColor.texture : behindDepth.texture,
                     i == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1758,7 +1711,7 @@ public class WaterRender implements RenderStage {
         }
 
         final long after = Commands.imageBarriers(stack, 4);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(after, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1768,7 +1721,7 @@ public class WaterRender implements RenderStage {
                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(after, 1),
                 depth.texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1781,7 +1734,7 @@ public class WaterRender implements RenderStage {
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
         for (int i = 0; i < 2; ++i) {
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(after, 2 + i),
                     i == 0 ? behindColor.texture : behindDepth.texture,
                     i == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1811,22 +1764,18 @@ public class WaterRender implements RenderStage {
             return;
         }
         final long bytes = (long) mesh.count() * ShaderBindings.Water.VERTEX_SIZE;
-        SharedBuffer buffer = vertexBuffers[frame];
-        if (buffer == null) {
-            buffer = SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-            vertexBuffers[frame] = buffer;
-        }
-        buffer.ensureCapacity(bytes, state);
+        final SharedBuffer buffer =
+                SharedBuffer.ensure(
+                        vertexBuffers[frame], bytes, state, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        vertexBuffers[frame] = buffer;
         MemoryUtil.memFloatBuffer(
                         buffer.allocationInfo.pMappedData(), mesh.count() * WaterMesh.VERTEX_FLOATS)
                 .put(mesh.vertices(), 0, mesh.count() * WaterMesh.VERTEX_FLOATS);
         final long indexBytes = (long) mesh.indexCount() * Integer.BYTES;
-        SharedBuffer indices = indexBuffers[frame];
-        if (indices == null) {
-            indices = SharedBuffer.allocate(indexBytes, state, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-            indexBuffers[frame] = indices;
-        }
-        indices.ensureCapacity(indexBytes, state);
+        final SharedBuffer indices =
+                SharedBuffer.ensure(
+                        indexBuffers[frame], indexBytes, state, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        indexBuffers[frame] = indices;
         MemoryUtil.memIntBuffer(indices.allocationInfo.pMappedData(), mesh.indexCount())
                 .put(mesh.indices(), 0, mesh.indexCount());
     }
@@ -1847,12 +1796,10 @@ public class WaterRender implements RenderStage {
         final int[] tileLevels = pickLevels(observer.getPosition());
         writeDraws(state, frame, camera, tileLevels);
         final long bytes = (long) tiles.size() * ShaderBindings.Water.TILE_SIZE;
-        SharedBuffer buffer = tileBuffers[frame];
-        if (buffer == null) {
-            buffer = SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            tileBuffers[frame] = buffer;
-        }
-        buffer.ensureCapacity(bytes, state);
+        final SharedBuffer buffer =
+                SharedBuffer.ensure(
+                        tileBuffers[frame], bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        tileBuffers[frame] = buffer;
         final long address = buffer.allocationInfo.pMappedData();
         for (int index = 0; index < tiles.size(); ++index) {
             final long at = address + (long) index * ShaderBindings.Water.TILE_SIZE;
@@ -1933,112 +1880,21 @@ public class WaterRender implements RenderStage {
         for (int i = 0; i < count; ++i) {
             stages.get(i).pSpecializationInfo(specialization);
         }
-        VkVertexInputBindingDescription.Buffer bindings =
-                VkVertexInputBindingDescription.calloc(1, stack);
-        bindings.get(0)
-                .binding(0)
-                .stride(ShaderBindings.Water.VERTEX_SIZE)
-                .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-        VkVertexInputAttributeDescription.Buffer attributes =
-                VkVertexInputAttributeDescription.calloc(6, stack);
-        attributes
-                .get(4)
-                .binding(0)
-                .location(4)
-                .format(VK_FORMAT_R32G32_SFLOAT)
-                .offset(WaterMesh.FLOW_FLOAT * Float.BYTES);
-        attributes
-                .get(5)
-                .binding(0)
-                .location(5)
-                .format(VK_FORMAT_R32_SFLOAT)
-                .offset(WaterMesh.DEPTH_FLOAT * Float.BYTES);
-        attributes
-                .get(2)
-                .binding(0)
-                .location(2)
-                .format(VK_FORMAT_R32_SFLOAT)
-                .offset(WaterMesh.CALM_FLOAT * Float.BYTES);
-        attributes
-                .get(3)
-                .binding(0)
-                .location(3)
-                .format(VK_FORMAT_R32G32_SFLOAT)
-                .offset(WaterMesh.NORMAL_FLOAT * Float.BYTES);
-        attributes.get(0).binding(0).location(0).format(VK_FORMAT_R32G32B32_SFLOAT).offset(0);
-        attributes.get(1).binding(0).location(1).format(VK_FORMAT_R32_UINT).offset(3 * Float.BYTES);
-        VkPipelineColorBlendAttachmentState.Buffer blend =
-                VkPipelineColorBlendAttachmentState.calloc(1, stack);
-        blend.get(0)
-                .blendEnable(false)
-                .colorWriteMask(
-                        VK_COLOR_COMPONENT_R_BIT
-                                | VK_COLOR_COMPONENT_G_BIT
-                                | VK_COLOR_COMPONENT_B_BIT
-                                | VK_COLOR_COMPONENT_A_BIT);
-        VkGraphicsPipelineCreateInfo.Buffer infos = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-        infos.get(0)
-                .sType$Default()
-                .pNext(
-                        VkPipelineRenderingCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pColorAttachmentFormats(
-                                        depthOnly
-                                                ? null
-                                                : stack.ints(
-                                                        PipelineManagerVulkan.SCENE_COLOR_FORMAT))
-                                .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT))
-                .stageCount(count)
-                .pStages(stages)
-                .pVertexInputState(
-                        VkPipelineVertexInputStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pVertexBindingDescriptions(bindings)
-                                .pVertexAttributeDescriptions(attributes))
-                .pInputAssemblyState(
-                        VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-                .pViewportState(
-                        VkPipelineViewportStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .viewportCount(1)
-                                .scissorCount(1))
-                .pRasterizationState(
-                        VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .polygonMode(VK_POLYGON_MODE_FILL)
-                                .cullMode(VK_CULL_MODE_NONE)
-                                .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                                .lineWidth(1.0f))
-                .pMultisampleState(
-                        VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-                .pDepthStencilState(
-                        VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .depthTestEnable(true)
-                                .depthWriteEnable(true)
-                                .depthCompareOp(VK_COMPARE_OP_LESS))
-                .pColorBlendState(
-                        VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pAttachments(depthOnly ? null : blend))
-                .pDynamicState(
-                        VkPipelineDynamicStateCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pDynamicStates(
-                                        stack.ints(
-                                                VK_DYNAMIC_STATE_VIEWPORT,
-                                                VK_DYNAMIC_STATE_SCISSOR)))
-                .layout(pipelineLayout)
-                .renderPass(VK_NULL_HANDLE);
-        LongBuffer longOutput = stack.callocLong(1);
-        checkError(
-                vkCreateGraphicsPipelines(
-                        state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-        return longOutput.get(0);
+        final GraphicsPipelineBuilder builder =
+                new GraphicsPipelineBuilder(stages, pipelineLayout)
+                        .vertices(ShaderBindings.Water.VERTEX_SIZE)
+                        .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0)
+                        .attribute(1, VK_FORMAT_R32_UINT, 3 * Float.BYTES)
+                        .attribute(2, VK_FORMAT_R32_SFLOAT, WaterMesh.CALM_FLOAT * Float.BYTES)
+                        .attribute(3, VK_FORMAT_R32G32_SFLOAT, WaterMesh.NORMAL_FLOAT * Float.BYTES)
+                        .attribute(4, VK_FORMAT_R32G32_SFLOAT, WaterMesh.FLOW_FLOAT * Float.BYTES)
+                        .attribute(5, VK_FORMAT_R32_SFLOAT, WaterMesh.DEPTH_FLOAT * Float.BYTES)
+                        .depth(true, true, VK_COMPARE_OP_LESS)
+                        .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT);
+        if (!depthOnly) {
+            builder.colorFormats(PipelineManagerVulkan.SCENE_COLOR_FORMAT);
+        }
+        return builder.create(state);
     }
 
     /** Kept descriptor sets, filled each frame; only read while recording. */

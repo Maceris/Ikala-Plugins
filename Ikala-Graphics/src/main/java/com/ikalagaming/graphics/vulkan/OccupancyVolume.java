@@ -15,9 +15,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3dc;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -264,19 +262,22 @@ public class OccupancyVolume {
         final int levels = OccupancyClipmap.LEVELS;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-            image = createImage(state, FORMAT, size, size * levels, longOutput, stack);
-            imageAllocation = longOutput.get(0);
-            view = createView(state, image, FORMAT, stack);
+            final StorageImage.Made made = createImage(state, FORMAT, size, size * levels);
+            image = made.image();
+            imageAllocation = made.allocation();
+            view = StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_3D, FORMAT);
             // Two words a voxel, side by side along x
-            cellsImage = createImage(state, FORMAT, size * 2, size, longOutput, stack);
-            cellsAllocation = longOutput.get(0);
-            cellsView = createView(state, cellsImage, FORMAT, stack);
+            final StorageImage.Made cells = createImage(state, FORMAT, size * 2, size);
+            cellsImage = cells.image();
+            cellsAllocation = cells.allocation();
+            cellsView = StorageImage.view(state, cellsImage, VK_IMAGE_VIEW_TYPE_3D, FORMAT);
             for (int level = 0; level < levels; ++level) {
-                coverageImages[level] =
-                        createImage(state, COVERAGE_FORMAT, size, size, longOutput, stack);
-                coverageAllocations[level] = longOutput.get(0);
+                final StorageImage.Made coverage = createImage(state, COVERAGE_FORMAT, size, size);
+                coverageImages[level] = coverage.image();
+                coverageAllocations[level] = coverage.allocation();
                 coverageViews[level] =
-                        createView(state, coverageImages[level], COVERAGE_FORMAT, stack);
+                        StorageImage.view(
+                                state, coverage.image(), VK_IMAGE_VIEW_TYPE_3D, COVERAGE_FORMAT);
             }
             VkSamplerCreateInfo samplerInfo =
                     VkSamplerCreateInfo.calloc(stack)
@@ -406,12 +407,10 @@ public class OccupancyVolume {
         state.immediateCommands.submit(
                 state,
                 commandBuffer -> {
-                    try (MemoryStack stack = MemoryStack.stackPush()) {
-                        clearWhole(commandBuffer, image, stack);
-                        clearWhole(commandBuffer, cellsImage, stack);
-                        for (long coverage : coverageImages) {
-                            clearWhole(commandBuffer, coverage, stack);
-                        }
+                    StorageImage.clearNew(commandBuffer, image, 1, 1);
+                    StorageImage.clearNew(commandBuffer, cellsImage, 1, 1);
+                    for (long coverage : coverageImages) {
+                        StorageImage.clearNew(commandBuffer, coverage, 1, 1);
                     }
                 });
     }
@@ -424,126 +423,18 @@ public class OccupancyVolume {
      * @param format Its VkFormat.
      * @param width How many texels wide it is.
      * @param height How many voxels tall it is.
-     * @param allocation Where to put its allocation.
-     * @param stack The stack to allocate from.
-     * @return The VkImage.
+     * @return The image.
      */
-    private static long createImage(
-            @NonNull VulkanState state,
-            int format,
-            int width,
-            int height,
-            @NonNull LongBuffer allocation,
-            @NonNull MemoryStack stack) {
-        final int size = OccupancyClipmap.SIZE;
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .imageType(VK_IMAGE_TYPE_3D)
-                        .format(format)
-                        .extent(e -> e.set(width, size, height))
-                        .mipLevels(1)
-                        .arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(
-                                VK_IMAGE_USAGE_STORAGE_BIT
-                                        | VK_IMAGE_USAGE_SAMPLED_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack)
-                        .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                        .usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        allocation.put(0, pointerOutput.get(0));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create a view of a whole 3D image.
-     *
-     * @param state The Vulkan state.
-     * @param image The VkImage.
-     * @param format Its VkFormat.
-     * @param stack The stack to allocate from.
-     * @return The VkImageView.
-     */
-    private static long createView(
-            @NonNull VulkanState state, long image, int format, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_3D)
-                        .format(format)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .levelCount(1)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Move a new image to the general layout and clear it to zero, ready for the compute passes and
-     * fragment shaders.
-     *
-     * @param commandBuffer The command buffer to record into.
-     * @param image The VkImage.
-     * @param stack The stack to allocate from.
-     */
-    private static void clearWhole(
-            @NonNull VkCommandBuffer commandBuffer, long image, @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
-        barrier.get(0)
-                .sType$Default()
-                .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                .srcAccessMask(VK_ACCESS_2_NONE)
-                .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(1)
-                                        .layerCount(1));
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
-        VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
-        range.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
-        vkCmdClearColorImage(
-                commandBuffer,
-                image,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VkClearColorValue.calloc(stack),
-                range);
-        barrier.get(0)
-                .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .dstStageMask(
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                .dstAccessMask(
-                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
+    private static StorageImage.Made createImage(
+            @NonNull VulkanState state, int format, int width, int height) {
+        return StorageImage.create3d(
+                state,
+                format,
+                width,
+                OccupancyClipmap.SIZE,
+                height,
+                StorageImage.CLEARED_USAGE,
+                true);
     }
 
     /**

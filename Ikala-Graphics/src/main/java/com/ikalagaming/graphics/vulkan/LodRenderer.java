@@ -41,7 +41,6 @@ import java.nio.IntBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -283,22 +282,13 @@ public class LodRenderer {
     private byte[] cutOutMaterials = new byte[0];
 
     /** The shown unit words as uploaded. Render thread. */
-    private int[] unitWords = new int[INITIAL_SLOTS];
-
-    /** Shown unit words that changed since the last upload. Render thread. */
-    private final BitSet dirtyUnitWords = new BitSet();
+    private final LodWords unitWords = new LodWords(INITIAL_SLOTS);
 
     /** The cell flags as uploaded. Render thread. */
-    private int[] flags = new int[INITIAL_SLOTS];
+    private final LodWords flags = new LodWords(INITIAL_SLOTS);
 
     /** The hidden section words as uploaded. Render thread. */
-    private int[] hiddenWords = new int[INITIAL_SLOTS];
-
-    /** Cell slots whose flags changed since the last upload. Render thread. */
-    private final BitSet dirtyFlags = new BitSet();
-
-    /** Hidden words that changed since the last upload. Render thread. */
-    private final BitSet dirtyWords = new BitSet();
+    private final LodWords hiddenWords = new LodWords(INITIAL_SLOTS);
 
     /** Cluster entries changed this frame, uploaded by {@link #record}. Render thread. */
     private DeviceTable.Entries clusterEntries =
@@ -306,15 +296,6 @@ public class LodRenderer {
 
     /** History entries cleared this frame. Render thread. */
     private DeviceTable.Entries historyEntries = new DeviceTable.Entries(WORD_SIZE);
-
-    /** Cell flag words changed this frame, filled by {@link #record}. Render thread. */
-    private DeviceTable.Entries flagEntries = new DeviceTable.Entries(WORD_SIZE);
-
-    /** Hidden section words changed this frame, filled by {@link #record}. Render thread. */
-    private DeviceTable.Entries wordEntries = new DeviceTable.Entries(WORD_SIZE);
-
-    /** Shown unit words changed this frame, filled by {@link #record}. Render thread. */
-    private DeviceTable.Entries unitEntries = new DeviceTable.Entries(WORD_SIZE);
 
     /** Guards the worlds. */
     private final ReentrantLock lock = new ReentrantLock();
@@ -1471,6 +1452,9 @@ public class LodRenderer {
     /** No instances, for views other than the world. */
     private static final List<Instance> NO_INSTANCES = List.of();
 
+    /** The eyes of a model nothing places. */
+    private static final double[][] NO_EYES = {};
+
     /**
      * Give new instances their pairs and take removed ones' out. Render thread, at the start of a
      * frame.
@@ -2240,13 +2224,13 @@ public class LodRenderer {
             }
             removed.pieces.clear();
             for (int slot : removed.cells.values()) {
-                setFlag(slot, 0);
+                flags.set(slot, 0);
                 cellSlots.give(slot);
             }
             removed.cells.clear();
             flagsDirty = true;
             for (int slot : removed.unitSlotByKey.values()) {
-                setUnitBit(slot, false);
+                unitWords.setBit(slot, false);
                 unitSlots.give(slot);
             }
             removed.unitSlotByKey.clear();
@@ -2345,7 +2329,7 @@ public class LodRenderer {
             if (!world.unitStates.containsKey(key)) {
                 final Integer slot = world.unitSlotByKey.remove(key);
                 if (slot != null) {
-                    setUnitBit(slot, false);
+                    unitWords.setBit(slot, false);
                     unitSlots.give(slot);
                 }
             }
@@ -2353,7 +2337,7 @@ public class LodRenderer {
         world.slotChecks.clear();
         for (int i = 0; i < n; ++i) {
             if (units[i] != null) {
-                setUnitBit(world.unitSlotOf[i], world.residency.isShown(i));
+                unitWords.setBit(world.unitSlotOf[i], world.residency.isShown(i));
             }
         }
         world.loadQueue.clear();
@@ -2719,7 +2703,7 @@ public class LodRenderer {
         final List<Integer> toShow = residency.toShow();
         for (int i = 0; i < toShow.size(); ++i) {
             final int unit = toShow.get(i);
-            if (setUnitBit(world.unitSlotOf[unit], true)) {
+            if (unitWords.setBit(world.unitSlotOf[unit], true)) {
                 invalidateSwap(world, world.unitByIndex.get(unit).members);
             }
         }
@@ -2823,7 +2807,7 @@ public class LodRenderer {
      * @param unit The unit.
      */
     private void evict(@NonNull World world, int unit) {
-        if (setUnitBit(world.unitSlotOf[unit], false)) {
+        if (unitWords.setBit(world.unitSlotOf[unit], false)) {
             invalidateSwap(world, world.unitByIndex.get(unit).members);
         }
         world.evicting.addAll(world.unitByIndex.get(unit).members);
@@ -2880,31 +2864,6 @@ public class LodRenderer {
                 && world.residency != null
                 && unit.index < world.residency.size()
                 && world.residency.isLoaded(unit.index);
-    }
-
-    /**
-     * Set or clear a unit slot's shown bit, noting the change.
-     *
-     * @param slot The slot.
-     * @param shown Whether its clusters may be drawn.
-     * @return True if the bit changed.
-     */
-    private boolean setUnitBit(int slot, boolean shown) {
-        final int word = slot / LodCullMath.BITS_PER_WORD;
-        final int bit = 1 << (slot % LodCullMath.BITS_PER_WORD);
-        if (word >= unitWords.length) {
-            if (!shown) {
-                return false;
-            }
-            unitWords = Arrays.copyOf(unitWords, Math.max(word + 1, unitWords.length * 2));
-        }
-        final int value = shown ? unitWords[word] | bit : unitWords[word] & ~bit;
-        if (unitWords[word] != value) {
-            unitWords[word] = value;
-            dirtyUnitWords.set(word);
-            return true;
-        }
-        return false;
     }
 
     /**
@@ -3125,7 +3084,7 @@ public class LodRenderer {
             if (slot != null && !world.pieces.containsKey(key) && !isAdded(batch, key)) {
                 world.cells.remove(key);
                 flagsDirty = true;
-                setFlag(slot, 0);
+                flags.set(slot, 0);
                 cellSlots.give(slot);
             }
         }
@@ -3512,9 +3471,9 @@ public class LodRenderer {
                         eye,
                         (float) world.pixelsPerUnit,
                         (float) world.thresholdPixels,
-                        flags,
-                        hiddenWords,
-                        unitWords)) {
+                        flags.values(),
+                        hiddenWords.values(),
+                        unitWords.values())) {
                     continue;
                 }
                 final int meshTriangles = piece.meshTriangles[i];
@@ -3541,60 +3500,6 @@ public class LodRenderer {
                 volumes);
     }
 
-    /**
-     * The clusters a world's cut draws within one bucket of space, for ray tracing, see {@link
-     * #rayCut}.
-     *
-     * @param world The world.
-     * @param bucket The bucket, see {@link #rayBucket}, its lowest bit set for cut out clusters.
-     * @param origin Where the world's positions are measured from, in the world.
-     * @param meshes Each drawn cluster's mesh.
-     * @param fingerprint A hash of which meshes, so a bucket whose clusters didn't change is known.
-     * @param cutOut Whether its clusters are of cut out materials, such as leaves, which rays test
-     *     against their textures; a bucket holds only one kind.
-     */
-    public record RayCell(
-            long world,
-            long bucket,
-            double @NonNull [] origin,
-            @NonNull MeshHandle[] meshes,
-            long fingerprint,
-            boolean cutOut) {}
-
-    /** The edge of a bucket of space clusters are grouped into for ray tracing, in meters. */
-    public static final int RAY_BUCKET_SIZE = 32;
-
-    /** Bits of each axis in a bucket's key. */
-    private static final int RAY_BUCKET_BITS = 21;
-
-    /** A ray tracing bucket being filled. */
-    private static final class RayBucket {
-        /** Its world's origin. */
-        final double[] origin;
-
-        /** Its clusters' meshes. */
-        final List<MeshHandle> meshes = new ArrayList<>();
-
-        /** A hash of {@link #meshes}. */
-        long fingerprint;
-
-        /** Whether its clusters are of cut out materials. */
-        final boolean cutOut;
-
-        /**
-         * A bucket.
-         *
-         * @param origin Its world's origin.
-         * @param key Its key, which starts the hash.
-         * @param cutOut Whether its clusters are of cut out materials.
-         */
-        RayBucket(double @NonNull [] origin, long key, boolean cutOut) {
-            this.origin = origin;
-            this.cutOut = cutOut;
-            fingerprint = key;
-        }
-    }
-
     /** The pieces the ray cut in progress goes through, see {@link #rayCut}. Render thread. */
     private final List<Piece> rayPieces = new ArrayList<>();
 
@@ -3607,8 +3512,8 @@ public class LodRenderer {
     /** The next cluster of that piece to look at. */
     private int rayCluster;
 
-    /** The buckets the ray cut in progress has filled, by world, then bucket. */
-    private final Map<Long, Map<Long, RayBucket>> rayBuckets = new LinkedHashMap<>();
+    /** The buckets the ray cut in progress has filled. */
+    private final LodRayCells rayCells = new LodRayCells();
 
     /**
      * Go on working out, bucket of space by bucket, the clusters the GPU draws of every world drawn
@@ -3622,7 +3527,7 @@ public class LodRenderer {
      * @param budget How many clusters to look at this call, at least 1.
      * @return Every bucket with clusters drawn, once a pass over every world is done; else null.
      */
-    public List<RayCell> rayCut(int budget) {
+    public List<LodRayCells.RayCell> rayCut(int budget) {
         if (rayPiece >= rayPieces.size()) {
             startRayPass();
         }
@@ -3646,8 +3551,6 @@ public class LodRenderer {
             eye[0] = (float) world.eye[0];
             eye[1] = (float) world.eye[1];
             eye[2] = (float) world.eye[2];
-            final Map<Long, RayBucket> buckets =
-                    rayBuckets.computeIfAbsent(world.id, id -> new LinkedHashMap<>());
             for (; rayCluster < piece.clusters.length && left > 0; ++rayCluster, --left) {
                 final int i = rayCluster;
                 final MeshHandle mesh = piece.meshes[i];
@@ -3666,18 +3569,12 @@ public class LodRenderer {
                         eye,
                         (float) world.pixelsPerUnit,
                         (float) world.thresholdPixels,
-                        flags,
-                        hiddenWords,
-                        unitWords)) {
+                        flags.values(),
+                        hiddenWords.values(),
+                        unitWords.values())) {
                     continue;
                 }
-                final boolean cut = cutOut(cluster.info());
-                final long key = rayBucket(mesh) << 1 | (cut ? 1 : 0);
-                final RayBucket bucket =
-                        buckets.computeIfAbsent(key, k -> new RayBucket(world.origin, k, cut));
-                bucket.meshes.add(mesh);
-                bucket.fingerprint = bucket.fingerprint * 31 + mesh.slot();
-                bucket.fingerprint = bucket.fingerprint * 31 + mesh.generation();
+                rayCells.add(world.id, world.origin, mesh, cutOut(cluster.info()));
             }
             if (rayCluster >= piece.clusters.length) {
                 ++rayPiece;
@@ -3687,21 +3584,7 @@ public class LodRenderer {
         if (rayPiece < rayPieces.size()) {
             return null;
         }
-        final List<RayCell> result = new ArrayList<>();
-        for (Map.Entry<Long, Map<Long, RayBucket>> world : rayBuckets.entrySet()) {
-            for (Map.Entry<Long, RayBucket> entryOf : world.getValue().entrySet()) {
-                final RayBucket bucket = entryOf.getValue();
-                result.add(
-                        new RayCell(
-                                world.getKey(),
-                                entryOf.getKey(),
-                                bucket.origin,
-                                bucket.meshes.toArray(new MeshHandle[0]),
-                                bucket.fingerprint,
-                                bucket.cutOut));
-            }
-        }
-        rayBuckets.clear();
+        final List<LodRayCells.RayCell> result = rayCells.take();
         rayPieces.clear();
         rayWorlds.clear();
         rayPiece = 0;
@@ -3713,7 +3596,7 @@ public class LodRenderer {
     private void startRayPass() {
         rayPieces.clear();
         rayWorlds.clear();
-        rayBuckets.clear();
+        rayCells.clear();
         rayPiece = 0;
         rayCluster = 0;
         for (World world : worlds.values()) {
@@ -3727,21 +3610,6 @@ public class LodRenderer {
                 }
             }
         }
-    }
-
-    /**
-     * The bucket of space a cluster goes in for ray tracing: by its least corner, in steps of
-     * {@link #RAY_BUCKET_SIZE}, each axis's step in {@value #RAY_BUCKET_BITS} bits.
-     *
-     * @param mesh The cluster's mesh.
-     * @return The bucket's key.
-     */
-    private static long rayBucket(@NonNull MeshHandle mesh) {
-        final long mask = (1L << RAY_BUCKET_BITS) - 1;
-        final long x = (long) Math.floor(mesh.aabbMin().x() / RAY_BUCKET_SIZE) & mask;
-        final long y = (long) Math.floor(mesh.aabbMin().y() / RAY_BUCKET_SIZE) & mask;
-        final long z = (long) Math.floor(mesh.aabbMin().z() / RAY_BUCKET_SIZE) & mask;
-        return x << (2 * RAY_BUCKET_BITS) | y << RAY_BUCKET_BITS | z;
     }
 
     /**
@@ -3784,7 +3652,7 @@ public class LodRenderer {
                 if (slot != null && --slot[1] == 0) {
                     world.sections.remove(section);
                     flagsDirty = true;
-                    setHidden(slot[0], false);
+                    hiddenWords.setBit(slot[0], false);
                     sectionSlots.give(slot[0]);
                 }
             }
@@ -3883,8 +3751,7 @@ public class LodRenderer {
      */
     private void updateFlags() {
         final int flagCount = cellSlots.bound();
-        final int wordCount =
-                (sectionSlots.bound() + LodCullMath.BITS_PER_WORD - 1) / LodCullMath.BITS_PER_WORD;
+        final int wordCount = wordsFor(sectionSlots.bound());
         if (wantFlagsScratch.length < flagCount) {
             wantFlagsScratch = new int[Math.max(flagCount, wantFlagsScratch.length * 2)];
         }
@@ -3922,11 +3789,11 @@ public class LodRenderer {
             world.staleCount = stale;
             world.hiddenCount = hidden;
         }
-        for (int slot = 0; slot < Math.max(flagCount, flags.length); ++slot) {
-            setFlag(slot, slot < flagCount ? wantFlags[slot] : 0);
+        for (int slot = 0; slot < Math.max(flagCount, flags.values().length); ++slot) {
+            flags.set(slot, slot < flagCount ? wantFlags[slot] : 0);
         }
-        for (int word = 0; word < Math.max(wordCount, hiddenWords.length); ++word) {
-            setWord(word, word < wordCount ? wantWords[word] : 0);
+        for (int word = 0; word < Math.max(wordCount, hiddenWords.values().length); ++word) {
+            hiddenWords.set(word, word < wordCount ? wantWords[word] : 0);
         }
     }
 
@@ -3943,54 +3810,13 @@ public class LodRenderer {
     private int[] wantWordsScratch = new int[0];
 
     /**
-     * Set a cell slot's flags, noting the change.
+     * How many words hold a bit for each slot.
      *
-     * @param slot The slot.
-     * @param value The flags.
+     * @param slots How many slots there are.
+     * @return The number of words.
      */
-    private void setFlag(int slot, int value) {
-        if (slot >= flags.length) {
-            if (value == 0) {
-                return;
-            }
-            flags = Arrays.copyOf(flags, Math.max(slot + 1, flags.length * 2));
-        }
-        if (flags[slot] != value) {
-            flags[slot] = value;
-            dirtyFlags.set(slot);
-        }
-    }
-
-    /**
-     * Set or clear a section slot's hidden bit, noting the change.
-     *
-     * @param slot The slot.
-     * @param hidden Whether it is hidden.
-     */
-    private void setHidden(int slot, boolean hidden) {
-        final int word = slot / LodCullMath.BITS_PER_WORD;
-        final int bit = 1 << (slot % LodCullMath.BITS_PER_WORD);
-        final int old = word < hiddenWords.length ? hiddenWords[word] : 0;
-        setWord(word, hidden ? old | bit : old & ~bit);
-    }
-
-    /**
-     * Set a hidden section word, noting the change.
-     *
-     * @param word The word.
-     * @param value Its bits.
-     */
-    private void setWord(int word, int value) {
-        if (word >= hiddenWords.length) {
-            if (value == 0) {
-                return;
-            }
-            hiddenWords = Arrays.copyOf(hiddenWords, Math.max(word + 1, hiddenWords.length * 2));
-        }
-        if (hiddenWords[word] != value) {
-            hiddenWords[word] = value;
-            dirtyWords.set(word);
-        }
+    private static int wordsFor(int slots) {
+        return (slots + LodCullMath.BITS_PER_WORD - 1) / LodCullMath.BITS_PER_WORD;
     }
 
     /**
@@ -4008,75 +3834,48 @@ public class LodRenderer {
             updateFlags();
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            for (int slot = dirtyFlags.nextSetBit(0);
-                    slot >= 0;
-                    slot = dirtyFlags.nextSetBit(slot + 1)) {
-                final ByteBuffer out = flagEntries.next(slot);
-                out.putInt(out.position(), flags[slot]);
-            }
-            dirtyFlags.clear();
-            for (int word = dirtyWords.nextSetBit(0);
-                    word >= 0;
-                    word = dirtyWords.nextSetBit(word + 1)) {
-                final ByteBuffer out = wordEntries.next(word);
-                out.putInt(out.position(), hiddenWords[word]);
-            }
-            dirtyWords.clear();
-            for (int word = dirtyUnitWords.nextSetBit(0);
-                    word >= 0;
-                    word = dirtyUnitWords.nextSetBit(word + 1)) {
-                final ByteBuffer out = unitEntries.next(word);
-                out.putInt(out.position(), unitWords[word]);
-            }
-            dirtyUnitWords.clear();
+            flags.putChanges();
+            hiddenWords.putChanges();
+            unitWords.putChanges();
             final int capacity = ranges.getCapacity();
             // Every slot handed out is covered, so the culling pass never reads past the end
-            final int flagCapacity = Math.max(1, Math.max(flags.length, cellSlots.bound()));
-            final int wordCapacity =
-                    Math.max(
-                            1,
-                            Math.max(
-                                    hiddenWords.length,
-                                    (sectionSlots.bound() + LodCullMath.BITS_PER_WORD - 1)
-                                            / LodCullMath.BITS_PER_WORD));
-            final int unitCapacity =
-                    Math.max(
-                            1,
-                            Math.max(
-                                    unitWords.length,
-                                    (unitSlots.bound() + LodCullMath.BITS_PER_WORD - 1)
-                                            / LodCullMath.BITS_PER_WORD));
+            final int flagCapacity = flags.capacity(cellSlots.bound());
+            final int wordCapacity = hiddenWords.capacity(wordsFor(sectionSlots.bound()));
+            final int unitCapacity = unitWords.capacity(wordsFor(unitSlots.bound()));
             final int pairCapacity = Math.max(1, pairRanges.getCapacity());
             final int brickCapacity = Math.max(1, brickWords.getCapacity());
             if (!clusters.hasWork(capacity, clusterEntries)
                     && !bricks.hasWork(brickCapacity, brickEntries)
                     && !pairs.hasWork(pairCapacity, pairEntries)
                     && !history.hasWork(capacity, historyEntries)
-                    && !cellFlags.hasWork(flagCapacity, flagEntries)
-                    && !hiddenSections.hasWork(wordCapacity, wordEntries)
-                    && !shownUnits.hasWork(unitCapacity, unitEntries)) {
+                    && !cellFlags.hasWork(flagCapacity, flags.entries())
+                    && !hiddenSections.hasWork(wordCapacity, hiddenWords.entries())
+                    && !shownUnits.hasWork(unitCapacity, unitWords.entries())) {
                 return;
             }
-            DeviceTable.barrierBefore(commandBuffer, stack);
+            DeviceTable.barrierBefore(commandBuffer);
             clusters.record(state, commandBuffer, capacity, clusterEntries, stack);
             history.record(state, commandBuffer, capacity, historyEntries, stack);
             pairs.record(state, commandBuffer, pairCapacity, pairEntries, stack);
-            cellFlags.record(state, commandBuffer, flagCapacity, flagEntries, stack);
-            hiddenSections.record(state, commandBuffer, wordCapacity, wordEntries, stack);
-            shownUnits.record(state, commandBuffer, unitCapacity, unitEntries, stack);
+            cellFlags.record(state, commandBuffer, flagCapacity, flags.entries(), stack);
+            hiddenSections.record(state, commandBuffer, wordCapacity, hiddenWords.entries(), stack);
+            shownUnits.record(state, commandBuffer, unitCapacity, unitWords.entries(), stack);
             bricks.record(state, commandBuffer, brickCapacity, brickEntries, stack);
-            DeviceTable.barrierAfter(commandBuffer, stack);
+            DeviceTable.barrierAfter(commandBuffer);
         } finally {
             // Kept for the next frame, which fills them again
-            unitEntries.clear();
-            wordEntries.clear();
-            flagEntries.clear();
+            unitWords.entries().clear();
+            hiddenWords.entries().clear();
+            flags.entries().clear();
             clusterEntries.clear();
             historyEntries.clear();
             pairEntries.clear();
             brickEntries.clear();
         }
     }
+
+    /** Where {@link #prepare} sees from, in the world, scratch. Render thread. */
+    private final double[] prepareEye = new double[3];
 
     /**
      * Write this frame's world table and clear its draw counts, after reading the counts the GPU
@@ -4225,7 +4024,10 @@ public class LodRenderer {
         // Most frames place no instances, so make the map only when some are
         final Map<World, List<double[]>> modelEyes =
                 placed.isEmpty() ? Map.of() : new java.util.IdentityHashMap<>();
-        final double[] from = {eye.x(), eye.y(), eye.z()};
+        final double[] from = prepareEye;
+        from[0] = eye.x();
+        from[1] = eye.y();
+        from[2] = eye.z();
         for (int instanceIndex = 0; instanceIndex < placed.size(); ++instanceIndex) {
             final Instance instance = placed.get(instanceIndex);
             final World model = instance.model;
@@ -4271,7 +4073,8 @@ public class LodRenderer {
             for (int worldIndex = 0; worldIndex < all.size(); ++worldIndex) {
                 final World world = all.get(worldIndex);
                 if (world.modelClusters >= 0) {
-                    world.eyes = modelEyes.getOrDefault(world, List.of()).toArray(new double[0][]);
+                    final List<double[]> eyes = modelEyes.get(world);
+                    world.eyes = eyes == null ? NO_EYES : eyes.toArray(NO_EYES);
                 }
             }
         }
@@ -4493,12 +4296,9 @@ public class LodRenderer {
         bricks.cleanup(state);
         brickEntries.free();
         brickEntries = new DeviceTable.Entries(CoverageBricks.WORD_BYTES);
-        flagEntries.free();
-        flagEntries = new DeviceTable.Entries(WORD_SIZE);
-        wordEntries.free();
-        wordEntries = new DeviceTable.Entries(WORD_SIZE);
-        unitEntries.free();
-        unitEntries = new DeviceTable.Entries(WORD_SIZE);
+        flags.free();
+        hiddenWords.free();
+        unitWords.free();
         brickRangeOf.clear();
         arena.cleanup(state);
     }

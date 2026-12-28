@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -11,6 +10,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
@@ -27,12 +27,8 @@ import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Builds ray tracing's acceleration structures each frame: the bottom level ones that are due (see
@@ -64,6 +60,31 @@ public class TopLevel implements RenderStage {
 
     /** Threads in a group of the instance shader. */
     private static final int WORKGROUP_SIZE = 64;
+
+    /** Where the instance table's address is in the push constants. */
+    private static final int PUSH_CONSTANT_INSTANCES_OFFSET = 0;
+
+    /** Where the models' meshes' address is in the push constants. */
+    private static final int PUSH_CONSTANT_MODEL_MESHES_OFFSET = Long.BYTES;
+
+    /** Where the model matrices' address is in the push constants. */
+    private static final int PUSH_CONSTANT_MATRICES_OFFSET = 2 * Long.BYTES;
+
+    /** Where the standard meshes' structures' address is in the push constants. */
+    private static final int PUSH_CONSTANT_STANDARD_STRUCTURES_OFFSET = 3 * Long.BYTES;
+
+    /** Where the baked meshes' structures' address is in the push constants. */
+    private static final int PUSH_CONSTANT_BAKED_STRUCTURES_OFFSET = 4 * Long.BYTES;
+
+    /** Where the address the instances are written to is in the push constants. */
+    private static final int PUSH_CONSTANT_OUT_INSTANCES_OFFSET = 5 * Long.BYTES;
+
+    /** Where the slot count is in the push constants. */
+    private static final int PUSH_CONSTANT_COUNT_OFFSET = 6 * Long.BYTES;
+
+    /** Where the baked meshes' scale is in the push constants. */
+    private static final int PUSH_CONSTANT_BAKED_SCALE_OFFSET =
+            PUSH_CONSTANT_COUNT_OFFSET + Integer.BYTES;
 
     /** The push constants' size: six addresses, the slot count and the baked scale. */
     private static final int PUSH_CONSTANTS_SIZE = 6 * Long.BYTES + 2 * Integer.BYTES;
@@ -100,6 +121,27 @@ public class TopLevel implements RenderStage {
         /** The extra tables' addresses, written by the CPU. */
         SharedBuffer extras;
     }
+
+    /** Where the skinned meshes' hit table's address is in the extra table. */
+    private static final int EXTRAS_SKINNED_OFFSET = 0;
+
+    /** Where the level of detail cells' hit table's address is in the extra table. */
+    private static final int EXTRAS_LOD_CELLS_OFFSET = Long.BYTES;
+
+    /** Where the media table's address is in the extra table. */
+    private static final int EXTRAS_MEDIA_OFFSET = 2 * Long.BYTES;
+
+    /** Where the radiance cache's address is in the extra table. */
+    private static final int EXTRAS_RADIANCE_CACHE_OFFSET = 3 * Long.BYTES;
+
+    /** Where the media grid's address is in the extra table. */
+    private static final int EXTRAS_GRID_OFFSET = 4 * Long.BYTES;
+
+    /** Where the deformable patches' address is in the extra table. */
+    private static final int EXTRAS_PATCHES_OFFSET = 5 * Long.BYTES;
+
+    /** Where the volume bricks' table's address is in the extra table. */
+    private static final int EXTRAS_BRICKS_OFFSET = 6 * Long.BYTES;
 
     /** The size of the extra table: seven addresses. */
     private static final int EXTRAS_SIZE = 7 * Long.BYTES;
@@ -143,11 +185,8 @@ public class TopLevel implements RenderStage {
     /** Each frame in flight's structure. */
     private final Frame[] frames;
 
-    /** VkPipelineLayout. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the stage.
@@ -212,29 +251,7 @@ public class TopLevel implements RenderStage {
 
     @Override
     public void initialize(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     @Override
@@ -261,21 +278,23 @@ public class TopLevel implements RenderStage {
                     SharedBuffer.allocate(EXTRAS_SIZE, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
         final ByteBuffer extras = frame.extras.mapped(EXTRAS_SIZE);
-        extras.putLong(0, skinned.hitsAddress(state.frameIndex));
-        extras.putLong(Long.BYTES, lods.tableAddress(state.frameIndex));
-        extras.putLong(2 * Long.BYTES, media.tableAddress(state.frameIndex));
+        extras.putLong(EXTRAS_SKINNED_OFFSET, skinned.hitsAddress(state.frameIndex));
+        extras.putLong(EXTRAS_LOD_CELLS_OFFSET, lods.tableAddress(state.frameIndex));
+        extras.putLong(EXTRAS_MEDIA_OFFSET, media.tableAddress(state.frameIndex));
         // Read only where the diffuse light keeps it up, see UltraRenderer.light
         final boolean cacheUsed =
                 GraphicsManager.getSettings().ultraDiffuse
                         && GraphicsManager.getSettings().ultraRadianceCache;
-        extras.putLong(3 * Long.BYTES, cache != null && cacheUsed ? cache.readableAddress() : 0);
-        extras.putLong(4 * Long.BYTES, media.gridAddress(state.frameIndex));
+        extras.putLong(
+                EXTRAS_RADIANCE_CACHE_OFFSET,
+                cache != null && cacheUsed ? cache.readableAddress() : 0);
+        extras.putLong(EXTRAS_GRID_OFFSET, media.gridAddress(state.frameIndex));
         // Rays leaving prints climb out through the deformation field, see rt_prints.glsl
         extras.putLong(
-                5 * Long.BYTES,
+                EXTRAS_PATCHES_OFFSET,
                 state.deformation == null ? 0 : state.deformation.patchAddress(state.frameIndex));
         // Far cut out blocks' volume bricks, which rays walk, see BrickGeometry
-        extras.putLong(6 * Long.BYTES, bricks.tableAddress(state.frameIndex));
+        extras.putLong(EXTRAS_BRICKS_OFFSET, bricks.tableAddress(state.frameIndex));
 
         final int lodCount = lods.instanceCount(state.frameIndex);
         final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;
@@ -348,18 +367,26 @@ public class TopLevel implements RenderStage {
                             | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT);
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            compute.bind(commandBuffer);
             ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
-            constants.putLong(0, state.instances.getInstances().getBuffer().deviceAddress);
-            constants.putLong(8, state.instances.getModelMeshes().getBuffer().deviceAddress);
-            constants.putLong(16, frameData.sceneModelMatrices.deviceAddress);
-            constants.putLong(24, geometry.getStandard().getTable().getBuffer().deviceAddress);
-            constants.putLong(32, geometry.getBaked().getTable().getBuffer().deviceAddress);
-            constants.putLong(40, frame.instances.deviceAddress);
-            constants.putInt(48, slots);
-            constants.putFloat(52, BAKED_SCALE);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            constants.putLong(
+                    PUSH_CONSTANT_INSTANCES_OFFSET,
+                    state.instances.getInstances().getBuffer().deviceAddress);
+            constants.putLong(
+                    PUSH_CONSTANT_MODEL_MESHES_OFFSET,
+                    state.instances.getModelMeshes().getBuffer().deviceAddress);
+            constants.putLong(
+                    PUSH_CONSTANT_MATRICES_OFFSET, frameData.sceneModelMatrices.deviceAddress);
+            constants.putLong(
+                    PUSH_CONSTANT_STANDARD_STRUCTURES_OFFSET,
+                    geometry.getStandard().getTable().getBuffer().deviceAddress);
+            constants.putLong(
+                    PUSH_CONSTANT_BAKED_STRUCTURES_OFFSET,
+                    geometry.getBaked().getTable().getBuffer().deviceAddress);
+            constants.putLong(PUSH_CONSTANT_OUT_INSTANCES_OFFSET, frame.instances.deviceAddress);
+            constants.putInt(PUSH_CONSTANT_COUNT_OFFSET, slots);
+            constants.putFloat(PUSH_CONSTANT_BAKED_SCALE_OFFSET, BAKED_SCALE);
+            compute.push(commandBuffer, constants);
             if (slots > 0) {
                 vkCmdDispatch(commandBuffer, (slots + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
             }
@@ -625,9 +652,6 @@ public class TopLevel implements RenderStage {
                 frame.extras = null;
             }
         }
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 }

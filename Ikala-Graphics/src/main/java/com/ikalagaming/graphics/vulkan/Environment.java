@@ -8,9 +8,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
 import org.joml.Vector4fc;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -285,23 +283,53 @@ public class Environment {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
             for (int table = 0; table < TABLES; ++table) {
-                tableImages[table] =
-                        createTable(
+                final StorageImage.Made made =
+                        StorageImage.create2d(
                                 state,
+                                FORMAT,
                                 TABLE_WIDTHS[table],
                                 TABLE_HEIGHTS[table],
-                                longOutput,
-                                stack);
-                tableAllocations[table] = longOutput.get(0);
-                tableViews[table] = createTableView(state, tableImages[table], stack);
+                                1,
+                                StorageImage.CLEARED_USAGE,
+                                false);
+                tableImages[table] = made.image();
+                tableAllocations[table] = made.allocation();
+                tableViews[table] =
+                        StorageImage.view(state, made.image(), VK_IMAGE_VIEW_TYPE_2D, FORMAT);
             }
             for (int noise = 0; noise < CLOUD_NOISES; ++noise) {
-                cloudImages[noise] = createCloudNoise(state, noise, longOutput, stack);
-                cloudAllocations[noise] = longOutput.get(0);
-                cloudViews[noise] = createCloudView(state, noise, cloudImages[noise], stack);
+                // 3D but for the weather
+                final int size = CLOUD_SIZES[noise];
+                final boolean flat = noise == CLOUD_WEATHER;
+                final StorageImage.Made made =
+                        flat
+                                ? StorageImage.create2d(
+                                        state,
+                                        CLOUD_FORMAT,
+                                        size,
+                                        size,
+                                        1,
+                                        StorageImage.CLEARED_USAGE,
+                                        false)
+                                : StorageImage.create3d(
+                                        state,
+                                        CLOUD_FORMAT,
+                                        size,
+                                        size,
+                                        size,
+                                        StorageImage.CLEARED_USAGE,
+                                        false);
+                cloudImages[noise] = made.image();
+                cloudAllocations[noise] = made.allocation();
+                cloudViews[noise] =
+                        StorageImage.view(
+                                state,
+                                made.image(),
+                                flat ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_3D,
+                                CLOUD_FORMAT);
             }
             for (int i = 0; i < SLOTS; ++i) {
-                slots[i] = createSlot(state, longOutput, stack);
+                slots[i] = createSlot(state);
             }
 
             VkSamplerCreateInfo samplerInfo =
@@ -428,25 +456,18 @@ public class Environment {
         state.immediateCommands.submit(
                 state,
                 commandBuffer -> {
-                    try (MemoryStack stack = MemoryStack.stackPush()) {
-                        for (Slot slot : slots) {
-                            clearWhole(
-                                    commandBuffer, slot.sourceImage, SOURCE_LEVELS, FACES, stack);
-                            clearWhole(
-                                    commandBuffer,
-                                    slot.environmentImage,
-                                    ENVIRONMENT_LEVELS,
-                                    FACES,
-                                    stack);
-                            vkCmdFillBuffer(
-                                    commandBuffer, slot.harmonics.buffer, 0, HARMONICS_SIZE, 0);
-                        }
-                        for (long table : tableImages) {
-                            clearWhole(commandBuffer, table, 1, 1, stack);
-                        }
-                        for (long noise : cloudImages) {
-                            clearWhole(commandBuffer, noise, 1, 1, stack);
-                        }
+                    for (Slot slot : slots) {
+                        StorageImage.clearNew(
+                                commandBuffer, slot.sourceImage, SOURCE_LEVELS, FACES);
+                        StorageImage.clearNew(
+                                commandBuffer, slot.environmentImage, ENVIRONMENT_LEVELS, FACES);
+                        vkCmdFillBuffer(commandBuffer, slot.harmonics.buffer, 0, HARMONICS_SIZE, 0);
+                    }
+                    for (long table : tableImages) {
+                        StorageImage.clearNew(commandBuffer, table, 1, 1);
+                    }
+                    for (long noise : cloudImages) {
+                        StorageImage.clearNew(commandBuffer, noise, 1, 1);
                     }
                 });
     }
@@ -523,44 +544,26 @@ public class Environment {
      * Make one view's cubes and harmonics.
      *
      * @param state The Vulkan state.
-     * @param longOutput Scratch for handles.
-     * @param stack The stack to allocate from.
      * @return The slot, without its set yet.
      */
-    private static Slot createSlot(
-            @NonNull VulkanState state,
-            @NonNull LongBuffer longOutput,
-            @NonNull MemoryStack stack) {
+    private static Slot createSlot(@NonNull VulkanState state) {
         final Slot slot = new Slot();
-        slot.sourceImage = createCube(state, SOURCE_LEVELS, longOutput, stack);
-        slot.sourceAllocation = longOutput.get(0);
-        slot.environmentImage = createCube(state, ENVIRONMENT_LEVELS, longOutput, stack);
-        slot.environmentAllocation = longOutput.get(0);
-        slot.cubeViews[0] =
-                createView(
-                        state, slot.sourceImage, VK_IMAGE_VIEW_TYPE_CUBE, 0, SOURCE_LEVELS, stack);
-        slot.cubeViews[1] =
-                createView(
-                        state,
-                        slot.environmentImage,
-                        VK_IMAGE_VIEW_TYPE_CUBE,
-                        0,
-                        ENVIRONMENT_LEVELS,
-                        stack);
+        final int usage = StorageImage.CLEARED_USAGE;
+        final StorageImage.Made source =
+                StorageImage.createCube(state, FORMAT, SIZE, SOURCE_LEVELS, usage);
+        slot.sourceImage = source.image();
+        slot.sourceAllocation = source.allocation();
+        final StorageImage.Made environment =
+                StorageImage.createCube(state, FORMAT, SIZE, ENVIRONMENT_LEVELS, usage);
+        slot.environmentImage = environment.image();
+        slot.environmentAllocation = environment.allocation();
+        slot.cubeViews[0] = cubeView(state, source.image(), SOURCE_LEVELS);
+        slot.cubeViews[1] = cubeView(state, environment.image(), ENVIRONMENT_LEVELS);
         for (int level = 0; level < SOURCE_LEVELS; ++level) {
-            slot.sourceLevelViews[level] =
-                    createView(
-                            state, slot.sourceImage, VK_IMAGE_VIEW_TYPE_2D_ARRAY, level, 1, stack);
+            slot.sourceLevelViews[level] = facesView(state, source.image(), level);
         }
         for (int level = 0; level < ENVIRONMENT_LEVELS; ++level) {
-            slot.environmentLevelViews[level] =
-                    createView(
-                            state,
-                            slot.environmentImage,
-                            VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-                            level,
-                            1,
-                            stack);
+            slot.environmentLevelViews[level] = facesView(state, environment.image(), level);
         }
         slot.harmonics =
                 SharedBuffer.allocateDeviceLocal(
@@ -568,6 +571,31 @@ public class Environment {
                         state,
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         return slot;
+    }
+
+    /**
+     * Make a view of a whole cube.
+     *
+     * @param state The Vulkan state.
+     * @param image The cube.
+     * @param levels How many mip levels it has.
+     * @return The VkImageView.
+     */
+    private static long cubeView(@NonNull VulkanState state, long image, int levels) {
+        return StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_CUBE, FORMAT, 0, levels, FACES);
+    }
+
+    /**
+     * Make a view of one level of a cube, as an array of its faces.
+     *
+     * @param state The Vulkan state.
+     * @param image The cube.
+     * @param level The mip level.
+     * @return The VkImageView.
+     */
+    private static long facesView(@NonNull VulkanState state, long image, int level) {
+        return StorageImage.view(
+                state, image, VK_IMAGE_VIEW_TYPE_2D_ARRAY, FORMAT, level, 1, FACES);
     }
 
     /**
@@ -709,284 +737,6 @@ public class Environment {
                 .descriptorCount(1)
                 .pBufferInfo(harmonicsInfo);
         vkUpdateDescriptorSets(state.device.logical, writes, null);
-    }
-
-    /**
-     * Create a cube image that can be sampled and written as storage.
-     *
-     * @param state The Vulkan state.
-     * @param levels How many mip levels it has.
-     * @param allocation Where to put its allocation.
-     * @param stack The stack to allocate from.
-     * @return The VkImage.
-     */
-    private static long createCube(
-            @NonNull VulkanState state,
-            int levels,
-            @NonNull LongBuffer allocation,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .flags(VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)
-                        .imageType(VK_IMAGE_TYPE_2D)
-                        .format(FORMAT)
-                        .extent(e -> e.set(SIZE, SIZE, 1))
-                        .mipLevels(levels)
-                        .arrayLayers(FACES)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(
-                                VK_IMAGE_USAGE_STORAGE_BIT
-                                        | VK_IMAGE_USAGE_SAMPLED_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        allocation.put(0, pointerOutput.get(0));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create one of the physical sky's tables, a 2D image that can be sampled and written as
-     * storage.
-     *
-     * @param state The Vulkan state.
-     * @param width Its width.
-     * @param height Its height.
-     * @param allocation Where to put its allocation.
-     * @param stack The stack to allocate from.
-     * @return The VkImage.
-     */
-    private static long createTable(
-            @NonNull VulkanState state,
-            int width,
-            int height,
-            @NonNull LongBuffer allocation,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .imageType(VK_IMAGE_TYPE_2D)
-                        .format(FORMAT)
-                        .extent(e -> e.set(width, height, 1))
-                        .mipLevels(1)
-                        .arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(
-                                VK_IMAGE_USAGE_STORAGE_BIT
-                                        | VK_IMAGE_USAGE_SAMPLED_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        allocation.put(0, pointerOutput.get(0));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create one of the clouds' noises, an image that can be sampled and written as storage: 3D but
-     * for the weather.
-     *
-     * @param state The Vulkan state.
-     * @param noise Which noise.
-     * @param allocation Where to put its allocation.
-     * @param stack The stack to allocate from.
-     * @return The VkImage.
-     */
-    private static long createCloudNoise(
-            @NonNull VulkanState state,
-            int noise,
-            @NonNull LongBuffer allocation,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        final int size = CLOUD_SIZES[noise];
-        final boolean flat = noise == CLOUD_WEATHER;
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .imageType(flat ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_3D)
-                        .format(CLOUD_FORMAT)
-                        .extent(e -> e.set(size, size, flat ? 1 : size))
-                        .mipLevels(1)
-                        .arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(
-                                VK_IMAGE_USAGE_STORAGE_BIT
-                                        | VK_IMAGE_USAGE_SAMPLED_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        allocation.put(0, pointerOutput.get(0));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create a view of one of the clouds' noises.
-     *
-     * @param state The Vulkan state.
-     * @param noise Which noise.
-     * @param image The VkImage.
-     * @param stack The stack to allocate from.
-     * @return The VkImageView.
-     */
-    private static long createCloudView(
-            @NonNull VulkanState state, int noise, long image, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(
-                                noise == CLOUD_WEATHER
-                                        ? VK_IMAGE_VIEW_TYPE_2D
-                                        : VK_IMAGE_VIEW_TYPE_3D)
-                        .format(CLOUD_FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .levelCount(1)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create a view of one of the tables.
-     *
-     * @param state The Vulkan state.
-     * @param image The VkImage.
-     * @param stack The stack to allocate from.
-     * @return The VkImageView.
-     */
-    private static long createTableView(
-            @NonNull VulkanState state, long image, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_2D)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .levelCount(1)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create a view of a cube's faces.
-     *
-     * @param state The Vulkan state.
-     * @param image The VkImage.
-     * @param type The VkImageViewType: a cube, or an array of the faces.
-     * @param baseLevel The first mip level it shows.
-     * @param levels How many mip levels it shows.
-     * @param stack The stack to allocate from.
-     * @return The VkImageView.
-     */
-    private static long createView(
-            @NonNull VulkanState state,
-            long image,
-            int type,
-            int baseLevel,
-            int levels,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(type)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .baseMipLevel(baseLevel)
-                                                .levelCount(levels)
-                                                .layerCount(FACES));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Move a new image to the general layout and clear it to black.
-     *
-     * @param commandBuffer The command buffer to record into.
-     * @param image The VkImage.
-     * @param levels How many mip levels it has.
-     * @param layers How many layers it has.
-     * @param stack The stack to allocate from.
-     */
-    private static void clearWhole(
-            @NonNull VkCommandBuffer commandBuffer,
-            long image,
-            int levels,
-            int layers,
-            @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
-        barrier.get(0)
-                .sType$Default()
-                .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                .srcAccessMask(VK_ACCESS_2_NONE)
-                .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(levels)
-                                        .layerCount(layers));
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
-        VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
-        range.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(levels).layerCount(layers);
-        vkCmdClearColorImage(
-                commandBuffer,
-                image,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VkClearColorValue.calloc(stack),
-                range);
-        barrier.get(0)
-                .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .dstStageMask(
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                .dstAccessMask(
-                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
     }
 
     /**

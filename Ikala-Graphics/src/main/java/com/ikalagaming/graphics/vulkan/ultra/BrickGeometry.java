@@ -49,20 +49,8 @@ public class BrickGeometry {
         /** How many bricks the table and boxes hold. */
         int capacity;
 
-        /** The structure's memory. */
-        SharedBuffer storage;
-
-        /** The structure. */
-        long handle = VK_NULL_HANDLE;
-
-        /** How big the structure's memory is. */
-        long storageCapacity;
-
-        /** Build scratch. */
-        SharedBuffer scratch;
-
-        /** How big the scratch is. */
-        long scratchCapacity;
+        /** The structure and its build scratch. */
+        final GrowingStructure structure = new GrowingStructure();
 
         /** The table's address, 0 when the frame has no bricks. */
         long tableAddress;
@@ -128,7 +116,7 @@ public class BrickGeometry {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             build(state, commandBuffer, frame, count, stack);
             frame.tableAddress = frame.table.deviceAddress;
-            return RayTracingGeometry.structureAddress(state, frame.handle, stack);
+            return RayTracingGeometry.structureAddress(state, frame.structure.getHandle(), stack);
         }
     }
 
@@ -180,12 +168,11 @@ public class BrickGeometry {
                 infos.get(0),
                 stack.ints(count),
                 sizes);
-        ensureStructure(state, frame, sizes, stack);
-        final long alignment = state.device.physical.accelerationScratchAlignment;
+        frame.structure.ensure(state, sizes, stack);
         infos.get(0)
-                .dstAccelerationStructure(frame.handle)
+                .dstAccelerationStructure(frame.structure.getHandle())
                 .scratchData()
-                .deviceAddress(SharedBuffer.align(frame.scratch.deviceAddress, alignment));
+                .deviceAddress(frame.structure.scratchAddress(state));
         final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
                 VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack);
         ranges.get(0).primitiveCount(count);
@@ -231,96 +218,20 @@ public class BrickGeometry {
     }
 
     /**
-     * Make a frame's structure and scratch big enough for a build.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param sizes What the build needs.
-     * @param stack The stack.
-     */
-    private static void ensureStructure(
-            @NonNull VulkanState state,
-            @NonNull Frame frame,
-            @NonNull VkAccelerationStructureBuildSizesInfoKHR sizes,
-            @NonNull MemoryStack stack) {
-        final long alignment = state.device.physical.accelerationScratchAlignment;
-        final long scratchNeeded = sizes.buildScratchSize() + alignment;
-        if (frame.scratch == null || frame.scratchCapacity < scratchNeeded) {
-            if (frame.scratch != null) {
-                final SharedBuffer old = frame.scratch;
-                state.deferFree(() -> SharedBuffer.free(old, state));
-            }
-            frame.scratchCapacity = scratchNeeded + scratchNeeded / 2;
-            frame.scratch =
-                    SharedBuffer.allocateDeviceLocal(
-                            frame.scratchCapacity, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        }
-        final long needed = sizes.accelerationStructureSize();
-        if (frame.handle != VK_NULL_HANDLE && frame.storageCapacity >= needed) {
-            return;
-        }
-        freeStructure(state, frame, true);
-        frame.storageCapacity = needed + needed / 2;
-        frame.storage =
-                SharedBuffer.allocateDeviceLocal(
-                        frame.storageCapacity,
-                        state,
-                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-        frame.handle =
-                RayTracingGeometry.createStructure(
-                        state,
-                        frame.storage,
-                        frame.storageCapacity,
-                        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                        stack.mallocLong(1),
-                        stack);
-    }
-
-    /**
-     * Free a frame's structure.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param deferred Whether to wait for frames in flight, else the device is idle.
-     */
-    private static void freeStructure(VulkanState state, Frame frame, boolean deferred) {
-        if (frame.handle == VK_NULL_HANDLE) {
-            return;
-        }
-        final long handle = frame.handle;
-        final SharedBuffer storage = frame.storage;
-        final Runnable release =
-                () -> {
-                    vkDestroyAccelerationStructureKHR(state.device.logical, handle, null);
-                    SharedBuffer.free(storage, state);
-                };
-        if (deferred) {
-            state.deferFree(release);
-        } else {
-            release.run();
-        }
-        frame.handle = VK_NULL_HANDLE;
-        frame.storage = null;
-        frame.storageCapacity = 0;
-    }
-
-    /**
      * Free everything. The device must be idle.
      *
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
         for (Frame frame : frames) {
-            freeStructure(state, frame, false);
-            for (SharedBuffer buffer :
-                    new SharedBuffer[] {frame.table, frame.boxes, frame.scratch}) {
+            frame.structure.cleanup(state);
+            for (SharedBuffer buffer : new SharedBuffer[] {frame.table, frame.boxes}) {
                 if (buffer != null) {
                     SharedBuffer.free(buffer, state);
                 }
             }
             frame.table = null;
             frame.boxes = null;
-            frame.scratch = null;
             frame.tableAddress = 0;
         }
     }

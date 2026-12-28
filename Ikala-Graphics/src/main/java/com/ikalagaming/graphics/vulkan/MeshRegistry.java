@@ -148,6 +148,11 @@ public class MeshRegistry {
     /** Where each slot's indices start. */
     private int[] firstIndices = new int[0];
 
+    /**
+     * Each slot's location as it was last asked for, or null, so asking every frame makes nothing.
+     */
+    private Location[] locations = new Location[0];
+
     /** The generation of each slot, which handles must match. */
     private int[] generations = new int[0];
 
@@ -431,10 +436,27 @@ public class MeshRegistry {
             if (!isValidLocked(handle) || states[handle.slot()] != State.RESIDENT) {
                 return null;
             }
-            return new Location(vertexOffsets[handle.slot()], firstIndices[handle.slot()]);
+            return locationLocked(handle.slot());
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Where a slot's mesh is. The lock must be held.
+     *
+     * @param slot The slot.
+     * @return Its location.
+     */
+    private Location locationLocked(int slot) {
+        Location location = locations[slot];
+        if (location == null
+                || location.vertexOffset() != vertexOffsets[slot]
+                || location.firstIndex() != firstIndices[slot]) {
+            location = new Location(vertexOffsets[slot], firstIndices[slot]);
+            locations[slot] = location;
+        }
+        return location;
     }
 
     /**
@@ -449,7 +471,7 @@ public class MeshRegistry {
             if (!isValidLocked(handle)) {
                 return null;
             }
-            return new Location(vertexOffsets[handle.slot()], firstIndices[handle.slot()]);
+            return locationLocked(handle.slot());
         } finally {
             lock.unlock();
         }
@@ -1011,6 +1033,7 @@ public class MeshRegistry {
             states = Arrays.copyOf(states, newLength);
             vertexOffsets = Arrays.copyOf(vertexOffsets, newLength);
             firstIndices = Arrays.copyOf(firstIndices, newLength);
+            locations = Arrays.copyOf(locations, newLength);
             generations = Arrays.copyOf(generations, newLength);
             recordedVertexOffsets = Arrays.copyOf(recordedVertexOffsets, newLength);
             recordedFirstIndices = Arrays.copyOf(recordedFirstIndices, newLength);

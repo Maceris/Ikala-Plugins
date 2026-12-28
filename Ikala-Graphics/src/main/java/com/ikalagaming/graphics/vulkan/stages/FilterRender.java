@@ -7,6 +7,8 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -40,20 +42,14 @@ public class FilterRender implements RenderStage {
     /** A mesh for rendering onto. */
     @NonNull private final QuadMesh quadMesh;
 
-    /** VkDescriptorSetLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorSetLayout;
+    /** A descriptor set for each frame in flight. */
+    private final DescriptorSets sets = new DescriptorSets();
 
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
 
     /** VkPipeline pointer for each view, by ordinal. VK_NULL_HANDLE if not set up. */
     private final long[] pipelines;
-
-    /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorPool;
-
-    /** The VkDescriptorSet for each frame in flight, VK_NULL_HANDLE if not set up. */
-    private final long[] descriptorSets;
 
     /**
      * The VkImageView of the screen texture each frame's descriptor set points at, so we can
@@ -78,12 +74,9 @@ public class FilterRender implements RenderStage {
         this.shaders = new EnumMap<>(shaders);
         this.view = FilterView.DEFAULT;
         this.quadMesh = quadMesh;
-        this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
         this.pipelines = new long[FilterView.values().length];
         Arrays.fill(pipelines, VK_NULL_HANDLE);
-        this.descriptorPool = VK_NULL_HANDLE;
-        this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         this.writtenViews = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
     }
 
@@ -98,19 +91,14 @@ public class FilterRender implements RenderStage {
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
-        // Freed along with the pool
-        Arrays.fill(descriptorSets, VK_NULL_HANDLE);
         Arrays.fill(writtenViews, VK_NULL_HANDLE);
-        vkDestroyDescriptorPool(vulkanState.device.logical, descriptorPool, null);
-        descriptorPool = VK_NULL_HANDLE;
         for (int i = 0; i < pipelines.length; i++) {
             vkDestroyPipeline(vulkanState.device.logical, pipelines[i], null);
             pipelines[i] = VK_NULL_HANDLE;
         }
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
-        vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
-        descriptorSetLayout = VK_NULL_HANDLE;
+        sets.destroy(vulkanState);
     }
 
     /**
@@ -150,10 +138,10 @@ public class FilterRender implements RenderStage {
                 clearSource(commandBuffer, source, stack);
             }
 
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
+            final long barriers = Commands.imageBarriers(stack, 2);
             if (hasScene) {
-                SceneRender.imageBarrier(
-                        barriers.get(0),
+                Commands.putImageBarrier(
+                        Commands.barrierAt(barriers, 0),
                         source.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -164,8 +152,8 @@ public class FilterRender implements RenderStage {
                         VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             }
             // Last used by the blit to the swapchain, a frame or more ago
-            SceneRender.imageBarrier(
-                    barriers.get(hasScene ? 1 : 0),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, hasScene ? 1 : 0),
                     target.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
@@ -174,10 +162,7 @@ public class FilterRender implements RenderStage {
                     VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            barriers.limit(hasScene ? 2 : 1);
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, hasScene ? 2 : 1, stack);
 
             // Cleared to transparent black and alpha blended, like OpenGL
             VkRenderingAttachmentInfo.Buffer colorAttachments =
@@ -210,7 +195,7 @@ public class FilterRender implements RenderStage {
                         VK_PIPELINE_BIND_POINT_GRAPHICS,
                         pipelineLayout,
                         0,
-                        descriptorSets[vulkanState.frameIndex],
+                        sets.get(vulkanState.frameIndex),
                         vulkanState.bindlessTextures.getDescriptorSet());
                 Commands.bindVertexBuffer(commandBuffer, 0, quadMesh.vertexBuffer().buffer, 0);
                 vkCmdBindIndexBuffer(
@@ -233,11 +218,9 @@ public class FilterRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull TextureInfoVulkan source,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
-        VkDependencyInfo dependencyInfo =
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier);
-        SceneRender.imageBarrier(
-                barrier.get(0),
+        final long barrier = Commands.imageBarriers(stack, 1);
+        Commands.putImageBarrier(
+                Commands.barrierAt(barrier, 0),
                 source.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -246,7 +229,7 @@ public class FilterRender implements RenderStage {
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_IMAGE_LAYOUT_UNDEFINED,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+        Commands.pipelineImageBarriers(commandBuffer, barrier, 1, stack);
 
         VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
         range.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
@@ -257,8 +240,8 @@ public class FilterRender implements RenderStage {
                 VkClearColorValue.calloc(stack),
                 range);
 
-        SceneRender.imageBarrier(
-                barrier.get(0),
+        Commands.putImageBarrier(
+                Commands.barrierAt(barrier, 0),
                 source.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_2_CLEAR_BIT,
@@ -267,7 +250,7 @@ public class FilterRender implements RenderStage {
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+        Commands.pipelineImageBarriers(commandBuffer, barrier, 1, stack);
     }
 
     /**
@@ -348,7 +331,7 @@ public class FilterRender implements RenderStage {
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1, stack);
             writes.get(0)
                     .sType$Default()
-                    .dstSet(descriptorSets[state.frameIndex])
+                    .dstSet(sets.get(state.frameIndex))
                     .dstBinding(ShaderBindings.Filter.SCREEN_TEXTURE)
                     .descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
@@ -359,95 +342,38 @@ public class FilterRender implements RenderStage {
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
+        sets.binding(
+                        ShaderBindings.Filter.SCREEN_TEXTURE,
+                        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                        VK_SHADER_STAGE_FRAGMENT_BIT)
+                .binding(
+                        ShaderBindings.Filter.UNIFORMS_BINDING,
+                        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+                .create(state);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(2, stack);
-            bindings.get(0)
-                    .binding(ShaderBindings.Filter.SCREEN_TEXTURE)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-            bindings.get(1)
-                    .binding(ShaderBindings.Filter.UNIFORMS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo =
-                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pBindings(bindings);
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical, descriptorSetLayoutCreateInfo, null, longOutput));
-            descriptorSetLayout = longOutput.get(0);
-
             VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
                     VkPipelineLayoutCreateInfo.calloc(stack)
                             .sType$Default()
                             .pSetLayouts(
                                     stack.longs(
-                                            descriptorSetLayout,
+                                            sets.getLayout(),
                                             state.bindlessTextures.getDescriptorSetLayout()));
             checkError(
                     vkCreatePipelineLayout(
                             state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
             pipelineLayout = longOutput.get(0);
-
-            VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(2, stack);
-            poolSizes
-                    .get(0)
-                    .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            poolSizes
-                    .get(1)
-                    .type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            VkDescriptorPoolCreateInfo descriptorPoolCreateInfo =
-                    VkDescriptorPoolCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .maxSets(GraphicsManager.MAX_FRAMES_IN_FLIGHT)
-                            .pPoolSizes(poolSizes);
-            checkError(
-                    vkCreateDescriptorPool(
-                            state.device.logical, descriptorPoolCreateInfo, null, longOutput));
-            descriptorPool = longOutput.get(0);
-
-            LongBuffer setLayouts = stack.callocLong(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                setLayouts.put(i, descriptorSetLayout);
-            }
-            VkDescriptorSetAllocateInfo descriptorSetAlloc =
-                    VkDescriptorSetAllocateInfo.calloc(stack)
-                            .sType$Default()
-                            .descriptorPool(descriptorPool)
-                            .pSetLayouts(setLayouts);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical, descriptorSetAlloc, descriptorSets));
-
-            // The uniform buffers never change, so write them once. The screen texture is
-            // written when rendering, since it changes when the window grows.
-            VkWriteDescriptorSet.Buffer writes =
-                    VkWriteDescriptorSet.calloc(GraphicsManager.MAX_FRAMES_IN_FLIGHT, stack);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack);
-                bufferInfo
-                        .get(0)
-                        .buffer(state.perFrameData[i].filterUniforms.buffer)
-                        .offset(0)
-                        .range(VK_WHOLE_SIZE);
-                writes.get(i)
-                        .sType$Default()
-                        .dstSet(descriptorSets[i])
-                        .dstBinding(ShaderBindings.Filter.UNIFORMS_BINDING)
-                        .descriptorCount(1)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                        .pBufferInfo(bufferInfo);
-            }
-            vkUpdateDescriptorSets(state.device.logical, writes, null);
+        }
+        // The uniform buffers never change, so write them once. The screen texture is written
+        // when rendering, since it changes when the window grows.
+        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
+            sets.write(
+                    state,
+                    i,
+                    ShaderBindings.Filter.UNIFORMS_BINDING,
+                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    state.perFrameData[i].filterUniforms.buffer);
         }
     }
 
@@ -459,124 +385,13 @@ public class FilterRender implements RenderStage {
      * @return The VkPipeline.
      */
     private long createPipeline(@NonNull VulkanState state, @NonNull ShaderVulkan shader) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            // Matches the QuadMesh layout
-            VkVertexInputAttributeDescription.Buffer vertexAttributes =
-                    VkVertexInputAttributeDescription.calloc(2, stack);
-            // Positions
-            vertexAttributes
-                    .get(0)
-                    .binding(0)
-                    .location(0)
-                    .format(VK_FORMAT_R32G32B32_SFLOAT)
-                    .offset(0);
-            // Texture coordinates
-            vertexAttributes
-                    .get(1)
-                    .binding(0)
-                    .location(1)
-                    .format(VK_FORMAT_R32G32_SFLOAT)
-                    .offset(3 * Float.BYTES);
-
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride((3 + 2) * Float.BYTES)
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-
-            VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pVertexBindingDescriptions(vertexBindings)
-                            .pVertexAttributeDescriptions(vertexAttributes);
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pColorAttachmentFormats(
-                                    stack.ints(PipelineManagerVulkan.SCREEN_FORMAT));
-
-            // OpenGL alpha blends onto the cleared back buffer, for the alpha channel too
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(1, stack);
-            blendAttachments
-                    .get(0)
-                    .blendEnable(true)
-                    .srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
-                    .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                    .colorBlendOp(VK_BLEND_OP_ADD)
-                    .srcAlphaBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
-                    .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                    .alphaBlendOp(VK_BLEND_OP_ADD)
-                    .colorWriteMask(
-                            VK_COLOR_COMPONENT_R_BIT
-                                    | VK_COLOR_COMPONENT_G_BIT
-                                    | VK_COLOR_COMPONENT_B_BIT
-                                    | VK_COLOR_COMPONENT_A_BIT);
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_NONE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInputStateCreateInfo)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-
-            return longOutput.get(0);
-        }
+        // OpenGL alpha blends onto the cleared back buffer, for the alpha channel too
+        return FullScreenPass.createPipeline(
+                state,
+                shader,
+                pipelineLayout,
+                PipelineManagerVulkan.SCREEN_FORMAT,
+                new FullScreenPass.Blend(
+                        VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA));
     }
 }

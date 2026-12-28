@@ -7,9 +7,7 @@ import static org.lwjgl.vulkan.VK13.*;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -199,50 +197,19 @@ public class OitVolume {
                         (long) tilesX * tilesY * Integer.BYTES,
                         state,
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        final StorageImage.Made made =
+                StorageImage.create3d(
+                        state,
+                        FORMAT,
+                        tilesX,
+                        tilesY,
+                        VoxelOitMath.SLICES,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        true);
+        image = made.image();
+        imageAllocation = made.allocation();
+        view = StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_3D, FORMAT);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            PointerBuffer pointerOutput = stack.callocPointer(1);
-            VkImageCreateInfo imageInfo =
-                    VkImageCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .imageType(VK_IMAGE_TYPE_3D)
-                            .format(FORMAT)
-                            .extent(e -> e.set(tilesX, tilesY, VoxelOitMath.SLICES))
-                            .mipLevels(1)
-                            .arrayLayers(1)
-                            .samples(VK_SAMPLE_COUNT_1_BIT)
-                            .tiling(VK_IMAGE_TILING_OPTIMAL)
-                            .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
-                            .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            VmaAllocationCreateInfo allocInfo =
-                    VmaAllocationCreateInfo.calloc(stack)
-                            .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                            .usage(VMA_MEMORY_USAGE_AUTO);
-            checkError(
-                    vmaCreateImage(
-                            state.vmaAllocator,
-                            imageInfo,
-                            allocInfo,
-                            longOutput,
-                            pointerOutput,
-                            null));
-            image = longOutput.get(0);
-            imageAllocation = pointerOutput.get(0);
-
-            VkImageViewCreateInfo viewInfo =
-                    VkImageViewCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .image(image)
-                            .viewType(VK_IMAGE_VIEW_TYPE_3D)
-                            .format(FORMAT)
-                            .subresourceRange(
-                                    range ->
-                                            range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                    .levelCount(1)
-                                                    .layerCount(1));
-            checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-            view = longOutput.get(0);
-
             createDescriptorSets(state, stack);
         }
 

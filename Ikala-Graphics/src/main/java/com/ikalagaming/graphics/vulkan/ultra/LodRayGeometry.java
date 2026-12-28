@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -11,7 +10,9 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
+import com.ikalagaming.graphics.vulkan.LodRayCells;
 import com.ikalagaming.graphics.vulkan.LodRenderer;
 import com.ikalagaming.graphics.vulkan.MeshRegistry;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
@@ -29,14 +30,10 @@ import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
-import java.nio.LongBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,7 +45,7 @@ import java.util.Set;
 /**
  * Level of detail worlds in ray tracing's scene: the clusters each world's cut draws, as {@link
  * LodRenderer#rayCut} works it out, go into one bottom level structure per {@value
- * LodRenderer#RAY_BUCKET_SIZE} m bucket of space (a cell), which the top level structure takes as
+ * LodRayCells#RAY_BUCKET_SIZE} m bucket of space (a cell), which the top level structure takes as
  * an instance placed at the cell's corner (see {@link TopLevel}). Rays then meet the surfaces the
  * camera sees, so a shadow ray leaving a far hill starts on the same triangles it was drawn with.
  * Cells are buckets of space rather than the level of detail's own cells: one of those can hold
@@ -68,8 +65,18 @@ import java.util.Set;
  */
 @Slf4j
 public class LodRayGeometry {
-    /** The push constants: the job table's address, the first job and how many. */
-    private static final int PUSH_CONSTANTS_SIZE = Long.BYTES + 2 * Integer.BYTES;
+    /** Where the job table's address is in the push constants. */
+    private static final int PUSH_CONSTANT_JOBS_OFFSET = 0;
+
+    /** Where the first job is in the push constants. */
+    private static final int PUSH_CONSTANT_FIRST_JOB_OFFSET = Long.BYTES;
+
+    /** Where the count of jobs is in the push constants. */
+    private static final int PUSH_CONSTANT_JOB_COUNT_OFFSET =
+            PUSH_CONSTANT_FIRST_JOB_OFFSET + Integer.BYTES;
+
+    /** The size of the push constants. */
+    private static final int PUSH_CONSTANTS_SIZE = PUSH_CONSTANT_JOB_COUNT_OFFSET + Integer.BYTES;
 
     /** Threads in a group of the copying shader, along a cluster's vertices and indices. */
     private static final int WORKGROUP_SIZE = 128;
@@ -120,7 +127,7 @@ public class LodRayGeometry {
     private static final int LOD_CUT_OUT_MASK = 0x02;
 
     /**
-     * A bucket of space of a world, see {@link LodRenderer#RAY_BUCKET_SIZE}.
+     * A bucket of space of a world, see {@link LodRayCells#RAY_BUCKET_SIZE}.
      *
      * @param world The world.
      * @param bucket The bucket.
@@ -166,7 +173,7 @@ public class LodRayGeometry {
         final Key key;
 
         /** What the cut gave. */
-        final LodRenderer.RayCell cell;
+        final LodRayCells.RayCell cell;
 
         /** Where its clusters are in the arena now. */
         final MeshRegistry.Location[] locations;
@@ -192,7 +199,7 @@ public class LodRayGeometry {
          */
         Building(
                 @NonNull Key key,
-                LodRenderer.@NonNull RayCell cell,
+                LodRayCells.@NonNull RayCell cell,
                 MeshRegistry.@NonNull Location[] locations) {
             this.key = key;
             this.cell = cell;
@@ -228,7 +235,7 @@ public class LodRayGeometry {
     private final Map<Key, Built> built = new HashMap<>();
 
     /** The cells to build, as the last cut gave them. */
-    private final Map<Key, LodRenderer.RayCell> wanted = new HashMap<>();
+    private final Map<Key, LodRayCells.RayCell> wanted = new HashMap<>();
 
     /** The order {@link #wanted} cells are built in, each once. */
     private final ArrayDeque<Key> queue = new ArrayDeque<>();
@@ -239,11 +246,8 @@ public class LodRayGeometry {
     /** The next hit table slot never used. */
     private int nextSlot;
 
-    /** VkPipelineLayout. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** Whether the slot limit was reported, so it is only once. */
     private boolean limitReported;
@@ -266,32 +270,7 @@ public class LodRayGeometry {
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0)
-                    .sType$Default()
-                    .stage(this.shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -367,7 +346,7 @@ public class LodRayGeometry {
             frame.instanceCount = 0;
             return;
         }
-        final List<LodRenderer.RayCell> cells = lods.rayCut(CUT_CLUSTERS);
+        final List<LodRayCells.RayCell> cells = lods.rayCut(CUT_CLUSTERS);
         if (cells != null) {
             recut(state, cells);
         }
@@ -383,10 +362,10 @@ public class LodRayGeometry {
      * @param state The Vulkan state.
      * @param cells The cut.
      */
-    private void recut(@NonNull VulkanState state, @NonNull List<LodRenderer.RayCell> cells) {
+    private void recut(@NonNull VulkanState state, @NonNull List<LodRayCells.RayCell> cells) {
         final Set<Key> keys = new HashSet<>(cells.size() * 2);
         wanted.clear();
-        for (LodRenderer.RayCell cell : cells) {
+        for (LodRayCells.RayCell cell : cells) {
             final Key key = new Key(cell.world(), cell.bucket());
             keys.add(key);
             final Built have = built.get(key);
@@ -434,7 +413,7 @@ public class LodRayGeometry {
         int jobs = 0;
         while (!queue.isEmpty() && (batch.isEmpty() || triangles < BUILD_TRIANGLES)) {
             final Key key = queue.poll();
-            final LodRenderer.RayCell cell = wanted.remove(key);
+            final LodRayCells.RayCell cell = wanted.remove(key);
             if (cell == null) {
                 continue;
             }
@@ -581,17 +560,16 @@ public class LodRayGeometry {
             @NonNull Frame frame,
             int jobs,
             int mostCorners) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
             final int groupsX = (mostCorners + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
             for (int first = 0; first < jobs; first += MAX_GROUPS_Y) {
                 final int count = Math.min(MAX_GROUPS_Y, jobs - first);
-                constants.putLong(0, frame.jobs.deviceAddress);
-                constants.putInt(Long.BYTES, first);
-                constants.putInt(Long.BYTES + Integer.BYTES, count);
-                vkCmdPushConstants(
-                        commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                constants.putLong(PUSH_CONSTANT_JOBS_OFFSET, frame.jobs.deviceAddress);
+                constants.putInt(PUSH_CONSTANT_FIRST_JOB_OFFSET, first);
+                constants.putInt(PUSH_CONSTANT_JOB_COUNT_OFFSET, count);
+                compute.push(commandBuffer, constants);
                 vkCmdDispatch(commandBuffer, groupsX, count, 1);
             }
         }
@@ -934,9 +912,6 @@ public class LodRayGeometry {
             frame.scratch = null;
             frame.instanceCount = 0;
         }
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 }

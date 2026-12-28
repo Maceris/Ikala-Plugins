@@ -11,9 +11,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -212,42 +210,26 @@ public class DepthPyramid {
                 levelHeight,
                 imageLevels);
 
+        final StorageImage.Made made =
+                StorageImage.create2d(
+                        state,
+                        FORMAT,
+                        levelWidth,
+                        levelHeight,
+                        imageLevels,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        true);
+        image = made.image();
+        imageAllocation = made.allocation();
+        fullView =
+                StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_2D, FORMAT, 0, imageLevels, 1);
+        levelViews = new long[imageLevels];
+        for (int level = 0; level < imageLevels; ++level) {
+            levelViews[level] =
+                    StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_2D, FORMAT, level, 1, 1);
+        }
+
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            PointerBuffer pointerOutput = stack.callocPointer(1);
-            VkImageCreateInfo imageInfo =
-                    VkImageCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .imageType(VK_IMAGE_TYPE_2D)
-                            .format(FORMAT)
-                            .extent(e -> e.set(levelWidth, levelHeight, 1))
-                            .mipLevels(imageLevels)
-                            .arrayLayers(1)
-                            .samples(VK_SAMPLE_COUNT_1_BIT)
-                            .tiling(VK_IMAGE_TILING_OPTIMAL)
-                            .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
-                            .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            VmaAllocationCreateInfo allocInfo =
-                    VmaAllocationCreateInfo.calloc(stack)
-                            .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                            .usage(VMA_MEMORY_USAGE_AUTO);
-            checkError(
-                    vmaCreateImage(
-                            state.vmaAllocator,
-                            imageInfo,
-                            allocInfo,
-                            longOutput,
-                            pointerOutput,
-                            null));
-            image = longOutput.get(0);
-            imageAllocation = pointerOutput.get(0);
-
-            fullView = createView(state, 0, imageLevels, stack);
-            levelViews = new long[imageLevels];
-            for (int level = 0; level < imageLevels; ++level) {
-                levelViews[level] = createView(state, level, 1, stack);
-            }
-
             createDescriptorSets(state, stack);
         }
 
@@ -283,37 +265,6 @@ public class DepthPyramid {
                                         .pImageMemoryBarriers(barrier));
                     }
                 });
-    }
-
-    /**
-     * Create a view of some of the levels.
-     *
-     * @param state The Vulkan state.
-     * @param firstLevel The first level.
-     * @param levelCount How many levels.
-     * @param stack The stack to allocate on.
-     * @return The VkImageView.
-     */
-    private long createView(
-            @NonNull VulkanState state,
-            int firstLevel,
-            int levelCount,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_2D)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .baseMipLevel(firstLevel)
-                                                .levelCount(levelCount)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
     }
 
     /**

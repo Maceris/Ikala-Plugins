@@ -7,9 +7,7 @@ import static org.lwjgl.vulkan.VK13.*;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -133,48 +131,29 @@ public class BloomChain {
                 levelHeight,
                 imageLevels);
 
+        final StorageImage.Made made =
+                StorageImage.create2d(
+                        state,
+                        FORMAT,
+                        levelWidth,
+                        levelHeight,
+                        imageLevels,
+                        StorageImage.CLEARED_USAGE,
+                        true);
+        image = made.image();
+        imageAllocation = made.allocation();
+        read.texture = image;
+        read.view =
+                StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_2D, FORMAT, 0, imageLevels, 1);
+        read.sampler = sampler;
+        read.layout = VK_IMAGE_LAYOUT_GENERAL;
+        read.mipLevels = imageLevels;
+        levelViews = new long[imageLevels];
+        for (int level = 0; level < imageLevels; ++level) {
+            levelViews[level] =
+                    StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_2D, FORMAT, level, 1, 1);
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            PointerBuffer pointerOutput = stack.callocPointer(1);
-            VkImageCreateInfo imageInfo =
-                    VkImageCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .imageType(VK_IMAGE_TYPE_2D)
-                            .format(FORMAT)
-                            .extent(e -> e.set(levelWidth, levelHeight, 1))
-                            .mipLevels(imageLevels)
-                            .arrayLayers(1)
-                            .samples(VK_SAMPLE_COUNT_1_BIT)
-                            .tiling(VK_IMAGE_TILING_OPTIMAL)
-                            .usage(
-                                    VK_IMAGE_USAGE_STORAGE_BIT
-                                            | VK_IMAGE_USAGE_SAMPLED_BIT
-                                            | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                            .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            VmaAllocationCreateInfo allocInfo =
-                    VmaAllocationCreateInfo.calloc(stack)
-                            .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                            .usage(VMA_MEMORY_USAGE_AUTO);
-            checkError(
-                    vmaCreateImage(
-                            state.vmaAllocator,
-                            imageInfo,
-                            allocInfo,
-                            longOutput,
-                            pointerOutput,
-                            null));
-            image = longOutput.get(0);
-            imageAllocation = pointerOutput.get(0);
-
-            read.texture = image;
-            read.view = createView(state, 0, imageLevels, stack);
-            read.sampler = sampler;
-            read.layout = VK_IMAGE_LAYOUT_GENERAL;
-            read.mipLevels = imageLevels;
-            levelViews = new long[imageLevels];
-            for (int level = 0; level < imageLevels; ++level) {
-                levelViews[level] = createView(state, level, 1, stack);
-            }
             createDescriptorSets(state, stack);
         }
         state.bindlessTextures.register(state, read);
@@ -183,90 +162,13 @@ public class BloomChain {
         // reads it before writing it sees no light
         state.immediateCommands.submit(
                 state,
-                commandBuffer -> {
-                    try (MemoryStack stack = MemoryStack.stackPush()) {
-                        VkImageMemoryBarrier2.Buffer barrier =
-                                VkImageMemoryBarrier2.calloc(1, stack);
-                        barrier.get(0)
-                                .sType$Default()
-                                .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                                .srcAccessMask(VK_ACCESS_2_NONE)
-                                .dstStageMask(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
-                                .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                                .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                .image(image)
-                                .subresourceRange(
-                                        range ->
-                                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                        .levelCount(imageLevels)
-                                                        .layerCount(1));
-                        vkCmdPipelineBarrier2(
-                                commandBuffer,
-                                VkDependencyInfo.calloc(stack)
-                                        .sType$Default()
-                                        .pImageMemoryBarriers(barrier));
-                        vkCmdClearColorImage(
+                commandBuffer ->
+                        StorageImage.clearNew(
                                 commandBuffer,
                                 image,
-                                VK_IMAGE_LAYOUT_GENERAL,
-                                VkClearColorValue.calloc(stack),
-                                VkImageSubresourceRange.calloc(1, stack)
-                                        .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(imageLevels)
-                                        .layerCount(1));
-                        barrier.get(0)
-                                .srcStageMask(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
-                                .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                                .dstStageMask(
-                                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                                | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                                .dstAccessMask(
-                                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                                | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                                                | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                                .oldLayout(VK_IMAGE_LAYOUT_GENERAL)
-                                .newLayout(VK_IMAGE_LAYOUT_GENERAL);
-                        vkCmdPipelineBarrier2(
-                                commandBuffer,
-                                VkDependencyInfo.calloc(stack)
-                                        .sType$Default()
-                                        .pImageMemoryBarriers(barrier));
-                    }
-                });
-    }
-
-    /**
-     * Create a view of some of the levels.
-     *
-     * @param state The Vulkan state.
-     * @param firstLevel The first level.
-     * @param levelCount How many levels.
-     * @param stack The stack to allocate on.
-     * @return The VkImageView.
-     */
-    private long createView(
-            @NonNull VulkanState state,
-            int firstLevel,
-            int levelCount,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_2D)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .baseMipLevel(firstLevel)
-                                                .levelCount(levelCount)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return longOutput.get(0);
+                                imageLevels,
+                                1,
+                                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT));
     }
 
     /**

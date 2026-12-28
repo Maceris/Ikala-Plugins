@@ -1,11 +1,11 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.LodRenderer;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -18,13 +18,9 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Picks the cut of every level of detail world on the GPU, culls it, and writes the draw commands
@@ -45,11 +41,8 @@ public class LodCull implements RenderStage {
     /** Which phase this is, {@link ShaderBindings.Cull#PHASE_EARLY} or {@code PHASE_LATE}. */
     private final int phase;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the stage.
@@ -61,50 +54,22 @@ public class LodCull implements RenderStage {
     public LodCull(@NonNull ShaderVulkan shader, int phase) {
         this.shader = shader;
         this.phase = phase;
-        pipelineLayout = VK_NULL_HANDLE;
-        pipeline = VK_NULL_HANDLE;
     }
 
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing level of detail culling, phase {}", phase);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.LodCull.PUSH_CONSTANTS_SIZE);
-            // The buffers are all passed by device address, the only set is the depth pyramid
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pSetLayouts(stack.longs(state.depthPyramid.getReadSetLayout()))
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        // The buffers are all passed by device address, the only set is the depth pyramid
+        compute.create(
+                state,
+                shader,
+                ShaderBindings.LodCull.PUSH_CONSTANTS_SIZE,
+                state.depthPyramid.getReadSetLayout());
     }
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 
     @Override
@@ -133,13 +98,8 @@ public class LodCull implements RenderStage {
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
             }
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            Commands.bindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
-                    0,
-                    state.depthPyramid.getReadSet());
+            compute.bind(commandBuffer);
+            compute.bindSets(commandBuffer, 0, state.depthPyramid.getReadSet());
             ByteBuffer constants = stack.calloc(ShaderBindings.LodCull.PUSH_CONSTANTS_SIZE);
             constants.putLong(
                     ShaderBindings.LodCull.PUSH_CONSTANT_CLUSTERS_OFFSET,
@@ -186,8 +146,7 @@ public class LodCull implements RenderStage {
             constants.putLong(
                     ShaderBindings.LodCull.PUSH_CONSTANT_LIST_LAYOUT_OFFSET,
                     frameData.lodListLayout.deviceAddress);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.push(commandBuffer, constants);
             // One thread per entry of the cluster table, over every world at once, then one per
             // pair of an instance and a cluster of its model; early, each does the scene and every
             // cascade, late only the scene

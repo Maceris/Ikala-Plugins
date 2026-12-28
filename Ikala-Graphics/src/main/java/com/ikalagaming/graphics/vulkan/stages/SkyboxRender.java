@@ -11,6 +11,9 @@ import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.AmbientLight;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 
 import lombok.NonNull;
 import lombok.Setter;
@@ -24,7 +27,6 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.Arrays;
 
 /**
  * Draws the skybox behind the lit scene. The skybox is drawn at the far plane and depth tested
@@ -43,20 +45,14 @@ public class SkyboxRender implements RenderStage {
     /** The model to use for the skybox. */
     private final SkyboxModel skybox;
 
-    /** VkDescriptorSetLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorSetLayout;
+    /** A descriptor set for each frame in flight. */
+    private final DescriptorSets sets = new DescriptorSets();
 
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
 
     /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipeline;
-
-    /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorPool;
-
-    /** The VkDescriptorSet for each frame in flight, VK_NULL_HANDLE if not set up. */
-    private final long[] descriptorSets;
 
     /**
      * Set up the skybox render stage.
@@ -68,11 +64,8 @@ public class SkyboxRender implements RenderStage {
         viewMatrix = new Matrix4f();
         this.shader = shader;
         this.skybox = skybox;
-        this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
         this.pipeline = VK_NULL_HANDLE;
-        this.descriptorPool = VK_NULL_HANDLE;
-        this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
     }
 
     @Override
@@ -84,16 +77,11 @@ public class SkyboxRender implements RenderStage {
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
-        // Freed along with the pool
-        Arrays.fill(descriptorSets, VK_NULL_HANDLE);
-        vkDestroyDescriptorPool(vulkanState.device.logical, descriptorPool, null);
-        descriptorPool = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
-        vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
-        descriptorSetLayout = VK_NULL_HANDLE;
+        sets.destroy(vulkanState);
     }
 
     @Override
@@ -116,12 +104,12 @@ public class SkyboxRender implements RenderStage {
         final int height = Math.min(sceneTarget.height(), vulkanState.realSize.height());
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(2, stack);
+            final long barriers = Commands.imageBarriers(stack, 2);
             final int depthLayout;
             if (hasScene) {
                 // The light stage rendered to the target, and the depth is already read only
-                SceneRender.imageBarrier(
-                        barriers.get(0),
+                Commands.putImageBarrier(
+                        Commands.barrierAt(barriers, 0),
                         target.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -131,12 +119,11 @@ public class SkyboxRender implements RenderStage {
                                 | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                barriers.limit(1);
                 depthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
             } else {
                 // Nothing drew this frame, so start both from scratch
-                SceneRender.imageBarrier(
-                        barriers.get(0),
+                Commands.putImageBarrier(
+                        Commands.barrierAt(barriers, 0),
                         target.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
@@ -147,8 +134,8 @@ public class SkyboxRender implements RenderStage {
                                 | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                         VK_IMAGE_LAYOUT_UNDEFINED,
                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                SceneRender.imageBarrier(
-                        barriers.get(1),
+                Commands.putImageBarrier(
+                        Commands.barrierAt(barriers, 1),
                         depth.texture,
                         VK_IMAGE_ASPECT_DEPTH_BIT,
                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
@@ -162,9 +149,7 @@ public class SkyboxRender implements RenderStage {
                         VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
                 depthLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
             }
-            vkCmdPipelineBarrier2(
-                    commandBuffer,
-                    VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+            Commands.pipelineImageBarriers(commandBuffer, barriers, hasScene ? 1 : 2, stack);
 
             VkRenderingAttachmentInfo.Buffer colorAttachments =
                     VkRenderingAttachmentInfo.calloc(1, stack);
@@ -212,7 +197,7 @@ public class SkyboxRender implements RenderStage {
                         pipelineLayout,
                         0,
                         stack.longs(
-                                descriptorSets[vulkanState.frameIndex],
+                                sets.get(vulkanState.frameIndex),
                                 vulkanState.bindlessTextures.getDescriptorSet(),
                                 vulkanState.environment.getSet(),
                                 vulkanState.fogVolume.getReadSet()),
@@ -315,32 +300,19 @@ public class SkyboxRender implements RenderStage {
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
+        sets.binding(
+                        ShaderBindings.Skybox.UNIFORMS_BINDING,
+                        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+                .create(state);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(1, stack);
-            bindings.get(0)
-                    .binding(ShaderBindings.Skybox.UNIFORMS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo =
-                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pBindings(bindings);
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical, descriptorSetLayoutCreateInfo, null, longOutput));
-            descriptorSetLayout = longOutput.get(0);
-
             VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
                     VkPipelineLayoutCreateInfo.calloc(stack)
                             .sType$Default()
                             .pSetLayouts(
                                     stack.longs(
-                                            descriptorSetLayout,
+                                            sets.getLayout(),
                                             state.bindlessTextures.getDescriptorSetLayout(),
                                             state.environment.getSetLayout(),
                                             state.fogVolume.getReadSetLayout()));
@@ -348,54 +320,15 @@ public class SkyboxRender implements RenderStage {
                     vkCreatePipelineLayout(
                             state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
             pipelineLayout = longOutput.get(0);
-
-            VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(1, stack);
-            poolSizes
-                    .get(0)
-                    .type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            VkDescriptorPoolCreateInfo descriptorPoolCreateInfo =
-                    VkDescriptorPoolCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .maxSets(GraphicsManager.MAX_FRAMES_IN_FLIGHT)
-                            .pPoolSizes(poolSizes);
-            checkError(
-                    vkCreateDescriptorPool(
-                            state.device.logical, descriptorPoolCreateInfo, null, longOutput));
-            descriptorPool = longOutput.get(0);
-
-            LongBuffer setLayouts = stack.callocLong(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                setLayouts.put(i, descriptorSetLayout);
-            }
-            VkDescriptorSetAllocateInfo descriptorSetAlloc =
-                    VkDescriptorSetAllocateInfo.calloc(stack)
-                            .sType$Default()
-                            .descriptorPool(descriptorPool)
-                            .pSetLayouts(setLayouts);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical, descriptorSetAlloc, descriptorSets));
-
-            // The uniform buffers never change, so write them once
-            VkWriteDescriptorSet.Buffer writes =
-                    VkWriteDescriptorSet.calloc(GraphicsManager.MAX_FRAMES_IN_FLIGHT, stack);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack);
-                bufferInfo
-                        .get(0)
-                        .buffer(state.perFrameData[i].skyboxUniforms.buffer)
-                        .offset(0)
-                        .range(VK_WHOLE_SIZE);
-                writes.get(i)
-                        .sType$Default()
-                        .dstSet(descriptorSets[i])
-                        .dstBinding(ShaderBindings.Skybox.UNIFORMS_BINDING)
-                        .descriptorCount(1)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                        .pBufferInfo(bufferInfo);
-            }
-            vkUpdateDescriptorSets(state.device.logical, writes, null);
+        }
+        // The uniform buffers never change, so write them once
+        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
+            sets.write(
+                    state,
+                    i,
+                    ShaderBindings.Skybox.UNIFORMS_BINDING,
+                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    state.perFrameData[i].skyboxUniforms.buffer);
         }
     }
 
@@ -406,132 +339,20 @@ public class SkyboxRender implements RenderStage {
      * @return The VkPipeline.
      */
     private long createPipeline(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            VkVertexInputAttributeDescription.Buffer vertexAttributes =
-                    VkVertexInputAttributeDescription.calloc(2, stack);
-            // Positions
-            vertexAttributes
-                    .get(0)
-                    .binding(0)
-                    .location(0)
-                    .format(VK_FORMAT_R32G32B32_SFLOAT)
-                    .offset(0);
-            // Texture coordinates
-            vertexAttributes
-                    .get(1)
-                    .binding(0)
-                    .location(1)
-                    .format(VK_FORMAT_R32G32_SFLOAT)
-                    .offset(3 * Float.BYTES);
-
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride(SkyboxModel.FLOATS_PER_VERTEX * Float.BYTES)
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-
-            VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pVertexBindingDescriptions(vertexBindings)
-                            .pVertexAttributeDescriptions(vertexAttributes);
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            // Equal passes at the far plane, where the scene didn't draw anything
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(true)
-                            .depthWriteEnable(false)
-                            .depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pColorAttachmentFormats(
-                                    stack.ints(PipelineManagerVulkan.SCENE_COLOR_FORMAT))
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-
-            // The sky replaces the empty pixels the scene left
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(1, stack);
-            blendAttachments
-                    .get(0)
-                    .blendEnable(false)
-                    .colorWriteMask(
-                            VK_COLOR_COMPONENT_R_BIT
-                                    | VK_COLOR_COMPONENT_G_BIT
-                                    | VK_COLOR_COMPONENT_B_BIT
-                                    | VK_COLOR_COMPONENT_A_BIT);
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-
-            // Back face culling with counter-clockwise front faces like OpenGL, the flipped
-            // viewport keeps the winding the same
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_BACK_BIT)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInputStateCreateInfo)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-
-            return longOutput.get(0);
-        }
+        return new GraphicsPipelineBuilder(shader, pipelineLayout)
+                // Positions, then texture coordinates
+                .vertices(SkyboxModel.FLOATS_PER_VERTEX * Float.BYTES)
+                .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0)
+                .attribute(1, VK_FORMAT_R32G32_SFLOAT, 3 * Float.BYTES)
+                // Equal passes at the far plane, where the scene didn't draw anything
+                .depth(true, false, VK_COMPARE_OP_LESS_OR_EQUAL)
+                // The sky replaces the empty pixels the scene left
+                .colorFormats(PipelineManagerVulkan.SCENE_COLOR_FORMAT)
+                .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT)
+                // Back face culling with counter-clockwise front faces like OpenGL, the flipped
+                // viewport keeps the winding the same
+                .cull(VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE)
+                .create(state);
     }
 
     /** Scratch for the sky's scale, as the uniforms are written every frame. Render thread. */

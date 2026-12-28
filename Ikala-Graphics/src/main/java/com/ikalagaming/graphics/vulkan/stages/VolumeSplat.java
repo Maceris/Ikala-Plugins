@@ -33,6 +33,9 @@ import java.nio.ByteBuffer;
 @Slf4j
 public class VolumeSplat implements RenderStage {
 
+    /** Where the draw list's address is in the push constants. */
+    private static final int DRAWS_OFFSET = 0;
+
     /** Where the extinction buffer's address is in the push constants, after the draw list's. */
     private static final int EXTINCTION_OFFSET = Long.BYTES;
 
@@ -162,7 +165,7 @@ public class VolumeSplat implements RenderStage {
                             bricks.getSet()),
                     null);
             final ByteBuffer constants = stack.calloc(CONSTANTS_SIZE);
-            constants.putLong(0, bricks.drawList(state.frameIndex));
+            constants.putLong(DRAWS_OFFSET, bricks.drawList(state.frameIndex));
             constants.putLong(EXTINCTION_OFFSET, state.oitVolume.getExtinction().deviceAddress);
             constants.putInt(TILES_OFFSET, tilesX);
             constants.putInt(TILES_OFFSET + Integer.BYTES, tilesY);

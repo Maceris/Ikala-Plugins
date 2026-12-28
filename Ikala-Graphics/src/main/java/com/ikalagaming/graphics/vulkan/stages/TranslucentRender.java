@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -32,7 +33,6 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.List;
 
 /**
  * Draws translucent meshes, the ones culling put in {@link InstanceDrawUpdate#LIST_TRANSLUCENT}, in
@@ -226,7 +226,7 @@ public class TranslucentRender implements RenderStage {
             // Last read by the resolve, a frame or more ago
             final long barriers = Commands.imageBarriers(stack, 2);
             for (int i = 0; i < 2; ++i) {
-                SceneRender.imageBarrier(
+                Commands.putImageBarrier(
                         Commands.barrierAt(barriers, i),
                         i == 0 ? frameData.oitAccum.texture : frameData.oitExtinction.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
@@ -492,7 +492,7 @@ public class TranslucentRender implements RenderStage {
         final TextureInfoVulkan color = frameData.sceneColor;
         final TextureInfoVulkan copy = frameData.waterBehindColor;
         final long before = Commands.imageBarriers(stack, 2);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(before, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -503,7 +503,7 @@ public class TranslucentRender implements RenderStage {
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         // The water read it earlier this frame
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(before, 1),
                 copy.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -526,7 +526,7 @@ public class TranslucentRender implements RenderStage {
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 region);
         final long after = Commands.imageBarriers(stack, 2);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(after, 0),
                 color.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -536,7 +536,7 @@ public class TranslucentRender implements RenderStage {
                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        SceneRender.imageBarrier(
+        Commands.putImageBarrier(
                 Commands.barrierAt(after, 1),
                 copy.texture,
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -678,15 +678,7 @@ public class TranslucentRender implements RenderStage {
      */
     private static ShaderVulkan tracedShader(
             @NonNull VulkanState state, @NonNull String vertex, @NonNull String fragment) {
-        return new ShaderVulkan(
-                List.of(
-                        new ShaderVulkan.ShaderModuleData(
-                                vertex, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED),
-                        new ShaderVulkan.ShaderModuleData(
-                                fragment,
-                                ShaderVulkan.Type.FRAGMENT,
-                                ShaderVulkan.Location.BUNDLED)),
-                state);
+        return ShaderVulkan.bundled(state, vertex, fragment);
     }
 
     /**
@@ -707,8 +699,6 @@ public class TranslucentRender implements RenderStage {
             boolean baked,
             boolean accumulate) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
             // Sections' baked blocks hand over to their volume bricks with distance
             VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(1, stack);
             entries.get(0)
@@ -731,118 +721,31 @@ public class TranslucentRender implements RenderStage {
                 }
             }
 
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride(baked ? BakedVertex.SIZE : MeshData.VERTEX_SIZE_IN_BYTES)
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-            VkPipelineVertexInputStateCreateInfo vertexInputState =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pVertexBindingDescriptions(vertexBindings)
-                            .pVertexAttributeDescriptions(
-                                    SceneRender.vertexAttributes(baked, stack));
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            // In front of the opaque scene only, without hiding each other
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(accumulate)
-                            .depthWriteEnable(false)
-                            .depthCompareOp(VK_COMPARE_OP_LESS);
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack).sType$Default();
+            // In front of the opaque scene only, without hiding each other, and both sides of a
+            // pane
+            // show
+            final GraphicsPipelineBuilder builder =
+                    new GraphicsPipelineBuilder(stages, pipelineLayout)
+                            .vertices(baked ? BakedVertex.SIZE : MeshData.VERTEX_SIZE_IN_BYTES)
+                            .depth(accumulate, false, VK_COMPARE_OP_LESS);
+            SceneRender.vertexAttributes(builder, baked);
             if (accumulate) {
-                renderingCreateInfo
-                        .pColorAttachmentFormats(
-                                stack.ints(
-                                        PipelineManagerVulkan.OIT_ACCUM_FORMAT,
-                                        PipelineManagerVulkan.OIT_EXTINCTION_FORMAT))
-                        .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
+                accumulateTargets(builder).depthFormat(PipelineManagerVulkan.DEPTH_FORMAT);
             }
-
-            // Every layer adds on, so the order doesn't matter
-            final int targets = accumulate ? 2 : 0;
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(targets, stack);
-            for (int i = 0; i < targets; ++i) {
-                blendAttachments
-                        .get(i)
-                        .blendEnable(true)
-                        .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .colorBlendOp(VK_BLEND_OP_ADD)
-                        .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .alphaBlendOp(VK_BLEND_OP_ADD)
-                        .colorWriteMask(
-                                VK_COLOR_COMPONENT_R_BIT
-                                        | VK_COLOR_COMPONENT_G_BIT
-                                        | VK_COLOR_COMPONENT_B_BIT
-                                        | VK_COLOR_COMPONENT_A_BIT);
-            }
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-
-            // Both sides of a pane show
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_NONE)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(count)
-                    .pStages(stages)
-                    .pVertexInputState(vertexInputState)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            return longOutput.get(0);
+            return builder.create(state);
         }
+    }
+
+    /**
+     * Draw onto the accumulation's color targets. Every layer adds on, so the order doesn't matter.
+     *
+     * @param builder The pipeline.
+     * @return The same pipeline.
+     */
+    static GraphicsPipelineBuilder accumulateTargets(@NonNull GraphicsPipelineBuilder builder) {
+        return builder.colorFormats(
+                        PipelineManagerVulkan.OIT_ACCUM_FORMAT,
+                        PipelineManagerVulkan.OIT_EXTINCTION_FORMAT)
+                .blend(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE);
     }
 }

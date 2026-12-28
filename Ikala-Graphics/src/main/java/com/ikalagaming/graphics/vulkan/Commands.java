@@ -117,26 +117,49 @@ public final class Commands {
             int oldLayout,
             int newLayout) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            final long barrier =
-                    stack.ncalloc(VkImageMemoryBarrier2.ALIGNOF, 1, VkImageMemoryBarrier2.SIZEOF);
-            VkImageMemoryBarrier2.nsType(barrier, VK13.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2);
-            VkImageMemoryBarrier2.nsrcStageMask(barrier, srcStage);
-            VkImageMemoryBarrier2.nsrcAccessMask(barrier, srcAccess);
-            VkImageMemoryBarrier2.ndstStageMask(barrier, dstStage);
-            VkImageMemoryBarrier2.ndstAccessMask(barrier, dstAccess);
-            VkImageMemoryBarrier2.noldLayout(barrier, oldLayout);
-            VkImageMemoryBarrier2.nnewLayout(barrier, newLayout);
-            VkImageMemoryBarrier2.nsrcQueueFamilyIndex(barrier, VK10.VK_QUEUE_FAMILY_IGNORED);
-            VkImageMemoryBarrier2.ndstQueueFamilyIndex(barrier, VK10.VK_QUEUE_FAMILY_IGNORED);
-            VkImageMemoryBarrier2.nimage(barrier, image);
-            wholeRange(barrier + VkImageMemoryBarrier2.SUBRESOURCERANGE, aspect);
-            final long dependency =
-                    stack.ncalloc(VkDependencyInfo.ALIGNOF, 1, VkDependencyInfo.SIZEOF);
-            VkDependencyInfo.nsType(dependency, VK13.VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-            VkDependencyInfo.nimageMemoryBarrierCount(dependency, 1);
-            memPutAddress(dependency + VkDependencyInfo.PIMAGEMEMORYBARRIERS, barrier);
-            nvkCmdPipelineBarrier2(commandBuffer, dependency);
+            final long barrier = imageBarriers(stack, 1);
+            putImageBarrier(
+                    barrier, image, aspect, srcStage, srcAccess, dstStage, dstAccess, oldLayout,
+                    newLayout);
+            pipelineImageBarriers(commandBuffer, barrier, 1, stack);
         }
+    }
+
+    /**
+     * Fill out an image barrier for a single mip level and layer.
+     *
+     * @param barrier The barrier to fill out.
+     * @param image The VkImage.
+     * @param aspect The VkImageAspectFlags.
+     * @param srcStage The source VkPipelineStageFlags2.
+     * @param srcAccess The source VkAccessFlags2.
+     * @param dstStage The destination VkPipelineStageFlags2.
+     * @param dstAccess The destination VkAccessFlags2.
+     * @param oldLayout The layout to transition from.
+     * @param newLayout The layout to transition to.
+     */
+    public static void putImageBarrier(
+            long barrier,
+            long image,
+            int aspect,
+            long srcStage,
+            long srcAccess,
+            long dstStage,
+            long dstAccess,
+            int oldLayout,
+            int newLayout) {
+        // All by address, so recording makes no wrapper objects; the memory starts zeroed
+        VkImageMemoryBarrier2.nsType(barrier, VK13.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2);
+        VkImageMemoryBarrier2.nsrcStageMask(barrier, srcStage);
+        VkImageMemoryBarrier2.nsrcAccessMask(barrier, srcAccess);
+        VkImageMemoryBarrier2.ndstStageMask(barrier, dstStage);
+        VkImageMemoryBarrier2.ndstAccessMask(barrier, dstAccess);
+        VkImageMemoryBarrier2.noldLayout(barrier, oldLayout);
+        VkImageMemoryBarrier2.nnewLayout(barrier, newLayout);
+        VkImageMemoryBarrier2.nsrcQueueFamilyIndex(barrier, VK10.VK_QUEUE_FAMILY_IGNORED);
+        VkImageMemoryBarrier2.ndstQueueFamilyIndex(barrier, VK10.VK_QUEUE_FAMILY_IGNORED);
+        VkImageMemoryBarrier2.nimage(barrier, image);
+        wholeRange(barrier + VkImageMemoryBarrier2.SUBRESOURCERANGE, aspect);
     }
 
     /**

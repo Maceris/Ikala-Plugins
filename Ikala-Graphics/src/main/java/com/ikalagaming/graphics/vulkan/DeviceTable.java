@@ -258,14 +258,14 @@ public final class DeviceTable {
         if (!cleared) {
             vkCmdFillBuffer(commandBuffer, buffer.buffer, 0, bufferBytes, 0);
             cleared = true;
-            transferBarrier(commandBuffer, stack);
+            transferBarrier(commandBuffer);
         }
         final long needed = (long) capacity * entrySize;
         if (needed > bufferBytes) {
             final long size = Math.max(needed, bufferBytes * 2);
             buffer = grown(state, commandBuffer, buffer, bufferBytes, size, stack);
             bufferBytes = size;
-            transferBarrier(commandBuffer, stack);
+            transferBarrier(commandBuffer);
         }
         if (entries.count == 0) {
             return;
@@ -348,13 +348,12 @@ public final class DeviceTable {
         }
         state.deferFree(() -> state.stagingRing.free(state, indexStaging));
         // After any clear or growth of the table this frame
-        memoryBarrier(
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                stack);
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         state.tableScatter.record(
                 commandBuffer,
                 staging.deviceAddress(),
@@ -399,11 +398,9 @@ public final class DeviceTable {
      * tables shaders keep up themselves visible to the copy when one grows.
      *
      * @param commandBuffer The frame's command buffer.
-     * @param stack The stack to allocate on.
      */
-    public static void barrierBefore(
-            @NonNull VkCommandBuffer commandBuffer, @NonNull MemoryStack stack) {
-        memoryBarrier(
+    public static void barrierBefore(@NonNull VkCommandBuffer commandBuffer) {
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                         | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
@@ -415,64 +412,37 @@ public final class DeviceTable {
                         | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_TRANSFER_READ_BIT
                         | VK_ACCESS_2_TRANSFER_WRITE_BIT
-                        | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                stack);
+                        | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     }
 
     /**
      * Make the tables' new contents visible to the shaders that read them.
      *
      * @param commandBuffer The frame's command buffer.
-     * @param stack The stack to allocate on.
      */
-    public static void barrierAfter(
-            @NonNull VkCommandBuffer commandBuffer, @NonNull MemoryStack stack) {
-        memoryBarrier(
+    public static void barrierAfter(@NonNull VkCommandBuffer commandBuffer) {
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COPY_BIT
                         | VK_PIPELINE_STAGE_2_CLEAR_BIT
                         | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                stack);
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     }
 
     /**
      * Order transfers that touch the same table one after another.
      *
      * @param commandBuffer The command buffer.
-     * @param stack The stack to allocate on.
      */
-    private static void transferBarrier(
-            @NonNull VkCommandBuffer commandBuffer, @NonNull MemoryStack stack) {
-        memoryBarrier(
+    private static void transferBarrier(@NonNull VkCommandBuffer commandBuffer) {
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT,
-                VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                stack);
-    }
-
-    /**
-     * Record a global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    static void memoryBarrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
+                VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
     }
 
     /**

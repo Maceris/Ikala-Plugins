@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -11,6 +10,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.scene.MediumVolume;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.SharedBuffer;
@@ -31,12 +31,8 @@ import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
 import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -69,6 +65,21 @@ public class MediaGeometry {
 
     /** Threads in a group of the particle shader. */
     private static final int WORKGROUP_SIZE = 64;
+
+    /** Where the push constants keep the particles' address. */
+    private static final int POOL_OFFSET = 0;
+
+    /** Where they keep the address of the list of drawn particles. */
+    private static final int DRAWN_OFFSET = Long.BYTES;
+
+    /** Where they keep the address of the particles' counts. */
+    private static final int CONTROL_OFFSET = 2 * Long.BYTES;
+
+    /** Where they keep the media table's address. */
+    private static final int TABLE_OFFSET = 3 * Long.BYTES;
+
+    /** Where they keep the boxes' address. */
+    private static final int BOXES_OFFSET = 4 * Long.BYTES;
 
     /** Where the push constants keep the media grid's address, after five addresses. */
     private static final int GRID_OFFSET = 5 * Long.BYTES;
@@ -108,20 +119,8 @@ public class MediaGeometry {
         /** How many media the table and boxes hold. */
         int capacity;
 
-        /** The structure's memory. */
-        SharedBuffer storage;
-
-        /** The structure. */
-        long handle = VK_NULL_HANDLE;
-
-        /** How big the structure's memory is. */
-        long storageCapacity;
-
-        /** Build scratch. */
-        SharedBuffer scratch;
-
-        /** How big the scratch is. */
-        long scratchCapacity;
+        /** The structure and its build scratch. */
+        final GrowingStructure structure = new GrowingStructure();
 
         /** The media table's address, 0 when the frame has no media. */
         long tableAddress;
@@ -151,11 +150,8 @@ public class MediaGeometry {
     /** Scratch for the particles' anchor in render space. */
     private final Vector3d anchor = new Vector3d();
 
-    /** VkPipelineLayout. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the particle pipeline.
@@ -172,32 +168,7 @@ public class MediaGeometry {
         for (int i = 0; i < frames.length; ++i) {
             frames[i] = new Frame();
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0)
-                    .sType$Default()
-                    .stage(this.shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -307,7 +278,7 @@ public class MediaGeometry {
             }
             build(state, commandBuffer, frame, count, stack);
             frame.tableAddress = frame.table.deviceAddress;
-            return RayTracingGeometry.structureAddress(state, frame.handle, stack);
+            return RayTracingGeometry.structureAddress(state, frame.structure.getHandle(), stack);
         }
     }
 
@@ -395,21 +366,20 @@ public class MediaGeometry {
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         final ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
-        constants.putLong(0, pool.getParticles().deviceAddress);
-        constants.putLong(Long.BYTES, pool.aliveListAddress(pool.getCurrent()));
-        constants.putLong(2 * Long.BYTES, pool.getControl().deviceAddress);
-        constants.putLong(3 * Long.BYTES, frame.table.deviceAddress);
-        constants.putLong(4 * Long.BYTES, frame.boxes.deviceAddress);
+        constants.putLong(POOL_OFFSET, pool.getParticles().deviceAddress);
+        constants.putLong(DRAWN_OFFSET, pool.aliveListAddress(pool.getCurrent()));
+        constants.putLong(CONTROL_OFFSET, pool.getControl().deviceAddress);
+        constants.putLong(TABLE_OFFSET, frame.table.deviceAddress);
+        constants.putLong(BOXES_OFFSET, frame.boxes.deviceAddress);
         constants.putLong(GRID_OFFSET, gridAddress);
         constants.putFloat(ANCHOR_OFFSET, (float) anchor.x);
         constants.putFloat(ANCHOR_OFFSET + Float.BYTES, (float) anchor.y);
         constants.putFloat(ANCHOR_OFFSET + 2 * Float.BYTES, (float) anchor.z);
         constants.putInt(FIRST_OFFSET, first);
         constants.putInt(SLOTS_OFFSET, slots);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        compute.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, (slots + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
         Commands.memoryBarrier(
                 commandBuffer,
@@ -482,12 +452,11 @@ public class MediaGeometry {
                 infos.get(0),
                 stack.ints(count),
                 sizes);
-        ensureStructure(state, frame, sizes, stack);
-        final long alignment = state.device.physical.accelerationScratchAlignment;
+        frame.structure.ensure(state, sizes, stack);
         infos.get(0)
-                .dstAccelerationStructure(frame.handle)
+                .dstAccelerationStructure(frame.structure.getHandle())
                 .scratchData()
-                .deviceAddress(SharedBuffer.align(frame.scratch.deviceAddress, alignment));
+                .deviceAddress(frame.structure.scratchAddress(state));
         final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
                 VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack);
         ranges.get(0).primitiveCount(count);
@@ -533,102 +502,23 @@ public class MediaGeometry {
     }
 
     /**
-     * Make a frame's structure and scratch big enough for a build.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param sizes What the build needs.
-     * @param stack The stack.
-     */
-    private static void ensureStructure(
-            @NonNull VulkanState state,
-            @NonNull Frame frame,
-            @NonNull VkAccelerationStructureBuildSizesInfoKHR sizes,
-            @NonNull MemoryStack stack) {
-        final long alignment = state.device.physical.accelerationScratchAlignment;
-        final long scratchNeeded = sizes.buildScratchSize() + alignment;
-        if (frame.scratch == null || frame.scratchCapacity < scratchNeeded) {
-            if (frame.scratch != null) {
-                final SharedBuffer old = frame.scratch;
-                state.deferFree(() -> SharedBuffer.free(old, state));
-            }
-            frame.scratchCapacity = scratchNeeded + scratchNeeded / 2;
-            frame.scratch =
-                    SharedBuffer.allocateDeviceLocal(
-                            frame.scratchCapacity, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        }
-        final long needed = sizes.accelerationStructureSize();
-        if (frame.handle != VK_NULL_HANDLE && frame.storageCapacity >= needed) {
-            return;
-        }
-        freeStructure(state, frame, true);
-        frame.storageCapacity = needed + needed / 2;
-        frame.storage =
-                SharedBuffer.allocateDeviceLocal(
-                        frame.storageCapacity,
-                        state,
-                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-        frame.handle =
-                RayTracingGeometry.createStructure(
-                        state,
-                        frame.storage,
-                        frame.storageCapacity,
-                        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                        stack.mallocLong(1),
-                        stack);
-    }
-
-    /**
-     * Free a frame's structure.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param deferred Whether to wait for frames in flight, else the device is idle.
-     */
-    private static void freeStructure(VulkanState state, Frame frame, boolean deferred) {
-        if (frame.handle == VK_NULL_HANDLE) {
-            return;
-        }
-        final long handle = frame.handle;
-        final SharedBuffer storage = frame.storage;
-        final Runnable release =
-                () -> {
-                    vkDestroyAccelerationStructureKHR(state.device.logical, handle, null);
-                    SharedBuffer.free(storage, state);
-                };
-        if (deferred) {
-            state.deferFree(release);
-        } else {
-            release.run();
-        }
-        frame.handle = VK_NULL_HANDLE;
-        frame.storage = null;
-        frame.storageCapacity = 0;
-    }
-
-    /**
      * Free everything. The device must be idle.
      *
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
         for (Frame frame : frames) {
-            freeStructure(state, frame, false);
-            for (SharedBuffer buffer :
-                    new SharedBuffer[] {frame.table, frame.boxes, frame.scratch}) {
+            frame.structure.cleanup(state);
+            for (SharedBuffer buffer : new SharedBuffer[] {frame.table, frame.boxes}) {
                 if (buffer != null) {
                     SharedBuffer.free(buffer, state);
                 }
             }
             frame.table = null;
             frame.boxes = null;
-            frame.scratch = null;
             frame.tableAddress = 0;
         }
         grid.cleanup(state);
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 }

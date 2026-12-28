@@ -505,9 +505,9 @@ public class GeometryArena {
             if (!meshTable.hasWork(capacity, entries)) {
                 return;
             }
-            DeviceTable.barrierBefore(commandBuffer, stack);
+            DeviceTable.barrierBefore(commandBuffer);
             meshTable.record(state, commandBuffer, capacity, entries, stack);
-            DeviceTable.barrierAfter(commandBuffer, stack);
+            DeviceTable.barrierAfter(commandBuffer);
         } finally {
             entries.clear();
         }
@@ -533,16 +533,13 @@ public class GeometryArena {
         final SharedBuffer oldIndices = indices;
         vertices = SharedBuffer.allocateDeviceLocal(vertexBytes(), state, vertexUsage);
         indices = SharedBuffer.allocateDeviceLocal(indexBytes(), state, indexUsage);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            // Earlier frames' uploads finish before their meshes are copied out
-            memoryBarrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_COPY_BIT,
-                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COPY_BIT,
-                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    stack);
-        }
+        // Earlier frames' uploads finish before their meshes are copied out
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         if (!moves.isEmpty()) {
             final VkBufferCopy.Buffer vertexRegions = VkBufferCopy.calloc(moves.size());
             final VkBufferCopy.Buffer indexRegions = VkBufferCopy.calloc(moves.size());
@@ -596,13 +593,12 @@ public class GeometryArena {
     private void recordUploads(@NonNull VulkanState state, @NonNull VkCommandBuffer commandBuffer) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Earlier frames' copies and growth finish before these copies read or write
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COPY_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COPY_BIT,
-                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    stack);
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
             final SharedBuffer oldVertices = vertices;
             final SharedBuffer oldIndices = indices;
             vertices = grown(state, commandBuffer, vertices, vertexBytes(), stack);
@@ -610,13 +606,12 @@ public class GeometryArena {
             if (vertices != oldVertices || indices != oldIndices) {
                 // The old contents are copied over whole, so without this an upload into space that
                 // was free could land first and be written over with what was there before
-                memoryBarrier(
+                Commands.memoryBarrier(
                         commandBuffer,
                         VK_PIPELINE_STAGE_2_COPY_BIT,
                         VK_ACCESS_2_TRANSFER_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_COPY_BIT,
-                        VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                        stack);
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT);
             }
 
             long bytes = 0;
@@ -663,7 +658,7 @@ public class GeometryArena {
             uploads.addAll(later);
 
             // Drawn, and read as storage by compute and debug passes
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COPY_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -673,8 +668,7 @@ public class GeometryArena {
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT
                             | VK_ACCESS_2_INDEX_READ_BIT
-                            | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                    stack);
+                            | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
     }
 
@@ -765,26 +759,6 @@ public class GeometryArena {
         }
         region.get(0).srcOffset(staging.offset()).dstOffset(offset).size(staging.size());
         vkCmdCopyBuffer(commandBuffer, staging.buffer(), target.buffer, region);
-    }
-
-    /**
-     * Record a global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void memoryBarrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 
     /**

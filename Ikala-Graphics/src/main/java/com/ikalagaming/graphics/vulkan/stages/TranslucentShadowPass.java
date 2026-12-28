@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.graph.CascadeShadowSplit;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.ParticleMath;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
@@ -387,10 +388,10 @@ final class TranslucentShadowPass {
             int oldLayout,
             int newLayout,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(maps.length, stack);
+        final long barriers = Commands.imageBarriers(stack, maps.length);
         for (int i = 0; i < maps.length; ++i) {
-            SceneRender.imageBarrier(
-                    barriers.get(i),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, i),
                     maps[i].texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     srcStage,
@@ -400,9 +401,7 @@ final class TranslucentShadowPass {
                     oldLayout,
                     newLayout);
         }
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+        Commands.pipelineImageBarriers(commandBuffer, barriers, maps.length, stack);
     }
 
     /**
@@ -426,118 +425,28 @@ final class TranslucentShadowPass {
             boolean baked,
             boolean brick,
             boolean smoke) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkVertexInputAttributeDescription.Buffer attributes =
-                    VkVertexInputAttributeDescription.calloc(baked ? 3 : 2, stack);
-            attributes
-                    .get(0)
-                    .binding(0)
-                    .location(0)
-                    .format(baked ? VK_FORMAT_R16G16B16A16_SINT : VK_FORMAT_R32G32B32_SFLOAT)
-                    .offset(baked ? BakedVertex.POSITION_OFFSET : 0);
-            attributes
-                    .get(1)
-                    .binding(0)
-                    .location(1)
-                    .format(baked ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R32G32_SFLOAT)
-                    .offset(baked ? BakedVertex.UV_OFFSET : STANDARD_UV_OFFSET);
+        final GraphicsPipelineBuilder builder =
+                new GraphicsPipelineBuilder(shader, layout)
+                        .depth(false, false, VK_COMPARE_OP_NEVER)
+                        .colorFormats(
+                                PipelineManagerVulkan.TRANSLUCENT_MOMENTS_FORMAT,
+                                PipelineManagerVulkan.TRANSLUCENT_ABSORBANCE_FORMAT)
+                        .blend(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE)
+                        .cull(
+                                brick ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE,
+                                VK_FRONT_FACE_CLOCKWISE);
+        if (!brick && !smoke) {
             if (baked) {
-                attributes
-                        .get(2)
-                        .binding(0)
-                        .location(2)
-                        .format(VK_FORMAT_R16G16_UINT)
-                        .offset(BakedVertex.MATERIAL_OFFSET);
+                builder.vertices(BakedVertex.SIZE)
+                        .attribute(0, VK_FORMAT_R16G16B16A16_SINT, BakedVertex.POSITION_OFFSET)
+                        .attribute(1, VK_FORMAT_R16G16_SFLOAT, BakedVertex.UV_OFFSET)
+                        .attribute(2, VK_FORMAT_R16G16_UINT, BakedVertex.MATERIAL_OFFSET);
+            } else {
+                builder.vertices(MeshData.VERTEX_SIZE_IN_BYTES)
+                        .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0)
+                        .attribute(1, VK_FORMAT_R32G32_SFLOAT, STANDARD_UV_OFFSET);
             }
-            VkVertexInputBindingDescription.Buffer bindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            bindings.get(0)
-                    .binding(0)
-                    .stride(baked ? BakedVertex.SIZE : MeshData.VERTEX_SIZE_IN_BYTES)
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-
-            VkPipelineColorBlendAttachmentState.Buffer blends =
-                    VkPipelineColorBlendAttachmentState.calloc(2, stack);
-            for (int i = 0; i < 2; ++i) {
-                blends.get(i)
-                        .blendEnable(true)
-                        .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .colorBlendOp(VK_BLEND_OP_ADD)
-                        .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .alphaBlendOp(VK_BLEND_OP_ADD)
-                        .colorWriteMask(
-                                VK_COLOR_COMPONENT_R_BIT
-                                        | VK_COLOR_COMPONENT_G_BIT
-                                        | VK_COLOR_COMPONENT_B_BIT
-                                        | VK_COLOR_COMPONENT_A_BIT);
-            }
-
-            VkPipelineVertexInputStateCreateInfo vertexInput =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            if (!brick && !smoke) {
-                vertexInput
-                        .pVertexBindingDescriptions(bindings)
-                        .pVertexAttributeDescriptions(attributes);
-            }
-
-            VkGraphicsPipelineCreateInfo.Buffer info =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            info.get(0)
-                    .sType$Default()
-                    .pNext(
-                            VkPipelineRenderingCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .colorAttachmentCount(2)
-                                    .pColorAttachmentFormats(
-                                            stack.ints(
-                                                    PipelineManagerVulkan
-                                                            .TRANSLUCENT_MOMENTS_FORMAT,
-                                                    PipelineManagerVulkan
-                                                            .TRANSLUCENT_ABSORBANCE_FORMAT)))
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInput)
-                    .pInputAssemblyState(
-                            VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-                    .pViewportState(
-                            VkPipelineViewportStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .viewportCount(1)
-                                    .scissorCount(1))
-                    .pRasterizationState(
-                            VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .polygonMode(VK_POLYGON_MODE_FILL)
-                                    .cullMode(brick ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
-                                    .frontFace(VK_FRONT_FACE_CLOCKWISE)
-                                    .lineWidth(1.0f))
-                    .pMultisampleState(
-                            VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-                    .pDepthStencilState(
-                            VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default())
-                    .pColorBlendState(
-                            VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pAttachments(blends))
-                    .pDynamicState(
-                            VkPipelineDynamicStateCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pDynamicStates(
-                                            stack.ints(
-                                                    VK_DYNAMIC_STATE_VIEWPORT,
-                                                    VK_DYNAMIC_STATE_SCISSOR)))
-                    .layout(layout)
-                    .renderPass(VK_NULL_HANDLE);
-            LongBuffer pipeline = stack.callocLong(1);
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical, VK_NULL_HANDLE, info, null, pipeline));
-            return pipeline.get(0);
         }
+        return builder.create(state);
     }
 }

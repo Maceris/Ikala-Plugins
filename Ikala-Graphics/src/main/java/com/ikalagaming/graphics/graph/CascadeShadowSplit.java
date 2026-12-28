@@ -12,7 +12,6 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
-import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
 /**
@@ -205,70 +204,6 @@ public class CascadeShadowSplit {
     }
 
     /**
-     * Fit the cascades for this frame.
-     *
-     * @param cascadeShadowSplits The cascades.
-     * @param scene The scene.
-     */
-    public static void updateCascadeShadows(
-            @NonNull CascadeShadowSplit @NonNull [] cascadeShadowSplits, @NonNull Scene scene) {
-        update(
-                cascadeShadowSplits,
-                scene.getProjection().getInverseProjectionMatrix(),
-                scene.getCamera().getInvViewMatrix(),
-                scene.getCamera().getPosition(),
-                scene.getSceneLights().getDirLight().getDirection(),
-                shadowDistance(scene));
-    }
-
-    /**
-     * Fit the cascades around a view.
-     *
-     * @param cascades The cascades to fill out.
-     * @param inverseProjection The inverse of the camera's projection matrix.
-     * @param inverseView The inverse of the camera's view matrix, from view space to render space.
-     * @param cameraPosition The camera's world position, the render space origin.
-     * @param lightDirection The way the sun's light travels.
-     * @param shadowDistance How far the shadows reach, in meters.
-     */
-    public static void update(
-            @NonNull CascadeShadowSplit @NonNull [] cascades,
-            @NonNull Matrix4fc inverseProjection,
-            @NonNull Matrix4fc inverseView,
-            @NonNull Vector3dc cameraPosition,
-            @NonNull Vector3fc lightDirection,
-            double shadowDistance) {
-        final float[] depths = splitDepths(shadowDistance);
-        final Vector3d direction = new Vector3d(lightDirection);
-        if (direction.lengthSquared() == 0) {
-            direction.set(0, -1, 0);
-        }
-        direction.normalize();
-        // Any up that isn't along the light will do; it only turns the shadow map
-        final Vector3d up =
-                Math.abs(direction.y) > 0.99 ? new Vector3d(0, 0, 1) : new Vector3d(0, 1, 0);
-        final Matrix4d lightRotation = new Matrix4d().lookAlong(direction, up);
-        final Matrix4d inverseLightRotation = lightRotation.invert(new Matrix4d());
-        final Vector3f[] rays = cornerRays(inverseProjection);
-
-        for (int i = 0; i < SHADOW_MAP_CASCADE_COUNT; ++i) {
-            final float near = i == 0 ? Projection.Z_NEAR : depths[i - 1];
-            fitSlice(
-                    cascades[i],
-                    near,
-                    depths[i],
-                    rays,
-                    inverseView,
-                    cameraPosition,
-                    direction,
-                    up,
-                    lightRotation,
-                    inverseLightRotation,
-                    SHADOW_MAP_SIZE);
-        }
-    }
-
-    /**
      * Scratch for fitting cascades, so a frame's fitting allocates nothing. Render thread only,
      * like the fitting; nothing is kept past a call.
      */
@@ -398,18 +333,6 @@ public class CascadeShadowSplit {
         cascade.redraw = SunShadowCache.Redraw.ALL;
         cascade.staticCullMatrix.set(cascade.projViewMatrix);
         cascade.staticCulledAway = false;
-    }
-
-    /**
-     * The view space rays through the corners of the screen, each reaching one meter in front of
-     * the camera.
-     *
-     * @param inverseProjection The inverse of the camera's projection matrix.
-     * @return The four rays.
-     */
-    static Vector3f[] cornerRays(@NonNull Matrix4fc inverseProjection) {
-        final Vector3f[] rays = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
-        return cornerRays(inverseProjection, rays);
     }
 
     /**

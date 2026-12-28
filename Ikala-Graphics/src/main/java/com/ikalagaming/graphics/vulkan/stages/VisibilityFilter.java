@@ -6,8 +6,8 @@ import static org.lwjgl.vulkan.VK13.*;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.GraphicsSettings;
 import com.ikalagaming.graphics.RenderConfig;
-import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.CameraHistory;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
 import com.ikalagaming.graphics.vulkan.GBuffer;
@@ -23,9 +23,6 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.joml.Matrix4d;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -55,9 +52,6 @@ import java.nio.LongBuffer;
  */
 @Slf4j
 public class VisibilityFilter implements RenderStage {
-
-    /** How far the camera may move in a frame, in meters, before the history starts over. */
-    private static final double MAX_CAMERA_MOVE = 2;
 
     /** The spatial passes' tap spacing, in pixels, in order. */
     private static final int[] STEPS = {1, 2, 4, 8};
@@ -93,40 +87,8 @@ public class VisibilityFilter implements RenderStage {
     /** VkPipeline for the last spatial pass, which adds onto the scene color. */
     private long compositePipeline;
 
-    /** Last frame's projection, without jitter. */
-    private final Matrix4f previousProjection = new Matrix4f();
-
-    /** Last frame's view matrix. */
-    private final Matrix4f previousView = new Matrix4f();
-
-    /** Where the camera was last frame. */
-    private final Vector3d previousCamera = new Vector3d();
-
-    /** The camera's position this frame, kept. Render thread. */
-    private final Vector3d cameraScratch = new Vector3d();
-
-    /** How far the camera moved since last frame, worked out each frame. */
-    private final Vector3d cameraMove = new Vector3d();
-
-    /** The reprojection matrix, worked out each frame, see {@link TaaMath#reprojection}. */
-    private final Matrix4d reprojection = new Matrix4d();
-
-    /** A matrix the reprojection is worked out in. */
-    private final Matrix4d reprojectionTemp = new Matrix4d();
-
-    /** The reprojection matrix in floats, for the push constants. */
-    private final Matrix4f reprojectionFloat = new Matrix4f();
-
-    /** Whether last frame wrote a history this one can read. */
-    private boolean historyValid;
-
-    /** The size drawn last frame, in pixels. */
-    private int previousWidth;
-
-    private int previousHeight;
-
-    /** The view the history was drawn from, 0 for the world. */
-    private int previousViewID;
+    /** The camera the history was drawn with. */
+    private final CameraHistory cameraHistory = new CameraHistory();
 
     /**
      * Set up the stage.
@@ -272,7 +234,7 @@ public class VisibilityFilter implements RenderStage {
         final int width = Math.min(sceneTarget.width(), state.realSize.width());
         final int height = Math.min(sceneTarget.height(), state.realSize.height());
         if (scene == null || !frameData.visibilitySplit || width <= 0 || height <= 0) {
-            historyValid = false;
+            cameraHistory.forget();
             return;
         }
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
@@ -280,16 +242,7 @@ public class VisibilityFilter implements RenderStage {
                 state.perFrameData[
                         (state.frameIndex + GraphicsManager.MAX_FRAMES_IN_FLIGHT - 1)
                                 % GraphicsManager.MAX_FRAMES_IN_FLIGHT];
-        final Matrix4f projection = scene.getProjection().getProjectionMatrix();
-        final Matrix4f view = scene.getCamera().getViewMatrix();
-        final Vector3d camera = cameraScratch.set(scene.getCamera().getPosition());
-        final Vector3d move = cameraMove.set(camera).sub(previousCamera);
-        final boolean readHistory =
-                historyValid
-                        && width == previousWidth
-                        && height == previousHeight
-                        && scene.getViewID() == previousViewID
-                        && move.length() <= MAX_CAMERA_MOVE;
+        final boolean readHistory = cameraHistory.begin(scene, width, height);
         final GBuffer gBuffer = frameData.gBuffer;
         final boolean showHistory = scene.getDebugVisualizers().isVisibilityHistoryView();
 
@@ -334,19 +287,8 @@ public class VisibilityFilter implements RenderStage {
                     0,
                     state.bindlessTextures.getDescriptorSet());
             final ByteBuffer temporal = Commands.cleared(KEPT_TEMPORAL);
-            reprojectionFloat
-                    .set(
-                            TaaMath.reprojection(
-                                    projection,
-                                    view,
-                                    previousProjection,
-                                    previousView,
-                                    move,
-                                    reprojection,
-                                    reprojectionTemp))
-                    .get(
-                            ShaderBindings.VisibilityTemporal.PUSH_CONSTANT_REPROJECTION_OFFSET,
-                            temporal);
+            cameraHistory.putReprojection(
+                    temporal, ShaderBindings.VisibilityTemporal.PUSH_CONSTANT_REPROJECTION_OFFSET);
             temporal.putFloat(
                     ShaderBindings.VisibilityTemporal.PUSH_CONSTANT_SCREEN_SIZE_OFFSET, width);
             temporal.putFloat(
@@ -487,13 +429,7 @@ public class VisibilityFilter implements RenderStage {
             }
         }
 
-        historyValid = true;
-        previousWidth = width;
-        previousHeight = height;
-        previousViewID = scene.getViewID();
-        previousProjection.set(projection);
-        previousView.set(view);
-        previousCamera.set(camera);
+        cameraHistory.keep();
     }
 
     /**

@@ -1214,89 +1214,31 @@ public class VulkanInstance {
         log.trace("Destroyed presentation for {}", window.getTitle());
     }
 
+    /**
+     * Compile bundled shaders for a stage.
+     *
+     * @param type The stage the shader is for.
+     * @param files The resource path of each of its modules, whose kind comes from its extension.
+     */
+    private void addShader(@NonNull RenderStage.Type type, @NonNull String... files) {
+        shaderMap.addShader(type, ShaderVulkan.bundled(state, files));
+    }
+
     /** Set up the instance transform, culling and depth pyramid shaders. */
     private void initializeInstanceShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/instance_transform.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.INSTANCES, new ShaderVulkan(shaderModuleDataList, state));
-
-        List<ShaderVulkan.ShaderModuleData> cullModules = new ArrayList<>();
-        cullModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/cull.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.CULL, new ShaderVulkan(cullModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> lodCullModules = new ArrayList<>();
-        lodCullModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/lod_cull.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.LOD_CULL, new ShaderVulkan(lodCullModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> pyramidModules = new ArrayList<>();
-        pyramidModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/depth_pyramid.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.DEPTH_PYRAMID, new ShaderVulkan(pyramidModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> environmentModules = new ArrayList<>();
-        environmentModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/environment.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.ENVIRONMENT, new ShaderVulkan(environmentModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> atmosphereModules = new ArrayList<>();
-        atmosphereModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/atmosphere.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.ATMOSPHERE, new ShaderVulkan(atmosphereModules, state));
-        shaderMap.addShader(
-                RenderStage.Type.CLOUD_NOISE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/cloud_noise.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-
-        List<ShaderVulkan.ShaderModuleData> lightCullModules = new ArrayList<>();
-        lightCullModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/light_cull.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.LIGHT_CULL, new ShaderVulkan(lightCullModules, state));
+        addShader(RenderStage.Type.INSTANCES, "shaders/instance_transform.comp");
+        addShader(RenderStage.Type.CULL, "shaders/cull.comp");
+        addShader(RenderStage.Type.LOD_CULL, "shaders/lod_cull.comp");
+        addShader(RenderStage.Type.DEPTH_PYRAMID, "shaders/depth_pyramid.comp");
+        addShader(RenderStage.Type.ENVIRONMENT, "shaders/environment.comp");
+        addShader(RenderStage.Type.ATMOSPHERE, "shaders/atmosphere.comp");
+        addShader(RenderStage.Type.CLOUD_NOISE, "shaders/cloud_noise.comp");
+        addShader(RenderStage.Type.LIGHT_CULL, "shaders/light_cull.comp");
     }
 
     /** Set up the animation shader and uniforms. */
     private void initializeAnimationShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/anim.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.ANIMATION, shaderProgram);
+        addShader(RenderStage.Type.ANIMATION, "shaders/anim.comp");
     }
 
     /**
@@ -1306,480 +1248,69 @@ public class VulkanInstance {
      */
     private void initializeFilterShader() {
         for (FilterView view : FilterView.values()) {
-            List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-            shaderModuleDataList.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            "shaders/filters/default.vert",
-                            ShaderVulkan.Type.VERTEX,
-                            ShaderVulkan.Location.BUNDLED));
-            shaderModuleDataList.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            view.getFragmentShader(),
-                            ShaderVulkan.Type.FRAGMENT,
-                            ShaderVulkan.Location.BUNDLED));
-            var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-            shaderMap.addShader(view.getShaderType(), shaderProgram);
+            addShader(
+                    view.getShaderType(), "shaders/filters/default.vert", view.getFragmentShader());
         }
     }
 
     /** Set up the GUI shader and uniforms. */
     private void initializeGuiShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/ikgui.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/ikgui.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.GUI, shaderProgram);
+        addShader(RenderStage.Type.GUI, "shaders/ikgui.vert", "shaders/ikgui.frag");
     }
 
     /** Set up the light shader and uniforms. */
     private void initializeLightShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        LIGHTS_VERTEX, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED));
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/lights.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.LIGHT, shaderProgram);
+        addShader(RenderStage.Type.LIGHT, LIGHTS_VERTEX, "shaders/lights.frag");
 
         // The same full screen quad as the light stage
-        List<ShaderVulkan.ShaderModuleData> toneMapModules = new ArrayList<>();
-        toneMapModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        LIGHTS_VERTEX, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED));
-        toneMapModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/tonemap.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.TONEMAP, new ShaderVulkan(toneMapModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> exposureModules = new ArrayList<>();
-        exposureModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/auto_exposure.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.AUTO_EXPOSURE, new ShaderVulkan(exposureModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> bloomModules = new ArrayList<>();
-        bloomModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/bloom.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.BLOOM, new ShaderVulkan(bloomModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> scatterModules = new ArrayList<>();
-        scatterModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/table_scatter.comp",
-                        ShaderVulkan.Type.COMPUTE,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.TABLE_SCATTER, new ShaderVulkan(scatterModules, state));
+        addShader(RenderStage.Type.TONEMAP, LIGHTS_VERTEX, "shaders/tonemap.frag");
+        addShader(RenderStage.Type.AUTO_EXPOSURE, "shaders/auto_exposure.comp");
+        addShader(RenderStage.Type.BLOOM, "shaders/bloom.comp");
+        addShader(RenderStage.Type.TABLE_SCATTER, "shaders/table_scatter.comp");
 
         // The same full screen quad again
-        List<ShaderVulkan.ShaderModuleData> taaModules = new ArrayList<>();
-        taaModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        LIGHTS_VERTEX, ShaderVulkan.Type.VERTEX, ShaderVulkan.Location.BUNDLED));
-        taaModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/taa.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.TAA, new ShaderVulkan(taaModules, state));
-
-        shaderMap.addShader(
-                RenderStage.Type.TRANSLUCENT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_FRAGMENT,
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.TRANSLUCENT_BAKED,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_BAKED_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_FRAGMENT,
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
+        addShader(RenderStage.Type.TAA, LIGHTS_VERTEX, "shaders/taa.frag");
+        addShader(RenderStage.Type.TRANSLUCENT, TRANSLUCENT_VERTEX, TRANSLUCENT_FRAGMENT);
+        addShader(
+                RenderStage.Type.TRANSLUCENT_BAKED, TRANSLUCENT_BAKED_VERTEX, TRANSLUCENT_FRAGMENT);
+        addShader(
                 RenderStage.Type.VISIBILITY_TEMPORAL,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/visibility_temporal.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
+                LIGHTS_VERTEX,
+                "shaders/visibility_temporal.frag");
+        addShader(
                 RenderStage.Type.VISIBILITY_ATROUS,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/visibility_atrous.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.CONTACT_AO,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/contact_ao.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.CLOUDS,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/clouds.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.CLOUD_SHADOW,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/cloud_shadow.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OIT_RESOLVE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/oit_resolve.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OIT_SPLAT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        OIT_SPLAT_FRAGMENT,
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OIT_SPLAT_BAKED,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        TRANSLUCENT_BAKED_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        OIT_SPLAT_FRAGMENT,
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.DEFORM,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/deform.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OCCUPANCY_CLEAR,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/occupancy_clear.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OCCUPANCY_VOXELIZE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/occupancy_voxelize.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OCCUPANCY_BRICKS,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/occupancy_bricks.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.LOD_BAKE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/lod_bake.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.VOLUME_UPLOAD,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/volume_upload.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.FOG_INJECT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/fog_inject.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.FOG_INTEGRATE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/fog_integrate.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_CONTROL,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_control.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_SIMULATE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_simulate.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.WATER_WAVELETS,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/water_wavelets.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.WATER_WAVES,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/water_waves.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.WATER,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/water.vert",
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/water.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_SPLASH,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_splash.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_EMIT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_emit.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_FROXEL,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_froxel.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_LIGHT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_light.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        PARTICLE_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.PARTICLE_SPLAT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        PARTICLE_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/particle_splat.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OIT_CULL_DEPTH,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        LIGHTS_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/oit_cull_depth.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.OIT_INTEGRATE,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/oit_integrate.comp",
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.VOLUME_SPLAT,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        VOLUME_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/volume_splat.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.VOLUME_DEPTH,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        VOLUME_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/volume_depth.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
-        shaderMap.addShader(
-                RenderStage.Type.VOLUME_COLOR,
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        VOLUME_VERTEX,
-                                        ShaderVulkan.Type.VERTEX,
-                                        ShaderVulkan.Location.BUNDLED),
-                                new ShaderVulkan.ShaderModuleData(
-                                        "shaders/volume_color.frag",
-                                        ShaderVulkan.Type.FRAGMENT,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state));
+                LIGHTS_VERTEX,
+                "shaders/visibility_atrous.frag");
+        addShader(RenderStage.Type.CONTACT_AO, LIGHTS_VERTEX, "shaders/contact_ao.frag");
+        addShader(RenderStage.Type.CLOUDS, LIGHTS_VERTEX, "shaders/clouds.frag");
+        addShader(RenderStage.Type.CLOUD_SHADOW, LIGHTS_VERTEX, "shaders/cloud_shadow.frag");
+        addShader(RenderStage.Type.OIT_RESOLVE, LIGHTS_VERTEX, "shaders/oit_resolve.frag");
+        addShader(RenderStage.Type.OIT_SPLAT, TRANSLUCENT_VERTEX, OIT_SPLAT_FRAGMENT);
+        addShader(RenderStage.Type.OIT_SPLAT_BAKED, TRANSLUCENT_BAKED_VERTEX, OIT_SPLAT_FRAGMENT);
+        addShader(RenderStage.Type.DEFORM, "shaders/deform.comp");
+        addShader(RenderStage.Type.OCCUPANCY_CLEAR, "shaders/occupancy_clear.comp");
+        addShader(RenderStage.Type.OCCUPANCY_VOXELIZE, "shaders/occupancy_voxelize.comp");
+        addShader(RenderStage.Type.OCCUPANCY_BRICKS, "shaders/occupancy_bricks.comp");
+        addShader(RenderStage.Type.LOD_BAKE, "shaders/lod_bake.comp");
+        addShader(RenderStage.Type.VOLUME_UPLOAD, "shaders/volume_upload.comp");
+        addShader(RenderStage.Type.FOG_INJECT, "shaders/fog_inject.comp");
+        addShader(RenderStage.Type.FOG_INTEGRATE, "shaders/fog_integrate.comp");
+        addShader(RenderStage.Type.PARTICLE_CONTROL, "shaders/particle_control.comp");
+        addShader(RenderStage.Type.PARTICLE_SIMULATE, "shaders/particle_simulate.comp");
+        addShader(RenderStage.Type.WATER_WAVELETS, "shaders/water_wavelets.comp");
+        addShader(RenderStage.Type.WATER_WAVES, "shaders/water_waves.comp");
+        addShader(RenderStage.Type.WATER, "shaders/water.vert", "shaders/water.frag");
+        addShader(RenderStage.Type.PARTICLE_SPLASH, "shaders/particle_splash.comp");
+        addShader(RenderStage.Type.PARTICLE_EMIT, "shaders/particle_emit.comp");
+        addShader(RenderStage.Type.PARTICLE_FROXEL, "shaders/particle_froxel.comp");
+        addShader(RenderStage.Type.PARTICLE_LIGHT, "shaders/particle_light.comp");
+        addShader(RenderStage.Type.PARTICLE, PARTICLE_VERTEX, "shaders/particle.frag");
+        addShader(RenderStage.Type.PARTICLE_SPLAT, PARTICLE_VERTEX, "shaders/particle_splat.frag");
+        addShader(RenderStage.Type.OIT_CULL_DEPTH, LIGHTS_VERTEX, "shaders/oit_cull_depth.frag");
+        addShader(RenderStage.Type.OIT_INTEGRATE, "shaders/oit_integrate.comp");
+        addShader(RenderStage.Type.VOLUME_SPLAT, VOLUME_VERTEX, "shaders/volume_splat.frag");
+        addShader(RenderStage.Type.VOLUME_DEPTH, VOLUME_VERTEX, "shaders/volume_depth.frag");
+        addShader(RenderStage.Type.VOLUME_COLOR, VOLUME_VERTEX, "shaders/volume_color.frag");
     }
 
     /**
@@ -1835,84 +1366,28 @@ public class VulkanInstance {
 
     /** Set up the scene shader and uniforms. */
     private void initializeSceneShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.SCENE, shaderProgram);
+        addShader(RenderStage.Type.SCENE, "shaders/scene.vert", SCENE_FRAGMENT);
 
         // Baked sections share the fragment shader, with their own vertex format
-        List<ShaderVulkan.ShaderModuleData> bakedModules = new ArrayList<>();
-        bakedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene_baked.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        bakedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SCENE_BAKED, new ShaderVulkan(bakedModules, state));
+        addShader(RenderStage.Type.SCENE_BAKED, "shaders/scene_baked.vert", SCENE_FRAGMENT);
 
         // Level of detail clusters too, textured by projection through TRIPLANAR
-        List<ShaderVulkan.ShaderModuleData> lodModules = new ArrayList<>();
-        lodModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene_lod.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        lodModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SCENE_LOD, new ShaderVulkan(lodModules, state));
+        addShader(RenderStage.Type.SCENE_LOD, "shaders/scene_lod.vert", SCENE_FRAGMENT);
 
         // Coverage volumes, walked from their bricks' boxes
-        List<ShaderVulkan.ShaderModuleData> volumeModules = new ArrayList<>();
-        volumeModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene_volume.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        volumeModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene_volume.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SCENE_VOLUME, new ShaderVulkan(volumeModules, state));
+        addShader(
+                RenderStage.Type.SCENE_VOLUME,
+                "shaders/scene_volume.vert",
+                "shaders/scene_volume.frag");
 
         // Skinned meshes, moved by their bones, then shaded as meshes are
-        List<ShaderVulkan.ShaderModuleData> skinnedModules = new ArrayList<>();
-        skinnedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/scene_skinned.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        skinnedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SCENE_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SCENE_SKINNED, new ShaderVulkan(skinnedModules, state));
+        addShader(RenderStage.Type.SCENE_SKINNED, "shaders/scene_skinned.vert", SCENE_FRAGMENT);
 
         // Displaced surface patches, made from the deformation field, with normals from it
-        List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
-        patchModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/surface_patch.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        patchModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/surface_patch.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SCENE_SURFACE_PATCH, new ShaderVulkan(patchModules, state));
+        addShader(
+                RenderStage.Type.SCENE_SURFACE_PATCH,
+                "shaders/surface_patch.vert",
+                "shaders/surface_patch.frag");
     }
 
     /**
@@ -1937,242 +1412,72 @@ public class VulkanInstance {
      * stage's are.
      */
     private void initializeShadowShader() {
-        List<ShaderVulkan.ShaderModuleData> bakedModules = new ArrayList<>();
-        bakedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_baked.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_BAKED, new ShaderVulkan(bakedModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> lodModules = new ArrayList<>();
-        lodModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_lod.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_LOD, new ShaderVulkan(lodModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> skinnedModules = new ArrayList<>();
-        skinnedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_skinned.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SHADOW_SKINNED, new ShaderVulkan(skinnedModules, state));
+        addShader(RenderStage.Type.SHADOW_BAKED, "shaders/shadow_baked.vert");
+        addShader(RenderStage.Type.SHADOW_LOD, "shaders/shadow_lod.vert");
+        addShader(RenderStage.Type.SHADOW_SKINNED, "shaders/shadow_skinned.vert");
 
         // Level of detail clusters with cut out materials, alpha tested as cut out meshes are
-        List<ShaderVulkan.ShaderModuleData> lodCutoutModules = new ArrayList<>();
-        lodCutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_lod_cutout.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        lodCutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_CUTOUT_FRAGMENT,
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SHADOW_LOD_CUTOUT, new ShaderVulkan(lodCutoutModules, state));
+        addShader(
+                RenderStage.Type.SHADOW_LOD_CUTOUT,
+                "shaders/shadow_lod_cutout.vert",
+                SHADOW_CUTOUT_FRAGMENT);
 
         // Coverage volumes, walked along the map's direction from their bricks' boxes
-        List<ShaderVulkan.ShaderModuleData> volumeModules = new ArrayList<>();
-        volumeModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_volume.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        volumeModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_volume.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_VOLUME, new ShaderVulkan(volumeModules, state));
+        addShader(
+                RenderStage.Type.SHADOW_VOLUME,
+                "shaders/shadow_volume.vert",
+                "shaders/shadow_volume.frag");
 
         // Sections' volume bricks, standing in for their meshes off the GPU, walked along the
         // map's direction from their boxes
-        List<ShaderVulkan.ShaderModuleData> brickModules = new ArrayList<>();
-        brickModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_BRICK_VERTEX,
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        brickModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_brick.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_BRICK, new ShaderVulkan(brickModules, state));
+        addShader(RenderStage.Type.SHADOW_BRICK, SHADOW_BRICK_VERTEX, "shaders/shadow_brick.frag");
 
         // A cached sun cascade's map shifted along as it moves across the light
-        List<ShaderVulkan.ShaderModuleData> scrollModules = new ArrayList<>();
-        scrollModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_scroll.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        scrollModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_scroll.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_SCROLL, new ShaderVulkan(scrollModules, state));
+        addShader(
+                RenderStage.Type.SHADOW_SCROLL,
+                "shaders/shadow_scroll.vert",
+                "shaders/shadow_scroll.frag");
 
         // Cut out meshes, whose textures cut holes in their shadows as in the surface
-        List<ShaderVulkan.ShaderModuleData> cutoutModules = new ArrayList<>();
-        cutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_CUTOUT_VERTEX,
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        cutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_CUTOUT_FRAGMENT,
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.SHADOW_CUTOUT, new ShaderVulkan(cutoutModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> bakedCutoutModules = new ArrayList<>();
-        bakedCutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_BAKED_CUTOUT_VERTEX,
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        bakedCutoutModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_CUTOUT_FRAGMENT,
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SHADOW_BAKED_CUTOUT, new ShaderVulkan(bakedCutoutModules, state));
+        addShader(RenderStage.Type.SHADOW_CUTOUT, SHADOW_CUTOUT_VERTEX, SHADOW_CUTOUT_FRAGMENT);
+        addShader(
+                RenderStage.Type.SHADOW_BAKED_CUTOUT,
+                SHADOW_BAKED_CUTOUT_VERTEX,
+                SHADOW_CUTOUT_FRAGMENT);
 
         // See-through meshes into the cascades' translucent maps, for shadows through glass
-        for (RenderStage.Type type :
-                new RenderStage.Type[] {
-                    RenderStage.Type.TRANSLUCENT_SHADOW, RenderStage.Type.TRANSLUCENT_SHADOW_BAKED
-                }) {
-            List<ShaderVulkan.ShaderModuleData> translucentModules = new ArrayList<>();
-            translucentModules.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            type == RenderStage.Type.TRANSLUCENT_SHADOW
-                                    ? SHADOW_CUTOUT_VERTEX
-                                    : SHADOW_BAKED_CUTOUT_VERTEX,
-                            ShaderVulkan.Type.VERTEX,
-                            ShaderVulkan.Location.BUNDLED));
-            translucentModules.add(
-                    new ShaderVulkan.ShaderModuleData(
-                            "shaders/translucent_shadow.frag",
-                            ShaderVulkan.Type.FRAGMENT,
-                            ShaderVulkan.Location.BUNDLED));
-            shaderMap.addShader(type, new ShaderVulkan(translucentModules, state));
-        }
-        List<ShaderVulkan.ShaderModuleData> translucentBrickModules = new ArrayList<>();
-        translucentBrickModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_BRICK_VERTEX,
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        translucentBrickModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_brick_translucent.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
+        addShader(
+                RenderStage.Type.TRANSLUCENT_SHADOW,
+                SHADOW_CUTOUT_VERTEX,
+                "shaders/translucent_shadow.frag");
+        addShader(
+                RenderStage.Type.TRANSLUCENT_SHADOW_BAKED,
+                SHADOW_BAKED_CUTOUT_VERTEX,
+                "shaders/translucent_shadow.frag");
+        addShader(
                 RenderStage.Type.TRANSLUCENT_SHADOW_BRICK,
-                new ShaderVulkan(translucentBrickModules, state));
+                SHADOW_BRICK_VERTEX,
+                "shaders/shadow_brick_translucent.frag");
         // Volumetric particles' smoke into the same maps
-        List<ShaderVulkan.ShaderModuleData> smokeShadowModules = new ArrayList<>();
-        smokeShadowModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/smoke_shadow.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        smokeShadowModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/smoke_shadow.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SMOKE_SHADOW, new ShaderVulkan(smokeShadowModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> pointModules = new ArrayList<>();
-        pointModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/point_shadow.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        pointModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        SHADOW_CUTOUT_FRAGMENT,
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(RenderStage.Type.POINT_SHADOW, new ShaderVulkan(pointModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> pointBakedModules = new ArrayList<>();
-        pointBakedModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/point_shadow_baked.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.POINT_SHADOW_BAKED, new ShaderVulkan(pointBakedModules, state));
-
-        List<ShaderVulkan.ShaderModuleData> patchModules = new ArrayList<>();
-        patchModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/shadow_surface_patch.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.SHADOW_SURFACE_PATCH, new ShaderVulkan(patchModules, state));
+        addShader(
+                RenderStage.Type.SMOKE_SHADOW,
+                "shaders/smoke_shadow.vert",
+                "shaders/smoke_shadow.frag");
+        addShader(
+                RenderStage.Type.POINT_SHADOW, "shaders/point_shadow.vert", SHADOW_CUTOUT_FRAGMENT);
+        addShader(RenderStage.Type.POINT_SHADOW_BAKED, "shaders/point_shadow_baked.vert");
+        addShader(RenderStage.Type.SHADOW_SURFACE_PATCH, "shaders/shadow_surface_patch.vert");
     }
 
     /** Set up the skybox shader and uniforms. */
     private void initializeSkyboxShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/skybox.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/skybox.frag",
-                        ShaderVulkan.Type.FRAGMENT,
-                        ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.SKYBOX, shaderProgram);
+        addShader(RenderStage.Type.SKYBOX, "shaders/skybox.vert", "shaders/skybox.frag");
     }
 
     /** Set up the debug shape and debug normal shaders. */
     private void initializeDebugShader() {
-        List<ShaderVulkan.ShaderModuleData> shaderModuleDataList = new ArrayList<>();
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/debug.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        shaderModuleDataList.add(
-                new ShaderVulkan.ShaderModuleData(
-                        DEBUG_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        var shaderProgram = new ShaderVulkan(shaderModuleDataList, state);
-
-        shaderMap.addShader(RenderStage.Type.DEBUG, shaderProgram);
-
-        List<ShaderVulkan.ShaderModuleData> normalsModules = new ArrayList<>();
-        normalsModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        "shaders/debug_normals.vert",
-                        ShaderVulkan.Type.VERTEX,
-                        ShaderVulkan.Location.BUNDLED));
-        normalsModules.add(
-                new ShaderVulkan.ShaderModuleData(
-                        DEBUG_FRAGMENT, ShaderVulkan.Type.FRAGMENT, ShaderVulkan.Location.BUNDLED));
-        shaderMap.addShader(
-                RenderStage.Type.DEBUG_NORMALS, new ShaderVulkan(normalsModules, state));
+        addShader(RenderStage.Type.DEBUG, "shaders/debug.vert", DEBUG_FRAGMENT);
+        addShader(RenderStage.Type.DEBUG_NORMALS, "shaders/debug_normals.vert", DEBUG_FRAGMENT);
     }
 
     /**

@@ -1,45 +1,30 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
-import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.CameraHistory;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
 import com.ikalagaming.graphics.vulkan.FrameTimings;
 import com.ikalagaming.graphics.vulkan.GBuffer;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
+import com.ikalagaming.graphics.vulkan.StorageImage;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.joml.Matrix4d;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkDescriptorBufferInfo;
 import org.lwjgl.vulkan.VkDescriptorImageInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolSize;
-import org.lwjgl.vulkan.VkDescriptorSetAllocateInfo;
-import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
-import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
-import org.lwjgl.vulkan.VkImageCreateInfo;
-import org.lwjgl.vulkan.VkImageViewCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Ultra quality's traced diffuse light or reflections: one ray a pixel at half the resolution
@@ -81,17 +66,62 @@ public class TracedLight {
     /** How many smoothing passes run, the last at a step of 2 to one less than this. */
     private static final int ATROUS_PASSES = 4;
 
-    /** How far the camera may move in a frame and keep the history, in meters. */
-    private static final double MAX_CAMERA_MOVE = 2;
-
     /** The push constant range every pass's layout has, in bytes, the least Vulkan guarantees. */
     private static final int PUSH_CONSTANTS_SIZE = 128;
 
-    /** The trace pass's push constants: where the size starts, after the geometry's addresses. */
+    /** Where the size is in the trace pass's push constants. */
     private static final int TRACE_SIZE_OFFSET = UltraLighting.GEOMETRY_SIZE;
 
-    /** The temporal pass's push constants: where the sizes start, after the reprojection. */
-    private static final int TEMPORAL_SIZE_OFFSET = 16 * Float.BYTES;
+    /** Where the traced size is in the trace pass's push constants. */
+    private static final int TRACE_HALF_SIZE_OFFSET = TRACE_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the sun's angular radius is in the trace pass's push constants. */
+    private static final int TRACE_SUN_RADIUS_OFFSET = TRACE_HALF_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where whether there is a light tree is in the trace pass's push constants. */
+    private static final int TRACE_LIGHT_TREE_BUILT_OFFSET = TRACE_SUN_RADIUS_OFFSET + Float.BYTES;
+
+    /** Where the light tree's root is in the trace pass's push constants. */
+    private static final int TRACE_LIGHT_ROOT_OFFSET =
+            TRACE_LIGHT_TREE_BUILT_OFFSET + Integer.BYTES;
+
+    /** Where whether the radiance cache is used is in the trace pass's push constants. */
+    private static final int TRACE_CACHE_ENABLED_OFFSET = TRACE_LIGHT_ROOT_OFFSET + Integer.BYTES;
+
+    /** Where the reprojection is in the temporal pass's push constants. */
+    private static final int TEMPORAL_REPROJECTION_OFFSET = 0;
+
+    /** Where the size is in the temporal pass's push constants. */
+    private static final int TEMPORAL_SIZE_OFFSET = TEMPORAL_REPROJECTION_OFFSET + 16 * Float.BYTES;
+
+    /** Where the traced size is in the temporal pass's push constants. */
+    private static final int TEMPORAL_HALF_SIZE_OFFSET = TEMPORAL_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the last depth's index is in the temporal pass's push constants. */
+    private static final int TEMPORAL_PREVIOUS_DEPTH_OFFSET =
+            TEMPORAL_HALF_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the motion vectors' index is in the temporal pass's push constants. */
+    private static final int TEMPORAL_MOTION_OFFSET =
+            TEMPORAL_PREVIOUS_DEPTH_OFFSET + Integer.BYTES;
+
+    /** Where the flags are in the temporal pass's push constants. */
+    private static final int TEMPORAL_FLAGS_OFFSET = TEMPORAL_MOTION_OFFSET + Integer.BYTES;
+
+    /** Where the kind of light is in the temporal pass's push constants. */
+    private static final int TEMPORAL_MODE_OFFSET = TEMPORAL_FLAGS_OFFSET + Integer.BYTES;
+
+    /** Where the size is in the smoothing passes' push constants. */
+    private static final int SMOOTH_SIZE_OFFSET = 0;
+
+    /** Where the traced size is in the smoothing passes' push constants. */
+    private static final int SMOOTH_HALF_SIZE_OFFSET = SMOOTH_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the pass's number is in the smoothing passes' push constants. */
+    private static final int SMOOTH_PASS_OFFSET = SMOOTH_HALF_SIZE_OFFSET + 2 * Integer.BYTES;
+
+    /** Where the kind of light is in the smoothing passes' push constants. */
+    private static final int SMOOTH_MODE_OFFSET = SMOOTH_PASS_OFFSET + Integer.BYTES;
 
     /** The temporal pass's flag that the history can be read. */
     private static final int FLAG_HISTORY = 1;
@@ -121,13 +151,14 @@ public class TracedLight {
     private final ShaderVulkan temporalShader;
     private final ShaderVulkan atrousShader;
 
-    private long setLayout = VK_NULL_HANDLE;
-    private long descriptorPool = VK_NULL_HANDLE;
-    private final long[] sets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
-    private long pipelineLayout = VK_NULL_HANDLE;
-    private long tracePipeline = VK_NULL_HANDLE;
-    private long temporalPipeline = VK_NULL_HANDLE;
-    private long atrousPipeline = VK_NULL_HANDLE;
+    private final DescriptorSets sets = new DescriptorSets();
+
+    /** The passes, which share the trace pass's layout, so their sets are bound once. */
+    private final ComputePass tracePass = new ComputePass();
+
+    private final ComputePass temporalPass = new ComputePass();
+
+    private final ComputePass atrousPass = new ComputePass();
 
     /** The images, null until the first frame that needs them or after a resize. */
     private Image traced;
@@ -146,20 +177,9 @@ public class TracedLight {
     /** Whether the images were just made and are still in the undefined layout. */
     private boolean fresh;
 
-    /** Whether last frame's history holds anything. */
-    private boolean historyValid;
+    /** The camera the history was drawn with. */
+    private final CameraHistory cameraHistory = new CameraHistory();
 
-    private int previousWidth;
-    private int previousHeight;
-    private int previousViewID;
-    private final Matrix4f previousProjection = new Matrix4f();
-    private final Matrix4f previousView = new Matrix4f();
-    private final Vector3d previousCamera = new Vector3d();
-    private final Vector3d cameraScratch = new Vector3d();
-    private final Vector3d cameraMove = new Vector3d();
-    private final Matrix4d reprojection = new Matrix4d();
-    private final Matrix4d reprojectionTemp = new Matrix4d();
-    private final Matrix4f reprojectionFloat = new Matrix4f();
     private final long[] boundSets = new long[6];
 
     /** What is traced. */
@@ -192,119 +212,26 @@ public class TracedLight {
      * @param cacheTable The radiance cache's table, see {@link RadianceCache#buffer()}.
      */
     public void initialize(@NonNull VulkanState state, long lightSetLayout, long cacheTable) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(BINDINGS + 1, stack);
-            for (int i = 0; i <= BINDINGS; ++i) {
-                bindings.get(i)
-                        .binding(i)
-                        .descriptorType(
-                                i == BINDING_CACHE
-                                        ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-                                        : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                        .descriptorCount(1)
-                        .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
-            }
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical,
-                            VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pBindings(bindings),
-                            null,
-                            out));
-            setLayout = out.get(0);
-
-            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(2, stack);
-            sizes.get(0)
-                    .type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount(sets.length * BINDINGS);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(sets.length);
-            checkError(
-                    vkCreateDescriptorPool(
-                            state.device.logical,
-                            VkDescriptorPoolCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .maxSets(sets.length)
-                                    .pPoolSizes(sizes),
-                            null,
-                            out));
-            descriptorPool = out.get(0);
-            LongBuffer layouts = stack.mallocLong(sets.length);
-            for (int i = 0; i < sets.length; ++i) {
-                layouts.put(i, setLayout);
-            }
-            LongBuffer allocated = stack.mallocLong(sets.length);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical,
-                            VkDescriptorSetAllocateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .descriptorPool(descriptorPool)
-                                    .pSetLayouts(layouts),
-                            allocated));
-            allocated.get(sets);
-            VkWriteDescriptorSet.Buffer cacheWrites =
-                    VkWriteDescriptorSet.calloc(sets.length, stack);
-            for (int frame = 0; frame < sets.length; ++frame) {
-                VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
-                info.get(0).buffer(cacheTable).offset(0).range(VK_WHOLE_SIZE);
-                cacheWrites
-                        .get(frame)
-                        .sType$Default()
-                        .dstSet(sets[frame])
-                        .dstBinding(BINDING_CACHE)
-                        .descriptorCount(1)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                        .pBufferInfo(info);
-            }
-            vkUpdateDescriptorSets(state.device.logical, cacheWrites, null);
-
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pSetLayouts(
-                                            stack.longs(
-                                                    lightSetLayout,
-                                                    state.bindlessTextures.getDescriptorSetLayout(),
-                                                    state.occupancy.getSetLayout(),
-                                                    state.environment.getSetLayout(),
-                                                    state.fogVolume.getReadSetLayout(),
-                                                    setLayout))
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            tracePipeline = pipeline(state, traceShader, stack);
-            temporalPipeline = pipeline(state, temporalShader, stack);
-            atrousPipeline = pipeline(state, atrousShader, stack);
+        for (int i = 0; i < BINDINGS; ++i) {
+            sets.binding(i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT);
         }
-    }
-
-    /**
-     * Make a compute pipeline in the shared layout.
-     *
-     * @param state The Vulkan state.
-     * @param shader The shader.
-     * @param stack The stack to allocate on.
-     * @return The VkPipeline.
-     */
-    private long pipeline(
-            @NonNull VulkanState state, @NonNull ShaderVulkan shader, @NonNull MemoryStack stack) {
-        LongBuffer out = stack.callocLong(1);
-        VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-        infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(pipelineLayout);
-        checkError(
-                vkCreateComputePipelines(state.device.logical, VK_NULL_HANDLE, infos, null, out));
-        return out.get(0);
+        sets.binding(BINDING_CACHE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_COMPUTE_BIT)
+                .create(state);
+        for (int frame = 0; frame < GraphicsManager.MAX_FRAMES_IN_FLIGHT; ++frame) {
+            sets.write(state, frame, BINDING_CACHE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cacheTable);
+        }
+        tracePass.create(
+                state,
+                traceShader,
+                PUSH_CONSTANTS_SIZE,
+                lightSetLayout,
+                state.bindlessTextures.getDescriptorSetLayout(),
+                state.occupancy.getSetLayout(),
+                state.environment.getSetLayout(),
+                state.fogVolume.getReadSetLayout(),
+                sets.getLayout());
+        temporalPass.createSharing(state, temporalShader, tracePass);
+        atrousPass.createSharing(state, atrousShader, tracePass);
     }
 
     /**
@@ -315,46 +242,19 @@ public class TracedLight {
      * @return The image, in the undefined layout.
      */
     private Image createImage(@NonNull VulkanState state, int format) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            PointerBuffer allocationOut = stack.callocPointer(1);
-            checkError(
-                    vmaCreateImage(
-                            state.vmaAllocator,
-                            VkImageCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .imageType(VK_IMAGE_TYPE_2D)
-                                    .format(format)
-                                    .extent(e -> e.set(imageWidth, imageHeight, 1))
-                                    .mipLevels(1)
-                                    .arrayLayers(1)
-                                    .samples(VK_SAMPLE_COUNT_1_BIT)
-                                    .tiling(VK_IMAGE_TILING_OPTIMAL)
-                                    .usage(VK_IMAGE_USAGE_STORAGE_BIT)
-                                    .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED),
-                            VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO),
-                            out,
-                            allocationOut,
-                            null));
-            final long image = out.get(0);
-            final long allocation = allocationOut.get(0);
-            checkError(
-                    vkCreateImageView(
-                            state.device.logical,
-                            VkImageViewCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .image(image)
-                                    .viewType(VK_IMAGE_VIEW_TYPE_2D)
-                                    .format(format)
-                                    .subresourceRange(
-                                            range ->
-                                                    range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                            .levelCount(1)
-                                                            .layerCount(1)),
-                            null,
-                            out));
-            return new Image(image, allocation, out.get(0));
-        }
+        final StorageImage.Made made =
+                StorageImage.create2d(
+                        state,
+                        format,
+                        imageWidth,
+                        imageHeight,
+                        1,
+                        VK_IMAGE_USAGE_STORAGE_BIT,
+                        false);
+        return new Image(
+                made.image(),
+                made.allocation(),
+                StorageImage.view(state, made.image(), VK_IMAGE_VIEW_TYPE_2D, format));
     }
 
     /**
@@ -406,14 +306,17 @@ public class TracedLight {
         pong = createImage(state, VK_FORMAT_R16G16B16A16_SFLOAT);
         guide = createImage(state, VK_FORMAT_R32G32B32A32_SFLOAT);
         fresh = true;
-        historyValid = false;
+        cameraHistory.forget();
         log.debug("Ultra {} light images at {} x {}", kind, width, height);
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkWriteDescriptorSet.Buffer writes =
-                    VkWriteDescriptorSet.calloc(sets.length * BINDINGS, stack);
-            for (int frame = 0; frame < sets.length; ++frame) {
-                final int previous = (frame + sets.length - 1) % sets.length;
+                    VkWriteDescriptorSet.calloc(
+                            GraphicsManager.MAX_FRAMES_IN_FLIGHT * BINDINGS, stack);
+            for (int frame = 0; frame < GraphicsManager.MAX_FRAMES_IN_FLIGHT; ++frame) {
+                final int previous =
+                        (frame + GraphicsManager.MAX_FRAMES_IN_FLIGHT - 1)
+                                % GraphicsManager.MAX_FRAMES_IN_FLIGHT;
                 final Image[] bound = new Image[BINDINGS];
                 bound[BINDING_TRACED] = traced;
                 bound[BINDING_PREVIOUS_HISTORY] = history[previous];
@@ -430,7 +333,7 @@ public class TracedLight {
                             .imageLayout(VK_IMAGE_LAYOUT_GENERAL);
                     writes.get(frame * BINDINGS + binding)
                             .sType$Default()
-                            .dstSet(sets[frame])
+                            .dstSet(sets.get(frame))
                             .dstBinding(binding)
                             .descriptorCount(1)
                             .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
@@ -518,24 +421,14 @@ public class TracedLight {
                                 % GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         final int halfWidth = halfOf(width);
         final int halfHeight = halfOf(height);
-        final Matrix4f projection = scene.getProjection().getProjectionMatrix();
-        final Matrix4f view = scene.getCamera().getViewMatrix();
-        final Vector3d camera = cameraScratch.set(scene.getCamera().getPosition());
-        final Vector3d move = cameraMove.set(camera).sub(previousCamera);
-        final boolean readHistory =
-                historyValid
-                        && width == previousWidth
-                        && height == previousHeight
-                        && scene.getViewID() == previousViewID
-                        && move.length() <= MAX_CAMERA_MOVE;
+        final boolean readHistory = cameraHistory.begin(scene, width, height);
 
         // Last frame's passes wrote the history this frame reads, and read what it writes
         computeToCompute(commandBuffer);
 
         System.arraycopy(lightSets, 0, boundSets, 0, 5);
-        boundSets[5] = sets[state.frameIndex];
-        Commands.bindDescriptorSets(
-                commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, boundSets);
+        boundSets[5] = sets.get(state.frameIndex);
+        tracePass.bindSets(commandBuffer, 0, boundSets);
         final int groupsX = (halfWidth + GROUP - 1) / GROUP;
         final int groupsY = (halfHeight + GROUP - 1) / GROUP;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -544,78 +437,60 @@ public class TracedLight {
             // Trace
             UltraLighting.putGeometry(state, topLevel, constants);
             constants.putInt(TRACE_SIZE_OFFSET, width);
-            constants.putInt(TRACE_SIZE_OFFSET + 4, height);
-            constants.putInt(TRACE_SIZE_OFFSET + 8, halfWidth);
-            constants.putInt(TRACE_SIZE_OFFSET + 12, halfHeight);
-            constants.putFloat(TRACE_SIZE_OFFSET + 16, UltraLighting.SUN_RADIUS);
+            constants.putInt(TRACE_SIZE_OFFSET + Integer.BYTES, height);
+            constants.putInt(TRACE_HALF_SIZE_OFFSET, halfWidth);
+            constants.putInt(TRACE_HALF_SIZE_OFFSET + Integer.BYTES, halfHeight);
+            constants.putFloat(TRACE_SUN_RADIUS_OFFSET, UltraLighting.SUN_RADIUS);
             // Lights lit what rays hit only through the light tree
-            constants.putInt(TRACE_SIZE_OFFSET + 20, frameData.lightTreeRoot != -1 ? 1 : 0);
-            constants.putInt(TRACE_SIZE_OFFSET + 24, frameData.lightTreeRoot);
-            constants.putInt(TRACE_SIZE_OFFSET + 28, useCache ? 1 : 0);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, tracePipeline);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            constants.putInt(TRACE_LIGHT_TREE_BUILT_OFFSET, frameData.lightTreeRoot != -1 ? 1 : 0);
+            constants.putInt(TRACE_LIGHT_ROOT_OFFSET, frameData.lightTreeRoot);
+            constants.putInt(TRACE_CACHE_ENABLED_OFFSET, useCache ? 1 : 0);
+            tracePass.bind(commandBuffer);
+            tracePass.push(commandBuffer, constants);
             vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
             computeToCompute(commandBuffer);
             mark(commandBuffer, state, kind.traceTiming);
 
             // Blend over time
             Commands.cleared(constants);
-            reprojectionFloat
-                    .set(
-                            TaaMath.reprojection(
-                                    projection,
-                                    view,
-                                    previousProjection,
-                                    previousView,
-                                    move,
-                                    reprojection,
-                                    reprojectionTemp))
-                    .get(0, constants);
+            cameraHistory.putReprojection(constants, TEMPORAL_REPROJECTION_OFFSET);
             constants.putInt(TEMPORAL_SIZE_OFFSET, width);
-            constants.putInt(TEMPORAL_SIZE_OFFSET + 4, height);
-            constants.putInt(TEMPORAL_SIZE_OFFSET + 8, halfWidth);
-            constants.putInt(TEMPORAL_SIZE_OFFSET + 12, halfHeight);
-            constants.putInt(TEMPORAL_SIZE_OFFSET + 16, previousData.gBuffer.depth().bindlessIndex);
+            constants.putInt(TEMPORAL_SIZE_OFFSET + Integer.BYTES, height);
+            constants.putInt(TEMPORAL_HALF_SIZE_OFFSET, halfWidth);
+            constants.putInt(TEMPORAL_HALF_SIZE_OFFSET + Integer.BYTES, halfHeight);
             constants.putInt(
-                    TEMPORAL_SIZE_OFFSET + 20,
+                    TEMPORAL_PREVIOUS_DEPTH_OFFSET, previousData.gBuffer.depth().bindlessIndex);
+            constants.putInt(
+                    TEMPORAL_MOTION_OFFSET,
                     frameData.gBuffer.textures()[GBuffer.MOTION].bindlessIndex);
             constants.putInt(
-                    TEMPORAL_SIZE_OFFSET + 24,
+                    TEMPORAL_FLAGS_OFFSET,
                     (readHistory ? FLAG_HISTORY : 0)
                             | (GraphicsManager.getSettings().motionVectors ? FLAG_MOTION : 0));
-            constants.putInt(TEMPORAL_SIZE_OFFSET + 28, kind.mode);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, temporalPipeline);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            constants.putInt(TEMPORAL_MODE_OFFSET, kind.mode);
+            temporalPass.bind(commandBuffer);
+            temporalPass.push(commandBuffer, constants);
             vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
             computeToCompute(commandBuffer);
             mark(commandBuffer, state, kind.temporalTiming);
 
             // Smooth
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, atrousPipeline);
+            atrousPass.bind(commandBuffer);
             for (int pass = 0; pass < ATROUS_PASSES; ++pass) {
-                constants.putInt(0, width);
-                constants.putInt(4, height);
-                constants.putInt(8, halfWidth);
-                constants.putInt(12, halfHeight);
-                constants.putInt(16, pass);
-                constants.putInt(20, kind.mode);
-                vkCmdPushConstants(
-                        commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                constants.putInt(SMOOTH_SIZE_OFFSET, width);
+                constants.putInt(SMOOTH_SIZE_OFFSET + Integer.BYTES, height);
+                constants.putInt(SMOOTH_HALF_SIZE_OFFSET, halfWidth);
+                constants.putInt(SMOOTH_HALF_SIZE_OFFSET + Integer.BYTES, halfHeight);
+                constants.putInt(SMOOTH_PASS_OFFSET, pass);
+                constants.putInt(SMOOTH_MODE_OFFSET, kind.mode);
+                atrousPass.push(commandBuffer, constants);
                 vkCmdDispatch(commandBuffer, groupsX, groupsY, 1);
                 computeToCompute(commandBuffer);
             }
             mark(commandBuffer, state, kind.smoothTiming);
         }
 
-        historyValid = true;
-        previousWidth = width;
-        previousHeight = height;
-        previousViewID = scene.getViewID();
-        previousProjection.set(projection);
-        previousView.set(view);
-        previousCamera.set(camera);
+        cameraHistory.keep();
     }
 
     /**
@@ -648,7 +523,7 @@ public class TracedLight {
 
     /** Forget the history, as when the light isn't traced for a while. */
     public void forget() {
-        historyValid = false;
+        cameraHistory.forget();
     }
 
     /**
@@ -671,11 +546,9 @@ public class TracedLight {
         ping = null;
         pong = null;
         guide = null;
-        vkDestroyPipeline(state.device.logical, tracePipeline, null);
-        vkDestroyPipeline(state.device.logical, temporalPipeline, null);
-        vkDestroyPipeline(state.device.logical, atrousPipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        vkDestroyDescriptorPool(state.device.logical, descriptorPool, null);
-        vkDestroyDescriptorSetLayout(state.device.logical, setLayout, null);
+        temporalPass.destroy(state);
+        atrousPass.destroy(state);
+        tracePass.destroy(state);
+        sets.destroy(state);
     }
 }

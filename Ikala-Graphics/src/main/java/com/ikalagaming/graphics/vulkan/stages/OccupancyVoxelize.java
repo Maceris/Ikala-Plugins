@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -9,6 +8,7 @@ import com.ikalagaming.graphics.graph.OccupancyClipmap;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.GeometryArena;
 import com.ikalagaming.graphics.vulkan.MeshRegistry;
 import com.ikalagaming.graphics.vulkan.OccupancyVolume;
@@ -24,7 +24,6 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 
 /**
@@ -39,18 +38,52 @@ public class OccupancyVoxelize implements RenderStage {
     /** The size of a job in the job buffer, see occupancy_voxelize.comp. */
     private static final int JOB_SIZE = 8 * Integer.BYTES;
 
+    /** Where the jobs' address is in the voxelize push constants. */
+    private static final int VOXELIZE_JOBS_OFFSET = 0;
+
+    /** Where the vertices' address is in the voxelize push constants. */
+    private static final int VOXELIZE_VERTICES_OFFSET = Long.BYTES;
+
+    /** Where the indices' address is in the voxelize push constants. */
+    private static final int VOXELIZE_INDICES_OFFSET = 2 * Long.BYTES;
+
+    /** Where the count of jobs is in the voxelize push constants. */
+    private static final int VOXELIZE_JOB_COUNT_OFFSET = 3 * Long.BYTES;
+
+    /** Where the count of triangles is in the voxelize push constants. */
+    private static final int VOXELIZE_TRIANGLE_COUNT_OFFSET =
+            VOXELIZE_JOB_COUNT_OFFSET + Integer.BYTES;
+
     /** The size of the voxelize push constants: three addresses, two counts, three origins. */
     private static final int VOXELIZE_CONSTANTS_SIZE =
             3 * Long.BYTES + 2 * Integer.BYTES + OccupancyClipmap.LEVELS * 4 * Integer.BYTES;
 
     /** Where the origins start in the voxelize push constants. */
-    private static final int ORIGINS_OFFSET = 3 * Long.BYTES + 2 * Integer.BYTES;
+    private static final int VOXELIZE_ORIGINS_OFFSET = 3 * Long.BYTES + 2 * Integer.BYTES;
+
+    /** Where the first texel is in the clear push constants. */
+    private static final int CLEAR_FIRST_OFFSET = 0;
+
+    /** Where the level is in the clear push constants, after the first texel. */
+    private static final int CLEAR_LEVEL_OFFSET = 3 * Integer.BYTES;
+
+    /** Where the size is in the clear push constants. */
+    private static final int CLEAR_BOX_OFFSET = 4 * Integer.BYTES;
 
     /** The size of the clear push constants: the first texel and level, and the size. */
     private static final int CLEAR_CONSTANTS_SIZE = 8 * Integer.BYTES;
 
     /** The size of a brick job in its buffer, see occupancy_bricks.comp. */
     private static final int BRICK_JOB_SIZE = 8 * Integer.BYTES;
+
+    /** Where the jobs' address is in the brick push constants. */
+    private static final int BRICK_JOBS_OFFSET = 0;
+
+    /** Where the bricks' surfaces' address is in the brick push constants. */
+    private static final int BRICK_SURFACES_OFFSET = Long.BYTES;
+
+    /** Where the count of jobs is in the brick push constants. */
+    private static final int BRICK_JOB_COUNT_OFFSET = 2 * Long.BYTES;
 
     /**
      * Where the origins start in the brick push constants: after two addresses and the count,
@@ -84,27 +117,18 @@ public class OccupancyVoxelize implements RenderStage {
     /** The brick shader. */
     @NonNull private final ShaderVulkan brickShader;
 
-    /** VkPipelineLayout of the brick pass. */
-    private long brickLayout;
-
-    /** VkPipeline of the brick pass. */
-    private long brickPipeline;
+    /** Marks volume bricks. */
+    private final ComputePass brickPass = new ComputePass();
 
     /** Each frame in flight's brick job buffer, written by the CPU. */
     private final SharedBuffer[] brickJobBuffers =
             new SharedBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
 
-    /** VkPipelineLayout of the clear pass. */
-    private long clearLayout;
+    /** Clears boxes of voxels. */
+    private final ComputePass clearPass = new ComputePass();
 
-    /** VkPipeline of the clear pass. */
-    private long clearPipeline;
-
-    /** VkPipelineLayout of the voxelize pass. */
-    private long voxelizeLayout;
-
-    /** VkPipeline of the voxelize pass. */
-    private long voxelizePipeline;
+    /** Voxelizes meshes. */
+    private final ComputePass voxelizePass = new ComputePass();
 
     /** Each frame in flight's job buffer, written by the CPU. */
     private final SharedBuffer[] jobBuffers =
@@ -129,14 +153,10 @@ public class OccupancyVoxelize implements RenderStage {
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing occupancy voxelizing");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            clearLayout = createLayout(state, CLEAR_CONSTANTS_SIZE, stack);
-            clearPipeline = createPipeline(state, clearShader, clearLayout, stack);
-            voxelizeLayout = createLayout(state, VOXELIZE_CONSTANTS_SIZE, stack);
-            voxelizePipeline = createPipeline(state, voxelizeShader, voxelizeLayout, stack);
-            brickLayout = createLayout(state, BRICK_CONSTANTS_SIZE, stack);
-            brickPipeline = createPipeline(state, brickShader, brickLayout, stack);
-        }
+        final long set = state.occupancy.getSetLayout();
+        clearPass.create(state, clearShader, CLEAR_CONSTANTS_SIZE, set);
+        voxelizePass.create(state, voxelizeShader, VOXELIZE_CONSTANTS_SIZE, set);
+        brickPass.create(state, brickShader, BRICK_CONSTANTS_SIZE, set);
         for (int i = 0; i < jobBuffers.length; ++i) {
             jobBuffers[i] =
                     SharedBuffer.allocate(
@@ -149,62 +169,11 @@ public class OccupancyVoxelize implements RenderStage {
         }
     }
 
-    /**
-     * A pipeline layout with the volume's set and push constants.
-     *
-     * @param state The Vulkan state.
-     * @param constantsSize The size of the push constants.
-     * @param stack The stack to allocate on.
-     * @return The VkPipelineLayout.
-     */
-    private static long createLayout(
-            @NonNull VulkanState state, int constantsSize, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-        ranges.get(0).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).offset(0).size(constantsSize);
-        checkError(
-                vkCreatePipelineLayout(
-                        state.device.logical,
-                        VkPipelineLayoutCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pSetLayouts(stack.longs(state.occupancy.getSetLayout()))
-                                .pPushConstantRanges(ranges),
-                        null,
-                        longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * A compute pipeline.
-     *
-     * @param state The Vulkan state.
-     * @param shader The shader.
-     * @param layout The VkPipelineLayout.
-     * @param stack The stack to allocate on.
-     * @return The VkPipeline.
-     */
-    private static long createPipeline(
-            @NonNull VulkanState state,
-            @NonNull ShaderVulkan shader,
-            long layout,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-        infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(layout);
-        checkError(
-                vkCreateComputePipelines(
-                        state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-        return longOutput.get(0);
-    }
-
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, clearPipeline, null);
-        vkDestroyPipeline(state.device.logical, voxelizePipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, clearLayout, null);
-        vkDestroyPipelineLayout(state.device.logical, voxelizeLayout, null);
-        vkDestroyPipeline(state.device.logical, brickPipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, brickLayout, null);
+        clearPass.destroy(state);
+        voxelizePass.destroy(state);
+        brickPass.destroy(state);
         for (int i = 0; i < jobBuffers.length; ++i) {
             SharedBuffer.free(jobBuffers[i], state);
             jobBuffers[i] = null;
@@ -240,7 +209,7 @@ public class OccupancyVoxelize implements RenderStage {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // The light stage of an earlier frame may still read the voxels being written
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -248,54 +217,44 @@ public class OccupancyVoxelize implements RenderStage {
                             | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
                             | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            final LongBuffer sets = stack.longs(volume.getSet());
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
             if (!clears.isEmpty()) {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, clearPipeline);
-                vkCmdBindDescriptorSets(
-                        commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, clearLayout, 0, sets, null);
+                clearPass.bind(commandBuffer);
+                clearPass.bindSets(commandBuffer, 0, volume.getSet());
                 final ByteBuffer constants = stack.calloc(CLEAR_CONSTANTS_SIZE);
                 for (OccupancyClipmap.Box box : clears) {
                     final int[] size = new int[3];
                     for (int axis = 0; axis < 3; ++axis) {
                         constants.putInt(
-                                axis * Integer.BYTES, OccupancyClipmap.texel(box.min()[axis]));
+                                CLEAR_FIRST_OFFSET + axis * Integer.BYTES,
+                                OccupancyClipmap.texel(box.min()[axis]));
                         size[axis] = (int) (box.max()[axis] - box.min()[axis]);
-                        constants.putInt((4 + axis) * Integer.BYTES, size[axis]);
+                        constants.putInt(CLEAR_BOX_OFFSET + axis * Integer.BYTES, size[axis]);
                     }
-                    constants.putInt(3 * Integer.BYTES, box.level());
-                    vkCmdPushConstants(
-                            commandBuffer, clearLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                    constants.putInt(CLEAR_LEVEL_OFFSET, box.level());
+                    clearPass.push(commandBuffer, constants);
                     vkCmdDispatch(
                             commandBuffer,
                             groups(size[0], CLEAR_GROUP),
                             groups(size[1], CLEAR_GROUP),
                             groups(size[2], CLEAR_GROUP));
                 }
-                barrier(
+                Commands.memoryBarrier(
                         commandBuffer,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                        stack);
+                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
             }
             writeJobs(state, jobs);
             if (cutoutTriangles + otherTriangles > 0) {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, voxelizePipeline);
-                vkCmdBindDescriptorSets(
-                        commandBuffer,
-                        VK_PIPELINE_BIND_POINT_COMPUTE,
-                        voxelizeLayout,
-                        0,
-                        sets,
-                        null);
+                voxelizePass.bind(commandBuffer);
+                voxelizePass.bindSets(commandBuffer, 0, volume.getSet());
                 final GeometryArena arena = state.bakedGeometry;
                 final ByteBuffer constants = stack.calloc(VOXELIZE_CONSTANTS_SIZE);
-                constants.putLong(Long.BYTES, arena.getVertices().deviceAddress);
-                constants.putLong(2 * Long.BYTES, arena.getIndices().deviceAddress);
-                putOrigins(volume, constants, ORIGINS_OFFSET);
+                constants.putLong(VOXELIZE_VERTICES_OFFSET, arena.getVertices().deviceAddress);
+                constants.putLong(VOXELIZE_INDICES_OFFSET, arena.getIndices().deviceAddress);
+                putOrigins(volume, constants, VOXELIZE_ORIGINS_OFFSET);
                 // Cut out surfaces first, so where an opaque one shares a voxel its full coverage,
                 // written after a barrier, is what stays
                 final long jobs0 = jobBuffers[state.frameIndex].deviceAddress;
@@ -303,30 +262,25 @@ public class OccupancyVoxelize implements RenderStage {
             }
             // Bricks only stand in for cut out and translucent surfaces, so they go with the cut
             // out meshes, before the barrier
-            final boolean marked = markBricks(state, commandBuffer, bricks, sets, stack);
+            final boolean marked = markBricks(state, commandBuffer, bricks, stack);
             if (cutoutTriangles + otherTriangles > 0) {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, voxelizePipeline);
-                vkCmdBindDescriptorSets(
-                        commandBuffer,
-                        VK_PIPELINE_BIND_POINT_COMPUTE,
-                        voxelizeLayout,
-                        0,
-                        sets,
-                        null);
+                voxelizePass.bind(commandBuffer);
+                voxelizePass.bindSets(commandBuffer, 0, volume.getSet());
                 final ByteBuffer constants = stack.calloc(VOXELIZE_CONSTANTS_SIZE);
-                putOrigins(volume, constants, ORIGINS_OFFSET);
-                constants.putLong(Long.BYTES, state.bakedGeometry.getVertices().deviceAddress);
-                constants.putLong(2 * Long.BYTES, state.bakedGeometry.getIndices().deviceAddress);
+                putOrigins(volume, constants, VOXELIZE_ORIGINS_OFFSET);
+                constants.putLong(
+                        VOXELIZE_VERTICES_OFFSET, state.bakedGeometry.getVertices().deviceAddress);
+                constants.putLong(
+                        VOXELIZE_INDICES_OFFSET, state.bakedGeometry.getIndices().deviceAddress);
                 final long jobs0 = jobBuffers[state.frameIndex].deviceAddress;
                 if ((cutoutTriangles > 0 || marked) && otherTriangles > 0) {
-                    barrier(
+                    Commands.memoryBarrier(
                             commandBuffer,
                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                             VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                             VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                                    | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                            stack);
+                                    | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
                 }
                 dispatchJobs(
                         commandBuffer,
@@ -336,13 +290,12 @@ public class OccupancyVoxelize implements RenderStage {
                         otherTriangles);
             }
             // The light stage reads the voxels
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
     }
 
@@ -371,7 +324,6 @@ public class OccupancyVoxelize implements RenderStage {
      * @param state The Vulkan state.
      * @param commandBuffer The command buffer to record into.
      * @param bricks The brick jobs.
-     * @param sets The volume's set.
      * @param stack The stack to allocate on.
      * @return Whether anything was dispatched.
      */
@@ -379,7 +331,6 @@ public class OccupancyVoxelize implements RenderStage {
             @NonNull VulkanState state,
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull List<OccupancyVolume.BrickJob> bricks,
-            @NonNull LongBuffer sets,
             @NonNull MemoryStack stack) {
         if (bricks.isEmpty() || state.volumeBricks == null) {
             return false;
@@ -401,15 +352,14 @@ public class OccupancyVoxelize implements RenderStage {
             out.putInt(base + 3 * Integer.BYTES, job.level());
             out.putInt(base + 4 * Integer.BYTES, job.slot());
         }
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, brickPipeline);
-        vkCmdBindDescriptorSets(
-                commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, brickLayout, 0, sets, null);
+        brickPass.bind(commandBuffer);
+        brickPass.bindSets(commandBuffer, 0, state.occupancy.getSet());
         final ByteBuffer constants = stack.calloc(BRICK_CONSTANTS_SIZE);
-        constants.putLong(0, buffer.deviceAddress);
-        constants.putLong(Long.BYTES, state.volumeBricks.getSurfaces().deviceAddress);
-        constants.putInt(2 * Long.BYTES, bricks.size());
+        constants.putLong(BRICK_JOBS_OFFSET, buffer.deviceAddress);
+        constants.putLong(BRICK_SURFACES_OFFSET, state.volumeBricks.getSurfaces().deviceAddress);
+        constants.putInt(BRICK_JOB_COUNT_OFFSET, bricks.size());
         putOrigins(state.occupancy, constants, BRICK_ORIGINS_OFFSET);
-        vkCmdPushConstants(commandBuffer, brickLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        brickPass.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, bricks.size() * GROUPS_PER_BRICK, 1, 1);
         return true;
     }
@@ -497,11 +447,10 @@ public class OccupancyVoxelize implements RenderStage {
         if (triangles == 0) {
             return;
         }
-        constants.putLong(0, jobs);
-        constants.putInt(3 * Long.BYTES, count);
-        constants.putInt(3 * Long.BYTES + Integer.BYTES, (int) triangles);
-        vkCmdPushConstants(
-                commandBuffer, voxelizeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        constants.putLong(VOXELIZE_JOBS_OFFSET, jobs);
+        constants.putInt(VOXELIZE_JOB_COUNT_OFFSET, count);
+        constants.putInt(VOXELIZE_TRIANGLE_COUNT_OFFSET, (int) triangles);
+        voxelizePass.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, groups(triangles, VOXELIZE_GROUP), 1, 1);
     }
 
@@ -514,25 +463,5 @@ public class OccupancyVoxelize implements RenderStage {
      */
     private static int groups(long threads, int group) {
         return (int) ((threads + group - 1) / group);
-    }
-
-    /**
-     * Record a global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source stages.
-     * @param srcAccess The source access.
-     * @param dstStage The destination stages.
-     * @param dstAccess The destination access.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 }

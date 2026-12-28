@@ -16,6 +16,11 @@ import com.ikalagaming.graphics.graph.SunShadowCache;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
+import com.ikalagaming.graphics.vulkan.MovingCasters;
+import com.ikalagaming.graphics.vulkan.SharedBuffer;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +36,6 @@ import org.lwjgl.vulkan.*;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -200,17 +204,11 @@ public class ShadowRender implements RenderStage {
     /** Where in the push constants a point shadow face's placement goes, after the matrix. */
     private static final int POINT_PLACE_OFFSET = 16 * Float.BYTES;
 
-    /** VkDescriptorSetLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorSetLayout;
+    /** A descriptor set for each frame in flight. */
+    private final DescriptorSets sets = new DescriptorSets();
 
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
-
-    /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorPool;
-
-    /** The VkDescriptorSet for each frame in flight, VK_NULL_HANDLE if not set up. */
-    private final long[] descriptorSets;
 
     /**
      * The VkBuffer the model matrix binding of each frame's descriptor set points at, so we know
@@ -282,10 +280,7 @@ public class ShadowRender implements RenderStage {
         this.lodPipeline = VK_NULL_HANDLE;
         this.lodCutoutPipeline = VK_NULL_HANDLE;
         this.volumePipeline = VK_NULL_HANDLE;
-        this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
-        this.descriptorPool = VK_NULL_HANDLE;
-        this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         this.writtenBuffers = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT][2];
     }
 
@@ -314,10 +309,6 @@ public class ShadowRender implements RenderStage {
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
-        // Freed along with the pool
-        Arrays.fill(descriptorSets, VK_NULL_HANDLE);
-        vkDestroyDescriptorPool(vulkanState.device.logical, descriptorPool, null);
-        descriptorPool = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, bakedPipeline, null);
         bakedPipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, lodPipeline, null);
@@ -345,8 +336,7 @@ public class ShadowRender implements RenderStage {
         translucent.cleanup(vulkanState);
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
-        vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
-        descriptorSetLayout = VK_NULL_HANDLE;
+        sets.destroy(vulkanState);
     }
 
     @Override
@@ -366,7 +356,7 @@ public class ShadowRender implements RenderStage {
         SceneRender.updateMaterials(scene, vulkanState, frameData);
         SceneRender.writeStorageBindings(
                 vulkanState,
-                descriptorSets[vulkanState.frameIndex],
+                sets.get(vulkanState.frameIndex),
                 storageBuffers(frameData),
                 STORAGE_BINDINGS,
                 writtenBuffers[vulkanState.frameIndex]);
@@ -422,7 +412,7 @@ public class ShadowRender implements RenderStage {
                             vulkanState,
                             i,
                             pipelineLayout,
-                            descriptorSets[vulkanState.frameIndex],
+                            sets.get(vulkanState.frameIndex),
                             pushConstants,
                             frameData.smokeShadowCasters && scene != null
                                     ? vulkanState.particlesFor(scene)
@@ -622,7 +612,7 @@ public class ShadowRender implements RenderStage {
                     VK_PIPELINE_BIND_POINT_GRAPHICS,
                     pipelineLayout,
                     0,
-                    descriptorSets[state.frameIndex],
+                    sets.get(state.frameIndex),
                     state.bindlessTextures.getDescriptorSet());
             final GeometryArena arena = dynamics ? state.geometry : state.bakedGeometry;
             vkCmdBindPipeline(
@@ -669,15 +659,14 @@ public class ShadowRender implements RenderStage {
                 points.faceMatrix(face.map(), face.face(), camera, matrix);
                 matrix.get(0, pushConstants);
                 if (dynamics) {
-                    for (PointShadows.Dynamic dynamic : points.dynamics(face.map())) {
+                    for (MovingCasters.Dynamic dynamic : points.dynamics(face.map())) {
                         pushConstants.putInt(POINT_PLACE_OFFSET, dynamic.slot());
                         for (int i = 0; i < dynamic.meshes().size(); ++i) {
                             final MeshHandle mesh = dynamic.meshes().get(i);
                             final MeshRegistry.Location at = registry.locate(mesh);
                             if (at != null) {
                                 pushConstants.putInt(
-                                        POINT_PLACE_OFFSET + Integer.BYTES,
-                                        dynamic.materials().get(i));
+                                        POINT_PLACE_OFFSET + Integer.BYTES, dynamic.material(i));
                                 vkCmdPushConstants(
                                         commandBuffer,
                                         pipelineLayout,
@@ -840,7 +829,7 @@ public class ShadowRender implements RenderStage {
                 VK_PIPELINE_BIND_POINT_GRAPHICS,
                 pipelineLayout,
                 0,
-                descriptorSets[state.frameIndex],
+                sets.get(state.frameIndex),
                 state.bindlessTextures.getDescriptorSet());
         final ByteBuffer constants = stack.malloc(ShaderBindings.Shadow.VOLUME_PUSH_CONSTANTS_SIZE);
         constants.putInt(0, copy.bindlessIndex);
@@ -1017,7 +1006,7 @@ public class ShadowRender implements RenderStage {
                         VK_PIPELINE_BIND_POINT_GRAPHICS,
                         pipelineLayout,
                         0,
-                        descriptorSets[state.frameIndex],
+                        sets.get(state.frameIndex),
                         state.bindlessTextures.getDescriptorSet());
 
                 vkCmdPushConstants(
@@ -1247,11 +1236,10 @@ public class ShadowRender implements RenderStage {
             int oldLayout,
             int newLayout,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers =
-                VkImageMemoryBarrier2.calloc(shadowMaps.length, stack);
+        final long barriers = Commands.imageBarriers(stack, shadowMaps.length);
         for (int i = 0; i < shadowMaps.length; i++) {
-            SceneRender.imageBarrier(
-                    barriers.get(i),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, i),
                     shadowMaps[i].texture,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
                     srcStage,
@@ -1261,9 +1249,7 @@ public class ShadowRender implements RenderStage {
                     oldLayout,
                     newLayout);
         }
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+        Commands.pipelineImageBarriers(commandBuffer, barriers, shadowMaps.length, stack);
     }
 
     /**
@@ -1289,74 +1275,10 @@ public class ShadowRender implements RenderStage {
      * @return The VkPipeline.
      */
     private long createScrollPipeline(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPipelineVertexInputStateCreateInfo vertexInputState =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(true)
-                            .depthWriteEnable(true)
-                            .depthCompareOp(VK_COMPARE_OP_ALWAYS);
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_NONE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(scrollShader.shaderModules.length)
-                    .pStages(scrollShader.shaderStages)
-                    .pVertexInputState(vertexInputState)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            return longOutput.get(0);
-        }
+        return new GraphicsPipelineBuilder(scrollShader, pipelineLayout)
+                .depth(true, true, VK_COMPARE_OP_ALWAYS)
+                .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT)
+                .create(state);
     }
 
     /**
@@ -1373,6 +1295,15 @@ public class ShadowRender implements RenderStage {
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
+        sets.binding(
+                        ShaderBindings.Shadow.MODEL_MATRICES_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT)
+                .binding(
+                        ShaderBindings.Shadow.MATERIALS_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_FRAGMENT_BIT)
+                .create(state);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
 
@@ -1388,36 +1319,12 @@ public class ShadowRender implements RenderStage {
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
                     .offset(ShaderBindings.Shadow.PUSH_CONSTANT_BRICKS_OFFSET)
                     .size(ShaderBindings.Shadow.VOLUME_PUSH_CONSTANTS_SIZE);
-
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(2, stack);
-            bindings.get(0)
-                    .binding(ShaderBindings.Shadow.MODEL_MATRICES_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(1)
-                    .binding(ShaderBindings.Shadow.MATERIALS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-
-            // Each frame has its own set, only updated once the GPU is done with that frame
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo =
-                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pBindings(bindings);
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical, descriptorSetLayoutCreateInfo, null, longOutput));
-            descriptorSetLayout = longOutput.get(0);
-
             VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
                     VkPipelineLayoutCreateInfo.calloc(stack)
                             .sType$Default()
                             .pSetLayouts(
                                     stack.longs(
-                                            descriptorSetLayout,
+                                            sets.getLayout(),
                                             state.bindlessTextures.getDescriptorSetLayout(),
                                             state.volumeBricks.getSetLayout()))
                             .pPushConstantRanges(pushConstantRanges);
@@ -1425,34 +1332,6 @@ public class ShadowRender implements RenderStage {
                     vkCreatePipelineLayout(
                             state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
             pipelineLayout = longOutput.get(0);
-
-            VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(1, stack);
-            poolSizes
-                    .get(0)
-                    .type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(2 * GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            VkDescriptorPoolCreateInfo descriptorPoolCreateInfo =
-                    VkDescriptorPoolCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .maxSets(GraphicsManager.MAX_FRAMES_IN_FLIGHT)
-                            .pPoolSizes(poolSizes);
-            checkError(
-                    vkCreateDescriptorPool(
-                            state.device.logical, descriptorPoolCreateInfo, null, longOutput));
-            descriptorPool = longOutput.get(0);
-
-            LongBuffer setLayouts = stack.callocLong(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                setLayouts.put(i, descriptorSetLayout);
-            }
-            VkDescriptorSetAllocateInfo descriptorSetAlloc =
-                    VkDescriptorSetAllocateInfo.calloc(stack)
-                            .sType$Default()
-                            .descriptorPool(descriptorPool)
-                            .pSetLayouts(setLayouts);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical, descriptorSetAlloc, descriptorSets));
         }
     }
 
@@ -1520,203 +1399,90 @@ public class ShadowRender implements RenderStage {
             boolean brick,
             boolean skinned,
             boolean patch) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            // Only the position is needed, the rest of the vertex is skipped over, except the
-            // texture coordinates and material for alpha testing
-            // Level of detail's cut outs also take the texture coordinates' bits whole, where a
-            // coverage volume shell's corner keeps its straight in coverage, and the normal's,
-            // where it keeps its grazing coverage, see Attributes.shellNormal
-            // A baked section's flags too, where a pressable surface's flat top is marked
-            final int attributeCount =
-                    cutout ? (lod ? 5 : baked ? 3 : 2) : skinned ? 4 : (baked ? 2 : 1);
-            VkVertexInputAttributeDescription.Buffer vertexAttributes =
-                    volume
-                            ? SceneRender.volumeVertexAttributes(stack)
-                            : VkVertexInputAttributeDescription.calloc(attributeCount, stack);
-            vertexAttributes
-                    .get(0)
-                    .binding(0)
-                    .location(0)
-                    .format(
-                            lod
-                                    ? VK_FORMAT_R32G32B32_SINT
-                                    : (baked
-                                            ? VK_FORMAT_R16G16B16A16_SINT
-                                            : VK_FORMAT_R32G32B32_SFLOAT))
-                    .offset(
-                            lod
-                                    ? LodVertex.POSITION_OFFSET
-                                    : (baked ? BakedVertex.POSITION_OFFSET : 0));
-            if (baked && !cutout) {
-                vertexAttributes
-                        .get(1)
-                        .binding(0)
-                        .location(1)
-                        .format(VK_FORMAT_R16G16_UINT)
-                        .offset(BakedVertex.MATERIAL_OFFSET);
-            }
-            if (cutout) {
-                vertexAttributes
-                        .get(1)
-                        .binding(0)
-                        .location(1)
-                        .format(baked || lod ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R32G32_SFLOAT)
-                        .offset(
-                                lod
-                                        ? LodVertex.UV_OFFSET
-                                        : (baked ? BakedVertex.UV_OFFSET : STANDARD_UV_OFFSET));
-                if (baked || lod) {
-                    vertexAttributes
-                            .get(2)
-                            .binding(0)
-                            .location(2)
-                            .format(VK_FORMAT_R16G16_UINT)
-                            .offset(lod ? LodVertex.MATERIAL_OFFSET : BakedVertex.MATERIAL_OFFSET);
-                }
-                if (lod) {
-                    vertexAttributes
-                            .get(3)
-                            .binding(0)
-                            .location(3)
-                            .format(VK_FORMAT_R32_UINT)
-                            .offset(LodVertex.UV_OFFSET);
-                    vertexAttributes
-                            .get(4)
-                            .binding(0)
-                            .location(4)
-                            .format(VK_FORMAT_R32_UINT)
-                            .offset(LodVertex.NORMAL_OFFSET);
+        final GraphicsPipelineBuilder builder = new GraphicsPipelineBuilder(shader, pipelineLayout);
+        // Bricks and patches make their vertices from their indices, and read no buffer
+        if (!brick && !patch) {
+            if (volume) {
+                SceneRender.volumeVertexAttributes(builder.vertices(LodVertex.SIZE));
+            } else if (skinned) {
+                skinnedAttributes(builder);
+            } else if (lod) {
+                lodAttributes(builder, cutout);
+            } else if (baked) {
+                bakedAttributes(builder, cutout);
+            } else {
+                // Only the position is needed, the rest of the vertex is skipped over, except the
+                // texture coordinates for alpha testing
+                builder.vertices(MeshData.VERTEX_SIZE_IN_BYTES)
+                        .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0);
+                if (cutout) {
+                    builder.attribute(1, VK_FORMAT_R32G32_SFLOAT, STANDARD_UV_OFFSET);
                 }
             }
+        }
+        // Depth is pushed away from the light, more on slopes, so lit surfaces don't shadow
+        // themselves
+        if (!volume && !brick) {
+            builder.depthBias(DEPTH_BIAS_CONSTANT, DEPTH_BIAS_SLOPE);
+        }
+        // OpenGL's default depth function, and back face culling like OpenGL. The viewport isn't
+        // flipped here, which flips the winding, so counter-clockwise faces in OpenGL are clockwise
+        // here. Volumes' boxes too, by their faces toward the light, so the depth test drops those
+        // behind what is drawn before their walks run.
+        return builder.depth(true, true, VK_COMPARE_OP_LESS)
+                .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT)
+                .cull(VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE)
+                .create(state);
+    }
 
-            if (skinned) {
-                // See skinning.glsl
-                final int[] formats = {
-                    VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT
-                };
-                final int[] offsets = {
-                    SkinnedVertex.JOINTS_OFFSET,
-                    SkinnedVertex.WEIGHTS_OFFSET,
-                    SkinnedVertex.REGION_OFFSET
-                };
-                for (int i = 0; i < formats.length; ++i) {
-                    vertexAttributes
-                            .get(1 + i)
-                            .binding(0)
-                            .location(SceneRender.SKINNED_FIRST_LOCATION + i)
-                            .format(formats[i])
-                            .offset(offsets[i]);
-                }
-            }
+    /**
+     * Read what a skinned mesh's shadow needs, see skinning.glsl.
+     *
+     * @param builder The pipeline.
+     */
+    private static void skinnedAttributes(@NonNull GraphicsPipelineBuilder builder) {
+        final int first = SceneRender.SKINNED_FIRST_LOCATION;
+        builder.vertices(SkinnedVertex.SIZE)
+                .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, 0)
+                .attribute(first, VK_FORMAT_R16G16B16A16_UINT, SkinnedVertex.JOINTS_OFFSET)
+                .attribute(first + 1, VK_FORMAT_R8G8B8A8_UNORM, SkinnedVertex.WEIGHTS_OFFSET)
+                .attribute(first + 2, VK_FORMAT_R32_UINT, SkinnedVertex.REGION_OFFSET);
+    }
 
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride(
-                            skinned
-                                    ? SkinnedVertex.SIZE
-                                    : lod
-                                            ? LodVertex.SIZE
-                                            : (baked
-                                                    ? BakedVertex.SIZE
-                                                    : MeshData.VERTEX_SIZE_IN_BYTES))
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+    /**
+     * Read what a level of detail's shadow needs. Cut outs also take the texture coordinates' bits
+     * whole, where a coverage volume shell's corner keeps its straight in coverage, and the
+     * normal's, where it keeps its grazing coverage, see Attributes.shellNormal.
+     *
+     * @param builder The pipeline.
+     * @param cutout Whether it is for cut outs.
+     */
+    private static void lodAttributes(@NonNull GraphicsPipelineBuilder builder, boolean cutout) {
+        builder.vertices(LodVertex.SIZE)
+                .attribute(0, VK_FORMAT_R32G32B32_SINT, LodVertex.POSITION_OFFSET);
+        if (cutout) {
+            builder.attribute(1, VK_FORMAT_R16G16_SFLOAT, LodVertex.UV_OFFSET)
+                    .attribute(2, VK_FORMAT_R16G16_UINT, LodVertex.MATERIAL_OFFSET)
+                    .attribute(3, VK_FORMAT_R32_UINT, LodVertex.UV_OFFSET)
+                    .attribute(4, VK_FORMAT_R32_UINT, LodVertex.NORMAL_OFFSET);
+        }
+    }
 
-            VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            // Bricks and patches make their vertices from their indices, and read no buffer
-            if (!brick && !patch) {
-                vertexInputStateCreateInfo
-                        .pVertexBindingDescriptions(vertexBindings)
-                        .pVertexAttributeDescriptions(vertexAttributes);
-            }
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            // OpenGL's default depth function
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(true)
-                            .depthWriteEnable(true)
-                            .depthCompareOp(VK_COMPARE_OP_LESS);
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-
-            // Back face culling like OpenGL. The viewport isn't flipped here, which flips the
-            // winding, so counter-clockwise faces in OpenGL are clockwise here. Depth is pushed
-            // away from the light, more on slopes, so lit surfaces don't shadow themselves.
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            // Volumes' boxes too, by their faces toward the light, so the
-                            // depth test drops those behind what is drawn before their walks run
-                            .cullMode(VK_CULL_MODE_BACK_BIT)
-                            .frontFace(VK_FRONT_FACE_CLOCKWISE)
-                            .depthBiasEnable(!volume && !brick)
-                            .depthBiasConstantFactor(DEPTH_BIAS_CONSTANT)
-                            .depthBiasSlopeFactor(DEPTH_BIAS_SLOPE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInputStateCreateInfo)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-
-            return longOutput.get(0);
+    /**
+     * Read what a baked section's shadow needs: its flags too, where a pressable surface's flat top
+     * is marked.
+     *
+     * @param builder The pipeline.
+     * @param cutout Whether it is for cut outs, which also need the texture coordinates.
+     */
+    private static void bakedAttributes(@NonNull GraphicsPipelineBuilder builder, boolean cutout) {
+        builder.vertices(BakedVertex.SIZE)
+                .attribute(0, VK_FORMAT_R16G16B16A16_SINT, BakedVertex.POSITION_OFFSET);
+        if (cutout) {
+            builder.attribute(1, VK_FORMAT_R16G16_SFLOAT, BakedVertex.UV_OFFSET)
+                    .attribute(2, VK_FORMAT_R16G16_UINT, BakedVertex.MATERIAL_OFFSET);
+        } else {
+            builder.attribute(1, VK_FORMAT_R16G16_UINT, BakedVertex.MATERIAL_OFFSET);
         }
     }
 }

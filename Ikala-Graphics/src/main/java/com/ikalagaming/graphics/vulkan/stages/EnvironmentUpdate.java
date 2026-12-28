@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.RenderConfig;
@@ -12,6 +11,7 @@ import com.ikalagaming.graphics.vulkan.AtmosphereMath;
 import com.ikalagaming.graphics.vulkan.CloudDrift;
 import com.ikalagaming.graphics.vulkan.CloudMath;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.Environment;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
@@ -26,12 +26,8 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Works out the light the sky gives, see {@link Environment}, when the sky changed: captures the
@@ -55,17 +51,14 @@ public class EnvironmentUpdate implements RenderStage {
     /** The shader that fills the clouds' noise. */
     @NonNull private final ShaderVulkan cloudNoiseShader;
 
-    /** The cloud noise's VkPipeline, sharing the layout. */
-    private long cloudNoisePipeline = VK_NULL_HANDLE;
+    /** Fills the clouds' noise, with the capture's layout. */
+    private final ComputePass cloudNoisePass = new ComputePass();
 
-    /** The atmosphere's VkPipeline, sharing the layout. */
-    private long atmospherePipeline;
+    /** Fills the atmosphere's tables, with the capture's layout. */
+    private final ComputePass atmospherePass = new ComputePass();
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** Captures and filters the sky. */
+    private final ComputePass capturePass = new ComputePass();
 
     /** The cloud noise shader's workgroup size along each side. Match cloud_noise.comp. */
     private static final int CLOUD_NOISE_GROUP = 4;
@@ -87,67 +80,26 @@ public class EnvironmentUpdate implements RenderStage {
         this.shader = shader;
         this.atmosphereShader = atmosphereShader;
         this.cloudNoiseShader = cloudNoiseShader;
-        atmospherePipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
-        pipeline = VK_NULL_HANDLE;
     }
 
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing the environment update");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.Environment.PUSH_CONSTANTS_SIZE);
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pSetLayouts(
-                                    stack.longs(
-                                            state.environment.getSetLayout(),
-                                            state.bindlessTextures.getDescriptorSetLayout()))
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-            pipelineInfos.get(0).stage(atmosphereShader.shaderStages.get(0));
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            atmospherePipeline = longOutput.get(0);
-            pipelineInfos.get(0).stage(cloudNoiseShader.shaderStages.get(0));
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            cloudNoisePipeline = longOutput.get(0);
-        }
+        capturePass.create(
+                state,
+                shader,
+                ShaderBindings.Environment.PUSH_CONSTANTS_SIZE,
+                state.environment.getSetLayout(),
+                state.bindlessTextures.getDescriptorSetLayout());
+        atmospherePass.createSharing(state, atmosphereShader, capturePass);
+        cloudNoisePass.createSharing(state, cloudNoiseShader, capturePass);
     }
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipeline(state.device.logical, atmospherePipeline, null);
-        atmospherePipeline = VK_NULL_HANDLE;
-        vkDestroyPipeline(state.device.logical, cloudNoisePipeline, null);
-        cloudNoisePipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        atmospherePass.destroy(state);
+        cloudNoisePass.destroy(state);
+        capturePass.destroy(state);
     }
 
     @Override
@@ -206,19 +158,16 @@ public class EnvironmentUpdate implements RenderStage {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Earlier frames' lighting may still be reading the cubes
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            Commands.bindDescriptorSets(
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            capturePass.bind(commandBuffer);
+            capturePass.bindSets(
                     commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
                     0,
                     state.environment.getSet(),
                     state.bindlessTextures.getDescriptorSet());
@@ -257,15 +206,13 @@ public class EnvironmentUpdate implements RenderStage {
                                 ? ShaderBindings.Environment.MODE_CAPTURE
                                 : ShaderBindings.Environment.MODE_DOWNSAMPLE,
                         level,
-                        0,
-                        stack);
-                barrier(
+                        0);
+                Commands.memoryBarrier(
                         commandBuffer,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                        stack);
+                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             }
 
             // Every level of the environment and the harmonics read only the finished source
@@ -275,24 +222,21 @@ public class EnvironmentUpdate implements RenderStage {
                         constants,
                         ShaderBindings.Environment.MODE_PREFILTER,
                         level,
-                        (float) level / (Environment.ENVIRONMENT_LEVELS - 1),
-                        stack);
+                        (float) level / (Environment.ENVIRONMENT_LEVELS - 1));
             }
             constants.putInt(
                     ShaderBindings.Environment.MODE_OFFSET,
                     ShaderBindings.Environment.MODE_HARMONICS);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            capturePass.push(commandBuffer, constants);
             vkCmdDispatch(commandBuffer, 1, 1, 1);
 
             // The lighting reads them from here on
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
     }
 
@@ -314,19 +258,16 @@ public class EnvironmentUpdate implements RenderStage {
             double radius) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Last frame's sky may still be drawing from the sky view table
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, atmospherePipeline);
-            Commands.bindDescriptorSets(
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            atmospherePass.bind(commandBuffer);
+            atmospherePass.bindSets(
                     commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
                     0,
                     state.environment.getSet(),
                     state.bindlessTextures.getDescriptorSet());
@@ -342,25 +283,23 @@ public class EnvironmentUpdate implements RenderStage {
                         constants,
                         ShaderBindings.Atmosphere.MODE_TRANSMITTANCE,
                         Environment.TRANSMITTANCE);
-                barrier(
+                Commands.memoryBarrier(
                         commandBuffer,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                        stack);
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
                 dispatchTable(
                         commandBuffer,
                         constants,
                         ShaderBindings.Atmosphere.MODE_MULTIPLE_SCATTERING,
                         Environment.MULTIPLE_SCATTERING);
-                barrier(
+                Commands.memoryBarrier(
                         commandBuffer,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                        stack);
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
                 state.environment.setTablesFilled(true);
             }
             dispatchTable(
@@ -369,14 +308,13 @@ public class EnvironmentUpdate implements RenderStage {
                     ShaderBindings.Atmosphere.MODE_SKY_VIEW,
                     Environment.SKY_VIEW);
             // The capture and the skybox read it
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
     }
 
@@ -390,19 +328,16 @@ public class EnvironmentUpdate implements RenderStage {
     private void fillCloudNoise(
             @NonNull VkCommandBuffer commandBuffer, @NonNull VulkanState state) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, cloudNoisePipeline);
-            Commands.bindDescriptorSets(
+            cloudNoisePass.bind(commandBuffer);
+            cloudNoisePass.bindSets(
                     commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
                     0,
                     state.environment.getSet(),
                     state.bindlessTextures.getDescriptorSet());
             ByteBuffer constants = stack.calloc(ShaderBindings.Environment.PUSH_CONSTANTS_SIZE);
             for (int noise = 0; noise < Environment.CLOUD_SIZES.length; ++noise) {
                 constants.putInt(0, noise);
-                vkCmdPushConstants(
-                        commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+                cloudNoisePass.push(commandBuffer, constants);
                 final int groups = Environment.CLOUD_SIZES[noise] / CLOUD_NOISE_GROUP;
                 vkCmdDispatch(
                         commandBuffer,
@@ -411,14 +346,13 @@ public class EnvironmentUpdate implements RenderStage {
                         noise == Environment.CLOUD_WEATHER ? 1 : groups);
             }
             // Everything that sees clouds samples them from here on
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
         state.environment.setCloudsFilled(true);
     }
@@ -437,8 +371,7 @@ public class EnvironmentUpdate implements RenderStage {
             int mode,
             int table) {
         constants.putInt(ShaderBindings.Atmosphere.MODE_OFFSET, mode);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        atmospherePass.push(commandBuffer, constants);
         final int group = ShaderBindings.Environment.WORKGROUP_SIZE;
         vkCmdDispatch(
                 commandBuffer,
@@ -455,45 +388,22 @@ public class EnvironmentUpdate implements RenderStage {
      * @param mode Which pass.
      * @param level The level written.
      * @param roughness The roughness of that level, for prefiltering.
-     * @param stack The stack to allocate on.
      */
     private void dispatch(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull ByteBuffer constants,
             int mode,
             int level,
-            float roughness,
-            @NonNull MemoryStack stack) {
+            float roughness) {
         constants.putInt(ShaderBindings.Environment.MODE_OFFSET, mode);
         constants.putInt(ShaderBindings.Environment.LEVEL_OFFSET, level);
         constants.putFloat(ShaderBindings.Environment.ROUGHNESS_OFFSET, roughness);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        capturePass.push(commandBuffer, constants);
         final int size = Math.max(Environment.SIZE >> level, 1);
         final int groups =
                 (size + ShaderBindings.Environment.WORKGROUP_SIZE - 1)
                         / ShaderBindings.Environment.WORKGROUP_SIZE;
         vkCmdDispatch(commandBuffer, groups, groups, Environment.FACES);
-    }
-
-    /**
-     * Order work against earlier work.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 
     /** The steps of a sky without a physical sky, kept. Render thread. */

@@ -433,13 +433,13 @@ public class InstanceTable {
             if (!work) {
                 return;
             }
-            DeviceTable.barrierBefore(commandBuffer, stack);
+            DeviceTable.barrierBefore(commandBuffer);
             instances.record(state, commandBuffer, capacities.slots(), instanceEntries, stack);
             modelMeshes.record(state, commandBuffer, capacities.modelMeshes(), meshEntries, stack);
             overrides.record(state, commandBuffer, capacities.overrides(), overrideEntries, stack);
             history.record(state, commandBuffer, capacities.overrides(), historyEntries, stack);
             motion.record(state, commandBuffer, capacities.slots(), motionEntries, stack);
-            DeviceTable.barrierAfter(commandBuffer, stack);
+            DeviceTable.barrierAfter(commandBuffer);
         } finally {
             instanceEntries.clear();
             meshEntries.clear();

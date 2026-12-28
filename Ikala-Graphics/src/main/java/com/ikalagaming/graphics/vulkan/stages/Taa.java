@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.graph.TaaMath;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.vulkan.CameraHistory;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.FullScreenPass;
 import com.ikalagaming.graphics.vulkan.GBuffer;
@@ -21,9 +22,6 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.joml.Matrix4d;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -43,9 +41,6 @@ import java.nio.LongBuffer;
 @Slf4j
 public class Taa implements RenderStage {
 
-    /** How far the camera may move in a frame, in meters, before the history starts over. */
-    private static final double MAX_CAMERA_MOVE = 2;
-
     /** The anti-aliasing shaders. */
     @NonNull private final ShaderVulkan shader;
 
@@ -58,40 +53,11 @@ public class Taa implements RenderStage {
     /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipeline;
 
-    /** Last frame's projection, without jitter. */
-    private final Matrix4f previousProjection = new Matrix4f();
-
-    /** How far the camera moved since last frame, worked out each frame. */
-    private final Vector3d cameraMove = new Vector3d();
-
-    /** The reprojection matrix, worked out each frame, see {@link TaaMath#reprojection}. */
-    private final Matrix4d reprojection = new Matrix4d();
-
-    /** A matrix the reprojection is worked out in. */
-    private final Matrix4d reprojectionTemp = new Matrix4d();
-
-    /** The reprojection matrix in floats, for the push constants. */
-    private final Matrix4f reprojectionFloat = new Matrix4f();
-
-    /** Last frame's view matrix. */
-    private final Matrix4f previousView = new Matrix4f();
-
-    /** Where the camera was last frame. */
-    private final Vector3d previousCamera = new Vector3d();
-
-    /** Whether last frame wrote a history this one can read. */
-    private boolean historyValid;
-
-    /** The size drawn last frame, in pixels. */
-    private int previousWidth;
-
-    private int previousHeight;
+    /** The camera the history was drawn with. */
+    private final CameraHistory cameraHistory = new CameraHistory();
 
     /** Whether the history view was on last frame. */
     private boolean viewShownBefore;
-
-    /** The view the history was drawn from, 0 for the world: another view's can't be blended. */
-    private int previousViewID;
 
     /**
      * Set up the stage.
@@ -152,7 +118,7 @@ public class Taa implements RenderStage {
         final PerFrameData frameData = state.perFrameData[state.frameIndex];
         if (!GraphicsManager.getSettings().taa || (scene != null && !scene.isTemporalAa())) {
             frameData.taaApplied = false;
-            historyValid = false;
+            cameraHistory.forget();
             return;
         }
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
@@ -163,23 +129,14 @@ public class Taa implements RenderStage {
         final int width = Math.min(sceneTarget.width(), state.realSize.width());
         final int height = Math.min(sceneTarget.height(), state.realSize.height());
 
-        final Matrix4f projection = scene.getProjection().getProjectionMatrix();
-        final Matrix4f view = scene.getCamera().getViewMatrix();
-        final Vector3d camera = cameraScratch.set(scene.getCamera().getPosition());
-        final Vector3d cameraMove = this.cameraMove.set(camera).sub(previousCamera);
         final boolean showView = scene.getDebugVisualizers().isTaaView();
         final boolean readHistory =
-                historyValid
-                        && width == previousWidth
-                        && height == previousHeight
-                        && showView == viewShownBefore
-                        && scene.getViewID() == previousViewID
-                        && cameraMove.length() <= MAX_CAMERA_MOVE;
+                cameraHistory.begin(scene, width, height) && showView == viewShownBefore;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final long barriers = Commands.imageBarriers(stack, 2);
             // The light, skybox and transparency stages drew the scene color
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barriers, 0),
                     frameData.sceneColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
@@ -190,7 +147,7 @@ public class Taa implements RenderStage {
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             // Last read as history by the frame before, and by the tone map stage before that
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barriers, 1),
                     frameData.taaColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
@@ -226,17 +183,8 @@ public class Taa implements RenderStage {
                         0,
                         state.bindlessTextures.getDescriptorSet());
                 final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
-                reprojectionFloat
-                        .set(
-                                TaaMath.reprojection(
-                                        projection,
-                                        view,
-                                        previousProjection,
-                                        previousView,
-                                        cameraMove,
-                                        reprojection,
-                                        reprojectionTemp))
-                        .get(ShaderBindings.Taa.PUSH_CONSTANT_REPROJECTION_OFFSET, constants);
+                cameraHistory.putReprojection(
+                        constants, ShaderBindings.Taa.PUSH_CONSTANT_REPROJECTION_OFFSET);
                 constants.putInt(
                         ShaderBindings.Taa.PUSH_CONSTANT_COLOR_INDEX_OFFSET,
                         frameData.sceneColor.bindlessIndex);
@@ -279,20 +227,14 @@ public class Taa implements RenderStage {
         }
 
         frameData.taaApplied = true;
-        historyValid = width > 0 && height > 0;
-        previousWidth = width;
-        previousHeight = height;
         viewShownBefore = showView;
-        previousViewID = scene.getViewID();
-        previousProjection.set(projection);
-        previousView.set(view);
-        previousCamera.set(camera);
+        cameraHistory.keep();
+        if (width <= 0 || height <= 0) {
+            cameraHistory.forget();
+        }
     }
 
     /** Kept for constants: recording copies it, so one buffer serves every frame. */
     private static final ByteBuffer KEPT_CONSTANTS =
             Commands.keptBuffer(ShaderBindings.Taa.PUSH_CONSTANTS_SIZE);
-
-    /** The camera's position this frame, kept. Render thread. */
-    private final Vector3d cameraScratch = new Vector3d();
 }

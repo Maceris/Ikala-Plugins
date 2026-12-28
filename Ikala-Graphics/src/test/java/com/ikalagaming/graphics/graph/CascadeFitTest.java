@@ -12,6 +12,8 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** How the sun's shadow cascades are fitted around the view. */
 class CascadeFitTest {
@@ -20,19 +22,29 @@ class CascadeFitTest {
     private static final int HEIGHT = 1080;
     private static final Vector3f SUN = new Vector3f(0.3f, -0.85f, 0.4f).normalize();
 
-    private static CascadeShadowSplit[] fit(Camera camera, double shadowDistance) {
+    /**
+     * Fit the cascades as a frame does, with nothing kept from the frames before.
+     *
+     * @param camera The camera.
+     * @param shadowDistance How far the shadows reach.
+     * @param cached Whether the far cascades are kept in place in the world.
+     * @return The cascades.
+     */
+    private static CascadeShadowSplit[] fit(Camera camera, double shadowDistance, boolean cached) {
         CascadeShadowSplit[] cascades =
                 new CascadeShadowSplit[CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT];
         for (int i = 0; i < cascades.length; ++i) {
             cascades[i] = new CascadeShadowSplit();
         }
-        CascadeShadowSplit.update(
-                cascades,
-                new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix(),
-                camera.getInvViewMatrix(),
-                camera.getPosition(),
-                SUN,
-                shadowDistance);
+        new SunShadowCache()
+                .plan(
+                        cascades,
+                        new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix(),
+                        camera.getInvViewMatrix(),
+                        camera.getPosition(),
+                        SUN,
+                        shadowDistance,
+                        cached);
         return cascades;
     }
 
@@ -60,8 +72,8 @@ class CascadeFitTest {
                                 1)
                         .mul(cascade.getProjViewMatrix());
         return new Vector3f(
-                (clip.x / clip.w * 0.5f + 0.5f) * CascadeShadowSplit.SHADOW_MAP_SIZE,
-                (clip.y / clip.w * 0.5f + 0.5f) * CascadeShadowSplit.SHADOW_MAP_SIZE,
+                (clip.x / clip.w * 0.5f + 0.5f) * cascade.getMapSize(),
+                (clip.y / clip.w * 0.5f + 0.5f) * cascade.getMapSize(),
                 clip.z / clip.w);
     }
 
@@ -76,27 +88,29 @@ class CascadeFitTest {
         assertEquals(Scene.DEFAULT_VIEW_DISTANCE, depths[depths.length - 1], 1e-3);
     }
 
-    @Test
-    void turningKeepsTheTexelSize() {
-        CascadeShadowSplit[] facing = fit(camera(10, 40, -5, 0.3f, 0), 192);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void turningKeepsTheTexelSize(boolean cached) {
+        CascadeShadowSplit[] facing = fit(camera(10, 40, -5, 0.3f, 0), 192, cached);
         for (float yaw = 0.1f; yaw < 2 * Math.PI; yaw += 0.37f) {
-            CascadeShadowSplit[] turned = fit(camera(10, 40, -5, 0.3f, yaw), 192);
+            CascadeShadowSplit[] turned = fit(camera(10, 40, -5, 0.3f, yaw), 192, cached);
             for (int i = 0; i < facing.length; ++i) {
                 assertEquals(facing[i].getTexelSize(), turned[i].getTexelSize(), "Cascade " + i);
             }
         }
     }
 
-    @Test
-    void movingKeepsTheWorldOnTheSameTexelGrid() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void movingKeepsTheWorldOnTheSameTexelGrid(boolean cached) {
         // A point on the ground, and the camera creeping past it by less than a texel at a time
         Vector3d ground = new Vector3d(3.3, 0, 7.9);
         Camera start = camera(0, 20, 0, 0.6f, 0.5f);
-        CascadeShadowSplit[] first = fit(start, 192);
+        CascadeShadowSplit[] first = fit(start, 192, cached);
         for (int step = 1; step <= 20; ++step) {
             double offset = step * 0.0037;
             Camera moved = camera(offset, 20, offset * 0.5, 0.6f, 0.5f);
-            CascadeShadowSplit[] later = fit(moved, 192);
+            CascadeShadowSplit[] later = fit(moved, 192, cached);
             for (int i = 0; i < first.length; ++i) {
                 Vector3f before = texelOf(first[i], start, ground);
                 Vector3f after = texelOf(later[i], moved, ground);
@@ -109,10 +123,11 @@ class CascadeFitTest {
         }
     }
 
-    @Test
-    void theSliceAndCastersTowardTheSunAreInside() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theSliceAndCastersTowardTheSunAreInside(boolean cached) {
         Camera camera = camera(-40, 25, 12, 0.4f, 2.1f);
-        CascadeShadowSplit[] cascades = fit(camera, 192);
+        CascadeShadowSplit[] cascades = fit(camera, 192, cached);
         Matrix4f inverseProjection = new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix();
         float near = Projection.Z_NEAR;
         for (CascadeShadowSplit cascade : cascades) {
@@ -129,10 +144,8 @@ class CascadeFitTest {
                                         .transformPosition(new Vector3f(ray).mul(depth));
                         Vector3d world = new Vector3d(render).add(camera.getPosition());
                         Vector3f texel = texelOf(cascade, camera, world);
-                        assertTrue(
-                                texel.x >= 2 && texel.x <= CascadeShadowSplit.SHADOW_MAP_SIZE - 2);
-                        assertTrue(
-                                texel.y >= 2 && texel.y <= CascadeShadowSplit.SHADOW_MAP_SIZE - 2);
+                        assertTrue(texel.x >= 2 && texel.x <= cascade.getMapSize() - 2);
+                        assertTrue(texel.y >= 2 && texel.y <= cascade.getMapSize() - 2);
                         assertTrue(texel.z > 0 && texel.z < 1);
 
                         // And something standing the caster reach toward the sun from it

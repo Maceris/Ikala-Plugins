@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -8,6 +7,7 @@ import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -23,7 +23,6 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Writes the depth of the first solid face the frame's volume bricks show at each pixel into the
@@ -37,6 +36,9 @@ import java.nio.LongBuffer;
  */
 @Slf4j
 public class VolumeDepth implements RenderStage {
+
+    /** Where the draw list's address is in the push constants. */
+    private static final int DRAWS_OFFSET = 0;
 
     /** Where the hit buffer's address is in the push constants, after the draw list's. */
     private static final int HITS_OFFSET = Long.BYTES;
@@ -151,7 +153,7 @@ public class VolumeDepth implements RenderStage {
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
             // The depth, read only since the light stage, is written again
             final long image = Commands.imageBarriers(stack, 1);
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     image,
                     depthImage,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -190,7 +192,7 @@ public class VolumeDepth implements RenderStage {
             Commands.bindDescriptorSets(
                     commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, KEPT_SETS);
             final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
-            constants.putLong(0, bricks.drawList(state.frameIndex));
+            constants.putLong(DRAWS_OFFSET, bricks.drawList(state.frameIndex));
             constants.putLong(HITS_OFFSET, hits.deviceAddress);
             constants.putInt(HIT_WIDTH_OFFSET, width);
             constants.putInt(FRAME_OFFSET, (int) state.frameNumber);
@@ -215,7 +217,7 @@ public class VolumeDepth implements RenderStage {
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     image,
                     depthImage,
                     VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -280,77 +282,14 @@ public class VolumeDepth implements RenderStage {
      * @return The VkPipeline.
      */
     private long createPipeline(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPipelineVertexInputStateCreateInfo vertexInputState =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(true)
-                            .depthWriteEnable(true)
-                            .depthCompareOp(VK_COMPARE_OP_LESS);
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-            // Only the front of each box, so each pixel walks it once, and the depth test can drop
-            // boxes hidden before the shader runs: bricks are never around the camera
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_BACK_BIT)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInputState)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            return longOutput.get(0);
-        }
+        // Only the front of each box, so each pixel walks it once, and the depth test can drop
+        // boxes
+        // hidden before the shader runs: bricks are never around the camera
+        return new GraphicsPipelineBuilder(shader, pipelineLayout)
+                .depth(true, true, VK_COMPARE_OP_LESS)
+                .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT)
+                .cull(VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE)
+                .create(state);
     }
 
     /** Kept descriptor sets, filled each frame; only read while recording. */

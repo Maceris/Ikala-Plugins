@@ -1,10 +1,10 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.SharedBuffer;
 import com.ikalagaming.graphics.vulkan.VulkanState;
@@ -13,12 +13,8 @@ import lombok.NonNull;
 import org.joml.Vector3dc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Ultra's media grid: when a frame has many balls of smoke, rays march grids of their density
@@ -92,11 +88,8 @@ public class MediaGrid {
     /** Whether the last frame used the grid. */
     private boolean on;
 
-    /** VkPipelineLayout. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the brick pipeline.
@@ -107,32 +100,7 @@ public class MediaGrid {
     public MediaGrid(@NonNull VulkanState state, @NonNull ShaderVulkan shader) {
         this.shader = shader;
         grids = new SharedBuffer[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0)
-                    .sType$Default()
-                    .stage(this.shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -239,12 +207,11 @@ public class MediaGrid {
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
             constants.putLong(0, grids[state.frameIndex].deviceAddress);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.push(commandBuffer, constants);
         }
         vkCmdDispatch(commandBuffer, (LEVELS * BRICKS + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE, 1, 1);
         Commands.memoryBarrier(
@@ -278,9 +245,6 @@ public class MediaGrid {
                 grids[i] = null;
             }
         }
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipeline = VK_NULL_HANDLE;
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 }

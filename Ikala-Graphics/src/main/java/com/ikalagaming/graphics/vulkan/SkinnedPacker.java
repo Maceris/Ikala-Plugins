@@ -10,6 +10,7 @@ import com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate;
 
 import lombok.NonNull;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
@@ -17,6 +18,7 @@ import org.joml.Vector3f;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
 /**
@@ -85,6 +87,9 @@ public final class SkinnedPacker {
 
     /** A tint slot byte for none, see {@link SkinnedDecal}. */
     private static final int NO_SLOT = 0xFF;
+
+    /** The box of an instance with no decal, never read. */
+    private static final Matrix4fc NO_DECAL = new Matrix4f();
 
     /** The size of one draw record, in bytes. */
     public static final int DRAW_SIZE = 8 * Integer.BYTES;
@@ -220,6 +225,35 @@ public final class SkinnedPacker {
         out[4] = shadowVertices[command];
     }
 
+    /** What {@link #pack} was last given, for {@link #reader}. */
+    private Locator locator;
+
+    private ToIntFunction<Material> materials;
+
+    private ToIntFunction<TextureHandle> textures;
+
+    private Vector3dc camera;
+
+    private float[] scenePlanes;
+
+    private Buffers buffers;
+
+    /** What was last packed. */
+    private Counts packed = Counts.NONE;
+
+    /** Packs the registry's instances, kept so packing makes nothing. */
+    private final Consumer<List<SkinnedRegistry.Entry>> reader =
+            entries ->
+                    packed =
+                            pack(
+                                    entries,
+                                    locator,
+                                    materials,
+                                    textures,
+                                    camera,
+                                    scenePlanes,
+                                    buffers);
+
     /**
      * Pack every drawable instance in a registry.
      *
@@ -241,19 +275,14 @@ public final class SkinnedPacker {
             @NonNull Vector3dc camera,
             float @NonNull [] scenePlanes,
             @NonNull Buffers buffers) {
-        final Counts[] result = {Counts.NONE};
-        registry.read(
-                entries ->
-                        result[0] =
-                                pack(
-                                        entries,
-                                        locator,
-                                        materials,
-                                        textures,
-                                        camera,
-                                        scenePlanes,
-                                        buffers));
-        return result[0];
+        this.locator = locator;
+        this.materials = materials;
+        this.textures = textures;
+        this.camera = camera;
+        this.scenePlanes = scenePlanes;
+        this.buffers = buffers;
+        registry.read(reader);
+        return packed;
     }
 
     /**
@@ -370,7 +399,8 @@ public final class SkinnedPacker {
             }
             writePrevious(entry, camera, data, instance, paletteByte + matrices * MATRIX_SIZE);
 
-            for (SkinnedPart part : entry.parts) {
+            for (int p = 0; p < entry.parts.size(); ++p) {
+                final SkinnedPart part = entry.parts.get(p);
                 MeshRegistry.Location location = locator.locate(part);
                 if (location == null) {
                     continue;
@@ -410,7 +440,12 @@ public final class SkinnedPacker {
             ++instance;
             paletteMatrix += entry.boneCount;
         }
-        return new Counts(instance, sceneCommands, draws, shadowCommands);
+        return packed.instances() == instance
+                        && packed.sceneCommands() == sceneCommands
+                        && packed.shadowFirst() == draws
+                        && packed.shadowCommands() == shadowCommands
+                ? packed
+                : new Counts(instance, sceneCommands, draws, shadowCommands);
     }
 
     /**
@@ -567,7 +602,7 @@ public final class SkinnedPacker {
     private static void writeDecal(
             ByteBuffer data, int at, SkinnedDecal decal, ToIntFunction<TextureHandle> textures) {
         if (decal == null) {
-            new Matrix4f().get(at, data);
+            NO_DECAL.get(at, data);
             data.putInt(at + MATRIX_SIZE, 0);
             data.putInt(at + MATRIX_SIZE + Integer.BYTES, NO_SLOT | NO_SLOT << 8);
             data.putInt(at + MATRIX_SIZE + 2 * Integer.BYTES, SkinnedPart.WHITE);

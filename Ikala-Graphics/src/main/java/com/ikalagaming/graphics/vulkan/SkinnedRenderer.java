@@ -5,6 +5,8 @@ import static org.lwjgl.vulkan.VK10.*;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.SkinnedMeshHandle;
+import com.ikalagaming.graphics.TextureHandle;
+import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MaterialCache;
 import com.ikalagaming.graphics.scene.Observer;
 import com.ikalagaming.graphics.vulkan.stages.InstanceDrawUpdate;
@@ -21,6 +23,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.function.ToIntFunction;
 
 /**
  * Draws skinned meshes, like characters, posed by palettes of bone matrices their owners send each
@@ -82,6 +85,44 @@ public final class SkinnedRenderer {
      * field of view, for working out how much of the view an instance takes up.
      */
     @Getter private volatile float projectionScale = 1;
+
+    /** The state and materials of the frame being packed, for the packer's callbacks. */
+    private VulkanState packState;
+
+    private MaterialCache packMaterials;
+
+    /**
+     * Finds a part's mesh for the packer. This and the ones below are kept, so packing makes none.
+     */
+    private final SkinnedPacker.Locator locator =
+            part -> getArena().getRegistry().locate(part.mesh().mesh());
+
+    /** Finds a material's index for the packer. */
+    private final ToIntFunction<Material> materialIndex =
+            material -> packMaterials.getMaterialIndex(material);
+
+    /** Finds a texture's index for the packer. */
+    private final ToIntFunction<TextureHandle> textureIndex =
+            texture -> packState.textureRegistry.slotOrDefault(texture);
+
+    /** Where the packer writes: the buffers of the frame being packed. */
+    private final SkinnedPacker.Buffers buffers =
+            new SkinnedPacker.Buffers() {
+                @Override
+                public ByteBuffer data(long bytes) {
+                    return mapped(data[packState.frameIndex], bytes, packState);
+                }
+
+                @Override
+                public ByteBuffer draws(long bytes) {
+                    return mapped(draws[packState.frameIndex], bytes, packState);
+                }
+
+                @Override
+                public ByteBuffer commands(long bytes) {
+                    return mapped(commands[packState.frameIndex], bytes, packState);
+                }
+            };
 
     /** Scratch for each shadow map's frustum planes. */
     private final float[][] mapPlanes = new float[SkinnedPacker.SHADOW_MAPS][FrustumPlanes.FLOATS];
@@ -191,31 +232,13 @@ public final class SkinnedRenderer {
         observer.getProjectionMatrix().mul(observer.getViewMatrix(), projectionView);
         projectionScale = Math.abs(observer.getProjectionMatrix().m11());
         FrustumPlanes.extract(projectionView, observer.getPosition(), camera, planes);
-        final MeshRegistry meshes = arena.getRegistry();
+        packState = state;
+        packMaterials = materials;
         counts[frame] =
                 packer.pack(
-                        registry,
-                        part -> meshes.locate(part.mesh().mesh()),
-                        materials::getMaterialIndex,
-                        state.textureRegistry::slotOrDefault,
-                        camera,
-                        planes,
-                        new SkinnedPacker.Buffers() {
-                            @Override
-                            public ByteBuffer data(long bytes) {
-                                return mapped(data[frame], bytes, state);
-                            }
-
-                            @Override
-                            public ByteBuffer draws(long bytes) {
-                                return mapped(draws[frame], bytes, state);
-                            }
-
-                            @Override
-                            public ByteBuffer commands(long bytes) {
-                                return mapped(commands[frame], bytes, state);
-                            }
-                        });
+                        registry, locator, materialIndex, textureIndex, camera, planes, buffers);
+        packState = null;
+        packMaterials = null;
         lastCounts = counts[frame];
     }
 

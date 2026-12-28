@@ -1,11 +1,11 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.vulkan.BloomChain;
 import com.ikalagaming.graphics.vulkan.BloomMath;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.TextureInfoVulkan;
@@ -15,12 +15,8 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Blurs the scene color down and back up the bloom chain, see {@code bloom.comp} and {@link
@@ -32,11 +28,8 @@ public class Bloom {
     /** The shader to run. */
     @NonNull private final ShaderVulkan shader;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the pass.
@@ -45,8 +38,6 @@ public class Bloom {
      */
     public Bloom(@NonNull ShaderVulkan shader) {
         this.shader = shader;
-        pipelineLayout = VK_NULL_HANDLE;
-        pipeline = VK_NULL_HANDLE;
     }
 
     /**
@@ -56,37 +47,12 @@ public class Bloom {
      */
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing bloom");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.Bloom.PUSH_CONSTANTS_SIZE);
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pSetLayouts(
-                                    stack.longs(
-                                            state.bloomChain.getPassSetLayout(),
-                                            state.bindlessTextures.getDescriptorSetLayout()))
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(
+                state,
+                shader,
+                ShaderBindings.Bloom.PUSH_CONSTANTS_SIZE,
+                state.bloomChain.getPassSetLayout(),
+                state.bindlessTextures.getDescriptorSetLayout());
     }
 
     /**
@@ -95,10 +61,7 @@ public class Bloom {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 
     /**
@@ -144,13 +107,8 @@ public class Bloom {
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            Commands.bindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
-                    1,
-                    state.bindlessTextures.getDescriptorSet());
+            compute.bind(commandBuffer);
+            compute.bindSets(commandBuffer, 1, state.bindlessTextures.getDescriptorSet());
             ByteBuffer constants = stack.calloc(ShaderBindings.Bloom.PUSH_CONSTANTS_SIZE);
             constants.putInt(
                     ShaderBindings.Bloom.PUSH_CONSTANT_SCENE_COLOR_INDEX_OFFSET,
@@ -241,14 +199,8 @@ public class Bloom {
                 levelHeight);
         constants.putInt(ShaderBindings.Bloom.PUSH_CONSTANT_LEVEL_OFFSET, level);
         constants.putInt(ShaderBindings.Bloom.PUSH_CONSTANT_MODE_OFFSET, mode);
-        vkCmdPushConstants(
-                commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
-        Commands.bindDescriptorSets(
-                commandBuffer,
-                VK_PIPELINE_BIND_POINT_COMPUTE,
-                pipelineLayout,
-                0,
-                chain.getPassSet(level));
+        compute.push(commandBuffer, constants);
+        compute.bindSets(commandBuffer, 0, chain.getPassSet(level));
         final int groupSize = ShaderBindings.Bloom.WORKGROUP_SIZE;
         vkCmdDispatch(
                 commandBuffer,

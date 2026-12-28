@@ -1,9 +1,9 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
 import com.ikalagaming.graphics.vulkan.SharedBuffer;
 import com.ikalagaming.graphics.vulkan.VulkanState;
@@ -11,12 +11,8 @@ import com.ikalagaming.graphics.vulkan.VulkanState;
 import lombok.NonNull;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Ultra quality's radiance cache: a hash table of world space cells holding the light surfaces give
@@ -50,8 +46,8 @@ public class RadianceCache {
     /** The table. */
     private SharedBuffer table;
 
-    private long pipelineLayout = VK_NULL_HANDLE;
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** Whether the table still needs clearing, before its first frame or after a pause. */
     private boolean fresh = true;
@@ -74,32 +70,7 @@ public class RadianceCache {
         table =
                 SharedBuffer.allocateDeviceLocal(
                         TABLE_SIZE, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer out = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(PUSH_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            out));
-            pipelineLayout = out.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0)
-                    .sType$Default()
-                    .stage(resolveShader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, out));
-            pipeline = out.get(0);
-        }
+        compute.create(state, resolveShader, PUSH_CONSTANTS_SIZE);
     }
 
     /**
@@ -150,9 +121,8 @@ public class RadianceCache {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer constants = stack.calloc(PUSH_CONSTANTS_SIZE);
             constants.putLong(0, table.deviceAddress);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.bind(commandBuffer);
+            compute.push(commandBuffer, constants);
             vkCmdDispatch(commandBuffer, CAPACITY / GROUP, 1, 1);
         }
         state.frameTimings.mark(commandBuffer, state.frameIndex, RESOLVE_TIMING);
@@ -175,8 +145,7 @@ public class RadianceCache {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
+        compute.destroy(state);
         SharedBuffer.free(table, state);
         table = null;
     }

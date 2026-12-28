@@ -246,6 +246,9 @@ public class RayTracingGeometry {
      */
     @Getter private final Arena baked;
 
+    /** Both of them. */
+    private final Arena[] arenas;
+
     /** Scratch memory for builds, per frame in flight. */
     private final SharedBuffer[] scratch;
 
@@ -285,6 +288,7 @@ public class RayTracingGeometry {
         // The first 8 bytes of a baked vertex, the int16 position and the user data, read as
         // snorm, so the instance transform scales them back up, see BakedVertex
         baked = new Arena(state, state.bakedGeometry, VK_FORMAT_R16G16B16A16_SNORM, "baked mesh");
+        arenas = new Arena[] {standard, baked};
         scratch = new SharedBuffer[state.perFrameData.length];
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkQueryPoolCreateInfo info =
@@ -299,7 +303,7 @@ public class RayTracingGeometry {
         for (int i = 0; i < QUERY_CAPACITY; ++i) {
             freeQueries.add(i);
         }
-        for (Arena arena : List.of(standard, baked)) {
+        for (Arena arena : arenas) {
             arena.geometry.setChangeListener(arena.listener);
             arena.geometry.getRegistry().visitAll(arena.listener);
         }
@@ -345,12 +349,12 @@ public class RayTracingGeometry {
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-            for (Arena arena : List.of(standard, baked)) {
+            for (Arena arena : arenas) {
                 final int capacity = arena.geometry.getRegistry().getSlotCapacity();
                 if (arena.table.hasWork(capacity, arena.entries)) {
-                    DeviceTable.barrierBefore(commandBuffer, stack);
+                    DeviceTable.barrierBefore(commandBuffer);
                     arena.table.record(state, commandBuffer, capacity, arena.entries, stack);
-                    DeviceTable.barrierAfter(commandBuffer, stack);
+                    DeviceTable.barrierAfter(commandBuffer);
                 }
                 arena.entries.clear();
             }
@@ -380,10 +384,15 @@ public class RayTracingGeometry {
             @NonNull VkCommandBuffer commandBuffer,
             int triangleBudget,
             @NonNull MemoryStack stack) {
+        waiting = 0;
+        if (standard.pending.isEmpty() && baked.pending.isEmpty()) {
+            // Most frames, once everything is built
+            lastBuiltTriangles = 0;
+            return;
+        }
         final List<Build> builds = new ArrayList<>();
         int budget = triangleBudget;
-        waiting = 0;
-        for (Arena arena : List.of(standard, baked)) {
+        for (Arena arena : arenas) {
             Iterator<Map.Entry<Integer, Change>> it = arena.pending.entrySet().iterator();
             while (it.hasNext()) {
                 final Map.Entry<Integer, Change> entry = it.next();
@@ -747,7 +756,7 @@ public class RayTracingGeometry {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        for (Arena arena : List.of(standard, baked)) {
+        for (Arena arena : arenas) {
             arena.geometry.setChangeListener(null);
             for (int slot = 0; slot < arena.handles.length; ++slot) {
                 if (arena.handles[slot] != VK_NULL_HANDLE) {

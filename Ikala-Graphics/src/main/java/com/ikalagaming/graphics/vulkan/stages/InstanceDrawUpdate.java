@@ -17,10 +17,10 @@ import com.ikalagaming.graphics.vulkan.DepthPyramid;
 import com.ikalagaming.graphics.vulkan.FrustumPlanes;
 import com.ikalagaming.graphics.vulkan.InstanceTable;
 import com.ikalagaming.graphics.vulkan.MeshRegistry;
+import com.ikalagaming.graphics.vulkan.MovingCasters;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
-import com.ikalagaming.graphics.vulkan.PointShadows;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
@@ -31,14 +31,12 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
@@ -145,6 +143,9 @@ public class InstanceDrawUpdate implements RenderStage {
     private final Map<Model, Poses> listedPoses = new LinkedHashMap<>();
 
     private final BitSet seenBaked = new BitSet();
+
+    /** What moves and casts point light shadows this frame. */
+    private final MovingCasters movingCasters = new MovingCasters();
 
     /** The commands being written, for {@link #standardWriter} and {@link #bakedWriter}. */
     private ByteBuffer writing;
@@ -502,7 +503,10 @@ public class InstanceDrawUpdate implements RenderStage {
         final InstanceTable.Snapshot snapshot = instances.getSnapshot();
         if (vulkanState.pointShadows.getMapCount() > 0) {
             vulkanState.pointShadows.setDynamics(
-                    dynamics(snapshot.models(), instances, scene.getMaterialCache()));
+                    movingCasters.gather(
+                            snapshot.models(), instances.getRegistry(), scene.getMaterialCache()));
+        } else {
+            movingCasters.clear();
         }
         final MeshRegistry meshes = vulkanState.geometry.getRegistry();
         final MeshRegistry bakedMeshes = vulkanState.bakedGeometry.getRegistry();
@@ -1018,97 +1022,6 @@ public class InstanceDrawUpdate implements RenderStage {
             FrustumPlanes.extract(sky.getStaticCullMatrix(), out);
         }
         planes.put((PASS_COUNT + PASS_SKY) * out.length, out);
-    }
-
-    /**
-     * Everything that moves and casts point light shadows: the instances of models with standard
-     * meshes that aren't animated, with where they are and how far their meshes reach.
-     *
-     * @param models The models with instances.
-     * @param instances The instance table.
-     * @param cache Looks up material indices.
-     * @return The instances.
-     */
-    private static List<PointShadows.Dynamic> dynamics(
-            @NonNull List<InstanceTable.ModelCount> models,
-            @NonNull InstanceTable instances,
-            @NonNull MaterialCache cache) {
-        final List<PointShadows.Dynamic> out = new ArrayList<>();
-        for (InstanceTable.ModelCount modelCount : models) {
-            final Model model = modelCount.model();
-            if (modelCount.instanceCount() == 0 || model.isAnimated()) {
-                continue;
-            }
-            final List<MeshHandle> meshes = new ArrayList<>();
-            // Where each mesh is in the model, and its own material
-            final List<Integer> meshIndices = new ArrayList<>();
-            final List<Integer> ownMaterials = new ArrayList<>();
-            double reach = 0;
-            for (int i = 0; i < model.getMeshDataList().size(); ++i) {
-                final MeshData mesh = model.getMeshDataList().get(i);
-                final MeshHandle handle = mesh.getMesh();
-                if (handle != null && handle.kind() == MeshKind.STANDARD) {
-                    meshes.add(handle);
-                    meshIndices.add(i);
-                    ownMaterials.add(cache.getMaterialIndex(mesh.getMaterial()));
-                    reach =
-                            Math.max(
-                                    reach,
-                                    Math.max(handle.aabbMin().length(), handle.aabbMax().length()));
-                }
-            }
-            if (meshes.isEmpty()) {
-                continue;
-            }
-            final double modelReach = reach;
-            instances
-                    .getRegistry()
-                    .visitPlaced(
-                            model,
-                            (slot, position, scale, overrides) ->
-                                    out.add(
-                                            new PointShadows.Dynamic(
-                                                    slot,
-                                                    new Vector3d(position),
-                                                    modelReach * scale,
-                                                    meshes,
-                                                    materialsOf(
-                                                            meshIndices,
-                                                            ownMaterials,
-                                                            overrides,
-                                                            cache))));
-        }
-        return out;
-    }
-
-    /**
-     * The material index each of an instance's meshes is drawn with: its override, or the mesh's
-     * own where it has none.
-     *
-     * @param meshIndices Where each mesh is in the model.
-     * @param own Each mesh's own material index.
-     * @param overrides The instance's override for each of the model's meshes, null for none.
-     * @param cache Looks up material indices.
-     * @return The indices; {@code own} itself if nothing is overridden.
-     */
-    static List<Integer> materialsOf(
-            @NonNull List<Integer> meshIndices,
-            @NonNull List<Integer> own,
-            @NonNull Material[] overrides,
-            @NonNull MaterialCache cache) {
-        List<Integer> out = own;
-        for (int i = 0; i < own.size(); ++i) {
-            final int mesh = meshIndices.get(i);
-            // As cull.comp does, an override that isn't in the cache counts as none
-            final int index = mesh < overrides.length ? cache.getMaterialIndex(overrides[mesh]) : 0;
-            if (index != 0) {
-                if (out == own) {
-                    out = new ArrayList<>(own);
-                }
-                out.set(i, index);
-            }
-        }
-        return out;
     }
 
     /**

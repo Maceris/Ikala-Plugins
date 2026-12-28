@@ -14,6 +14,9 @@ import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.AmbientLight;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
+import com.ikalagaming.graphics.vulkan.SharedBuffer;
 
 import lombok.NonNull;
 import lombok.Setter;
@@ -26,7 +29,6 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.Arrays;
 
 /**
  * Handles rendering the lighting for a scene, given the g-buffer, lighting, and shadow information.
@@ -107,8 +109,8 @@ public class LightRender implements RenderStage {
     /** Lights the particles, with this stage's sets, before they are drawn. */
     @NonNull private final ParticleLight particleLight;
 
-    /** VkDescriptorSetLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorSetLayout;
+    /** A descriptor set for each frame in flight. */
+    private final DescriptorSets sets = new DescriptorSets();
 
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
@@ -125,12 +127,6 @@ public class LightRender implements RenderStage {
      * dynamicRenderingUnusedAttachments.
      */
     private long colorPipeline;
-
-    /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorPool;
-
-    /** The VkDescriptorSet for each frame in flight, VK_NULL_HANDLE if not set up. */
-    private final long[] descriptorSets;
 
     /**
      * The VkBuffer each storage binding of each frame's descriptor set points at, so we know when
@@ -156,12 +152,9 @@ public class LightRender implements RenderStage {
         this.fogRender = fogRender;
         this.particleLight = particleLight;
 
-        this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
         this.pipeline = VK_NULL_HANDLE;
         this.colorPipeline = VK_NULL_HANDLE;
-        this.descriptorPool = VK_NULL_HANDLE;
-        this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         this.writtenBuffers =
                 new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT][STORAGE_BINDINGS.length];
     }
@@ -187,26 +180,21 @@ public class LightRender implements RenderStage {
                         pipelineLayout,
                         PipelineManagerVulkan.SCENE_COLOR_FORMAT,
                         null);
-        fogRender.initialize(vulkanState, descriptorSetLayout);
-        particleLight.initialize(vulkanState, descriptorSetLayout);
+        fogRender.initialize(vulkanState, sets.getLayout());
+        particleLight.initialize(vulkanState, sets.getLayout());
     }
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
         fogRender.cleanup(vulkanState);
         particleLight.cleanup(vulkanState);
-        // Freed along with the pool
-        Arrays.fill(descriptorSets, VK_NULL_HANDLE);
-        vkDestroyDescriptorPool(vulkanState.device.logical, descriptorPool, null);
-        descriptorPool = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, colorPipeline, null);
         colorPipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
-        vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
-        descriptorSetLayout = VK_NULL_HANDLE;
+        sets.destroy(vulkanState);
     }
 
     @Override
@@ -240,7 +228,7 @@ public class LightRender implements RenderStage {
         updateUniforms(scene, vulkanState, frameData, frameData.lightCount, renderConfig.preview());
         SceneRender.writeStorageBindings(
                 vulkanState,
-                descriptorSets[vulkanState.frameIndex],
+                sets.get(vulkanState.frameIndex),
                 storageBuffers(frameData),
                 STORAGE_BINDINGS,
                 writtenBuffers[vulkanState.frameIndex]);
@@ -248,27 +236,27 @@ public class LightRender implements RenderStage {
         final int width = Math.min(sceneTarget.width(), vulkanState.realSize.width());
         final int height = Math.min(sceneTarget.height(), vulkanState.realSize.height());
         // Kept, as they are set every frame; the fog and particles only read them in the call
-        final long[] sets = lightSets;
-        sets[0] = descriptorSets[vulkanState.frameIndex];
-        sets[1] = vulkanState.bindlessTextures.getDescriptorSet();
-        sets[2] = vulkanState.occupancy.getSet();
-        sets[3] = vulkanState.environment.getSet();
+        final long[] bound = lightSets;
+        bound[0] = sets.get(vulkanState.frameIndex);
+        bound[1] = vulkanState.bindlessTextures.getDescriptorSet();
+        bound[2] = vulkanState.occupancy.getSet();
+        bound[3] = vulkanState.environment.getSet();
         // The fog, lit by what lights the scene, before the scene is lit through it
         if (frameData.fogFilled && width > 0 && height > 0) {
-            fogRender.record(commandBuffer, vulkanState, sets, width, height, scene);
+            fogRender.record(commandBuffer, vulkanState, bound, width, height, scene);
             vulkanState.frameTimings.mark(commandBuffer, vulkanState.frameIndex, FOG_TIMING);
         } else {
             fogRender.skip(vulkanState);
         }
         // The particles, lit once each by the same lights, before the billboards draw them
-        particleLight.record(commandBuffer, vulkanState, sets, scene, ultra);
+        particleLight.record(commandBuffer, vulkanState, bound, scene, ultra);
         vulkanState.frameTimings.mark(commandBuffer, vulkanState.frameIndex, PARTICLE_LIGHT_TIMING);
 
         if (ultra) {
             // Ultra quality lights the scene with its own compute passes, which trace rays
             final long[] lighting = lightingSets;
-            System.arraycopy(sets, 0, lighting, 0, sets.length);
-            lighting[sets.length] = vulkanState.fogVolume.getReadSet();
+            System.arraycopy(bound, 0, lighting, 0, bound.length);
+            lighting[bound.length] = vulkanState.fogVolume.getReadSet();
             vulkanState.ultra.light(
                     commandBuffer,
                     vulkanState,
@@ -343,8 +331,8 @@ public class LightRender implements RenderStage {
                         split ? pipeline : colorPipeline);
 
                 final long[] lighting = lightingSets;
-                System.arraycopy(sets, 0, lighting, 0, sets.length);
-                lighting[sets.length] = vulkanState.fogVolume.getReadSet();
+                System.arraycopy(bound, 0, lighting, 0, bound.length);
+                lighting[bound.length] = vulkanState.fogVolume.getReadSet();
                 Commands.bindDescriptorSets(
                         commandBuffer,
                         VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -709,41 +697,22 @@ public class LightRender implements RenderStage {
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
+        // The fog's injection lights the fog with the same inputs
+        final int stages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        sets.binding(
+                ShaderBindings.Light.UNIFORMS_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stages);
+        for (int binding : STORAGE_BINDINGS) {
+            sets.binding(binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stages);
+        }
+        sets.create(state);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(1 + STORAGE_BINDINGS.length, stack);
-            bindings.get(0)
-                    .binding(ShaderBindings.Light.UNIFORMS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(1)
-                    // The fog's injection lights the fog with the same inputs
-                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT);
-            for (int i = 0; i < STORAGE_BINDINGS.length; i++) {
-                bindings.get(i + 1)
-                        .binding(STORAGE_BINDINGS[i])
-                        .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                        .descriptorCount(1)
-                        .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT);
-            }
-
-            // Each frame has its own set, only updated once the GPU is done with that frame
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo =
-                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pBindings(bindings);
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical, descriptorSetLayoutCreateInfo, null, longOutput));
-            descriptorSetLayout = longOutput.get(0);
-
             VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
                     VkPipelineLayoutCreateInfo.calloc(stack)
                             .sType$Default()
                             .pSetLayouts(
                                     stack.longs(
-                                            descriptorSetLayout,
+                                            sets.getLayout(),
                                             state.bindlessTextures.getDescriptorSetLayout(),
                                             state.occupancy.getSetLayout(),
                                             state.environment.getSetLayout(),
@@ -752,59 +721,15 @@ public class LightRender implements RenderStage {
                     vkCreatePipelineLayout(
                             state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
             pipelineLayout = longOutput.get(0);
-
-            VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(2, stack);
-            poolSizes
-                    .get(0)
-                    .type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            poolSizes
-                    .get(1)
-                    .type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(
-                            STORAGE_BINDINGS.length * GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            VkDescriptorPoolCreateInfo descriptorPoolCreateInfo =
-                    VkDescriptorPoolCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .maxSets(GraphicsManager.MAX_FRAMES_IN_FLIGHT)
-                            .pPoolSizes(poolSizes);
-            checkError(
-                    vkCreateDescriptorPool(
-                            state.device.logical, descriptorPoolCreateInfo, null, longOutput));
-            descriptorPool = longOutput.get(0);
-
-            LongBuffer setLayouts = stack.callocLong(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                setLayouts.put(i, descriptorSetLayout);
-            }
-            VkDescriptorSetAllocateInfo descriptorSetAlloc =
-                    VkDescriptorSetAllocateInfo.calloc(stack)
-                            .sType$Default()
-                            .descriptorPool(descriptorPool)
-                            .pSetLayouts(setLayouts);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical, descriptorSetAlloc, descriptorSets));
-
-            // The uniform buffers never change, so write them once
-            VkWriteDescriptorSet.Buffer writes =
-                    VkWriteDescriptorSet.calloc(GraphicsManager.MAX_FRAMES_IN_FLIGHT, stack);
-            for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-                VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack);
-                bufferInfo
-                        .get(0)
-                        .buffer(state.perFrameData[i].lightUniforms.buffer)
-                        .offset(0)
-                        .range(VK_WHOLE_SIZE);
-                writes.get(i)
-                        .sType$Default()
-                        .dstSet(descriptorSets[i])
-                        .dstBinding(ShaderBindings.Light.UNIFORMS_BINDING)
-                        .descriptorCount(1)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                        .pBufferInfo(bufferInfo);
-            }
-            vkUpdateDescriptorSets(state.device.logical, writes, null);
+        }
+        // The uniform buffers never change, so write them once
+        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
+            sets.write(
+                    state,
+                    i,
+                    ShaderBindings.Light.UNIFORMS_BINDING,
+                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    state.perFrameData[i].lightUniforms.buffer);
         }
     }
 
@@ -814,7 +739,7 @@ public class LightRender implements RenderStage {
      * @return The VkDescriptorSetLayout.
      */
     public long getDescriptorSetLayout() {
-        return descriptorSetLayout;
+        return sets.getLayout();
     }
 
     /**
@@ -824,6 +749,6 @@ public class LightRender implements RenderStage {
      * @return The VkDescriptorSet.
      */
     public long getDescriptorSet(int frameIndex) {
-        return descriptorSets[frameIndex];
+        return sets.get(frameIndex);
     }
 }

@@ -1,10 +1,10 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ParticleMath;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
@@ -15,13 +15,10 @@ import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
-import java.util.List;
 
 /**
  * Lights the particles the billboards draw this frame, once each, see {@code particle_light.comp}.
@@ -36,10 +33,8 @@ public class ParticleLight {
     /** The lighting shader. */
     @NonNull private final ShaderVulkan shader;
 
-    /** The pipeline and its layout, VK_NULL_HANDLE until set up. */
-    private long layout = VK_NULL_HANDLE;
-
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** Where Ultra quality's lighting keeps the scene's geometry, see {@code RtGeometry}. */
     private static final int TRACED_GEOMETRY_OFFSET = ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE;
@@ -51,10 +46,8 @@ public class ParticleLight {
     /** Ultra quality's lighting's shader. */
     private static final String TRACED_SHADER = "shaders/ultra/particle_light_traced.comp";
 
-    /** Ultra quality's pipeline and its layout, VK_NULL_HANDLE until Ultra is first on. */
-    private long tracedLayout = VK_NULL_HANDLE;
-
-    private long tracedPipeline = VK_NULL_HANDLE;
+    /** Ultra quality's, which traces shadow rays, not made until Ultra is first on. */
+    private final ComputePass tracedCompute = new ComputePass();
 
     /** Whether Ultra quality's lighting failed to build, so it isn't tried every frame. */
     private boolean tracedFailed;
@@ -80,48 +73,30 @@ public class ParticleLight {
     public void initialize(@NonNull VulkanState state, long lightSetLayout) {
         log.debug("Initializing particle lighting");
         this.lightSetLayout = lightSetLayout;
-        final long[] made =
-                makePipeline(state, shader, ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE);
-        layout = made[0];
-        pipeline = made[1];
+        create(state, compute, shader, ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE);
     }
 
     /**
-     * Make a lighting pipeline and its layout, over the light stage's sets 0 to 3.
+     * Make one of the pipelines, whose sets are the lighting's.
      *
      * @param state The Vulkan state.
-     * @param from The shader.
-     * @param constantsSize Its push constants' size.
-     * @return The layout and the pipeline.
+     * @param pass The pipeline to make.
+     * @param from Its shader.
+     * @param constantsSize The size of its push constants.
      */
-    private long[] makePipeline(
-            @NonNull VulkanState state, @NonNull ShaderVulkan from, int constantsSize) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).offset(0).size(constantsSize);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pSetLayouts(
-                                            stack.longs(
-                                                    lightSetLayout,
-                                                    state.bindlessTextures.getDescriptorSetLayout(),
-                                                    state.occupancy.getSetLayout(),
-                                                    state.environment.getSetLayout()))
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            longOutput));
-            final long madeLayout = longOutput.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(from.shaderStages.get(0)).layout(madeLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-            return new long[] {madeLayout, longOutput.get(0)};
-        }
+    private void create(
+            @NonNull VulkanState state,
+            @NonNull ComputePass pass,
+            @NonNull ShaderVulkan from,
+            int constantsSize) {
+        pass.create(
+                state,
+                from,
+                constantsSize,
+                lightSetLayout,
+                state.bindlessTextures.getDescriptorSetLayout(),
+                state.occupancy.getSetLayout(),
+                state.environment.getSetLayout());
     }
 
     /**
@@ -132,7 +107,7 @@ public class ParticleLight {
      * @return Whether it is ready, false if it failed to build.
      */
     private boolean ensureTraced(@NonNull VulkanState state) {
-        if (tracedPipeline != VK_NULL_HANDLE) {
+        if (tracedCompute.isCreated()) {
             return true;
         }
         if (tracedFailed) {
@@ -140,17 +115,8 @@ public class ParticleLight {
         }
         ShaderVulkan traced = null;
         try {
-            traced =
-                    new ShaderVulkan(
-                            List.of(
-                                    new ShaderVulkan.ShaderModuleData(
-                                            TRACED_SHADER,
-                                            ShaderVulkan.Type.COMPUTE,
-                                            ShaderVulkan.Location.BUNDLED)),
-                            state);
-            final long[] made = makePipeline(state, traced, TRACED_CONSTANTS_SIZE);
-            tracedLayout = made[0];
-            tracedPipeline = made[1];
+            traced = ShaderVulkan.bundled(state, TRACED_SHADER);
+            create(state, tracedCompute, traced, TRACED_CONSTANTS_SIZE);
             return true;
         } catch (RuntimeException e) {
             log.warn("Could not build the traced particle lighting, it keeps the shadow maps", e);
@@ -169,14 +135,8 @@ public class ParticleLight {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, layout, null);
-        pipeline = VK_NULL_HANDLE;
-        layout = VK_NULL_HANDLE;
-        vkDestroyPipeline(state.device.logical, tracedPipeline, null);
-        vkDestroyPipelineLayout(state.device.logical, tracedLayout, null);
-        tracedPipeline = VK_NULL_HANDLE;
-        tracedLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
+        tracedCompute.destroy(state);
         tracedFailed = false;
     }
 
@@ -199,95 +159,62 @@ public class ParticleLight {
         if (pool == null) {
             return;
         }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            // After last frame's billboards read the lights
-            barrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            // With Ultra, shadow rays
-            final long topLevel =
-                    ultra && state.ultra != null
-                            ? state.ultra.getTopLevel().address(state.frameIndex)
-                            : 0;
-            final boolean traced = topLevel != 0 && ensureTraced(state);
-            final long usedLayout = traced ? tracedLayout : layout;
-            vkCmdBindPipeline(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    traced ? tracedPipeline : pipeline);
-            Commands.bindDescriptorSets(
-                    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, usedLayout, 0, lightSets);
-            final Vector3d anchor =
-                    new Vector3d(pool.getAnchor()).sub(scene.getCamera().getPosition());
-            final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
-            final long[] addresses = KEPT_ADDRESSES;
-            addresses[0] = pool.getParticles().deviceAddress;
-            addresses[1] = pool.aliveListAddress(pool.getCurrent());
-            addresses[2] = pool.getControl().deviceAddress;
-            addresses[3] = pool.getRadiance().deviceAddress;
-            for (int i = 0; i < addresses.length; ++i) {
-                constants.putLong(
-                        ShaderBindings.Particles.LIGHT_POOL_OFFSET + i * Long.BYTES, addresses[i]);
-            }
-            constants.putFloat(ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET, (float) anchor.x);
-            constants.putFloat(
-                    ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET + Float.BYTES, (float) anchor.y);
-            constants.putFloat(
-                    ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET + 2 * Float.BYTES,
-                    (float) anchor.z);
-            if (traced) {
-                UltraLighting.putGeometry(
-                        state,
-                        topLevel,
-                        MemoryUtil.memSlice(
-                                constants, TRACED_GEOMETRY_OFFSET, UltraLighting.GEOMETRY_SIZE));
-            }
-            vkCmdPushConstants(
-                    commandBuffer,
-                    usedLayout,
-                    VK_SHADER_STAGE_COMPUTE_BIT,
-                    0,
-                    MemoryUtil.memSlice(
-                            constants,
-                            0,
-                            traced
-                                    ? TRACED_CONSTANTS_SIZE
-                                    : ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE));
-            vkCmdDispatchIndirect(
-                    commandBuffer, pool.getControl().buffer, ParticleMath.CONTROL_DISPATCH);
-            // The billboards read the lights
-            barrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                    stack);
+        // After last frame's billboards read the lights
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        // With Ultra, shadow rays
+        final long topLevel =
+                ultra && state.ultra != null
+                        ? state.ultra.getTopLevel().address(state.frameIndex)
+                        : 0;
+        final boolean traced = topLevel != 0 && ensureTraced(state);
+        final ComputePass used = traced ? tracedCompute : compute;
+        used.bind(commandBuffer);
+        used.bindSets(commandBuffer, 0, lightSets);
+        final Vector3d anchor = new Vector3d(pool.getAnchor()).sub(scene.getCamera().getPosition());
+        final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
+        final long[] addresses = KEPT_ADDRESSES;
+        addresses[0] = pool.getParticles().deviceAddress;
+        addresses[1] = pool.aliveListAddress(pool.getCurrent());
+        addresses[2] = pool.getControl().deviceAddress;
+        addresses[3] = pool.getRadiance().deviceAddress;
+        for (int i = 0; i < addresses.length; ++i) {
+            constants.putLong(
+                    ShaderBindings.Particles.LIGHT_POOL_OFFSET + i * Long.BYTES, addresses[i]);
         }
-    }
-
-    /**
-     * A global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
+        constants.putFloat(ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET, (float) anchor.x);
+        constants.putFloat(
+                ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET + Float.BYTES, (float) anchor.y);
+        constants.putFloat(
+                ShaderBindings.Particles.LIGHT_ANCHOR_OFFSET + 2 * Float.BYTES, (float) anchor.z);
+        if (traced) {
+            UltraLighting.putGeometry(
+                    state,
+                    topLevel,
+                    MemoryUtil.memSlice(
+                            constants, TRACED_GEOMETRY_OFFSET, UltraLighting.GEOMETRY_SIZE));
+        }
+        used.push(
+                commandBuffer,
+                MemoryUtil.memSlice(
+                        constants,
+                        0,
+                        traced
+                                ? TRACED_CONSTANTS_SIZE
+                                : ShaderBindings.Particles.LIGHT_CONSTANTS_SIZE));
+        vkCmdDispatchIndirect(
+                commandBuffer, pool.getControl().buffer, ParticleMath.CONTROL_DISPATCH);
+        // The billboards read the lights
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     }
 
     /** Kept for addresses, filled each frame; only read while recording. */

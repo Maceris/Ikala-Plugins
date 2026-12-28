@@ -114,7 +114,7 @@ public class OitResolve implements RenderStage {
             final long barriers = Commands.imageBarriers(stack, 3);
             // The transparent stage drew these
             for (int i = 0; i < 2; ++i) {
-                SceneRender.imageBarrier(
+                Commands.putImageBarrier(
                         Commands.barrierAt(barriers, i),
                         i == 0 ? frameData.oitAccum.texture : frameData.oitExtinction.texture,
                         VK_IMAGE_ASPECT_COLOR_BIT,
@@ -126,7 +126,7 @@ public class OitResolve implements RenderStage {
                         VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             }
             // The light and skybox stages drew the scene color, which this blends onto
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barriers, 2),
                     frameData.sceneColor.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,

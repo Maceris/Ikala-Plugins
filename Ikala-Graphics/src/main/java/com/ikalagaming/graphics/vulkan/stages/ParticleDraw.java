@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.ParticleMath;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
@@ -82,7 +83,7 @@ public class ParticleDraw {
                             null,
                             longOutput));
             pipelineLayout = longOutput.get(0);
-            pipeline = createPipeline(state, stack);
+            pipeline = createPipeline(state);
         }
     }
 
@@ -177,108 +178,16 @@ public class ParticleDraw {
      * no depth for the splat, as the translucent surfaces' own pipelines are.
      *
      * @param state The Vulkan state.
-     * @param stack The stack to allocate on.
      * @return The VkPipeline.
      */
-    private long createPipeline(@NonNull VulkanState state, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        final int count = shader.shaderModules.length;
-        VkPipelineShaderStageCreateInfo.Buffer stages =
-                VkPipelineShaderStageCreateInfo.calloc(count, stack);
-        for (int i = 0; i < count; ++i) {
-            stages.get(i).set(shader.shaderStages.get(i));
-        }
-        VkPipelineVertexInputStateCreateInfo vertexInputState =
-                VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-        VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-        VkPipelineViewportStateCreateInfo viewportState =
-                VkPipelineViewportStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .viewportCount(1)
-                        .scissorCount(1);
-        VkPipelineDynamicStateCreateInfo dynamicState =
-                VkPipelineDynamicStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .pDynamicStates(
-                                stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-        VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .depthTestEnable(accumulate)
-                        .depthWriteEnable(false)
-                        .depthCompareOp(VK_COMPARE_OP_LESS);
-        VkPipelineRenderingCreateInfo renderingCreateInfo =
-                VkPipelineRenderingCreateInfo.calloc(stack).sType$Default();
+    private long createPipeline(@NonNull VulkanState state) {
+        final GraphicsPipelineBuilder builder =
+                new GraphicsPipelineBuilder(shader, pipelineLayout)
+                        .depth(accumulate, false, VK_COMPARE_OP_LESS);
         if (accumulate) {
-            renderingCreateInfo
-                    .pColorAttachmentFormats(
-                            stack.ints(
-                                    PipelineManagerVulkan.OIT_ACCUM_FORMAT,
-                                    PipelineManagerVulkan.OIT_EXTINCTION_FORMAT))
-                    .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
+            TranslucentRender.accumulateTargets(builder)
+                    .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT);
         }
-        final int targets = accumulate ? 2 : 0;
-        VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                VkPipelineColorBlendAttachmentState.calloc(targets, stack);
-        for (int i = 0; i < targets; ++i) {
-            blendAttachments
-                    .get(i)
-                    .blendEnable(true)
-                    .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                    .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                    .colorBlendOp(VK_BLEND_OP_ADD)
-                    .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                    .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                    .alphaBlendOp(VK_BLEND_OP_ADD)
-                    .colorWriteMask(
-                            VK_COLOR_COMPONENT_R_BIT
-                                    | VK_COLOR_COMPONENT_G_BIT
-                                    | VK_COLOR_COMPONENT_B_BIT
-                                    | VK_COLOR_COMPONENT_A_BIT);
-        }
-        VkPipelineColorBlendStateCreateInfo colorBlendState =
-                VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .pAttachments(blendAttachments);
-        VkPipelineRasterizationStateCreateInfo rasterizationState =
-                VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .polygonMode(VK_POLYGON_MODE_FILL)
-                        .cullMode(VK_CULL_MODE_NONE)
-                        .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                        .lineWidth(1.0f);
-        VkPipelineMultisampleStateCreateInfo multisampleState =
-                VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-        VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                VkGraphicsPipelineCreateInfo.calloc(1, stack);
-        pipelineCreateInfos
-                .get(0)
-                .sType$Default()
-                .pNext(renderingCreateInfo)
-                .stageCount(count)
-                .pStages(stages)
-                .pVertexInputState(vertexInputState)
-                .pInputAssemblyState(inputAssemblyState)
-                .pViewportState(viewportState)
-                .pRasterizationState(rasterizationState)
-                .pMultisampleState(multisampleState)
-                .pDepthStencilState(depthStencilState)
-                .pColorBlendState(colorBlendState)
-                .pDynamicState(dynamicState)
-                .layout(pipelineLayout)
-                .renderPass(VK_NULL_HANDLE);
-        checkError(
-                vkCreateGraphicsPipelines(
-                        state.device.logical,
-                        VK_NULL_HANDLE,
-                        pipelineCreateInfos,
-                        null,
-                        longOutput));
-        return longOutput.get(0);
+        return builder.create(state);
     }
 }

@@ -1,9 +1,9 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ExposureMath;
 import com.ikalagaming.graphics.vulkan.ShaderBindings;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
@@ -15,12 +15,8 @@ import lombok.NonNull;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Automatic exposure, for the tone map stage: meters the scene color before tone mapping and adapts
@@ -55,11 +51,8 @@ public class AutoExposure {
     /** The shader. */
     @NonNull private final ShaderVulkan shader;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout = VK_NULL_HANDLE;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** The histogram, device local, cleared by the adapt pass. */
     private SharedBuffer histogram;
@@ -88,33 +81,11 @@ public class AutoExposure {
      * @param state The Vulkan state.
      */
     public void initialize(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.AutoExposure.PUSH_CONSTANTS_SIZE);
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pSetLayouts(
-                                    stack.longs(state.bindlessTextures.getDescriptorSetLayout()))
-                            .pPushConstantRanges(ranges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(
+                state,
+                shader,
+                ShaderBindings.AutoExposure.PUSH_CONSTANTS_SIZE,
+                state.bindlessTextures.getDescriptorSetLayout());
         histogram =
                 SharedBuffer.allocateDeviceLocal(
                         HISTOGRAM_SIZE, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -133,10 +104,7 @@ public class AutoExposure {
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
         SharedBuffer.free(histogram, state);
         SharedBuffer.free(exposureState, state);
     }
@@ -226,21 +194,15 @@ public class AutoExposure {
         lastSeconds = seconds;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // Last frame's tone map read the state, and its adapt pass cleared the histogram
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                             | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            Commands.bindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
-                    0,
-                    state.bindlessTextures.getDescriptorSet());
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            compute.bind(commandBuffer);
+            compute.bindSets(commandBuffer, 0, state.bindlessTextures.getDescriptorSet());
             ByteBuffer constants = stack.calloc(ShaderBindings.AutoExposure.PUSH_CONSTANTS_SIZE);
             constants.putLong(
                     ShaderBindings.AutoExposure.HISTOGRAM_OFFSET, histogram.deviceAddress);
@@ -264,53 +226,29 @@ public class AutoExposure {
             constants.putInt(
                     ShaderBindings.AutoExposure.MODE_OFFSET,
                     ShaderBindings.AutoExposure.MODE_HISTOGRAM);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.push(commandBuffer, constants);
             final int group = ShaderBindings.AutoExposure.WORKGROUP_SIZE;
             vkCmdDispatch(
                     commandBuffer, (width + group - 1) / group, (height + group - 1) / group, 1);
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
             constants.putInt(
                     ShaderBindings.AutoExposure.MODE_OFFSET,
                     ShaderBindings.AutoExposure.MODE_ADAPT);
-            vkCmdPushConstants(
-                    commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+            compute.push(commandBuffer, constants);
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             // The tone map reads the exposure
-            barrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_HOST_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
         }
-    }
-
-    /**
-     * Order work against earlier work.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 }

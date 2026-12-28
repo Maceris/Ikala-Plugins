@@ -1431,12 +1431,10 @@ public final class LodBakes {
             state.immediateCommands.submit(
                     state,
                     commandBuffer -> {
-                        try (MemoryStack inner = MemoryStack.stackPush()) {
-                            clear(commandBuffer, colorImage[0], inner);
-                            clear(commandBuffer, dataImage[0], inner);
-                            if (page.emissive) {
-                                clear(commandBuffer, emissionImage[0], inner);
-                            }
+                        StorageImage.clearNew(commandBuffer, colorImage[0], 1, 1);
+                        StorageImage.clearNew(commandBuffer, dataImage[0], 1, 1);
+                        if (page.emissive) {
+                            StorageImage.clearNew(commandBuffer, emissionImage[0], 1, 1);
                         }
                     });
             page.color =
@@ -1591,59 +1589,6 @@ public final class LodBakes {
     }
 
     /**
-     * Clear a new page image to zero and leave it in the general layout, ready to be written and
-     * sampled.
-     *
-     * @param commandBuffer The command buffer.
-     * @param image The image.
-     * @param stack The stack to allocate on.
-     */
-    private static void clear(
-            @NonNull VkCommandBuffer commandBuffer, long image, @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
-        barrier.get(0)
-                .sType$Default()
-                .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                .srcAccessMask(VK_ACCESS_2_NONE)
-                .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(1)
-                                        .layerCount(1));
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
-        VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
-        range.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
-        vkCmdClearColorImage(
-                commandBuffer,
-                image,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VkClearColorValue.calloc(stack),
-                range);
-        barrier.get(0)
-                .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .dstStageMask(
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                .dstAccessMask(
-                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
-    }
-
-    /**
      * Register a page image for sampling, through bindless textures, in the general layout.
      *
      * @param state The Vulkan state.
@@ -1700,14 +1645,10 @@ public final class LodBakes {
             offsets[i * OFFSETS + 3] = bytes;
             bytes += align((long) job.baked().sourceIndices().length * Integer.BYTES);
         }
-        SharedBuffer buffer = uploads[frame];
-        if (buffer == null) {
-            buffer =
-                    SharedBuffer.allocate(
-                            Math.max(bytes, 1), state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            uploads[frame] = buffer;
-        }
-        buffer.ensureCapacity(Math.max(bytes, 1), state);
+        final SharedBuffer buffer =
+                SharedBuffer.ensure(
+                        uploads[frame], bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        uploads[frame] = buffer;
         final ByteBuffer data = buffer.mapped((int) bytes).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < batch.size(); ++i) {
             final Job job = batch.get(i);

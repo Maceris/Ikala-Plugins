@@ -734,6 +734,40 @@ public class PipelineManagerVulkan {
     }
 
     /**
+     * Create a color target that is read through the bindless array, clamped to its edges.
+     *
+     * @param state The Vulkan state.
+     * @param width The width in pixels.
+     * @param height The height in pixels.
+     * @param format The VkFormat.
+     * @param extraUsage Usage beyond a color attachment that is sampled, such as storage.
+     * @param filter The VkFilter it is sampled with.
+     * @return The target, in the undefined layout.
+     */
+    private TextureInfoVulkan createColorTarget(
+            @NonNull VulkanState state,
+            int width,
+            int height,
+            int format,
+            int extraUsage,
+            int filter) {
+        final TextureInfoVulkan target =
+                createRenderTarget(
+                        state,
+                        width,
+                        height,
+                        format,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                                | VK_IMAGE_USAGE_SAMPLED_BIT
+                                | extraUsage,
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        filter,
+                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+        state.bindlessTextures.register(state, target);
+        return target;
+    }
+
+    /**
      * Create the cascade shadow maps, and the maps of what moves for the cached cascades, cleared
      * to the far plane and ready to be sampled, and give them bindless slots. They are a fixed
      * size, so they don't change when the window resizes.
@@ -870,31 +904,21 @@ public class PipelineManagerVulkan {
                 state,
                 commandBuffer -> {
                     try (MemoryStack stack = MemoryStack.stackPush()) {
-                        VkImageMemoryBarrier2.Buffer barriers =
-                                VkImageMemoryBarrier2.calloc(shadowMaps.length, stack);
+                        final long barriers = Commands.imageBarriers(stack, shadowMaps.length);
                         for (int i = 0; i < shadowMaps.length; i++) {
-                            barriers.get(i)
-                                    .sType$Default()
-                                    .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                                    .srcAccessMask(VK_ACCESS_2_NONE)
-                                    .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                                    .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                                    .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                                    .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                                    .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                    .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                    .image(shadowMaps[i].texture)
-                                    .subresourceRange(
-                                            range ->
-                                                    range.aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT)
-                                                            .levelCount(1)
-                                                            .layerCount(1));
+                            Commands.putImageBarrier(
+                                    Commands.barrierAt(barriers, i),
+                                    shadowMaps[i].texture,
+                                    VK_IMAGE_ASPECT_DEPTH_BIT,
+                                    VK_PIPELINE_STAGE_2_NONE,
+                                    VK_ACCESS_2_NONE,
+                                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                    VK_IMAGE_LAYOUT_UNDEFINED,
+                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
                         }
-                        VkDependencyInfo dependencyInfo =
-                                VkDependencyInfo.calloc(stack)
-                                        .sType$Default()
-                                        .pImageMemoryBarriers(barriers);
-                        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+                        Commands.pipelineImageBarriers(
+                                commandBuffer, barriers, shadowMaps.length, stack);
 
                         VkClearDepthStencilValue clearValue =
                                 VkClearDepthStencilValue.calloc(stack).depth(1.0f);
@@ -914,15 +938,19 @@ public class PipelineManagerVulkan {
                         }
 
                         for (int i = 0; i < shadowMaps.length; i++) {
-                            barriers.get(i)
-                                    .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                                    .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                                    .dstStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                                    .dstAccessMask(VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                                    .oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-                                    .newLayout(VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
+                            Commands.putImageBarrier(
+                                    Commands.barrierAt(barriers, i),
+                                    shadowMaps[i].texture,
+                                    VK_IMAGE_ASPECT_DEPTH_BIT,
+                                    VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                    VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
                         }
-                        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+                        Commands.pipelineImageBarriers(
+                                commandBuffer, barriers, shadowMaps.length, stack);
                     }
                 });
     }
@@ -1120,6 +1148,8 @@ public class PipelineManagerVulkan {
         for (int shadow = 0; shadow < CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT; shadow++) {
             data.cascadeShadowSplits[shadow] = new CascadeShadowSplit();
         }
+        final int width = imageExtent.width();
+        final int height = imageExtent.height();
         data.gBuffer = generateGBuffer(state, imageExtent);
 
         // These are sampled through the bindless array by the light stage
@@ -1129,29 +1159,24 @@ public class PipelineManagerVulkan {
         state.bindlessTextures.register(state, data.gBuffer.depth());
 
         data.sceneColor =
-                createRenderTarget(
+                createColorTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         SCENE_COLOR_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                                | VK_IMAGE_USAGE_SAMPLED_BIT
-                                | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                                 // Ultra quality lights it from a compute shader
                                 | (state.device.physical.rayTracing
                                         ? VK_IMAGE_USAGE_STORAGE_BIT
                                         : 0),
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+                        VK_FILTER_NEAREST);
         // Read through the bindless array by the tone map stage
-        state.bindlessTextures.register(state, data.sceneColor);
         // What lies behind the water, copied before it is drawn, read by the water stage
         data.waterBehindColor =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         SCENE_COLOR_FORMAT,
                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                         VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1161,8 +1186,8 @@ public class PipelineManagerVulkan {
         data.waterBehindDepth =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         DEPTH_FORMAT,
                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                         VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1172,8 +1197,8 @@ public class PipelineManagerVulkan {
         data.waterGate =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         DEPTH_FORMAT,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                         VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1183,94 +1208,67 @@ public class PipelineManagerVulkan {
         // Read through the bindless array, filtered, by the next frame's anti-aliasing as history,
         // and by the tone map stage
         data.taaColor =
-                createRenderTarget(
-                        state,
-                        imageExtent.width(),
-                        imageExtent.height(),
-                        SCENE_COLOR_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_LINEAR,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        state.bindlessTextures.register(state, data.taaColor);
+                createColorTarget(state, width, height, SCENE_COLOR_FORMAT, 0, VK_FILTER_LINEAR);
         data.oitAccum =
-                createRenderTarget(
-                        state,
-                        imageExtent.width(),
-                        imageExtent.height(),
-                        OIT_ACCUM_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+                createColorTarget(state, width, height, OIT_ACCUM_FORMAT, 0, VK_FILTER_NEAREST);
         data.oitExtinction =
-                createRenderTarget(
-                        state,
-                        imageExtent.width(),
-                        imageExtent.height(),
-                        OIT_EXTINCTION_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+                createColorTarget(
+                        state, width, height, OIT_EXTINCTION_FORMAT, 0, VK_FILTER_NEAREST);
         // Read through the bindless array by the transparency resolve
-        state.bindlessTextures.register(state, data.oitAccum);
-        state.bindlessTextures.register(state, data.oitExtinction);
         // Half the size, rounded up, read through the bindless array by the light stage
         data.contactAo =
-                createRenderTarget(
+                createColorTarget(
                         state,
-                        (imageExtent.width() + 1) / 2,
-                        (imageExtent.height() + 1) / 2,
+                        (width + 1) / 2,
+                        (height + 1) / 2,
                         CONTACT_AO_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        state.bindlessTextures.register(state, data.contactAo);
+                        0,
+                        VK_FILTER_NEAREST);
         // Half the size, rounded up, read through the bindless array by the skybox
         data.clouds =
-                createRenderTarget(
+                createColorTarget(
                         state,
-                        (imageExtent.width() + 1) / 2,
-                        (imageExtent.height() + 1) / 2,
+                        (width + 1) / 2,
+                        (height + 1) / 2,
                         CLOUDS_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_LINEAR,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        state.bindlessTextures.register(state, data.clouds);
+                        0,
+                        VK_FILTER_LINEAR);
         // A fixed size, read through the bindless array by everything the sun lights
         data.cloudShadow =
-                createRenderTarget(
+                createColorTarget(
                         state,
                         CloudMath.SHADOW_SIZE,
                         CloudMath.SHADOW_SIZE,
                         CLOUD_SHADOW_FORMAT,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_LINEAR,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        state.bindlessTextures.register(state, data.cloudShadow);
+                        0,
+                        VK_FILTER_LINEAR);
         // Full size, read through the bindless array by the visibility filter's passes
         // Ultra quality writes it from a compute shader
         data.visibilityInput =
-                createVisibilityTarget(
+                createColorTarget(
                         state,
-                        imageExtent,
+                        width,
+                        height,
                         VISIBILITY_INPUT_FORMAT,
-                        state.device.physical.rayTracing ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
+                        state.device.physical.rayTracing ? VK_IMAGE_USAGE_STORAGE_BIT : 0,
+                        VK_FILTER_NEAREST);
         data.visibilityHistory =
-                createVisibilityTarget(state, imageExtent, VISIBILITY_HISTORY_FORMAT);
-        data.visibilityPing = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
-        data.visibilityPong = createVisibilityTarget(state, imageExtent, VISIBILITY_FILTER_FORMAT);
+                createColorTarget(
+                        state, width, height, VISIBILITY_HISTORY_FORMAT, 0, VK_FILTER_NEAREST);
+        data.visibilityPing =
+                createColorTarget(
+                        state, width, height, VISIBILITY_FILTER_FORMAT, 0, VK_FILTER_NEAREST);
+        data.visibilityPong =
+                createColorTarget(
+                        state, width, height, VISIBILITY_FILTER_FORMAT, 0, VK_FILTER_NEAREST);
         data.visibilityReason =
-                createVisibilityTarget(state, imageExtent, VISIBILITY_REASON_FORMAT);
+                createColorTarget(
+                        state, width, height, VISIBILITY_REASON_FORMAT, 0, VK_FILTER_NEAREST);
         data.oitCullDepth =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         DEPTH_FORMAT,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                         VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -1281,8 +1279,8 @@ public class PipelineManagerVulkan {
         data.preFilterTexture =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         SCREEN_FORMAT,
                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                 | VK_IMAGE_USAGE_SAMPLED_BIT
@@ -1293,8 +1291,8 @@ public class PipelineManagerVulkan {
         data.finalTexture =
                 createRenderTarget(
                         state,
-                        imageExtent.width(),
-                        imageExtent.height(),
+                        width,
+                        height,
                         SCREEN_FORMAT,
                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                 | VK_IMAGE_USAGE_SAMPLED_BIT
@@ -1308,8 +1306,8 @@ public class PipelineManagerVulkan {
             data.headlessImage =
                     createRenderTarget(
                             state,
-                            imageExtent.width(),
-                            imageExtent.height(),
+                            width,
+                            height,
                             Presentation.SWAPCHAIN_FORMAT,
                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                                     | VK_IMAGE_USAGE_TRANSFER_DST_BIT
@@ -1600,49 +1598,6 @@ public class PipelineManagerVulkan {
     }
 
     /**
-     * Make a full size target for the visibility filter, registered in the bindless array.
-     *
-     * @param state The Vulkan state.
-     * @param imageExtent The scene's size.
-     * @param format Its VkFormat.
-     * @return The target.
-     */
-    private TextureInfoVulkan createVisibilityTarget(
-            @NonNull VulkanState state, @NonNull VkExtent3D imageExtent, int format) {
-        return createVisibilityTarget(state, imageExtent, format, 0);
-    }
-
-    /**
-     * Create one of the visibility filter's targets, sampled through the bindless array.
-     *
-     * @param state The Vulkan state.
-     * @param imageExtent The size.
-     * @param format The format.
-     * @param extraUsage Usage beyond a color attachment that is sampled, such as storage.
-     * @return The target.
-     */
-    private TextureInfoVulkan createVisibilityTarget(
-            @NonNull VulkanState state,
-            @NonNull VkExtent3D imageExtent,
-            int format,
-            int extraUsage) {
-        final TextureInfoVulkan target =
-                createRenderTarget(
-                        state,
-                        imageExtent.width(),
-                        imageExtent.height(),
-                        format,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                                | VK_IMAGE_USAGE_SAMPLED_BIT
-                                | extraUsage,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        state.bindlessTextures.register(state, target);
-        return target;
-    }
-
-    /**
      * Release a target from the bindless array and destroy it, if there is one.
      *
      * @param state The Vulkan state.
@@ -1688,48 +1643,26 @@ public class PipelineManagerVulkan {
 
         // Read 1:1 by the light stage, so nearest filtering like in OpenGL
         TextureInfoVulkan[] textures = new TextureInfoVulkan[GBuffer.TEXTURE_COUNT];
-        for (int i = 0; i < GBuffer.MATERIAL; i++) {
+        final int[] formats = {
+            GBUFFER_COLOR_FORMAT,
+            GBUFFER_COLOR_FORMAT,
+            GBUFFER_COLOR_FORMAT,
+            GBUFFER_MATERIAL_FORMAT,
+            GBUFFER_EMISSION_FORMAT,
+            GBUFFER_MOTION_FORMAT
+        };
+        for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
             textures[i] =
                     createRenderTarget(
                             state,
                             width,
                             height,
-                            GBUFFER_COLOR_FORMAT,
+                            formats[i],
                             colorUsage,
                             VK_IMAGE_ASPECT_COLOR_BIT,
                             VK_FILTER_NEAREST,
                             VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         }
-        textures[GBuffer.MATERIAL] =
-                createRenderTarget(
-                        state,
-                        width,
-                        height,
-                        GBUFFER_MATERIAL_FORMAT,
-                        colorUsage,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        textures[GBuffer.EMISSION] =
-                createRenderTarget(
-                        state,
-                        width,
-                        height,
-                        GBUFFER_EMISSION_FORMAT,
-                        colorUsage,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-        textures[GBuffer.MOTION] =
-                createRenderTarget(
-                        state,
-                        width,
-                        height,
-                        GBUFFER_MOTION_FORMAT,
-                        colorUsage,
-                        VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_FILTER_NEAREST,
-                        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
         TextureInfoVulkan depth =
                 createRenderTarget(
                         state,

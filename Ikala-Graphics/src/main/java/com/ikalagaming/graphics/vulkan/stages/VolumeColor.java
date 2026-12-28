@@ -8,8 +8,8 @@ import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
-import com.ikalagaming.graphics.vulkan.PipelineManagerVulkan;
 import com.ikalagaming.graphics.vulkan.RenderStage;
 import com.ikalagaming.graphics.vulkan.SceneTarget;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
@@ -42,6 +42,9 @@ public class VolumeColor implements RenderStage {
 
     /** Vertices of a brick's box: 12 triangles. */
     static final int BOX_VERTICES = 36;
+
+    /** Where the draw list's address is in the push constants. */
+    private static final int DRAWS_OFFSET = 0;
 
     /** Where the screen size is in the push constants, after the draw list's address. */
     private static final int SCREEN_SIZE_OFFSET = Long.BYTES;
@@ -182,7 +185,7 @@ public class VolumeColor implements RenderStage {
             Commands.bindDescriptorSets(
                     commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, KEPT_SETS);
             final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
-            constants.putLong(0, bricks.drawList(state.frameIndex));
+            constants.putLong(DRAWS_OFFSET, bricks.drawList(state.frameIndex));
             constants.putFloat(SCREEN_SIZE_OFFSET, width);
             constants.putFloat(SCREEN_SIZE_OFFSET + Float.BYTES, height);
             constants.putFloat(LOG_SCALE_OFFSET, VoxelOitMath.logScale(scene.getViewDistance()));
@@ -254,102 +257,15 @@ public class VolumeColor implements RenderStage {
             @NonNull ShaderVulkan shader,
             long pipelineLayout,
             boolean accumulate) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPipelineVertexInputStateCreateInfo vertexInputState =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(false)
-                            .depthWriteEnable(false);
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack).sType$Default();
-            if (accumulate) {
-                renderingCreateInfo.pColorAttachmentFormats(
-                        stack.ints(
-                                PipelineManagerVulkan.OIT_ACCUM_FORMAT,
-                                PipelineManagerVulkan.OIT_EXTINCTION_FORMAT));
-            }
-            // Every brick adds on, so the order doesn't matter
-            final int targets = accumulate ? 2 : 0;
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(targets, stack);
-            for (int i = 0; i < targets; ++i) {
-                blendAttachments
-                        .get(i)
-                        .blendEnable(true)
-                        .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .colorBlendOp(VK_BLEND_OP_ADD)
-                        .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .alphaBlendOp(VK_BLEND_OP_ADD)
-                        .colorWriteMask(
-                                VK_COLOR_COMPONENT_R_BIT
-                                        | VK_COLOR_COMPONENT_G_BIT
-                                        | VK_COLOR_COMPONENT_B_BIT
-                                        | VK_COLOR_COMPONENT_A_BIT);
-            }
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-            // Only the back of each box, wound like the scene's, so each pixel marches it once
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(VK_POLYGON_MODE_FILL)
-                            .cullMode(VK_CULL_MODE_FRONT_BIT)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(shader.shaderStages)
-                    .pVertexInputState(vertexInputState)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            return longOutput.get(0);
+        // Only the back of each box, wound like the scene's, so each pixel marches it once
+        final GraphicsPipelineBuilder builder =
+                new GraphicsPipelineBuilder(shader, pipelineLayout)
+                        .depth(false, false, VK_COMPARE_OP_NEVER)
+                        .cull(VK_CULL_MODE_FRONT_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+        if (accumulate) {
+            TranslucentRender.accumulateTargets(builder);
         }
+        return builder.create(state);
     }
 
     /** Kept for constants: recording copies it, so one buffer serves every frame. */

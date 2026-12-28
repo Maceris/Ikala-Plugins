@@ -409,4 +409,23 @@ public class SharedBuffer {
             SharedBuffer.reallocate(this, Long.highestOneBit(needed - 1) << 1, state, false);
         }
     }
+
+    /**
+     * A buffer the CPU writes of at least a size, made if there is none yet or grown as {@link
+     * #ensureCapacity} does. What it held is lost when it grows.
+     *
+     * @param buffer The buffer so far, or null.
+     * @param bytes The size needed.
+     * @param state The Vulkan state.
+     * @param usage The VkBufferUsageFlags to make it with, besides {@link #BASE_USAGE}.
+     * @return The buffer to use from now on.
+     */
+    public static SharedBuffer ensure(
+            SharedBuffer buffer, long bytes, @NonNull VulkanState state, int usage) {
+        if (buffer == null) {
+            return allocate(Math.max(bytes, MIN_CAPACITY), state, usage);
+        }
+        buffer.ensureCapacity(bytes, state);
+        return buffer;
+    }
 }

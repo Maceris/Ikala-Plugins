@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.RenderConfig;
@@ -8,6 +7,8 @@ import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +16,6 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Runs the animation compute shader, which applies each pose's animation frame to the mesh vertices
@@ -66,11 +66,8 @@ public class AnimationRender implements RenderStage {
     /** The shader to use for rendering. */
     @NonNull private ShaderVulkan shader;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the animation render stage.
@@ -79,23 +76,18 @@ public class AnimationRender implements RenderStage {
      */
     public AnimationRender(final @NonNull ShaderVulkan shader) {
         this.shader = shader;
-        this.pipelineLayout = VK_NULL_HANDLE;
-        this.pipeline = VK_NULL_HANDLE;
     }
 
     @Override
     public void initialize(@NonNull VulkanState vulkanState) {
         log.debug("Initializing animation render");
-        createPipelineLayout(vulkanState);
-        createPipeline(vulkanState);
+        // No descriptor sets, the buffers are all passed by device address
+        compute.create(vulkanState, shader, ShaderBindings.Animation.PUSH_CONSTANTS_SIZE);
     }
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
-        vkDestroyPipeline(vulkanState.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(vulkanState);
     }
 
     /**
@@ -127,15 +119,14 @@ public class AnimationRender implements RenderStage {
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // An earlier frame may still be drawing from the animation targets
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
                     VK_ACCESS_2_NONE,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            compute.bind(commandBuffer);
 
             ByteBuffer pushConstants = stack.calloc(ShaderBindings.Animation.PUSH_CONSTANTS_SIZE);
             pushConstants.putLong(
@@ -174,12 +165,7 @@ public class AnimationRender implements RenderStage {
                     pushConstants.putInt(
                             ShaderBindings.Animation.PUSH_CONSTANT_VERTEX_COUNT_OFFSET,
                             vertexCount);
-                    vkCmdPushConstants(
-                            commandBuffer,
-                            pipelineLayout,
-                            VK_SHADER_STAGE_COMPUTE_BIT,
-                            0,
-                            pushConstants);
+                    compute.push(commandBuffer, pushConstants);
 
                     final int workgroups =
                             (vertexCount + ShaderBindings.Animation.WORKGROUP_SIZE - 1)
@@ -189,79 +175,12 @@ public class AnimationRender implements RenderStage {
             }
 
             // The scene and shadow stages read the results as vertices
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                    VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT,
-                    stack);
-        }
-    }
-
-    /**
-     * Record a global memory barrier.
-     *
-     * @param commandBuffer The command buffer to record into.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void memoryBarrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
-    }
-
-    private void createPipelineLayout(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.Animation.PUSH_CONSTANTS_SIZE);
-
-            // No descriptor sets, the buffers are all passed by device address
-            VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-        }
-    }
-
-    private void createPipeline(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            VkComputePipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-            pipeline = longOutput.get(0);
+                    VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
         }
     }
 }

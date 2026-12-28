@@ -7,9 +7,7 @@ import static org.lwjgl.vulkan.VK13.*;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.LongBuffer;
@@ -288,20 +286,20 @@ public class FogVolume {
         log.debug("Creating a {} x {} x {} fog volume", tilesX, tilesY, VoxelOitMath.SLICES);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             for (int i = 0; i < MEDIA_IMAGES; ++i) {
-                final long[] made = createImage(state, stack);
+                final long[] made = createImage(state);
                 media[i] = made[0];
                 mediaAllocations[i] = made[1];
                 mediaViews[i] = made[2];
-                final long[] extinctionMade = createImage(state, stack);
+                final long[] extinctionMade = createImage(state);
                 extinction[i] = extinctionMade[0];
                 extinctionAllocations[i] = extinctionMade[1];
                 extinctionViews[i] = extinctionMade[2];
             }
-            final long[] made = createImage(state, stack);
+            final long[] made = createImage(state);
             integrated = made[0];
             integratedAllocation = made[1];
             integratedView = made[2];
-            final long[] transmittanceMade = createImage(state, stack);
+            final long[] transmittanceMade = createImage(state);
             transmittance = transmittanceMade[0];
             transmittanceAllocation = transmittanceMade[1];
             transmittanceView = transmittanceMade[2];
@@ -329,35 +327,23 @@ public class FogVolume {
                             integrated,
                             transmittance
                         };
-                        VkImageMemoryBarrier2.Buffer layouts =
-                                VkImageMemoryBarrier2.calloc(images.length, stack);
+                        final long layouts = Commands.imageBarriers(stack, images.length);
                         for (int i = 0; i < images.length; ++i) {
-                            layouts.get(i)
-                                    .sType$Default()
-                                    .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                                    .srcAccessMask(VK_ACCESS_2_NONE)
-                                    .dstStageMask(
-                                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                                    | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                                    .dstAccessMask(
-                                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                                                    | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                                    .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                                    .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                                    .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                    .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                    .image(images[i])
-                                    .subresourceRange(
-                                            range ->
-                                                    range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                            .levelCount(1)
-                                                            .layerCount(1));
+                            Commands.putImageBarrier(
+                                    Commands.barrierAt(layouts, i),
+                                    images[i],
+                                    VK_IMAGE_ASPECT_COLOR_BIT,
+                                    VK_PIPELINE_STAGE_2_NONE,
+                                    VK_ACCESS_2_NONE,
+                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                                            | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                    VK_IMAGE_LAYOUT_UNDEFINED,
+                                    VK_IMAGE_LAYOUT_GENERAL);
                         }
-                        vkCmdPipelineBarrier2(
-                                commandBuffer,
-                                VkDependencyInfo.calloc(stack)
-                                        .sType$Default()
-                                        .pImageMemoryBarriers(layouts));
+                        Commands.pipelineImageBarriers(
+                                commandBuffer, layouts, images.length, stack);
                     }
                 });
     }
@@ -410,46 +396,23 @@ public class FogVolume {
      * Create one of the volume's images and its view.
      *
      * @param state The Vulkan state.
-     * @param stack The stack to allocate on.
      * @return The VkImage, its VmaAllocation and its VkImageView.
      */
-    private long[] createImage(@NonNull VulkanState state, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .imageType(VK_IMAGE_TYPE_3D)
-                        .format(FORMAT)
-                        .extent(e -> e.set(tilesX, tilesY, VoxelOitMath.SLICES))
-                        .mipLevels(1)
-                        .arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack)
-                        .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                        .usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        final long image = longOutput.get(0);
-        final long allocation = pointerOutput.get(0);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_3D)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .levelCount(1)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        return new long[] {image, allocation, longOutput.get(0)};
+    private long[] createImage(@NonNull VulkanState state) {
+        final StorageImage.Made made =
+                StorageImage.create3d(
+                        state,
+                        FORMAT,
+                        tilesX,
+                        tilesY,
+                        VoxelOitMath.SLICES,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        true);
+        return new long[] {
+            made.image(),
+            made.allocation(),
+            StorageImage.view(state, made.image(), VK_IMAGE_VIEW_TYPE_3D, FORMAT)
+        };
     }
 
     /**

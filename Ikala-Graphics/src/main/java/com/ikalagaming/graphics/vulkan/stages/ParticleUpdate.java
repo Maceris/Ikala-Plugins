@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -14,6 +13,7 @@ import com.ikalagaming.graphics.scene.ParticleEffectLoader;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.WaterEffects;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ParticleMath;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.RenderStage;
@@ -32,12 +32,10 @@ import org.joml.Quaternionfc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -78,16 +76,17 @@ public class ParticleUpdate implements RenderStage {
     /** The emission shader. */
     @NonNull private final ShaderVulkan emitShader;
 
-    /** The pipelines and their layouts, VK_NULL_HANDLE until set up. */
-    private long controlLayout = VK_NULL_HANDLE;
+    /** Works out the dispatches and counts. */
+    private final ComputePass controlPass = new ComputePass();
 
-    private long controlPipeline = VK_NULL_HANDLE;
-    private long simulateLayout = VK_NULL_HANDLE;
-    private long simulatePipeline = VK_NULL_HANDLE;
-    private long emitLayout = VK_NULL_HANDLE;
-    private long emitPipeline = VK_NULL_HANDLE;
-    private long splashLayout = VK_NULL_HANDLE;
-    private long splashPipeline = VK_NULL_HANDLE;
+    /** Moves the particles. */
+    private final ComputePass simulatePass = new ComputePass();
+
+    /** Spawns the emitters' particles. */
+    private final ComputePass emitPass = new ComputePass();
+
+    /** Spawns the splashes. */
+    private final ComputePass splashPass = new ComputePass();
 
     /** Each frame in flight's links table, or null before its first frame. */
     private final SharedBuffer[] linkBuffers =
@@ -143,32 +142,23 @@ public class ParticleUpdate implements RenderStage {
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing particles");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            controlLayout =
-                    createLayout(
-                            state, ShaderBindings.Particles.CONTROL_CONSTANTS_SIZE, null, stack);
-            controlPipeline = createPipeline(state, controlShader, controlLayout, stack);
-            // The occupancy volume, then the bindless textures for the sky occlusion map
-            final LongBuffer worldSets =
-                    stack.longs(
-                            state.occupancy.getSetLayout(),
-                            state.bindlessTextures.getDescriptorSetLayout());
-            simulateLayout =
-                    createLayout(
-                            state,
-                            ShaderBindings.Particles.SIMULATE_CONSTANTS_SIZE,
-                            worldSets,
-                            stack);
-            simulatePipeline = createPipeline(state, simulateShader, simulateLayout, stack);
-            splashLayout =
-                    createLayout(
-                            state, ShaderBindings.Particles.SPLASH_CONSTANTS_SIZE, null, stack);
-            splashPipeline = createPipeline(state, splashShader, splashLayout, stack);
-            emitLayout =
-                    createLayout(
-                            state, ShaderBindings.Particles.EMIT_CONSTANTS_SIZE, worldSets, stack);
-            emitPipeline = createPipeline(state, emitShader, emitLayout, stack);
-        }
+        controlPass.create(state, controlShader, ShaderBindings.Particles.CONTROL_CONSTANTS_SIZE);
+        // The occupancy volume, then the bindless textures for the sky occlusion map
+        final long occupancySet = state.occupancy.getSetLayout();
+        final long texturesSet = state.bindlessTextures.getDescriptorSetLayout();
+        simulatePass.create(
+                state,
+                simulateShader,
+                ShaderBindings.Particles.SIMULATE_CONSTANTS_SIZE,
+                occupancySet,
+                texturesSet);
+        splashPass.create(state, splashShader, ShaderBindings.Particles.SPLASH_CONSTANTS_SIZE);
+        emitPass.create(
+                state,
+                emitShader,
+                ShaderBindings.Particles.EMIT_CONSTANTS_SIZE,
+                occupancySet,
+                texturesSet);
     }
 
     @Override
@@ -181,21 +171,10 @@ public class ParticleUpdate implements RenderStage {
                 }
             }
         }
-        for (long pipeline :
-                new long[] {controlPipeline, simulatePipeline, splashPipeline, emitPipeline}) {
-            vkDestroyPipeline(state.device.logical, pipeline, null);
-        }
-        for (long layout : new long[] {controlLayout, simulateLayout, splashLayout, emitLayout}) {
-            vkDestroyPipelineLayout(state.device.logical, layout, null);
-        }
-        splashPipeline = VK_NULL_HANDLE;
-        splashLayout = VK_NULL_HANDLE;
-        controlPipeline = VK_NULL_HANDLE;
-        simulatePipeline = VK_NULL_HANDLE;
-        emitPipeline = VK_NULL_HANDLE;
-        controlLayout = VK_NULL_HANDLE;
-        simulateLayout = VK_NULL_HANDLE;
-        emitLayout = VK_NULL_HANDLE;
+        controlPass.destroy(state);
+        simulatePass.destroy(state);
+        splashPass.destroy(state);
+        emitPass.destroy(state);
     }
 
     @Override
@@ -235,70 +214,64 @@ public class ParticleUpdate implements RenderStage {
         splashes |= pool.takeWaterHits(waterOffset);
 
         final VkCommandBuffer commandBuffer = state.commandBuffersGraphics[state.frameIndex];
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            // After last frame's billboards read the particles and the draw's arguments, after the
-            // sky occlusion map was last drawn, and after the water's step recorded its hits
-            barrier(
+        // After last frame's billboards read the particles and the draw's arguments, after the
+        // sky occlusion map was last drawn, and after the water's step recorded its hits
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+                        | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                        | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
+                        | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                        | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                        | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                        | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
+                        | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                        | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                        | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        if (reset) {
+            control(
                     commandBuffer,
-                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
-                            | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-                            | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
-                            | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                            | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                            | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
-                            | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                            | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
-            if (reset) {
-                control(
-                        commandBuffer,
-                        pool,
-                        ShaderBindings.Particles.MODE_RESET,
-                        groups(pool.getCapacity()),
-                        stack);
-                computeBarrier(commandBuffer, stack);
-            }
-            control(commandBuffer, pool, ShaderBindings.Particles.MODE_PREPARE, 1, stack);
-            barrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
-                            | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                            | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    stack);
-            simulate(commandBuffer, state, pool, shift, seconds, stack);
-            computeBarrier(commandBuffer, stack);
-            if (splashes) {
-                splash(commandBuffer, state, pool, stack);
-                computeBarrier(commandBuffer, stack);
-            }
-            final int emitters = writeEmitters(state, pool);
-            if (emitters > 0) {
-                emit(commandBuffer, state, pool, emitters, stack);
-                computeBarrier(commandBuffer, stack);
-            }
-            control(commandBuffer, pool, ShaderBindings.Particles.MODE_FINISH, 1, stack);
-            // The billboards read the particles, their list and the draw's arguments; the CPU
-            // reads the counts back
-            barrier(
-                    commandBuffer,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
-                            | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
-                            | VK_PIPELINE_STAGE_2_HOST_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-                            | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
-                            | VK_ACCESS_2_HOST_READ_BIT,
-                    stack);
+                    pool,
+                    ShaderBindings.Particles.MODE_RESET,
+                    groups(pool.getCapacity()));
+            computeBarrier(commandBuffer);
         }
+        control(commandBuffer, pool, ShaderBindings.Particles.MODE_PREPARE, 1);
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
+                        | VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                        | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        simulate(commandBuffer, state, pool, shift, seconds);
+        computeBarrier(commandBuffer);
+        if (splashes) {
+            splash(commandBuffer, state, pool);
+            computeBarrier(commandBuffer);
+        }
+        final int emitters = writeEmitters(state, pool);
+        if (emitters > 0) {
+            emit(commandBuffer, state, pool, emitters);
+            computeBarrier(commandBuffer);
+        }
+        control(commandBuffer, pool, ShaderBindings.Particles.MODE_FINISH, 1);
+        // The billboards read the particles, their list and the draw's arguments; the CPU
+        // reads the counts back
+        Commands.memoryBarrier(
+                commandBuffer,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+                        | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
+                        | VK_PIPELINE_STAGE_2_HOST_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT
+                        | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
+                        | VK_ACCESS_2_HOST_READ_BIT);
         pool.swap();
     }
 
@@ -309,15 +282,13 @@ public class ParticleUpdate implements RenderStage {
      * @param pool The pool.
      * @param mode What it does.
      * @param groups How many workgroups.
-     * @param stack The stack to allocate on.
      */
     private void control(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull ParticlePool pool,
             int mode,
-            int groups,
-            @NonNull MemoryStack stack) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, controlPipeline);
+            int groups) {
+        controlPass.bind(commandBuffer);
         final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_4);
         constants.putLong(
                 ShaderBindings.Particles.CONTROL_CONTROL_OFFSET, pool.getControl().deviceAddress);
@@ -326,7 +297,7 @@ public class ParticleUpdate implements RenderStage {
         constants.putInt(ShaderBindings.Particles.CONTROL_MODE_OFFSET, mode);
         constants.putInt(ShaderBindings.Particles.CONTROL_CAPACITY_OFFSET, pool.getCapacity());
         constants.putInt(ShaderBindings.Particles.CONTROL_CURRENT_OFFSET, pool.getCurrent());
-        vkCmdPushConstants(commandBuffer, controlLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        controlPass.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, groups, 1, 1);
     }
 
@@ -338,20 +309,16 @@ public class ParticleUpdate implements RenderStage {
      * @param pool The pool.
      * @param shift How far every particle moves for the anchor's step.
      * @param seconds How long the frame was, in particle time.
-     * @param stack The stack to allocate on.
      */
     private void simulate(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
             @NonNull ParticlePool pool,
             @NonNull Vector3d shift,
-            double seconds,
-            @NonNull MemoryStack stack) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, simulatePipeline);
-        Commands.bindDescriptorSets(
+            double seconds) {
+        simulatePass.bind(commandBuffer);
+        simulatePass.bindSets(
                 commandBuffer,
-                VK_PIPELINE_BIND_POINT_COMPUTE,
-                simulateLayout,
                 0,
                 state.occupancy.getSet(),
                 state.bindlessTextures.getDescriptorSet());
@@ -395,8 +362,7 @@ public class ParticleUpdate implements RenderStage {
         constants.putInt(
                 ShaderBindings.Particles.SIMULATE_OCCUPANCY_TEXEL_OFFSET + 3 * Integer.BYTES,
                 GraphicsManager.getSettings().occupancy && clipmap.isValid(0) ? 1 : 0);
-        vkCmdPushConstants(
-                commandBuffer, simulateLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        simulatePass.push(commandBuffer, constants);
         vkCmdDispatchIndirect(
                 commandBuffer, pool.getControl().buffer, ParticleMath.CONTROL_DISPATCH);
     }
@@ -407,14 +373,12 @@ public class ParticleUpdate implements RenderStage {
      * @param commandBuffer The command buffer.
      * @param state The Vulkan state.
      * @param pool The pool.
-     * @param stack The stack to allocate on.
      */
     private void splash(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
-            @NonNull ParticlePool pool,
-            @NonNull MemoryStack stack) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, splashPipeline);
+            @NonNull ParticlePool pool) {
+        splashPass.bind(commandBuffer);
         final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS_2);
         final int next = 1 - pool.getCurrent();
         final long[] addresses = KEPT_ADDRESSES_2;
@@ -438,7 +402,7 @@ public class ParticleUpdate implements RenderStage {
                 (float) waterOffset.x,
                 (float) waterOffset.y,
                 (float) waterOffset.z);
-        vkCmdPushConstants(commandBuffer, splashLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        splashPass.push(commandBuffer, constants);
         vkCmdDispatch(
                 commandBuffer, groups(ParticleMath.MAX_HITS + ParticleMath.MAX_WATER_HITS), 1, 1);
     }
@@ -450,19 +414,15 @@ public class ParticleUpdate implements RenderStage {
      * @param state The Vulkan state.
      * @param pool The pool.
      * @param emitters How many records were written.
-     * @param stack The stack to allocate on.
      */
     private void emit(
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull VulkanState state,
             @NonNull ParticlePool pool,
-            int emitters,
-            @NonNull MemoryStack stack) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, emitPipeline);
-        Commands.bindDescriptorSets(
+            int emitters) {
+        emitPass.bind(commandBuffer);
+        emitPass.bindSets(
                 commandBuffer,
-                VK_PIPELINE_BIND_POINT_COMPUTE,
-                emitLayout,
                 0,
                 state.occupancy.getSet(),
                 state.bindlessTextures.getDescriptorSet());
@@ -482,7 +442,7 @@ public class ParticleUpdate implements RenderStage {
         constants.putInt(ShaderBindings.Particles.EMIT_EMITTER_COUNT_OFFSET, emitters);
         constants.putInt(ShaderBindings.Particles.EMIT_TOTAL_OFFSET, spawnTotal);
         constants.putInt(ShaderBindings.Particles.EMIT_NEXT_OFFSET, next);
-        vkCmdPushConstants(commandBuffer, emitLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        emitPass.push(commandBuffer, constants);
         vkCmdDispatch(commandBuffer, groups(spawnTotal), 1, 1);
     }
 
@@ -501,12 +461,13 @@ public class ParticleUpdate implements RenderStage {
             return 0;
         }
         final long bytes = (long) spawns.size() * ParticleMath.EMITTER_SIZE;
-        SharedBuffer buffer = emitterBuffers[state.frameIndex];
-        if (buffer == null) {
-            buffer = SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            emitterBuffers[state.frameIndex] = buffer;
-        }
-        buffer.ensureCapacity(bytes, state);
+        final SharedBuffer buffer =
+                SharedBuffer.ensure(
+                        emitterBuffers[state.frameIndex],
+                        bytes,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        emitterBuffers[state.frameIndex] = buffer;
         final long address = buffer.allocationInfo.pMappedData();
         final Vector3d position = new Vector3d();
         int first = 0;
@@ -874,89 +835,14 @@ public class ParticleUpdate implements RenderStage {
      * A barrier between two compute passes on the pool.
      *
      * @param commandBuffer The command buffer.
-     * @param stack The stack to allocate on.
      */
-    private static void computeBarrier(
-            @NonNull VkCommandBuffer commandBuffer, @NonNull MemoryStack stack) {
-        barrier(
+    private static void computeBarrier(@NonNull VkCommandBuffer commandBuffer) {
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                stack);
-    }
-
-    /**
-     * A global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
-    }
-
-    /**
-     * Create a compute pipeline layout.
-     *
-     * @param state The Vulkan state.
-     * @param constantsSize The size of its push constants.
-     * @param setLayouts Its descriptor sets' layouts, or null for none.
-     * @param stack The stack to allocate on.
-     * @return The VkPipelineLayout.
-     */
-    private static long createLayout(
-            @NonNull VulkanState state,
-            int constantsSize,
-            LongBuffer setLayouts,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-        ranges.get(0).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).offset(0).size(constantsSize);
-        checkError(
-                vkCreatePipelineLayout(
-                        state.device.logical,
-                        VkPipelineLayoutCreateInfo.calloc(stack)
-                                .sType$Default()
-                                .pSetLayouts(setLayouts)
-                                .pPushConstantRanges(ranges),
-                        null,
-                        longOutput));
-        return longOutput.get(0);
-    }
-
-    /**
-     * Create a compute pipeline.
-     *
-     * @param state The Vulkan state.
-     * @param shader Its shader.
-     * @param layout Its layout.
-     * @param stack The stack to allocate on.
-     * @return The VkPipeline.
-     */
-    private static long createPipeline(
-            @NonNull VulkanState state,
-            @NonNull ShaderVulkan shader,
-            long layout,
-            @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-        infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(layout);
-        checkError(
-                vkCreateComputePipelines(
-                        state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-        return longOutput.get(0);
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     }
 
     /** How far the pool moved this frame, kept. Render thread. */

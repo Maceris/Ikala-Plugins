@@ -144,14 +144,7 @@ public class UltraRenderer {
      * @return The shader.
      */
     private ShaderVulkan compute(@NonNull VulkanState state, @NonNull String path) {
-        final ShaderVulkan shader =
-                new ShaderVulkan(
-                        List.of(
-                                new ShaderVulkan.ShaderModuleData(
-                                        path,
-                                        ShaderVulkan.Type.COMPUTE,
-                                        ShaderVulkan.Location.BUNDLED)),
-                        state);
+        final ShaderVulkan shader = ShaderVulkan.bundled(state, path);
         shaders.add(shader);
         return shader;
     }

@@ -58,7 +58,28 @@ public class ShaderVulkan {
     public enum Type {
         VERTEX,
         FRAGMENT,
-        COMPUTE
+        COMPUTE;
+
+        /**
+         * The type of a shader file, from its extension.
+         *
+         * @param file The path to the shader file.
+         * @return The type.
+         * @throws ShaderException If the extension isn't one of a shader.
+         */
+        static Type of(@NonNull String file) {
+            if (file.endsWith(".vert")) {
+                return VERTEX;
+            }
+            if (file.endsWith(".frag")) {
+                return FRAGMENT;
+            }
+            if (file.endsWith(".comp")) {
+                return COMPUTE;
+            }
+            throw new ShaderException(
+                    SafeResourceLoader.format("No shader type has the extension of '{}'", file));
+        }
     }
 
     /** Where the shader can be found. */
@@ -379,6 +400,22 @@ public class ShaderVulkan {
         MemoryUtil.memFree(result.source_name());
         MemoryUtil.memFree(result.content());
         result.free();
+    }
+
+    /**
+     * Compile a shader program from bundled files.
+     *
+     * @param state The Vulkan state to make it with.
+     * @param files The resource path of each module, whose type comes from its extension.
+     * @return The shader program.
+     * @throws ShaderException If a file is missing or isn't a shader.
+     */
+    public static ShaderVulkan bundled(@NonNull VulkanState state, @NonNull String... files) {
+        final List<ShaderModuleData> modules = new ArrayList<>();
+        for (String file : files) {
+            modules.add(new ShaderModuleData(file, Type.of(file), Location.BUNDLED));
+        }
+        return new ShaderVulkan(modules, state);
     }
 
     /**

@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.vulkan;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.GraphicsManager;
@@ -9,12 +8,10 @@ import com.ikalagaming.graphics.scene.WaterRegistry;
 import lombok.Getter;
 import lombok.NonNull;
 import org.joml.Vector3dc;
-import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
@@ -46,10 +43,8 @@ public class WaveGrid {
     /** The step's shader. */
     @NonNull private final ShaderVulkan shader;
 
-    /** The step's pipeline layout and pipeline, VK_NULL_HANDLE until set up. */
-    private long layout = VK_NULL_HANDLE;
-
-    private long pipeline = VK_NULL_HANDLE;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /** The two grids, stepped between. */
     private final SharedBuffer[] grids = new SharedBuffer[2];
@@ -136,29 +131,7 @@ public class WaveGrid {
      * @param state The Vulkan state.
      */
     public void initialize(@NonNull VulkanState state) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer ranges = VkPushConstantRange.calloc(1, stack);
-            ranges.get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.Water.WAVELETS_CONSTANTS_SIZE);
-            checkError(
-                    vkCreatePipelineLayout(
-                            state.device.logical,
-                            VkPipelineLayoutCreateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .pPushConstantRanges(ranges),
-                            null,
-                            longOutput));
-            layout = longOutput.get(0);
-            VkComputePipelineCreateInfo.Buffer infos = VkComputePipelineCreateInfo.calloc(1, stack);
-            infos.get(0).sType$Default().stage(shader.shaderStages.get(0)).layout(layout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, infos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(state, shader, ShaderBindings.Water.WAVELETS_CONSTANTS_SIZE);
         final long bytes = (long) CELLS * WaveletMath.CELL_VALUES * Float.BYTES;
         for (int i = 0; i < grids.length; ++i) {
             grids[i] =
@@ -183,10 +156,7 @@ public class WaveGrid {
                 }
             }
         }
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, layout, null);
-        layout = VK_NULL_HANDLE;
+        compute.destroy(state);
         maskVersion = -1;
         stepped = false;
     }
@@ -209,7 +179,6 @@ public class WaveGrid {
      * @param profiles The wave profiles' address, for where crests break.
      * @param pool The particles, which take the hits the step records for spray and splashes, or
      *     null for none.
-     * @param stack The stack to allocate on.
      */
     public void step(
             @NonNull VkCommandBuffer commandBuffer,
@@ -222,8 +191,7 @@ public class WaveGrid {
             long climates,
             @NonNull List<WaterRegistry.WavePaint> paints,
             long profiles,
-            @Nullable ParticlePool pool,
-            @NonNull MemoryStack stack) {
+            @Nullable ParticlePool pool) {
         final long nanos = System.nanoTime();
         final double seconds =
                 lastNanos == 0 ? 0 : Math.min(LONGEST_STEP, (nanos - lastNanos) / NANOS_PER_SECOND);
@@ -234,14 +202,20 @@ public class WaveGrid {
         cornerZ = (int) Math.floor(camera.z() / WaveletMath.CELL_SIZE) - WaveletMath.GRID_SIZE / 2;
         updateMask(tilesVersion, water);
 
-        masks[frame] = ensure(state, masks[frame], (long) mask.length * Float.BYTES);
+        masks[frame] =
+                SharedBuffer.ensure(
+                        masks[frame],
+                        (long) mask.length * Float.BYTES,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         MemoryUtil.memFloatBuffer(masks[frame].allocationInfo.pMappedData(), mask.length).put(mask);
         final int count = Math.min(disturbances.size(), WaveletMath.MAX_DISTURBANCES);
         disturbanceBuffers[frame] =
-                ensure(
-                        state,
+                SharedBuffer.ensure(
                         disturbanceBuffers[frame],
-                        (long) WaveletMath.MAX_DISTURBANCES * DISTURBANCE_FLOATS * Float.BYTES);
+                        (long) WaveletMath.MAX_DISTURBANCES * DISTURBANCE_FLOATS * Float.BYTES,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         final long at = disturbanceBuffers[frame].allocationInfo.pMappedData();
         for (int i = 0; i < count; ++i) {
             final WaterRegistry.Disturbance d = disturbances.get(i);
@@ -257,10 +231,11 @@ public class WaveGrid {
         }
         final int paintCount = Math.min(paints.size(), WaveletMath.MAX_PAINTS);
         paintBuffers[frame] =
-                ensure(
-                        state,
+                SharedBuffer.ensure(
                         paintBuffers[frame],
-                        (long) WaveletMath.MAX_PAINTS * PAINT_FLOATS * Float.BYTES);
+                        (long) WaveletMath.MAX_PAINTS * PAINT_FLOATS * Float.BYTES,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         final long paintAt = paintBuffers[frame].allocationInfo.pMappedData();
         for (int i = 0; i < paintCount; ++i) {
             final WaterRegistry.WavePaint p = paints.get(i);
@@ -278,21 +253,20 @@ public class WaveGrid {
         }
 
         // Also after the particles' splash pass read the last hits and emptied their count
-        barrier(
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
                         | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                         | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                stack);
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         final int last = current;
         current = 1 - current;
         final boolean jumped =
                 Math.abs(cornerX - lastCornerX) >= WaveletMath.GRID_SIZE
                         || Math.abs(cornerZ - lastCornerZ) >= WaveletMath.GRID_SIZE;
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        compute.bind(commandBuffer);
         final ByteBuffer constants = Commands.cleared(KEPT_CONSTANTS);
         constants.putLong(ShaderBindings.Water.WAVELETS_LAST_OFFSET, grids[last].deviceAddress);
         constants.putLong(ShaderBindings.Water.WAVELETS_NEXT_OFFSET, grids[current].deviceAddress);
@@ -329,18 +303,17 @@ public class WaveGrid {
                     ShaderBindings.Water.WAVELETS_HIT_COUNT_OFFSET, pool.waterHitCountAddress());
             pool.waterHitsRecorded(camera);
         }
-        vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
+        compute.push(commandBuffer, constants);
         final int groups = WaveletMath.GRID_SIZE / WORKGROUP_SIDE;
         vkCmdDispatch(commandBuffer, groups, groups, 1);
-        barrier(
+        Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
                         | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
                         | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                stack);
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         stepped = true;
     }
 
@@ -411,43 +384,6 @@ public class WaveGrid {
     public static int slot(int x, int z) {
         final int mask = WaveletMath.GRID_SIZE - 1;
         return (z & mask) * WaveletMath.GRID_SIZE + (x & mask);
-    }
-
-    /**
-     * A host buffer of at least a size, made or grown as needed.
-     *
-     * @param state The Vulkan state.
-     * @param buffer The buffer so far, or null.
-     * @param bytes The size needed.
-     * @return The buffer.
-     */
-    private static SharedBuffer ensure(
-            @NonNull VulkanState state, SharedBuffer buffer, long bytes) {
-        if (buffer == null) {
-            return SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        }
-        buffer.ensureCapacity(bytes, state);
-        return buffer;
-    }
-
-    /**
-     * A global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source stages.
-     * @param srcAccess The source accesses.
-     * @param dstStage The destination stages.
-     * @param dstAccess The destination accesses.
-     * @param stack The stack to allocate on.
-     */
-    private static void barrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 
     /** Kept for constants: recording copies it, so one buffer serves every frame. */

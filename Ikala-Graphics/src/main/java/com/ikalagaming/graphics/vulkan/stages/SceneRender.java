@@ -16,6 +16,10 @@ import com.ikalagaming.graphics.graph.VolumeMath;
 import com.ikalagaming.graphics.lod.LodVertex;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.*;
+import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.DescriptorSets;
+import com.ikalagaming.graphics.vulkan.GraphicsPipelineBuilder;
+import com.ikalagaming.graphics.vulkan.SharedBuffer;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -32,7 +36,6 @@ import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.Arrays;
 
 /**
  * Handles rendering of scene geometry to the g-buffer, in two halves around the depth pyramid. This
@@ -334,8 +337,8 @@ public class SceneRender implements RenderStage {
         }
     }
 
-    /** VkDescriptorSetLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorSetLayout;
+    /** A descriptor set for each frame in flight. */
+    private final DescriptorSets sets = new DescriptorSets();
 
     /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
     private long pipelineLayout;
@@ -345,12 +348,6 @@ public class SceneRender implements RenderStage {
 
     /** VkPipeline pointer for drawing wireframes, will be VK_NULL_HANDLE if not set up. */
     private long pipelineWireframe;
-
-    /** VkDescriptorPool pointer, will be VK_NULL_HANDLE if not set up. */
-    private long descriptorPool;
-
-    /** The VkDescriptorSet for each frame in flight, VK_NULL_HANDLE if not set up. */
-    private final long[] descriptorSets;
 
     /**
      * The VkBuffer each storage binding of each frame's descriptor set points at, so we know when
@@ -390,12 +387,9 @@ public class SceneRender implements RenderStage {
         this.bakedPipeline = VK_NULL_HANDLE;
         this.bakedAlphaPipeline = VK_NULL_HANDLE;
         this.bakedWireframe = VK_NULL_HANDLE;
-        this.descriptorSetLayout = VK_NULL_HANDLE;
         this.pipelineLayout = VK_NULL_HANDLE;
         this.pipeline = VK_NULL_HANDLE;
         this.pipelineWireframe = VK_NULL_HANDLE;
-        this.descriptorPool = VK_NULL_HANDLE;
-        this.descriptorSets = new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
         this.writtenBuffers =
                 new long[GraphicsManager.MAX_FRAMES_IN_FLIGHT][STORAGE_BINDINGS.length];
     }
@@ -427,10 +421,6 @@ public class SceneRender implements RenderStage {
 
     @Override
     public void cleanup(@NonNull VulkanState vulkanState) {
-        // Freed along with the pool
-        Arrays.fill(descriptorSets, VK_NULL_HANDLE);
-        vkDestroyDescriptorPool(vulkanState.device.logical, descriptorPool, null);
-        descriptorPool = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, pipelineWireframe, null);
         pipelineWireframe = VK_NULL_HANDLE;
         vkDestroyPipeline(vulkanState.device.logical, bakedPipeline, null);
@@ -455,8 +445,7 @@ public class SceneRender implements RenderStage {
         pipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(vulkanState.device.logical, pipelineLayout, null);
         pipelineLayout = VK_NULL_HANDLE;
-        vkDestroyDescriptorSetLayout(vulkanState.device.logical, descriptorSetLayout, null);
-        descriptorSetLayout = VK_NULL_HANDLE;
+        sets.destroy(vulkanState);
     }
 
     @Override
@@ -635,7 +624,7 @@ public class SceneRender implements RenderStage {
                 VK_PIPELINE_BIND_POINT_GRAPHICS,
                 pipelineLayout,
                 0,
-                descriptorSets[state.frameIndex],
+                sets.get(state.frameIndex),
                 state.bindlessTextures.getDescriptorSet());
         // Where sections' cut out blocks hand over to their volume bricks
         final ByteBuffer fade = Commands.cleared(KEPT_FADE);
@@ -918,12 +907,11 @@ public class SceneRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull GBuffer gBuffer,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers =
-                VkImageMemoryBarrier2.calloc(GBuffer.TEXTURE_COUNT + 1, stack);
+        final long barriers = Commands.imageBarriers(stack, GBuffer.TEXTURE_COUNT + 1);
         // Last read by the light stage, a frame or more ago
         for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
-            imageBarrier(
-                    barriers.get(i),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, i),
                     gBuffer.textures()[i].texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -933,8 +921,8 @@ public class SceneRender implements RenderStage {
                     VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
-        imageBarrier(
-                barriers.get(GBuffer.TEXTURE_COUNT),
+        Commands.putImageBarrier(
+                Commands.barrierAt(barriers, GBuffer.TEXTURE_COUNT),
                 gBuffer.depth().texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -945,9 +933,7 @@ public class SceneRender implements RenderStage {
                         | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                 VK_IMAGE_LAYOUT_UNDEFINED,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-        VkDependencyInfo dependencyInfo =
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
+        Commands.pipelineImageBarriers(commandBuffer, barriers, GBuffer.TEXTURE_COUNT + 1, stack);
     }
 
     /**
@@ -962,9 +948,9 @@ public class SceneRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull GBuffer gBuffer,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers = VkImageMemoryBarrier2.calloc(1, stack);
-        imageBarrier(
-                barriers.get(0),
+        final long barriers = Commands.imageBarriers(stack, 1);
+        Commands.putImageBarrier(
+                Commands.barrierAt(barriers, 0),
                 gBuffer.depth().texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -974,9 +960,7 @@ public class SceneRender implements RenderStage {
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+        Commands.pipelineImageBarriers(commandBuffer, barriers, 1, stack);
     }
 
     /**
@@ -991,11 +975,10 @@ public class SceneRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull GBuffer gBuffer,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers =
-                VkImageMemoryBarrier2.calloc(GBuffer.TEXTURE_COUNT + 1, stack);
+        final long barriers = Commands.imageBarriers(stack, GBuffer.TEXTURE_COUNT + 1);
         for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
-            imageBarrier(
-                    barriers.get(i),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, i),
                     gBuffer.textures()[i].texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1005,8 +988,8 @@ public class SceneRender implements RenderStage {
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
-        imageBarrier(
-                barriers.get(GBuffer.TEXTURE_COUNT),
+        Commands.putImageBarrier(
+                Commands.barrierAt(barriers, GBuffer.TEXTURE_COUNT),
                 gBuffer.depth().texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -1017,9 +1000,7 @@ public class SceneRender implements RenderStage {
                         | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers));
+        Commands.pipelineImageBarriers(commandBuffer, barriers, GBuffer.TEXTURE_COUNT + 1, stack);
     }
 
     /**
@@ -1033,11 +1014,10 @@ public class SceneRender implements RenderStage {
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull GBuffer gBuffer,
             @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barriers =
-                VkImageMemoryBarrier2.calloc(GBuffer.TEXTURE_COUNT + 1, stack);
+        final long barriers = Commands.imageBarriers(stack, GBuffer.TEXTURE_COUNT + 1);
         for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
-            imageBarrier(
-                    barriers.get(i),
+            Commands.putImageBarrier(
+                    Commands.barrierAt(barriers, i),
                     gBuffer.textures()[i].texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1047,8 +1027,8 @@ public class SceneRender implements RenderStage {
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
         }
-        imageBarrier(
-                barriers.get(GBuffer.TEXTURE_COUNT),
+        Commands.putImageBarrier(
+                Commands.barrierAt(barriers, GBuffer.TEXTURE_COUNT),
                 gBuffer.depth().texture,
                 VK_IMAGE_ASPECT_DEPTH_BIT,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
@@ -1058,83 +1038,7 @@ public class SceneRender implements RenderStage {
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
-        VkDependencyInfo dependencyInfo =
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barriers);
-        vkCmdPipelineBarrier2(commandBuffer, dependencyInfo);
-    }
-
-    /**
-     * Fill out an image barrier for a single mip level and layer.
-     *
-     * @param barrier The barrier to fill out.
-     * @param image The VkImage.
-     * @param aspect The VkImageAspectFlags.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param oldLayout The layout to transition from.
-     * @param newLayout The layout to transition to.
-     */
-    static void imageBarrier(
-            long barrier,
-            long image,
-            int aspect,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            int oldLayout,
-            int newLayout) {
-        // All by address, so recording makes no wrapper objects; the memory starts zeroed
-        VkImageMemoryBarrier2.nsType(barrier, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2);
-        VkImageMemoryBarrier2.nsrcStageMask(barrier, srcStage);
-        VkImageMemoryBarrier2.nsrcAccessMask(barrier, srcAccess);
-        VkImageMemoryBarrier2.ndstStageMask(barrier, dstStage);
-        VkImageMemoryBarrier2.ndstAccessMask(barrier, dstAccess);
-        VkImageMemoryBarrier2.noldLayout(barrier, oldLayout);
-        VkImageMemoryBarrier2.nnewLayout(barrier, newLayout);
-        VkImageMemoryBarrier2.nsrcQueueFamilyIndex(barrier, VK_QUEUE_FAMILY_IGNORED);
-        VkImageMemoryBarrier2.ndstQueueFamilyIndex(barrier, VK_QUEUE_FAMILY_IGNORED);
-        VkImageMemoryBarrier2.nimage(barrier, image);
-        Commands.wholeRange(barrier + VkImageMemoryBarrier2.SUBRESOURCERANGE, aspect);
-    }
-
-    /**
-     * Fill in an image barrier, through its wrapper.
-     *
-     * @param barrier The barrier.
-     * @param image The image.
-     * @param aspect Its aspects.
-     * @param srcStage The stages to wait for.
-     * @param srcAccess The writes to make available.
-     * @param dstStage The stages that wait.
-     * @param dstAccess The accesses to make them visible to.
-     * @param oldLayout The layout it is in.
-     * @param newLayout The layout to move it to.
-     */
-    static void imageBarrier(
-            @NonNull VkImageMemoryBarrier2 barrier,
-            long image,
-            int aspect,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            int oldLayout,
-            int newLayout) {
-        barrier.sType$Default()
-                .srcStageMask(srcStage)
-                .srcAccessMask(srcAccess)
-                .dstStageMask(dstStage)
-                .dstAccessMask(dstAccess)
-                .oldLayout(oldLayout)
-                .newLayout(newLayout)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image);
-        // By address: subresourceRange(...) makes a view object, or a lambda capturing the aspect
-        Commands.wholeRange(barrier.address() + VkImageMemoryBarrier2.SUBRESOURCERANGE, aspect);
+        Commands.pipelineImageBarriers(commandBuffer, barriers, GBuffer.TEXTURE_COUNT + 1, stack);
     }
 
     /**
@@ -1191,7 +1095,7 @@ public class SceneRender implements RenderStage {
         buffers[3] = frameData.scenePreviousMatrices;
         writeStorageBindings(
                 state,
-                descriptorSets[state.frameIndex],
+                sets.get(state.frameIndex),
                 buffers,
                 STORAGE_BINDINGS,
                 writtenBuffers[state.frameIndex]);
@@ -1249,48 +1153,31 @@ public class SceneRender implements RenderStage {
     }
 
     private void createPipelineLayout(@NonNull VulkanState state) {
+        sets
+                // Coverage volumes' fragments project where they stop light, for its depth
+                .binding(
+                        ShaderBindings.Scene.UNIFORMS_BINDING,
+                        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+                .binding(
+                        ShaderBindings.Scene.MODEL_MATRICES_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT)
+                .binding(
+                        ShaderBindings.Scene.MATERIALS_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+                .binding(
+                        ShaderBindings.Scene.VISIBLE_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT)
+                .binding(
+                        ShaderBindings.Scene.PREVIOUS_MATRICES_BINDING,
+                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                        VK_SHADER_STAGE_VERTEX_BIT)
+                .create(state);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-
-            VkDescriptorSetLayoutBinding.Buffer bindings =
-                    VkDescriptorSetLayoutBinding.calloc(5, stack);
-            bindings.get(0)
-                    .binding(ShaderBindings.Scene.UNIFORMS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .descriptorCount(1)
-                    // Coverage volumes' fragments project where they stop light, for its depth
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-            bindings.get(1)
-                    .binding(ShaderBindings.Scene.MODEL_MATRICES_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(2)
-                    .binding(ShaderBindings.Scene.MATERIALS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-            bindings.get(3)
-                    .binding(ShaderBindings.Scene.VISIBLE_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-            bindings.get(4)
-                    .binding(ShaderBindings.Scene.PREVIOUS_MATRICES_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
-
-            // Each frame has its own set, only updated once the GPU is done with that frame
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo =
-                    VkDescriptorSetLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pBindings(bindings);
-            checkError(
-                    vkCreateDescriptorSetLayout(
-                            state.device.logical, descriptorSetLayoutCreateInfo, null, longOutput));
-            descriptorSetLayout = longOutput.get(0);
-
             // Only level of detail clusters read the first: where the camera is for each world.
             // Sections' cut out blocks read the second: their hand over to volume bricks.
             VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(2, stack);
@@ -1311,93 +1198,32 @@ public class SceneRender implements RenderStage {
                             .sType$Default()
                             .pSetLayouts(
                                     stack.longs(
-                                            descriptorSetLayout,
+                                            sets.getLayout(),
                                             state.bindlessTextures.getDescriptorSetLayout()))
                             .pPushConstantRanges(pushConstantRanges);
             checkError(
                     vkCreatePipelineLayout(
                             state.device.logical, pipelineLayoutCreateInfo, null, longOutput));
             pipelineLayout = longOutput.get(0);
-
-            createDescriptorSets(state, stack);
         }
-    }
-
-    /**
-     * Create the descriptor pool and a set per frame, and point the sets at the uniform buffers,
-     * which never change.
-     *
-     * @param state The Vulkan state.
-     * @param stack The stack to allocate on.
-     */
-    private void createDescriptorSets(@NonNull VulkanState state, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-
-        VkDescriptorPoolSize.Buffer poolSizes = VkDescriptorPoolSize.calloc(2, stack);
-        poolSizes
-                .get(0)
-                .type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                .descriptorCount(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-        poolSizes
-                .get(1)
-                .type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                .descriptorCount(STORAGE_BINDINGS.length * GraphicsManager.MAX_FRAMES_IN_FLIGHT);
-        VkDescriptorPoolCreateInfo descriptorPoolCreateInfo =
-                VkDescriptorPoolCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .maxSets(GraphicsManager.MAX_FRAMES_IN_FLIGHT)
-                        .pPoolSizes(poolSizes);
-        checkError(
-                vkCreateDescriptorPool(
-                        state.device.logical, descriptorPoolCreateInfo, null, longOutput));
-        descriptorPool = longOutput.get(0);
-
-        LongBuffer setLayouts = stack.callocLong(GraphicsManager.MAX_FRAMES_IN_FLIGHT);
+        // The uniform buffers never change, so write them once
         for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-            setLayouts.put(i, descriptorSetLayout);
+            sets.write(
+                    state,
+                    i,
+                    ShaderBindings.Scene.UNIFORMS_BINDING,
+                    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    state.perFrameData[i].sceneUniforms.buffer);
         }
-        VkDescriptorSetAllocateInfo descriptorSetAlloc =
-                VkDescriptorSetAllocateInfo.calloc(stack)
-                        .sType$Default()
-                        .descriptorPool(descriptorPool)
-                        .pSetLayouts(setLayouts);
-        checkError(
-                vkAllocateDescriptorSets(state.device.logical, descriptorSetAlloc, descriptorSets));
-
-        VkWriteDescriptorSet.Buffer writes =
-                VkWriteDescriptorSet.calloc(GraphicsManager.MAX_FRAMES_IN_FLIGHT, stack);
-        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-            VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack);
-            bufferInfo
-                    .get(0)
-                    .buffer(state.perFrameData[i].sceneUniforms.buffer)
-                    .offset(0)
-                    .range(VK_WHOLE_SIZE);
-            writes.get(i)
-                    .sType$Default()
-                    .dstSet(descriptorSets[i])
-                    .dstBinding(ShaderBindings.Scene.UNIFORMS_BINDING)
-                    .descriptorCount(1)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                    .pBufferInfo(bufferInfo);
-        }
-        vkUpdateDescriptorSets(state.device.logical, writes, null);
     }
 
     /**
      * Describe the vertex format a pipeline reads.
      *
-     * @param stack The stack to allocate on.
-     * @return The attributes, read from binding 0.
+     * @param builder The pipeline to give them to.
      */
-    static VkVertexInputAttributeDescription.Buffer skinnedVertexAttributes(
-            @NonNull MemoryStack stack) {
-        VkVertexInputAttributeDescription.Buffer standard = vertexAttributes(false, stack);
-        VkVertexInputAttributeDescription.Buffer attributes =
-                VkVertexInputAttributeDescription.calloc(standard.capacity() + 3, stack);
-        for (int i = 0; i < standard.capacity(); ++i) {
-            attributes.get(i).set(standard.get(i));
-        }
+    static void skinnedVertexAttributes(@NonNull GraphicsPipelineBuilder builder) {
+        vertexAttributes(builder, false);
         // See skinning.glsl: bones, weights and region, at locations 5 to 7
         final int[] formats = {
             VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT
@@ -1406,14 +1232,8 @@ public class SceneRender implements RenderStage {
             SkinnedVertex.JOINTS_OFFSET, SkinnedVertex.WEIGHTS_OFFSET, SkinnedVertex.REGION_OFFSET
         };
         for (int i = 0; i < formats.length; ++i) {
-            attributes
-                    .get(standard.capacity() + i)
-                    .binding(0)
-                    .location(SKINNED_FIRST_LOCATION + i)
-                    .format(formats[i])
-                    .offset(offsets[i]);
+            builder.attribute(SKINNED_FIRST_LOCATION + i, formats[i], offsets[i]);
         }
-        return attributes;
     }
 
     /** The location of the first skinning attribute, the bones, see skinning.glsl. */
@@ -1422,12 +1242,10 @@ public class SceneRender implements RenderStage {
     /**
      * The vertex attributes of the standard or baked vertex format.
      *
-     * @param baked Whether it is the baked format.
-     * @param stack The stack to allocate on.
-     * @return The attributes.
+     * @param builder The pipeline to give them to.
+     * @param baked Whether the vertices are baked ones, otherwise full ones.
      */
-    static VkVertexInputAttributeDescription.Buffer vertexAttributes(
-            boolean baked, @NonNull MemoryStack stack) {
+    static void vertexAttributes(@NonNull GraphicsPipelineBuilder builder, boolean baked) {
         if (baked) {
             // See BakedVertex: steps and user data, octahedral normal and tangent, half UV,
             // material and flags
@@ -1445,42 +1263,30 @@ public class SceneRender implements RenderStage {
                 BakedVertex.UV_OFFSET,
                 BakedVertex.MATERIAL_OFFSET
             };
-            VkVertexInputAttributeDescription.Buffer attributes =
-                    VkVertexInputAttributeDescription.calloc(formats.length, stack);
-            for (int i = 0; i < formats.length; i++) {
-                attributes.get(i).binding(0).location(i).format(formats[i]).offset(offsets[i]);
+            for (int i = 0; i < formats.length; ++i) {
+                builder.attribute(i, formats[i], offsets[i]);
             }
-            return attributes;
+            return;
         }
         // Position, normal, tangent, bitangent, texture coordinates
         final int[] componentCounts = {3, 3, 3, 3, 2};
-        VkVertexInputAttributeDescription.Buffer attributes =
-                VkVertexInputAttributeDescription.calloc(componentCounts.length, stack);
         int offset = 0;
         for (int i = 0; i < componentCounts.length; i++) {
-            attributes
-                    .get(i)
-                    .binding(0)
-                    .location(i)
-                    .format(
-                            componentCounts[i] == 3
-                                    ? VK_FORMAT_R32G32B32_SFLOAT
-                                    : VK_FORMAT_R32G32_SFLOAT)
-                    .offset(offset);
+            builder.attribute(
+                    i,
+                    componentCounts[i] == 3 ? VK_FORMAT_R32G32B32_SFLOAT : VK_FORMAT_R32G32_SFLOAT,
+                    offset);
             offset += componentCounts[i] * Float.BYTES;
         }
-        return attributes;
     }
 
     /**
      * Describe a coverage volume brick box's corners, see LodVertex#putVolume: grid position, the
      * brick's voxel size, which corner, the brick's slot.
      *
-     * @param stack The stack to allocate on.
-     * @return The attributes, read from binding 0.
+     * @param builder The pipeline to give them to.
      */
-    static VkVertexInputAttributeDescription.Buffer volumeVertexAttributes(
-            @NonNull MemoryStack stack) {
+    static void volumeVertexAttributes(@NonNull GraphicsPipelineBuilder builder) {
         final int[] formats = {
             VK_FORMAT_R32G32B32_SINT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R32_UINT
         };
@@ -1490,23 +1296,18 @@ public class SceneRender implements RenderStage {
             LodVertex.TANGENT_OFFSET,
             LodVertex.UV_OFFSET
         };
-        VkVertexInputAttributeDescription.Buffer attributes =
-                VkVertexInputAttributeDescription.calloc(formats.length, stack);
         for (int i = 0; i < formats.length; ++i) {
-            attributes.get(i).binding(0).location(i).format(formats[i]).offset(offsets[i]);
+            builder.attribute(i, formats[i], offsets[i]);
         }
-        return attributes;
     }
 
     /**
      * Describe the level of detail vertex format, see LodVertex: grid position, material and flags,
      * then a textured triangle's normal, tangent and texture coordinates.
      *
-     * @param stack The stack to allocate on.
-     * @return The attributes, read from binding 0.
+     * @param builder The pipeline to give them to.
      */
-    static VkVertexInputAttributeDescription.Buffer lodVertexAttributes(
-            @NonNull MemoryStack stack) {
+    static void lodVertexAttributes(@NonNull GraphicsPipelineBuilder builder) {
         final int[] formats = {
             VK_FORMAT_R32G32B32_SINT,
             VK_FORMAT_R16G16_UINT,
@@ -1526,12 +1327,9 @@ public class SceneRender implements RenderStage {
             LodVertex.TANGENT_OFFSET,
             LodVertex.UV_OFFSET
         };
-        VkVertexInputAttributeDescription.Buffer attributes =
-                VkVertexInputAttributeDescription.calloc(formats.length, stack);
-        for (int i = 0; i < formats.length; i++) {
-            attributes.get(i).binding(0).location(i).format(formats[i]).offset(offsets[i]);
+        for (int i = 0; i < formats.length; ++i) {
+            builder.attribute(i, formats[i], offsets[i]);
         }
-        return attributes;
     }
 
     /**
@@ -1599,153 +1397,48 @@ public class SceneRender implements RenderStage {
             boolean wireframe,
             boolean alphaTest) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-
-            VkVertexInputAttributeDescription.Buffer vertexAttributes =
-                    switch (format) {
-                        case LOD -> lodVertexAttributes(stack);
-                        case VOLUME -> volumeVertexAttributes(stack);
-                        case SKINNED -> skinnedVertexAttributes(stack);
-                        case PATCH -> VkVertexInputAttributeDescription.calloc(0, stack);
-                        default -> vertexAttributes(format == VertexFormat.BAKED, stack);
-                    };
-            VkVertexInputBindingDescription.Buffer vertexBindings =
-                    VkVertexInputBindingDescription.calloc(1, stack);
-            vertexBindings
-                    .get(0)
-                    .binding(0)
-                    .stride(
-                            switch (format) {
-                                case STANDARD -> MeshData.VERTEX_SIZE_IN_BYTES;
-                                case BAKED -> BakedVertex.SIZE;
-                                case LOD, VOLUME -> LodVertex.SIZE;
-                                case SKINNED -> SkinnedVertex.SIZE;
-                                case PATCH -> 0;
-                            })
-                    .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-
-            // A patch makes its vertices from its indices, and reads no buffer
-            VkPipelineVertexInputStateCreateInfo vertexInputStateCreateInfo =
-                    VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-            if (format != VertexFormat.PATCH) {
-                vertexInputStateCreateInfo
-                        .pVertexBindingDescriptions(vertexBindings)
-                        .pVertexAttributeDescriptions(vertexAttributes);
-            }
-
-            VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-                    VkPipelineInputAssemblyStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-
-            VkPipelineViewportStateCreateInfo viewportState =
-                    VkPipelineViewportStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .viewportCount(1)
-                            .scissorCount(1);
-
-            VkPipelineDynamicStateCreateInfo dynamicState =
-                    VkPipelineDynamicStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pDynamicStates(
-                                    stack.ints(
-                                            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-            // OpenGL's default depth function
-            VkPipelineDepthStencilStateCreateInfo depthStencilState =
-                    VkPipelineDepthStencilStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .depthTestEnable(true)
-                            .depthWriteEnable(true)
-                            .depthCompareOp(VK_COMPARE_OP_LESS);
-
-            VkPipelineRenderingCreateInfo renderingCreateInfo =
-                    VkPipelineRenderingCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pColorAttachmentFormats(
-                                    stack.ints(
-                                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_MATERIAL_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_EMISSION_FORMAT,
-                                            PipelineManagerVulkan.GBUFFER_MOTION_FORMAT))
-                            .depthAttachmentFormat(PipelineManagerVulkan.DEPTH_FORMAT);
-
-            // No blending, like OpenGL during the scene pass
-            VkPipelineColorBlendAttachmentState.Buffer blendAttachments =
-                    VkPipelineColorBlendAttachmentState.calloc(GBuffer.TEXTURE_COUNT, stack);
-            // Only meshes that can move write motion; the rest leave it cleared to still
-            final boolean moves = format == VertexFormat.STANDARD || format == VertexFormat.SKINNED;
-            for (int i = 0; i < GBuffer.TEXTURE_COUNT; i++) {
-                blendAttachments
-                        .get(i)
-                        .colorWriteMask(
-                                i == GBuffer.MOTION && !moves
-                                        ? 0
-                                        : VK_COLOR_COMPONENT_R_BIT
-                                                | VK_COLOR_COMPONENT_G_BIT
-                                                | VK_COLOR_COMPONENT_B_BIT
-                                                | VK_COLOR_COMPONENT_A_BIT);
-            }
-            VkPipelineColorBlendStateCreateInfo colorBlendState =
-                    VkPipelineColorBlendStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pAttachments(blendAttachments);
-
-            // Back face culling with counter-clockwise front faces like OpenGL. The flipped
-            // viewport keeps the winding the same as OpenGL.
-            VkPipelineRasterizationStateCreateInfo rasterizationState =
-                    VkPipelineRasterizationStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .polygonMode(wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
-                            // A volume's boxes by their front faces too: they are only drawn far
-                            // off, so the camera is never inside one, and the walk's depth is
-                            // then never in front of the face's, which lets the depth test drop
-                            // boxes behind what is drawn before their walks run
-                            .cullMode(VK_CULL_MODE_BACK_BIT)
-                            .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
-                            .lineWidth(1.0f);
-            VkPipelineMultisampleStateCreateInfo multisampleState =
-                    VkPipelineMultisampleStateCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-
-            VkGraphicsPipelineCreateInfo.Buffer pipelineCreateInfos =
-                    VkGraphicsPipelineCreateInfo.calloc(1, stack);
-            pipelineCreateInfos
-                    .get(0)
-                    .sType$Default()
-                    .pNext(renderingCreateInfo)
-                    .stageCount(shader.shaderModules.length)
-                    .pStages(
+            final GraphicsPipelineBuilder builder =
+                    new GraphicsPipelineBuilder(
                             stages(
                                     shader,
                                     alphaTest,
                                     format == VertexFormat.LOD,
                                     alphaTest && format == VertexFormat.BAKED,
                                     format == VertexFormat.SKINNED,
-                                    stack))
-                    .pVertexInputState(vertexInputStateCreateInfo)
-                    .pInputAssemblyState(inputAssemblyState)
-                    .pViewportState(viewportState)
-                    .pRasterizationState(rasterizationState)
-                    .pMultisampleState(multisampleState)
-                    .pDepthStencilState(depthStencilState)
-                    .pColorBlendState(colorBlendState)
-                    .pDynamicState(dynamicState)
-                    .layout(pipelineLayout)
-                    .renderPass(VK_NULL_HANDLE);
-
-            checkError(
-                    vkCreateGraphicsPipelines(
-                            state.device.logical,
-                            VK_NULL_HANDLE,
-                            pipelineCreateInfos,
-                            null,
-                            longOutput));
-
-            return longOutput.get(0);
+                                    stack),
+                            pipelineLayout);
+            switch (format) {
+                case STANDARD ->
+                        vertexAttributes(builder.vertices(MeshData.VERTEX_SIZE_IN_BYTES), false);
+                case BAKED -> vertexAttributes(builder.vertices(BakedVertex.SIZE), true);
+                case LOD -> lodVertexAttributes(builder.vertices(LodVertex.SIZE));
+                case VOLUME -> volumeVertexAttributes(builder.vertices(LodVertex.SIZE));
+                case SKINNED -> skinnedVertexAttributes(builder.vertices(SkinnedVertex.SIZE));
+                case PATCH -> {
+                    // Makes its vertices from its indices, and reads no buffer
+                }
+            }
+            builder.colorFormats(
+                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
+                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
+                            PipelineManagerVulkan.GBUFFER_COLOR_FORMAT,
+                            PipelineManagerVulkan.GBUFFER_MATERIAL_FORMAT,
+                            PipelineManagerVulkan.GBUFFER_EMISSION_FORMAT,
+                            PipelineManagerVulkan.GBUFFER_MOTION_FORMAT)
+                    .depthFormat(PipelineManagerVulkan.DEPTH_FORMAT);
+            // Only meshes that can move write motion; the rest leave it cleared to still
+            if (format != VertexFormat.STANDARD && format != VertexFormat.SKINNED) {
+                builder.skipColor(GBuffer.MOTION);
+            }
+            // OpenGL's default depth function, and back face culling with counter-clockwise front
+            // faces like OpenGL. The flipped viewport keeps the winding the same as OpenGL.
+            // A volume's boxes by their front faces too: they are only drawn far off, so the camera
+            // is never inside one, and the walk's depth is then never in front of the face's, which
+            // lets the depth test drop boxes behind what is drawn before their walks run.
+            return builder.depth(true, true, VK_COMPARE_OP_LESS)
+                    .polygonMode(wireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL)
+                    .cull(VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE)
+                    .create(state);
         }
     }
 
@@ -1755,7 +1448,7 @@ public class SceneRender implements RenderStage {
      * @return The VkDescriptorSetLayout.
      */
     public long getDescriptorSetLayout() {
-        return descriptorSetLayout;
+        return sets.getLayout();
     }
 
     /**
@@ -1765,7 +1458,7 @@ public class SceneRender implements RenderStage {
      * @return The VkDescriptorSet.
      */
     public long getDescriptorSet(int frameIndex) {
-        return descriptorSets[frameIndex];
+        return sets.get(frameIndex);
     }
 
     /** Kept for vertexOffsets, zeroed each use; only read while recording. */

@@ -144,7 +144,7 @@ public class ToneMap implements RenderStage {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final long barriers = Commands.imageBarriers(stack, 2);
             // The light, skybox and transparency stages drew the scene color
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barriers, 0),
                     source.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
@@ -156,7 +156,7 @@ public class ToneMap implements RenderStage {
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
             // Last used by the blit to the swapchain or by the filter, a frame or more ago
-            SceneRender.imageBarrier(
+            Commands.putImageBarrier(
                     Commands.barrierAt(barriers, 1),
                     target.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,

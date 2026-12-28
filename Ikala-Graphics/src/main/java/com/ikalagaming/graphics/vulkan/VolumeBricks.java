@@ -17,10 +17,8 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -572,7 +570,7 @@ public class VolumeBricks {
         }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             LongBuffer longOutput = stack.callocLong(1);
-            createAtlas(state, layers, stack);
+            createAtlas(state, layers);
             VkSamplerCreateInfo samplerInfo =
                     VkSamplerCreateInfo.calloc(stack)
                             .sType$Default()
@@ -637,27 +635,11 @@ public class VolumeBricks {
                             null,
                             longOutput));
             descriptorPool = longOutput.get(0);
-            LongBuffer sets = stack.mallocLong(1);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical,
-                            VkDescriptorSetAllocateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .descriptorPool(descriptorPool)
-                                    .pSetLayouts(stack.longs(setLayout)),
-                            sets));
-            set = sets.get(0);
-            VkDescriptorImageInfo.Buffer storage = VkDescriptorImageInfo.calloc(1, stack);
-            storage.get(0).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-            VkDescriptorImageInfo.Buffer sampled = VkDescriptorImageInfo.calloc(1, stack);
-            sampled.get(0).sampler(sampler).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
             masks =
                     SharedBuffer.allocateDeviceLocal(
                             (long) VolumeMath.SLOTS * MASKS_SIZE,
                             state,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            VkDescriptorBufferInfo.Buffer maskInfo = VkDescriptorBufferInfo.calloc(1, stack);
-            maskInfo.get(0).buffer(masks.buffer).offset(0).range(VK_WHOLE_SIZE);
             materials =
                     SharedBuffer.allocateDeviceLocal(
                             (long) layers * VolumeMath.SLOTS_PER_LAYER * MATERIALS_SIZE,
@@ -668,38 +650,7 @@ public class VolumeBricks {
                             (long) VolumeMath.SLOTS * SURFACES_SIZE,
                             state,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-            VkDescriptorBufferInfo.Buffer materialInfo = VkDescriptorBufferInfo.calloc(1, stack);
-            materialInfo.get(0).buffer(materials.buffer).offset(0).range(VK_WHOLE_SIZE);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
-            writes.get(0)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(STORAGE_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount(1)
-                    .pImageInfo(storage);
-            writes.get(1)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(SAMPLED_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(1)
-                    .pImageInfo(sampled);
-            writes.get(2)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(MASKS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .pBufferInfo(maskInfo);
-            writes.get(3)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(MATERIALS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .pBufferInfo(materialInfo);
-            vkUpdateDescriptorSets(state.device.logical, writes, null);
+            makeSet(state, stack);
         }
         for (int i = 0; i < drawLists.length; ++i) {
             drawLists[i] =
@@ -710,118 +661,86 @@ public class VolumeBricks {
                             (long) DRAW_SIZE * 1024, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
         state.immediateCommands.submit(
-                state,
-                commandBuffer -> {
-                    try (MemoryStack stack = MemoryStack.stackPush()) {
-                        clear(commandBuffer, stack);
-                    }
-                });
+                state, commandBuffer -> StorageImage.clearNew(commandBuffer, image, 1, 1));
     }
 
     /**
-     * Create an atlas image and its view, cleared to nothing by {@link #clear} before use.
+     * Make a set that points at the current atlas and buffers.
+     *
+     * @param state The Vulkan state.
+     * @param stack The stack to allocate on.
+     */
+    private void makeSet(@NonNull VulkanState state, @NonNull MemoryStack stack) {
+        LongBuffer sets = stack.mallocLong(1);
+        checkError(
+                vkAllocateDescriptorSets(
+                        state.device.logical,
+                        VkDescriptorSetAllocateInfo.calloc(stack)
+                                .sType$Default()
+                                .descriptorPool(descriptorPool)
+                                .pSetLayouts(stack.longs(setLayout)),
+                        sets));
+        set = sets.get(0);
+        VkDescriptorImageInfo.Buffer storage = VkDescriptorImageInfo.calloc(1, stack);
+        storage.get(0).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+        VkDescriptorImageInfo.Buffer sampled = VkDescriptorImageInfo.calloc(1, stack);
+        sampled.get(0).sampler(sampler).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+        VkDescriptorBufferInfo.Buffer maskInfo = VkDescriptorBufferInfo.calloc(1, stack);
+        maskInfo.get(0).buffer(masks.buffer).offset(0).range(VK_WHOLE_SIZE);
+        VkDescriptorBufferInfo.Buffer materialInfo = VkDescriptorBufferInfo.calloc(1, stack);
+        materialInfo.get(0).buffer(materials.buffer).offset(0).range(VK_WHOLE_SIZE);
+        VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
+        writes.get(0)
+                .sType$Default()
+                .dstSet(set)
+                .dstBinding(STORAGE_BINDING)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
+                .descriptorCount(1)
+                .pImageInfo(storage);
+        writes.get(1)
+                .sType$Default()
+                .dstSet(set)
+                .dstBinding(SAMPLED_BINDING)
+                .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                .descriptorCount(1)
+                .pImageInfo(sampled);
+        writes.get(2)
+                .sType$Default()
+                .dstSet(set)
+                .dstBinding(MASKS_BINDING)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                .descriptorCount(1)
+                .pBufferInfo(maskInfo);
+        writes.get(3)
+                .sType$Default()
+                .dstSet(set)
+                .dstBinding(MATERIALS_BINDING)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                .descriptorCount(1)
+                .pBufferInfo(materialInfo);
+        vkUpdateDescriptorSets(state.device.logical, writes, null);
+    }
+
+    /**
+     * Create an atlas image and its view, cleared to nothing by {@link StorageImage#clearNew}
+     * before use.
      *
      * @param state The Vulkan state.
      * @param atlasLayers How many layers of slots it holds.
-     * @param stack The stack to allocate on.
      */
-    private void createAtlas(
-            @NonNull VulkanState state, int atlasLayers, @NonNull MemoryStack stack) {
-        LongBuffer longOutput = stack.callocLong(1);
-        PointerBuffer pointerOutput = stack.callocPointer(1);
-        VkImageCreateInfo imageInfo =
-                VkImageCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .imageType(VK_IMAGE_TYPE_3D)
-                        .format(FORMAT)
-                        .extent(
-                                e ->
-                                        e.set(
-                                                VolumeMath.SLOTS_X * VolumeMath.BRICK,
-                                                VolumeMath.SLOTS_Y * VolumeMath.BRICK,
-                                                atlasLayers * VolumeMath.BRICK))
-                        .mipLevels(1)
-                        .arrayLayers(1)
-                        .samples(VK_SAMPLE_COUNT_1_BIT)
-                        .tiling(VK_IMAGE_TILING_OPTIMAL)
-                        .usage(
-                                VK_IMAGE_USAGE_STORAGE_BIT
-                                        | VK_IMAGE_USAGE_SAMPLED_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-                                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-                        .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-        VmaAllocationCreateInfo allocInfo =
-                VmaAllocationCreateInfo.calloc(stack)
-                        .flags(VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT)
-                        .usage(VMA_MEMORY_USAGE_AUTO);
-        checkError(
-                vmaCreateImage(
-                        state.vmaAllocator, imageInfo, allocInfo, longOutput, pointerOutput, null));
-        image = longOutput.get(0);
-        imageAllocation = pointerOutput.get(0);
-        VkImageViewCreateInfo viewInfo =
-                VkImageViewCreateInfo.calloc(stack)
-                        .sType$Default()
-                        .image(image)
-                        .viewType(VK_IMAGE_VIEW_TYPE_3D)
-                        .format(FORMAT)
-                        .subresourceRange(
-                                range ->
-                                        range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                                .levelCount(1)
-                                                .layerCount(1));
-        checkError(vkCreateImageView(state.device.logical, viewInfo, null, longOutput));
-        view = longOutput.get(0);
-    }
-
-    /**
-     * Move the new atlas to the general layout and clear it.
-     *
-     * @param commandBuffer The command buffer.
-     * @param stack The stack to allocate on.
-     */
-    private void clear(@NonNull VkCommandBuffer commandBuffer, @NonNull MemoryStack stack) {
-        VkImageMemoryBarrier2.Buffer barrier = VkImageMemoryBarrier2.calloc(1, stack);
-        barrier.get(0)
-                .sType$Default()
-                .srcStageMask(VK_PIPELINE_STAGE_2_NONE)
-                .srcAccessMask(VK_ACCESS_2_NONE)
-                .dstStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .dstAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                .image(image)
-                .subresourceRange(
-                        range ->
-                                range.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                        .levelCount(1)
-                                        .layerCount(1));
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
-        VkImageSubresourceRange.Buffer range = VkImageSubresourceRange.calloc(1, stack);
-        range.get(0).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
-        vkCmdClearColorImage(
-                commandBuffer,
-                image,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VkClearColorValue.calloc(stack),
-                range);
-        barrier.get(0)
-                .srcStageMask(VK_PIPELINE_STAGE_2_CLEAR_BIT)
-                .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .dstStageMask(
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
-                .dstAccessMask(
-                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
-                .oldLayout(VK_IMAGE_LAYOUT_GENERAL)
-                .newLayout(VK_IMAGE_LAYOUT_GENERAL);
-        vkCmdPipelineBarrier2(
-                commandBuffer,
-                VkDependencyInfo.calloc(stack).sType$Default().pImageMemoryBarriers(barrier));
+    private void createAtlas(@NonNull VulkanState state, int atlasLayers) {
+        final StorageImage.Made made =
+                StorageImage.create3d(
+                        state,
+                        FORMAT,
+                        VolumeMath.SLOTS_X * VolumeMath.BRICK,
+                        VolumeMath.SLOTS_Y * VolumeMath.BRICK,
+                        atlasLayers * VolumeMath.BRICK,
+                        StorageImage.CLEARED_USAGE | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        true);
+        image = made.image();
+        imageAllocation = made.allocation();
+        view = StorageImage.view(state, image, VK_IMAGE_VIEW_TYPE_3D, FORMAT);
     }
 
     /**
@@ -847,60 +766,13 @@ public class VolumeBricks {
         final int newLayers = Math.min(VolumeMath.SLOTS_Z, 2 * layers);
         grownFrom = new OldAtlas(image, imageAllocation, view, materials, set, layers);
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            createAtlas(state, newLayers, stack);
+            createAtlas(state, newLayers);
             materials =
                     SharedBuffer.allocateDeviceLocal(
                             (long) newLayers * VolumeMath.SLOTS_PER_LAYER * MATERIALS_SIZE,
                             state,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            LongBuffer sets = stack.mallocLong(1);
-            checkError(
-                    vkAllocateDescriptorSets(
-                            state.device.logical,
-                            VkDescriptorSetAllocateInfo.calloc(stack)
-                                    .sType$Default()
-                                    .descriptorPool(descriptorPool)
-                                    .pSetLayouts(stack.longs(setLayout)),
-                            sets));
-            set = sets.get(0);
-            VkDescriptorImageInfo.Buffer storage = VkDescriptorImageInfo.calloc(1, stack);
-            storage.get(0).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-            VkDescriptorImageInfo.Buffer sampled = VkDescriptorImageInfo.calloc(1, stack);
-            sampled.get(0).sampler(sampler).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-            VkDescriptorBufferInfo.Buffer maskInfo = VkDescriptorBufferInfo.calloc(1, stack);
-            maskInfo.get(0).buffer(masks.buffer).offset(0).range(VK_WHOLE_SIZE);
-            VkDescriptorBufferInfo.Buffer materialInfo = VkDescriptorBufferInfo.calloc(1, stack);
-            materialInfo.get(0).buffer(materials.buffer).offset(0).range(VK_WHOLE_SIZE);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
-            writes.get(0)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(STORAGE_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-                    .descriptorCount(1)
-                    .pImageInfo(storage);
-            writes.get(1)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(SAMPLED_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(1)
-                    .pImageInfo(sampled);
-            writes.get(2)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(MASKS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .pBufferInfo(maskInfo);
-            writes.get(3)
-                    .sType$Default()
-                    .dstSet(set)
-                    .dstBinding(MATERIALS_BINDING)
-                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-                    .descriptorCount(1)
-                    .pBufferInfo(materialInfo);
-            vkUpdateDescriptorSets(state.device.logical, writes, null);
+            makeSet(state, stack);
         }
         for (int slot = layers * VolumeMath.SLOTS_PER_LAYER;
                 slot < newLayers * VolumeMath.SLOTS_PER_LAYER;
@@ -963,13 +835,12 @@ public class VolumeBricks {
                     VkClearColorValue.calloc(stack),
                     clearRange);
             // The clear before the copy over it, and the old materials' writes before their copy
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    stack);
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
             VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
             region.get(0)
                     .srcSubresource(sub -> sub.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1))
@@ -1008,7 +879,7 @@ public class VolumeBricks {
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_GENERAL);
             // Uploads copy into them too, as well as the shaders
-            memoryBarrier(
+            Commands.memoryBarrier(
                     commandBuffer,
                     VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -1019,8 +890,7 @@ public class VolumeBricks {
                             | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
                             | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
                             | VK_ACCESS_2_TRANSFER_READ_BIT
-                            | VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    stack);
+                            | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
         state.deferFree(() -> free(state, old));
     }
@@ -1040,26 +910,6 @@ public class VolumeBricks {
                     vkFreeDescriptorSets(
                             state.device.logical, descriptorPool, stack.longs(old.set())));
         }
-    }
-
-    /**
-     * A global memory barrier.
-     *
-     * @param commandBuffer The command buffer.
-     * @param srcStage The source VkPipelineStageFlags2.
-     * @param srcAccess The source VkAccessFlags2.
-     * @param dstStage The destination VkPipelineStageFlags2.
-     * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
-     */
-    private static void memoryBarrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcStage,
-            long srcAccess,
-            long dstStage,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
-        Commands.memoryBarrier(commandBuffer, srcStage, srcAccess, dstStage, dstAccess);
     }
 
     /**
@@ -1877,16 +1727,13 @@ public class VolumeBricks {
     public SharedBuffer writeUploads(
             int frame, @NonNull VulkanState state, @NonNull List<Upload> batch) {
         final long bytes = blocksOffset(batch.size()) + (long) batch.size() * STAGED_SIZE;
-        SharedBuffer buffer = uploadBuffers[frame];
-        if (buffer == null) {
-            buffer =
-                    SharedBuffer.allocate(
-                            bytes,
-                            state,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-            uploadBuffers[frame] = buffer;
-        }
-        buffer.ensureCapacity(bytes, state);
+        final SharedBuffer buffer =
+                SharedBuffer.ensure(
+                        uploadBuffers[frame],
+                        bytes,
+                        state,
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        uploadBuffers[frame] = buffer;
         final ByteBuffer data = buffer.mapped((int) bytes);
         final int blocks = (int) blocksOffset(batch.size());
         for (int i = 0; i < batch.size(); ++i) {

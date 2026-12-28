@@ -5,6 +5,23 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.ikalagaming.graphics.vulkan.stages.DebugRender;
+import com.ikalagaming.graphics.vulkan.stages.DeformUpdate;
+import com.ikalagaming.graphics.vulkan.stages.FogRender;
+import com.ikalagaming.graphics.vulkan.stages.LodBake;
+import com.ikalagaming.graphics.vulkan.stages.OccupancyVoxelize;
+import com.ikalagaming.graphics.vulkan.stages.ParticleLight;
+import com.ikalagaming.graphics.vulkan.stages.VolumeColor;
+import com.ikalagaming.graphics.vulkan.stages.VolumeDepth;
+import com.ikalagaming.graphics.vulkan.stages.VolumeSplat;
+import com.ikalagaming.graphics.vulkan.stages.VolumeUpload;
+import com.ikalagaming.graphics.vulkan.ultra.LodRayGeometry;
+import com.ikalagaming.graphics.vulkan.ultra.MediaGeometry;
+import com.ikalagaming.graphics.vulkan.ultra.SkinnedGeometry;
+import com.ikalagaming.graphics.vulkan.ultra.TopLevel;
+import com.ikalagaming.graphics.vulkan.ultra.TracedLight;
+import com.ikalagaming.graphics.vulkan.ultra.UltraLighting;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -22,11 +39,12 @@ import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 
 /**
- * Checks the offsets and sizes in {@link ShaderBindings} against the layouts glslang really gives
- * the shaders' blocks, read from their SPIR-V. A constant is matched to the block member of the
- * same name, ignoring case and underscores: {@code PUSH_CONSTANT_COLOR_INDEX_OFFSET} in the TAA
- * constants is {@code colorIndex}. Where the names differ, the block's table of renames says which
- * member a constant stands for, with {@code .x} to {@code .w} for one component of a vector.
+ * Checks the offsets and sizes in {@link ShaderBindings}, and those the stages keep to themselves,
+ * against the layouts glslang really gives the shaders' blocks, read from their SPIR-V. A constant
+ * is matched to the block member of the same name, ignoring case and underscores: {@code
+ * PUSH_CONSTANT_COLOR_INDEX_OFFSET} in the TAA constants is {@code colorIndex}. Where the names
+ * differ, the block's table of renames says which member a constant stands for, with {@code .x} to
+ * {@code .w} for one component of a vector.
  */
 class ShaderBindingsTest {
 
@@ -236,7 +254,7 @@ class ShaderBindingsTest {
     }
 
     /**
-     * Every block with constants in {@link ShaderBindings}.
+     * Every block whose layout constants describe.
      *
      * @return The blocks.
      */
@@ -584,7 +602,644 @@ class ShaderBindingsTest {
                         Set.of(),
                         "TILE_SIZE",
                         end("water.vert"),
-                        false));
+                        false),
+                pushConstants(
+                        "level of detail culling",
+                        ShaderBindings.LodCull.class,
+                        "lod_cull.comp",
+                        "CLUSTERS",
+                        "clusterTable",
+                        "HISTORY",
+                        "historyTable",
+                        "MESHES",
+                        "meshTable",
+                        "WORLDS",
+                        "worldTable",
+                        "COMMANDS",
+                        "commandList",
+                        "COUNTS",
+                        "countList",
+                        "CELL_FLAGS",
+                        "cellFlagTable",
+                        "HIDDEN",
+                        "hiddenTable",
+                        "SHOWN_UNITS",
+                        "shownUnitTable",
+                        "PAIRS",
+                        "pairTable"),
+                new Block(
+                        "level of detail cluster",
+                        LodCullMath.class,
+                        "CLUSTER_",
+                        OFFSET,
+                        "lod_cull.comp",
+                        "Cluster",
+                        pairs(),
+                        Set.of(),
+                        "CLUSTER_ENTRY_SIZE",
+                        end("lod_cull.comp"),
+                        false),
+                new Block(
+                        "level of detail world",
+                        LodCullMath.class,
+                        "WORLD_",
+                        OFFSET,
+                        "lod_cull.comp",
+                        "World",
+                        pairs(),
+                        Set.of(),
+                        "WORLD_ENTRY_SIZE",
+                        end("lod_cull.comp"),
+                        false),
+                new Block(
+                        "mesh table entry",
+                        GeometryArena.class,
+                        "MESH_",
+                        OFFSET,
+                        "cull.comp",
+                        "Mesh",
+                        pairs("MIN", "aabbMin", "MAX", "aabbMax"),
+                        Set.of(),
+                        "MESH_ENTRY_SIZE",
+                        end("cull.comp"),
+                        false),
+                new Block(
+                        "point shadow map",
+                        PointShadows.class,
+                        "MAP_",
+                        OFFSET,
+                        "lights.frag",
+                        "PointShadowMap",
+                        pairs(),
+                        Set.of(),
+                        "MAP_ENTRY_SIZE",
+                        end("lights.frag"),
+                        false),
+                new Block(
+                        "environment",
+                        ShaderBindings.Environment.class,
+                        "",
+                        OFFSET,
+                        "environment.comp",
+                        CONSTANTS,
+                        pairs("LAYOUT", "skyLayout"),
+                        Set.of(),
+                        "PUSH_CONSTANTS_SIZE",
+                        end("environment.comp"),
+                        true),
+                new Block(
+                        "atmosphere",
+                        ShaderBindings.Atmosphere.class,
+                        "",
+                        OFFSET,
+                        "atmosphere.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        null,
+                        end("atmosphere.comp"),
+                        true),
+                new Block(
+                        "auto exposure",
+                        ShaderBindings.AutoExposure.class,
+                        "",
+                        OFFSET,
+                        "auto_exposure.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        "PUSH_CONSTANTS_SIZE",
+                        end("auto_exposure.comp"),
+                        true),
+                pushConstants(
+                        "depth pyramid", ShaderBindings.DepthPyramid.class, "depth_pyramid.comp"),
+                pushConstants(
+                        "model animation",
+                        ShaderBindings.Animation.class,
+                        "anim.comp",
+                        "ANIMATION_DATA",
+                        "frames",
+                        "ANIMATION_OFFSETS",
+                        "offsets",
+                        "MODEL_DATA",
+                        "model",
+                        "BONE_WEIGHTS",
+                        "weights",
+                        "ANIMATION_TARGET",
+                        "target"),
+                new Block(
+                        "shadow",
+                        ShaderBindings.Shadow.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "shadow_cutout.vert",
+                        "ShadowConstants",
+                        pairs("PROJECTION_VIEW_MATRIX", "projViewMatrix"),
+                        Set.of(
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SOURCE_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SHIFT_OFFSET"),
+                        null,
+                        end("shadow_cutout.vert"),
+                        true),
+                new Block(
+                        "level of detail shadow",
+                        ShaderBindings.Shadow.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "shadow_lod.vert",
+                        "ShadowConstants",
+                        pairs(
+                                "PROJECTION_VIEW_MATRIX",
+                                "projViewMatrix",
+                                "LOD_WORLDS",
+                                "worldTable",
+                                "LOD_CLUSTERS",
+                                "clusterTable"),
+                        Set.of(
+                                "PUSH_CONSTANT_VISIBLE_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SOURCE_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SHIFT_OFFSET"),
+                        "PUSH_CONSTANTS_SIZE",
+                        end("shadow_lod.vert"),
+                        true),
+                new Block(
+                        "volume brick shadow",
+                        ShaderBindings.Shadow.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "shadow_volume.frag",
+                        "ShadowConstants",
+                        pairs(),
+                        Set.of(
+                                "PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET",
+                                "PUSH_CONSTANT_VISIBLE_OFFSET",
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SOURCE_OFFSET",
+                                "PUSH_CONSTANT_SCROLL_SHIFT_OFFSET"),
+                        "VOLUME_PUSH_CONSTANTS_SIZE",
+                        struct ->
+                                shader("shadow_volume.frag").end(struct)
+                                        - member(struct, "bricks").offset(),
+                        false),
+                new Block(
+                        "shadow scrolling",
+                        ShaderBindings.Shadow.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "shadow_scroll.frag",
+                        "ScrollConstants",
+                        pairs("SCROLL_SOURCE", "source", "SCROLL_SHIFT", "shiftX"),
+                        Set.of(
+                                "PUSH_CONSTANT_PROJECTION_VIEW_MATRIX_OFFSET",
+                                "PUSH_CONSTANT_VISIBLE_OFFSET",
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET"),
+                        null,
+                        end("shadow_scroll.frag"),
+                        true),
+                new Block(
+                        "scene uniforms",
+                        ShaderBindings.Scene.class,
+                        "",
+                        OFFSET,
+                        "scene.vert",
+                        UNIFORMS,
+                        pairs(),
+                        Set.of(
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_VOLUME_FADE_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET",
+                                "PUSH_CONSTANT_DEBUG_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET"),
+                        "UNIFORMS_BUFFER_SIZE",
+                        end("scene.vert"),
+                        false),
+                struct(
+                        "material",
+                        ShaderBindings.Scene.Material.class,
+                        "scene.frag",
+                        "Material",
+                        std140("scene.frag"),
+                        Set.of(
+                                "FLAG_NORMAL_GREEN_DOWN",
+                                "FLAG_PACKED_OCCLUSION",
+                                "FLAG_BAKED_DATA",
+                                "FLAG_INDEXED_BAKE",
+                                "FLAG_FIBER",
+                                "FLAG_TRANSLUCENT")),
+                new Block(
+                        "level of detail scene",
+                        ShaderBindings.Scene.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "scene_lod.vert",
+                        "LodConstants",
+                        pairs("LOD_WORLDS", "worldTable", "LOD_CLUSTERS", "clusterTable"),
+                        Set.of(
+                                "PUSH_CONSTANT_VOLUME_FADE_OFFSET",
+                                "PUSH_CONSTANT_FRAME_OFFSET",
+                                "PUSH_CONSTANT_DEBUG_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET"),
+                        "LOD_PUSH_CONSTANTS_SIZE",
+                        end("scene_lod.vert"),
+                        true),
+                new Block(
+                        "scene",
+                        ShaderBindings.Scene.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "scene.frag",
+                        "SceneConstants",
+                        pairs("VOLUME_FADE", "volumeFadeStart", "DEBUG", "debugSources"),
+                        Set.of(
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_BRICKS_OFFSET"),
+                        null,
+                        end("scene.frag"),
+                        true),
+                new Block(
+                        "volume brick scene",
+                        ShaderBindings.Scene.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "scene_volume.frag",
+                        "SceneConstants",
+                        pairs("DEBUG", "debugSources"),
+                        Set.of(
+                                "PUSH_CONSTANT_LOD_WORLDS_OFFSET",
+                                "PUSH_CONSTANT_LOD_CLUSTERS_OFFSET",
+                                "PUSH_CONSTANT_VOLUME_FADE_OFFSET"),
+                        "PUSH_CONSTANTS_SIZE",
+                        end("scene_volume.frag"),
+                        true),
+                new Block(
+                        "traced water",
+                        ShaderBindings.Water.class,
+                        "TRACED_",
+                        OFFSET,
+                        "ultra/water_traced.frag",
+                        CONSTANTS,
+                        pairs("LIGHT_ROOT", "tracedLightRoot"),
+                        Set.of(),
+                        "TRACED_PUSH_CONSTANTS_SIZE",
+                        end("ultra/water_traced.frag"),
+                        false),
+                new Block(
+                        "traced translucent",
+                        ShaderBindings.Translucent.class,
+                        "TRACED_",
+                        OFFSET,
+                        "ultra/translucent_traced.frag",
+                        CONSTANTS,
+                        pairs("LIGHT_ROOT", "tracedLightRoot"),
+                        Set.of(),
+                        "TRACED_PUSH_CONSTANTS_SIZE",
+                        end("ultra/translucent_traced.frag"),
+                        false),
+                new Block(
+                        "fog injection",
+                        FogRender.class,
+                        "INJECT_",
+                        OFFSET,
+                        "fog_inject.comp",
+                        CONSTANTS,
+                        pairs(
+                                "TO_PREVIOUS",
+                                "toPreviousView",
+                                "SCREEN",
+                                "screenSize",
+                                "HISTORY",
+                                "historyWeight",
+                                "MEDIA",
+                                "mediaList"),
+                        Set.of(),
+                        "INJECT_CONSTANTS_SIZE",
+                        end("fog_inject.comp"),
+                        false),
+                new Block(
+                        "traced fog injection",
+                        FogRender.class,
+                        "TRACED_",
+                        OFFSET,
+                        "ultra/fog_inject_traced.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        "TRACED_INJECT_CONSTANTS_SIZE",
+                        end("ultra/fog_inject_traced.comp"),
+                        false),
+                new Block(
+                        "fog media",
+                        FogRender.class,
+                        "MEDIA_",
+                        OFFSET,
+                        "fog_inject.comp",
+                        "MediaList",
+                        pairs(
+                                "PARTICLES",
+                                "particleFroxels",
+                                "PARTICLE_ADDRESS",
+                                "particleFroxelAddress"),
+                        Set.of(),
+                        "MEDIA_HEADER_SIZE",
+                        end("fog_inject.comp"),
+                        false),
+                new Block(
+                        "fog integration",
+                        FogRender.class,
+                        "INTEGRATE_",
+                        OFFSET,
+                        "fog_integrate.comp",
+                        CONSTANTS,
+                        pairs("INVERSE_PROJECTION", "invProjectionMatrix", "SCREEN", "screenSize"),
+                        Set.of(),
+                        "INTEGRATE_CONSTANTS_SIZE",
+                        end("fog_integrate.comp"),
+                        true),
+                new Block(
+                        "particle froxels",
+                        FogRender.class,
+                        "FROXEL_",
+                        OFFSET,
+                        "particle_froxel.comp",
+                        CONSTANTS,
+                        pairs("VALUES", "froxels", "SCREEN", "screenSize"),
+                        Set.of("FROXEL_DISPATCH_OFFSET"),
+                        "FROXEL_CONSTANTS_SIZE",
+                        end("particle_froxel.comp"),
+                        true),
+                new Block(
+                        "traced particle lighting",
+                        ParticleLight.class,
+                        "TRACED_",
+                        OFFSET,
+                        "ultra/particle_light_traced.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        "TRACED_CONSTANTS_SIZE",
+                        end("ultra/particle_light_traced.comp"),
+                        false),
+                new Block(
+                        "table scatter",
+                        TableScatter.class,
+                        "",
+                        OFFSET,
+                        "table_scatter.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        "PUSH_CONSTANTS_SIZE",
+                        end("table_scatter.comp"),
+                        true),
+                new Block(
+                        "deformation",
+                        DeformUpdate.class,
+                        "",
+                        OFFSET,
+                        "deform.comp",
+                        CONSTANTS,
+                        pairs("STAMPS", "stampList", "COUNT", "stampCount"),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("deform.comp"),
+                        true),
+                new Block(
+                        "volume brick upload",
+                        VolumeUpload.class,
+                        "",
+                        OFFSET,
+                        "volume_upload.comp",
+                        "UploadConstants",
+                        pairs(),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("volume_upload.comp"),
+                        true),
+                new Block(
+                        "level of detail bake",
+                        LodBake.class,
+                        "",
+                        OFFSET,
+                        "lod_bake.comp",
+                        "BakeConstants",
+                        pairs(),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("lod_bake.comp"),
+                        true),
+                new Block(
+                        "occupancy voxelizing",
+                        OccupancyVoxelize.class,
+                        "VOXELIZE_",
+                        OFFSET,
+                        "occupancy_voxelize.comp",
+                        "VoxelizeConstants",
+                        pairs("ORIGINS", "originTexel"),
+                        Set.of(),
+                        "VOXELIZE_CONSTANTS_SIZE",
+                        end("occupancy_voxelize.comp"),
+                        true),
+                new Block(
+                        "occupancy clearing",
+                        OccupancyVoxelize.class,
+                        "CLEAR_",
+                        OFFSET,
+                        "occupancy_clear.comp",
+                        "ClearConstants",
+                        pairs("LEVEL", "first.w", "BOX", "size"),
+                        Set.of(),
+                        "CLEAR_CONSTANTS_SIZE",
+                        end("occupancy_clear.comp"),
+                        true),
+                new Block(
+                        "occupancy bricks",
+                        OccupancyVoxelize.class,
+                        "BRICK_",
+                        OFFSET,
+                        "occupancy_bricks.comp",
+                        "BrickConstants",
+                        pairs("ORIGINS", "originTexel"),
+                        Set.of(),
+                        "BRICK_CONSTANTS_SIZE",
+                        end("occupancy_bricks.comp"),
+                        true),
+                new Block(
+                        "volume brick color",
+                        VolumeColor.class,
+                        "",
+                        OFFSET,
+                        "volume_color.frag",
+                        "VolumeConstants",
+                        pairs("FADE", "fadeStart", "HITS", "hitBuffer", "DEBUG", "debugSources"),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("volume_color.frag"),
+                        true),
+                new Block(
+                        "volume brick depth",
+                        VolumeDepth.class,
+                        "",
+                        OFFSET,
+                        "volume_depth.frag",
+                        "VolumeDepthConstants",
+                        pairs("FADE", "fadeStart", "HITS", "hitBuffer"),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("volume_depth.frag"),
+                        true),
+                new Block(
+                        "volume brick splat",
+                        VolumeSplat.class,
+                        "",
+                        OFFSET,
+                        "volume_splat.frag",
+                        "VolumeSplatConstants",
+                        pairs(
+                                "FADE",
+                                "fadeStart",
+                                "HITS",
+                                "hitBuffer",
+                                "EXTINCTION",
+                                "extinctionBuffer"),
+                        Set.of(),
+                        "CONSTANTS_SIZE",
+                        end("volume_splat.frag"),
+                        true),
+                new Block(
+                        "debug normals",
+                        DebugRender.class,
+                        "NORMALS_",
+                        OFFSET,
+                        "debug_normals.vert",
+                        CONSTANTS,
+                        pairs("MATRIX", "projectionViewMatrix", "LENGTH", "lineLength"),
+                        Set.of(),
+                        "NORMALS_PUSH_CONSTANT_SIZE",
+                        end("debug_normals.vert"),
+                        true),
+                pushConstants(
+                        "level of detail ray geometry",
+                        LodRayGeometry.class,
+                        "ultra/lod_ray_convert.comp",
+                        "JOBS",
+                        "jobTable"),
+                new Block(
+                        "ray traced media",
+                        MediaGeometry.class,
+                        "",
+                        OFFSET,
+                        "ultra/rt_media.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        "PUSH_CONSTANTS_SIZE",
+                        struct ->
+                                (int) SharedBuffer.align(shader("ultra/rt_media.comp").end(struct)),
+                        true),
+                new Block(
+                        "ray traced skins",
+                        SkinnedGeometry.class,
+                        PUSH_CONSTANT,
+                        OFFSET,
+                        "ultra/rt_skin.comp",
+                        CONSTANTS,
+                        pairs("PARTS", "partTable"),
+                        Set.of(),
+                        "PUSH_CONSTANTS_SIZE",
+                        struct ->
+                                (int) SharedBuffer.align(shader("ultra/rt_skin.comp").end(struct)),
+                        true),
+                pushConstants(
+                        "ray traced instances",
+                        TopLevel.class,
+                        "ultra/rt_instances.comp",
+                        "INSTANCES",
+                        "table"),
+                new Block(
+                        "ray traced extra tables",
+                        TopLevel.class,
+                        "EXTRAS_",
+                        OFFSET,
+                        "ultra/ultra_light.comp",
+                        "RtExtras",
+                        pairs(),
+                        Set.of(),
+                        "EXTRAS_SIZE",
+                        end("ultra/ultra_light.comp"),
+                        false),
+                new Block(
+                        "ray traced geometry",
+                        UltraLighting.class,
+                        "GEOMETRY_",
+                        OFFSET,
+                        "ultra/ultra_light.comp",
+                        "RtGeometry",
+                        pairs(),
+                        Set.of(),
+                        "GEOMETRY_SIZE",
+                        end("ultra/ultra_light.comp"),
+                        false),
+                pushConstants("traced lighting", UltraLighting.class, "ultra/ultra_light.comp"),
+                new Block(
+                        "traced diffuse rays",
+                        TracedLight.class,
+                        "TRACE_",
+                        OFFSET,
+                        "ultra/gi_trace.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        null,
+                        end("ultra/gi_trace.comp"),
+                        true),
+                new Block(
+                        "traced reflection rays",
+                        TracedLight.class,
+                        "TRACE_",
+                        OFFSET,
+                        "ultra/gi_reflect.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        null,
+                        end("ultra/gi_reflect.comp"),
+                        true),
+                new Block(
+                        "traced light history",
+                        TracedLight.class,
+                        "TEMPORAL_",
+                        OFFSET,
+                        "ultra/gi_temporal.comp",
+                        CONSTANTS,
+                        pairs("PREVIOUS_DEPTH", "previousDepthIndex", "MOTION", "motionIndex"),
+                        Set.of(),
+                        null,
+                        end("ultra/gi_temporal.comp"),
+                        true),
+                new Block(
+                        "traced light smoothing",
+                        TracedLight.class,
+                        "SMOOTH_",
+                        OFFSET,
+                        "ultra/gi_atrous.comp",
+                        CONSTANTS,
+                        pairs(),
+                        Set.of(),
+                        null,
+                        end("ultra/gi_atrous.comp"),
+                        true));
     }
 
     /**
@@ -672,7 +1327,8 @@ class ShaderBindingsTest {
      *
      * @param block The block.
      * @return The constants, by name.
-     * @throws IllegalAccessException If one can't be read, which won't happen as they are public.
+     * @throws IllegalAccessException If one can't be read, which won't happen as private ones are
+     *     made readable first.
      */
     private static Map<String, Integer> offsetConstants(Block block) throws IllegalAccessException {
         final Map<String, Integer> out = new HashMap<>();
@@ -680,12 +1336,12 @@ class ShaderBindingsTest {
             final int modifiers = field.getModifiers();
             final String name = field.getName();
             if (Modifier.isStatic(modifiers)
-                    && Modifier.isPublic(modifiers)
                     && field.getType() == int.class
                     && name.startsWith(block.prefix())
                     && name.endsWith(block.suffix())
                     && !name.equals(block.size())
                     && !block.skipped().contains(name)) {
+                field.setAccessible(true);
                 out.put(name, field.getInt(null));
             }
         }
@@ -725,7 +1381,9 @@ class ShaderBindingsTest {
                 "Renames no constant uses: " + block.renames().keySet() + " of " + keys);
 
         if (block.size() != null) {
-            final int size = block.bindings().getField(block.size()).getInt(null);
+            final Field sizeField = block.bindings().getDeclaredField(block.size());
+            sizeField.setAccessible(true);
+            final int size = sizeField.getInt(null);
             assertEquals(
                     block.expectedSize().applyAsInt(struct),
                     size,
@@ -743,5 +1401,7 @@ class ShaderBindingsTest {
         assertEquals(3456L * 257 * Integer.BYTES, ShaderBindings.LightCull.CLUSTERS_BUFFER_SIZE);
         // Ten floats, see WaterMesh: a vertex buffer's stride, which no block in a shader has
         assertEquals(40, ShaderBindings.Water.VERTEX_SIZE);
+        final SpirvReflection fog = shader("fog_inject.comp");
+        assertEquals(fog.stride(member(fog.struct("MediaList"), "media")), FogRender.MEDIUM_SIZE);
     }
 }

@@ -1,11 +1,11 @@
 package com.ikalagaming.graphics.vulkan.stages;
 
-import static com.ikalagaming.graphics.vulkan.VulkanInstance.checkError;
 import static org.lwjgl.vulkan.VK13.*;
 
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
+import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.DepthPyramid;
 import com.ikalagaming.graphics.vulkan.DepthPyramidMath;
 import com.ikalagaming.graphics.vulkan.PerFrameData;
@@ -19,12 +19,8 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
-import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
-import org.lwjgl.vulkan.VkPushConstantRange;
 
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 
 /**
  * Builds the depth pyramid from what the early scene draws left in the depth buffer, one level at a
@@ -37,11 +33,8 @@ public class DepthPyramidBuild implements RenderStage {
     /** The shader to run. */
     @NonNull private final ShaderVulkan shader;
 
-    /** VkPipelineLayout pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipelineLayout;
-
-    /** VkPipeline pointer, will be VK_NULL_HANDLE if not set up. */
-    private long pipeline;
+    /** The compute pipeline. */
+    private final ComputePass compute = new ComputePass();
 
     /**
      * Set up the stage.
@@ -50,52 +43,22 @@ public class DepthPyramidBuild implements RenderStage {
      */
     public DepthPyramidBuild(@NonNull ShaderVulkan shader) {
         this.shader = shader;
-        pipelineLayout = VK_NULL_HANDLE;
-        pipeline = VK_NULL_HANDLE;
     }
 
     @Override
     public void initialize(@NonNull VulkanState state) {
         log.debug("Initializing the depth pyramid build");
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer longOutput = stack.callocLong(1);
-            VkPushConstantRange.Buffer pushConstantRanges = VkPushConstantRange.calloc(1, stack);
-            pushConstantRanges
-                    .get(0)
-                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
-                    .offset(0)
-                    .size(ShaderBindings.DepthPyramid.PUSH_CONSTANTS_SIZE);
-            VkPipelineLayoutCreateInfo layoutInfo =
-                    VkPipelineLayoutCreateInfo.calloc(stack)
-                            .sType$Default()
-                            .pSetLayouts(
-                                    stack.longs(
-                                            state.depthPyramid.getBuildSetLayout(),
-                                            state.bindlessTextures.getDescriptorSetLayout()))
-                            .pPushConstantRanges(pushConstantRanges);
-            checkError(vkCreatePipelineLayout(state.device.logical, layoutInfo, null, longOutput));
-            pipelineLayout = longOutput.get(0);
-
-            VkComputePipelineCreateInfo.Buffer pipelineInfos =
-                    VkComputePipelineCreateInfo.calloc(1, stack);
-            pipelineInfos
-                    .get(0)
-                    .sType$Default()
-                    .stage(shader.shaderStages.get(0))
-                    .layout(pipelineLayout);
-            checkError(
-                    vkCreateComputePipelines(
-                            state.device.logical, VK_NULL_HANDLE, pipelineInfos, null, longOutput));
-            pipeline = longOutput.get(0);
-        }
+        compute.create(
+                state,
+                shader,
+                ShaderBindings.DepthPyramid.PUSH_CONSTANTS_SIZE,
+                state.depthPyramid.getBuildSetLayout(),
+                state.bindlessTextures.getDescriptorSetLayout());
     }
 
     @Override
     public void cleanup(@NonNull VulkanState state) {
-        vkDestroyPipeline(state.device.logical, pipeline, null);
-        pipeline = VK_NULL_HANDLE;
-        vkDestroyPipelineLayout(state.device.logical, pipelineLayout, null);
-        pipelineLayout = VK_NULL_HANDLE;
+        compute.destroy(state);
     }
 
     @Override
@@ -117,16 +80,10 @@ public class DepthPyramidBuild implements RenderStage {
             computeBarrier(
                     commandBuffer,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    stack);
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            Commands.bindDescriptorSets(
-                    commandBuffer,
-                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                    pipelineLayout,
-                    1,
-                    state.bindlessTextures.getDescriptorSet());
+            compute.bind(commandBuffer);
+            compute.bindSets(commandBuffer, 1, state.bindlessTextures.getDescriptorSet());
             ByteBuffer constants = stack.calloc(ShaderBindings.DepthPyramid.PUSH_CONSTANTS_SIZE);
             constants.putInt(
                     ShaderBindings.DepthPyramid.PUSH_CONSTANT_DEPTH_INDEX_OFFSET,
@@ -154,14 +111,8 @@ public class DepthPyramidBuild implements RenderStage {
                                 + Integer.BYTES,
                         levelHeight);
                 constants.putInt(ShaderBindings.DepthPyramid.PUSH_CONSTANT_LEVEL_OFFSET, level);
-                vkCmdPushConstants(
-                        commandBuffer, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, constants);
-                Commands.bindDescriptorSets(
-                        commandBuffer,
-                        VK_PIPELINE_BIND_POINT_COMPUTE,
-                        pipelineLayout,
-                        0,
-                        pyramid.getBuildSet(level));
+                compute.push(commandBuffer, constants);
+                compute.bindSets(commandBuffer, 0, pyramid.getBuildSet(level));
                 final int groupSize = ShaderBindings.DepthPyramid.WORKGROUP_SIZE;
                 vkCmdDispatch(
                         commandBuffer,
@@ -172,8 +123,7 @@ public class DepthPyramidBuild implements RenderStage {
                 computeBarrier(
                         commandBuffer,
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                        stack);
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
             }
         }
     }
@@ -184,13 +134,9 @@ public class DepthPyramidBuild implements RenderStage {
      * @param commandBuffer The command buffer.
      * @param srcAccess The source VkAccessFlags2.
      * @param dstAccess The destination VkAccessFlags2.
-     * @param stack The stack to allocate on.
      */
     private static void computeBarrier(
-            @NonNull VkCommandBuffer commandBuffer,
-            long srcAccess,
-            long dstAccess,
-            @NonNull MemoryStack stack) {
+            @NonNull VkCommandBuffer commandBuffer, long srcAccess, long dstAccess) {
         Commands.memoryBarrier(
                 commandBuffer,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,

@@ -166,6 +166,9 @@ public class SunShadowCache {
 
         /** The light view's up direction. */
         final Vector3d up = new Vector3d();
+
+        /** What culls the part of a cascade that is drawn again. */
+        final Matrix4d part = new Matrix4d();
     }
 
     /** The texels {@link #invalidate} works out, reused. Render thread. */
@@ -861,7 +864,7 @@ public class SunShadowCache {
                 final int[] rect = cascade.redrawRect;
                 final double texel = 2 * placement.extent / placement.mapSize;
                 final Matrix4d part =
-                        new Matrix4d()
+                        scratch.part
                                 .setOrtho(
                                         -placement.extent + rect[0] * texel,
                                         -placement.extent + rect[2] * texel,
