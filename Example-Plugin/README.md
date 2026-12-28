@@ -20,7 +20,7 @@ For your own plugin, you'll need to configure:
 
 - The root project name in `settings.gradle`
 - The plugin details in `src/main/resources/plugin.yml`
-- Dependency information in `build.gradle` and `gradle.properties`
+- Dependency information in `build.gradle`; the versions are in `../gradle/versions.properties`
 - Default settings in `src/main/resources/config.yml`. A `config.yml` shipped
   in the plugin's `config` folder overrides them, and the user's changes are
   saved to the Home, in `settings/plugins/<plugin>/`, beside a

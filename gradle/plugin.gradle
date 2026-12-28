@@ -1,0 +1,185 @@
+// What building every plugin has in common. A plugin's build.gradle applies this, then has its
+// dependencies and whatever else is its own. It works out paths from where it is, as plugins are
+// built by themselves as well as by the applications.
+
+buildscript {
+	// Library versions, for this script and the plugin's own
+	def versions = new Properties()
+	file("${projectDir}/../gradle/versions.properties").withInputStream { versions.load(it) }
+	versions.each { name, version -> project.ext.set(name, version) }
+
+	repositories {
+		gradlePluginPortal()
+	}
+	dependencies {
+		classpath "org.yaml:snakeyaml:${versions.snakeYamlVersion}"
+	}
+}
+
+import org.yaml.snakeyaml.Yaml
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+	withSourcesJar()
+}
+
+def pluginYml = file('src/main/resources/plugin.yml').withInputStream { new Yaml().load(it) }
+
+base {
+	archivesName = "${pluginYml.name}"
+}
+version = "${pluginYml.version}"
+
+repositories {
+	mavenCentral()
+}
+
+eclipse {
+	classpath {
+		downloadJavadoc = true
+		downloadSources = true
+	}
+}
+
+idea {
+	module {
+		downloadJavadoc = true
+		downloadSources = true
+	}
+}
+
+configurations {
+	// Shared libraries this plugin needs at runtime, see collectLibraries
+	library
+	// Bundled into this plugin's jar. Prefer library, since libraries are loaded once and shared
+	provided
+	implementation.extendsFrom(provided)
+}
+
+dependencies {
+	compileOnly "org.projectlombok:lombok:${lombokVersion}"
+	annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+	testCompileOnly "org.projectlombok:lombok:${lombokVersion}"
+	testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+
+	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// The type comes from the plugin's build.gradle, whose class loader this script can't see
+def delombokType = project.buildscript.classLoader.loadClass('io.franzbecker.gradle.lombok.task.DelombokTask')
+tasks.register('delombok', delombokType) {
+	description = 'Delomboks the source code'
+	ext.outputDir = file('build/src-delomboked')
+	outputs.dir(outputDir)
+	// It reads the jars of other projects, so they have to be built first
+	inputs.files(configurations.compileClasspath)
+	sourceSets.main.java.srcDirs.each {
+		inputs.dir(it)
+		args(it, "-d", outputDir)
+	}
+	doFirst {
+		outputDir.deleteDir()
+	}
+}
+
+tasks.withType(Test).configureEach {
+	// Where the sources are, for tests that check the code itself, wherever the tests run from
+	systemProperty 'ikala.mainSource', file('src/main/java').absolutePath
+	systemProperty 'ikala.testSource', file('src/test/java').absolutePath
+	testLogging {
+		exceptionFormat = 'full'
+		events = ['skipped', 'failed']
+		showStandardStreams = true
+	}
+}
+
+// Every build skips the tests with these tags; testsTagged makes a task that runs them
+def skippedTags = ['slow', 'measure', 'leak']
+tasks.named('test') {
+	useJUnitPlatform {
+		excludeTags(*skippedTags)
+	}
+}
+
+// Has a task run the tests with only this one of the tags every build skips
+ext.useTag = { Test task, String tag ->
+	task.group = 'verification'
+	task.testClassesDirs = sourceSets.test.output.classesDirs
+	task.classpath = sourceSets.test.runtimeClasspath
+	task.useJUnitPlatform {
+		includeTags tag
+		excludeTags(*(skippedTags - tag))
+	}
+}
+
+// Adds a task, like slowTest, that runs the tests with a tag
+ext.testsTagged = { String tag, String about, Closure more = {} ->
+	tasks.register("${tag}Test", Test) {
+		description = about
+		useTag(it, tag)
+	}
+	tasks.named("${tag}Test").configure(more)
+}
+
+tasks.named('javadoc') {
+	dependsOn = delombok as Iterable<?>
+	source = delombok.outputDir
+	failOnError = false
+}
+
+tasks.withType(Javadoc).configureEach {
+	options.addStringOption('Xdoclint:-missing', '-quiet')
+}
+
+tasks.named('clean') {
+	delete 'build/src-delomboked'
+	delete 'bin'
+	// tests generate this
+	delete 'logs'
+}
+
+tasks.named('jar') {
+	from {
+		configurations.provided.collect { it.isDirectory() ? it : zipTree(it) }
+	}
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+// Shared libraries go in the application's libs folder instead of the plugin jar, so they are only
+// ever loaded once, even if this plugin is reloaded
+tasks.register('collectLibraries', Copy) {
+	from configurations.library
+	into layout.buildDirectory.dir('libraries')
+}
+
+tasks.named('check') {
+	dependsOn 'spotlessApply'
+}
+
+spotless {
+	// Only files that differ from the last commit, so a build doesn't format everything again
+	ratchetFrom 'HEAD'
+	java {
+		target fileTree('.') {
+			include '**/*.java'
+			exclude '**/build/**', '**/build-*/**'
+		}
+		cleanthat().version('2.26').sourceCompatibility('21')
+			.addMutator('SafeAndConsensual')
+			.addMutator('SafeButNotConsensual')
+			.addMutator('SafeButControversial')
+			.excludeMutator('AvoidInlineConditionals')
+			// It turns !(a > b) into a <= b, which is different for NaN
+			.excludeMutator('SimplifyBooleanExpression')
+			.includeDraft(false)
+		googleJavaFormat('1.21.0').aosp()
+		toggleOffOn()
+		removeUnusedImports()
+		trimTrailingWhitespace()
+		endWithNewline()
+		importOrder('\\#', 'com.ikalagaming', '', 'java|javax')
+		formatAnnotations()
+	}
+}

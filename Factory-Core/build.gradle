@@ -1,9 +1,3 @@
-buildscript {
-	dependencies {
-		classpath "org.yaml:snakeyaml:${snakeYamlVersion}"
-	}
-}
-
 plugins {
     id 'java'
     id 'eclipse'
@@ -12,48 +6,7 @@ plugins {
     id 'com.diffplug.spotless' version '8.0.0'
 }
 
-import io.franzbecker.gradle.lombok.task.DelombokTask
-import org.yaml.snakeyaml.Yaml
-
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-    withSourcesJar()
-}
-
-def resourcesDir = sourceSets.main.resources.srcDirs.first()
-def config = new Yaml().load( new File("${resourcesDir}/plugin.yml").newInputStream() )
-
-base {
-    archivesName = "${config.name}"
-}
-version = "${config.version}"
-
-repositories {
-    mavenCentral()
-}
-
-eclipse {
-    classpath {
-        downloadJavadoc = true
-        downloadSources = true
-    }
-}
-
-idea {
-    module {
-        downloadJavadoc = true
-        downloadSources = true
-    }
-}
-
-configurations {
-	// Shared libraries this plugin needs, see collectLibraries
-	library
-	provided
-	// Make compile extend from our provided configuration so that things added to bundled end up on the compile classpath
-	implementation.extendsFrom(provided)
-}
+apply from: '../gradle/plugin.gradle'
 
 dependencies {
 	compileOnly project(':Ikala-Core')
@@ -73,132 +26,21 @@ dependencies {
 	testImplementation project(':Ikala-Content')
 	testImplementation project(':Random')
 	testImplementation project(':EntityComponentSystem')
-	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	testImplementation "org.awaitility:awaitility:${awaitilityVersion}"
-
-	// lombok
-	compileOnly "org.projectlombok:lombok:${lombokVersion}"
-	annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
-	testCompileOnly "org.projectlombok:lombok:${lombokVersion}"
-	testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
 }
 
-tasks.register('delombok', DelombokTask) {
-	description = 'Delomboks the source code'
-    ext.outputDir = file('build/src-delomboked')
-    outputs.dir(outputDir)
-    // It reads the jars of other projects, so they have to be built first
-    inputs.files(configurations.compileClasspath)
-    sourceSets.main.java.srcDirs.each { 
-        inputs.dir(it)
-        args(it, "-d", outputDir)
-    }
-    doFirst {
-        outputDir.deleteDir()
-    }
-}
-
-// The sources, for tests that check the code itself, wherever the tests run from
-tasks.withType(Test).configureEach {
-	systemProperty 'ikala.mainSource', file('src/main/java').absolutePath
-	systemProperty 'ikala.testSource', file('src/test/java').absolutePath
-}
-
-// Tests tagged slow wait on the garbage collector or real time, so every build skips them: run
-// slowTest for them
 tasks.named('test') {
 	maxParallelForks = 4
 	// Only classes marked @Execution(CONCURRENT) run their tests at the same time
 	systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
 	systemProperty 'junit.jupiter.execution.parallel.config.strategy', 'fixed'
 	systemProperty 'junit.jupiter.execution.parallel.config.fixed.parallelism', '4'
-	useJUnitPlatform {
-		excludeTags 'slow'
-	}
 	// ./gradlew test -Dworldgen.updateGolden=true deliberately rewrites the world generation golden hashes
 	systemProperty 'worldgen.updateGolden', System.getProperty('worldgen.updateGolden', 'false')
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
 }
 
-tasks.register('slowTest', Test) {
-	description = 'Runs the slow tests every build skips.'
-	group = 'verification'
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	useJUnitPlatform {
-		includeTags 'slow'
-	}
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
-}
-
-tasks.named('javadoc') {
-	dependsOn = delombok as Iterable<?>
-	source = delombok.outputDir
-	failOnError = false
-}
-
-tasks.withType(Javadoc).configureEach {
-	options.addStringOption('Xdoclint:-missing', '-quiet')
-}
-
-tasks.named('clean') {
-	delete 'build/src-delomboked'
-	delete 'bin'
-	// tests generate this
-	delete 'logs'
-}
-
-tasks.named('jar') {
-    from {
-        configurations.provided.collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-}
-
-tasks.register('collectLibraries', Copy) {
-	from configurations.library
-	into layout.buildDirectory.dir('libraries')
-}
-
-tasks.named('check') {
-	dependsOn spotlessApply
-}
-
-spotless {
-	// Only files that differ from the last commit, so a build doesn't format everything again
-	ratchetFrom 'HEAD'
-	java {
-		target fileTree('.') {
-			include '**/*.java'
-			exclude '**/build/**', '**/build-*/**'
-		}
-		cleanthat().version('2.26').sourceCompatibility('21')
-			.addMutator('SafeAndConsensual')
-			.addMutator('SafeButNotConsensual')
-			.addMutator('SafeButControversial')
-			.excludeMutator('AvoidInlineConditionals')
-			// It turns !(a > b) into a <= b, which is different for NaN
-			.excludeMutator('SimplifyBooleanExpression')
-			.includeDraft(false)
-		googleJavaFormat('1.21.0').aosp()
-		// eclipse('4.27').configFile('formatting.xml')
-		toggleOffOn()
-		removeUnusedImports()
-		trimTrailingWhitespace()
-		endWithNewline()
-		importOrder('\\#', 'com.ikalagaming', '', 'java|javax')
-		formatAnnotations()
-	}
-}
+// Tests tagged slow wait on the garbage collector or real time
+testsTagged('slow', 'Runs the slow tests every build skips.')
 
 // The headless world generation tools, the same code the game generates with:
 // ./gradlew worldgen --args="check <dataFolder>". Relative paths are from this project's folder.

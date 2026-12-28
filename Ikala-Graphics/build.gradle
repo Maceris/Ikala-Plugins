@@ -1,9 +1,3 @@
-buildscript {
-	dependencies {
-		classpath "org.yaml:snakeyaml:${snakeYamlVersion}"
-	}
-}
-
 plugins {
     id 'java'
     id 'eclipse'
@@ -12,52 +6,14 @@ plugins {
     id 'com.diffplug.spotless' version '8.0.0'
 }
 
-configurations {
-	// Shared libraries this plugin needs, see collectLibraries
-	library
-}
-
-import io.franzbecker.gradle.lombok.task.DelombokTask
-import org.yaml.snakeyaml.Yaml
-
-java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-    withSourcesJar()
-}
-
-def resourcesDir = sourceSets.main.resources.srcDirs.first()
-def config = new Yaml().load( new File("${resourcesDir}/plugin.yml").newInputStream() )
-
-base {
-    archivesName = "${config.name}"
-}
-version = "${config.version}"
-
-repositories {
-    mavenCentral()
-}
-
-eclipse {
-    classpath {
-        downloadJavadoc = true
-        downloadSources = true
-    }
-}
-
-idea {
-    module {
-        downloadJavadoc = true
-        downloadSources = true
-    }
-}
+apply from: '../gradle/plugin.gradle'
 
 dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Random')
 	// Ikala-Core includes SnakeYAML, so it is there at runtime without shipping it again
 	compileOnly "org.yaml:snakeyaml:${snakeYamlVersion}"
-	
+
 	implementation "org.joml:joml:${jomlVersion}"
 	implementation "org.lwjgl:lwjgl:${lwjglVersion}"
 	implementation "org.lwjgl:lwjgl-glfw:${lwjglVersion}"
@@ -107,149 +63,26 @@ dependencies {
 	library "org.lwjgl:lwjgl-freetype:${lwjglVersion}:natives-macos-arm64"
 
 	// Testing
-	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testImplementation "org.awaitility:awaitility:${awaitilityVersion}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	testCompileOnly project(':Ikala-Core')
 	testRuntimeOnly project(':Ikala-Core')
-
-	// lombok
-	compileOnly "org.projectlombok:lombok:${lombokVersion}"
-	annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
-	testCompileOnly "org.projectlombok:lombok:${lombokVersion}"
-	testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
 }
 
-tasks.register('delombok', DelombokTask) {
-	description = 'Delomboks the source code'
-    ext.outputDir = file('build/src-delomboked')
-    outputs.dir(outputDir)
-    // It reads the jars of other projects, so they have to be built first
-    inputs.files(configurations.compileClasspath)
-    sourceSets.main.java.srcDirs.each { 
-        inputs.dir(it)
-        args(it, "-d", outputDir)
-    }
-    doFirst {
-        outputDir.deleteDir()
-    }
-}
-
-// Tests tagged slow (whole DAG builds, crack checks over many cuts, allocation budgets, big worlds)
-// take minutes, so every build skips them: run slowTest before committing LOD work. The measurement
-// harnesses are tagged measure and only run in the measure task. The leak checks are tagged leak and
-// run in leakTest, each in a fork of its own with a small heap, because they may fill the heap to
-// clear soft references.
 tasks.named('test') {
 	maxParallelForks = 4
-	useJUnitPlatform {
-		excludeTags 'slow', 'measure', 'leak'
-	}
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
 }
 
-tasks.register('slowTest', Test) {
-	description = 'Runs the slow tests every build skips.'
-	group = 'verification'
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	useJUnitPlatform {
-		includeTags 'slow'
-		excludeTags 'measure', 'leak'
-	}
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
-}
+// Whole DAG builds, crack checks over many cuts, allocation budgets and big worlds take minutes. Run
+// these before committing LOD work
+testsTagged('slow', 'Runs the slow tests every build skips.')
 
-tasks.register('leakTest', Test) {
-	description = 'Runs the plugin unload leak checks, each in its own fork with a small heap.'
-	group = 'verification'
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	useJUnitPlatform {
-		includeTags 'leak'
-	}
+// They get a small heap, because they may fill it to clear soft references
+testsTagged('leak', 'Runs the plugin unload leak checks, each in its own fork with a small heap.') {
 	forkEvery = 1
 	maxHeapSize = '512m'
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
 }
 
 tasks.register('measure', Test) {
 	description = 'Runs the measurement harnesses tagged measure; pick one with --tests.'
-	group = 'verification'
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	useJUnitPlatform {
-		includeTags 'measure'
-	}
-	testLogging {
-		exceptionFormat = 'full'
-		events = ['skipped', 'failed']
-		showStandardStreams = true
-	}
-}
-
-tasks.named('javadoc') {
-	dependsOn = delombok as Iterable<?>
-	source = delombok.outputDir
-	failOnError = false
-}
-
-tasks.withType(Javadoc).configureEach {
-	options.addStringOption('Xdoclint:-missing', '-quiet')
-}
-
-tasks.named('clean') {
-	delete 'build/src-delomboked'
-	// tests generate this
-	delete 'logs'
-}
-
-// Shared libraries go in the application's libs folder instead of the plugin jar, so they are only
-// ever loaded once, even if this plugin is reloaded
-tasks.register('collectLibraries', Copy) {
-	from configurations.library
-	into layout.buildDirectory.dir('libraries')
-}
-
-tasks.named('check') {
-	dependsOn spotlessApply
-}
-
-spotless {
-	// Only files that differ from the last commit, so a build doesn't format everything again
-	ratchetFrom 'HEAD'
-	java {
-		target fileTree('.') {
-			include '**/*.java'
-			exclude '**/build/**', '**/build-*/**'
-		}
-		cleanthat().version('2.26').sourceCompatibility('21')
-			.addMutator('SafeAndConsensual')
-			.addMutator('SafeButNotConsensual')
-			.addMutator('SafeButControversial')
-			.excludeMutator('AvoidInlineConditionals')
-			// It turns !(a > b) into a <= b, which is different for NaN
-			.excludeMutator('SimplifyBooleanExpression')
-			.includeDraft(false)
-		googleJavaFormat('1.21.0').aosp()
-		// eclipse('4.27').configFile('formatting.xml')
-		toggleOffOn()
-		removeUnusedImports()
-		trimTrailingWhitespace()
-		endWithNewline()
-		importOrder('\\#', 'com.ikalagaming', '', 'java|javax')
-		formatAnnotations()
-	}
+	useTag(it, 'measure')
 }
