@@ -85,9 +85,8 @@ tasks.register('delombok', delombokType) {
 }
 
 tasks.withType(Test).configureEach {
-	// Where the sources are, for tests that check the code itself, wherever the tests run from
+	// Where the source is, for tests that check the code itself, wherever the tests run from
 	systemProperty 'ikala.mainSource', file('src/main/java').absolutePath
-	systemProperty 'ikala.testSource', file('src/test/java').absolutePath
 	testLogging {
 		exceptionFormat = 'full'
 		events = ['skipped', 'failed']
@@ -101,6 +100,45 @@ tasks.named('test') {
 	useJUnitPlatform {
 		excludeTags(*skippedTags)
 	}
+}
+
+// Tests only read their own fixtures, so that every checkout and every state of the other
+// repositories gives the same results: no path made from a string that goes up out of the module,
+// no string that starts two folders up, and no other repository's folder. A single ../ inside a
+// test's own files is fine, like a graph naming a file beside its folder.
+tasks.register('testIsolation') {
+	group = 'verification'
+	description = 'Checks that no test reaches outside the plugin'
+	def sources = fileTree('src/test') {
+		include '**/*.java', '**/*.json', '**/*.yml', '**/*.xml', '**/*.kvt'
+	}
+	def root = projectDir
+	def done = layout.buildDirectory.file('testIsolation.txt')
+	inputs.files(sources)
+	outputs.file(done)
+	def outside = [
+		/(Path\.of|Paths\.get|new File)\(\s*"\.\./,
+		/"\.\.[\/\\]+\.\.[\/\\]/,
+		/\.\.[\/\\]+(Lotomation|RPG|Ikala-|Factory-)/,
+		/Ikala-Asset-Editor|test_content/,
+	]
+	doLast {
+		def found = []
+		sources.each { source ->
+			source.readLines('UTF-8').eachWithIndex { line, i ->
+				if (outside.any { line =~ it }) {
+					found << "${root.toPath().relativize(source.toPath())}:${i + 1}: ${line.strip()}"
+				}
+			}
+		}
+		if (found) {
+			throw new GradleException("Use fixtures in src/test/resources instead:\n${found.join('\n')}")
+		}
+		done.get().asFile.text = 'No test reaches outside the plugin'
+	}
+}
+tasks.withType(Test).configureEach {
+	dependsOn 'testIsolation'
 }
 
 // Has a task run the tests with only this one of the tags every build skips
