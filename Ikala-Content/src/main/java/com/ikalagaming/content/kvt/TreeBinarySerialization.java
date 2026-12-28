@@ -14,7 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -172,7 +172,7 @@ public class TreeBinarySerialization {
      *     added compression.
      */
     static int calculateTotalSize(final @NonNull Node node) {
-        Map<KVT, Integer> sizes = new HashMap<>();
+        Map<KVT, Integer> sizes = new IdentityHashMap<>();
         return TreeBinarySerialization.calculateTotalSize(node, sizes);
     }
 
@@ -182,7 +182,8 @@ public class TreeBinarySerialization {
      * of NODE_ARRAY and STRING_ARRAY.
      *
      * @param node The node we are calculating.
-     * @param sizes The sizes to cache this node, and any nested nodes, sizes in.
+     * @param sizes The sizes to cache this node, and any nested nodes, sizes in. It looks nodes up
+     *     by identity, since their hash codes cover everything in them.
      * @return The total size for the node.
      */
     @SuppressWarnings("unchecked")
@@ -817,7 +818,7 @@ public class TreeBinarySerialization {
      * @throws UnsupportedOperationException If there are nodes with invalid/unsupported types.
      */
     public static boolean write(final @NonNull Node node, @NonNull OutputStream stream) {
-        Map<KVT, Integer> sizes = new HashMap<>();
+        Map<KVT, Integer> sizes = new IdentityHashMap<>();
         TreeBinarySerialization.calculateTotalSize(node, sizes);
         try {
             TreeBinarySerialization.writeNode(node, stream, sizes);

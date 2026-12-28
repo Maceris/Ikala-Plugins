@@ -114,15 +114,7 @@ final class Perception {
      * @return True if the character knows of it without looking.
      */
     private boolean isCarried(long entity, long who) {
-        long at = entity;
-        while (at != who) {
-            final Held held = state.get(GameState.HELD, at);
-            if (held == null) {
-                return false;
-            }
-            at = held.holder();
-        }
-        return true;
+        return entity == who || state.isOn(entity, who);
     }
 
     /**

@@ -88,6 +88,25 @@ class GameStateTest {
         assertEquals(new Point(6350, 1205), state.whereIs(find("small_mug")).at());
     }
 
+    /** What holds a thing is known all the way up, nearest first. */
+    @Test
+    void whatHoldsThingsIsKnownAllTheWayUp() {
+        final long table = find("table");
+        final long mug = find("mug");
+        final long small = find("small_mug");
+        assertEquals(List.of(), state.holding(table));
+        assertEquals(List.of(mug, table), state.holding(small).stream().map(Held::holder).toList());
+        assertTrue(state.isOn(small, table));
+        assertFalse(state.isOn(table, small));
+        assertFalse(state.isOn(table, table));
+        assertTrue(state.isUndisturbed(small));
+        state.move(table, new Position(TestPacks.ROOM, new Point(1000, 1000), 0, 0));
+        assertFalse(state.isUndisturbed(small));
+        assertFalse(state.holding(small).getFirst().isCarried());
+        state.put(mug, new Held(Relation.HELD_BY, find("goose"), Point.ZERO, 0));
+        assertTrue(state.holding(small).getLast().isCarried());
+    }
+
     /** What was on something that is gone lands on the floor there. */
     @Test
     void thingsDropWhenWhatTheyAreOnGoes() {

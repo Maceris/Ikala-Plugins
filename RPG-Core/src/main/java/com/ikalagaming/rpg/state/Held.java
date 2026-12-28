@@ -13,4 +13,14 @@ import lombok.NonNull;
  * @param offset How far it is from the holder's middle, as if the holder weren't turned.
  * @param turn How far it is turned from how the holder is.
  */
-public record Held(@NonNull Relation relation, long holder, @NonNull Point offset, int turn) {}
+public record Held(@NonNull Relation relation, long holder, @NonNull Point offset, int turn) {
+
+    /**
+     * Whether it is in the holder's hands, or worn by it.
+     *
+     * @return False if it is only on or in it.
+     */
+    public boolean isCarried() {
+        return relation == Relation.HELD_BY || relation == Relation.WORN_BY;
+    }
+}

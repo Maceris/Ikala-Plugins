@@ -9,9 +9,6 @@ import lombok.NonNull;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.List;
-import java.util.Optional;
-
 /**
  * A node that is just a value and the type.
  *
@@ -54,62 +51,6 @@ public class ValueNode<T> implements KVT {
         }
         this.type = type;
         this.value = value;
-    }
-
-    @Override
-    public void add(final @NonNull String name) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void add(String name, @NonNull NodeType newType, @NonNull Boolean newValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public <U> void add(String name, @NonNull NodeType newType, @NonNull List<U> newValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void add(String name, @NonNull NodeType newType, @NonNull Node newValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void add(String name, @NonNull NodeType newType, @NonNull String newValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public <U extends Number> void add(
-            String name, @NonNull NodeType newType, @NonNull U newValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public <U> void add(final @NonNull String name, final @NonNull U childValue) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public <U> U get(final @NonNull String name) {
-        throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public NodeType getType() {
-        return type;
-    }
-
-    @Override
-    public Optional<NodeType> getType(@NonNull String name) {
-        return Optional.empty();
-    }
-
-    @Override
-    public boolean hasChild(final @NonNull String name) {
-        return false;
     }
 
     @Override

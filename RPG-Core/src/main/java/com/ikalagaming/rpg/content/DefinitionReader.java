@@ -8,7 +8,7 @@ import com.ikalagaming.content.Tag;
 import com.ikalagaming.content.TagFile;
 import com.ikalagaming.content.TagRegistry;
 import com.ikalagaming.rpg.pack.PackFile;
-import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -20,8 +20,6 @@ import lombok.Getter;
 import lombok.NonNull;
 
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -228,9 +226,9 @@ public final class DefinitionReader {
      */
     public boolean readWords() {
         final int before = problems.errors().size();
-        packs.packs().forEach(this::readTags);
+        packs.files(TagFile.FILE_NAME).forEach(this::readTags);
         if (problems.errors().size() == before) {
-            packs.packs().forEach(this::readStates);
+            packs.files(STATES_FILE).forEach(this::readStates);
         }
         return problems.errors().size() == before;
     }
@@ -258,44 +256,40 @@ public final class DefinitionReader {
      */
     private TurnRules readTurns() {
         TurnRules out = null;
-        for (PackManifest pack : packs.packs()) {
-            final Path path = pack.folder().resolve(TURNS_FILE);
-            if (Files.isRegularFile(path)) {
-                final PackFile file = pack.file(path);
-                // One that can't be read still counts, so only its own problems are noted
-                final Schema.Values values =
-                        PackYaml.read(file, TURNS, problems).orElseGet(() -> TURNS.read(Map.of()));
-                final SortedMap<String, Integer> slowed = new TreeMap<>();
-                if (values.get(KEY_SLOWED) instanceof Map<?, ?> given) {
-                    given.forEach(
-                            (text, share) -> {
-                                final State state = state(file, KEY_SLOWED, String.valueOf(text));
-                                if (state != null && share instanceof Number number) {
-                                    slowed.put(
-                                            state.toString(),
-                                            (int) Math.rint(number.doubleValue() * Units.THOUSAND));
-                                }
-                            });
-                }
-                final List<State> helpless = new ArrayList<>();
-                if (values.get(KEY_HELPLESS) instanceof List<?> given) {
-                    for (Object text : given) {
-                        final State state = state(file, KEY_HELPLESS, String.valueOf(text));
-                        if (state != null) {
-                            helpless.add(state);
-                        }
+        for (PackFile file : packs.files(TURNS_FILE)) {
+            // One that can't be read still counts, so only its own problems are noted
+            final Schema.Values values =
+                    PackYaml.read(file, TURNS, problems).orElseGet(() -> TURNS.read(Map.of()));
+            final SortedMap<String, Integer> slowed = new TreeMap<>();
+            if (values.get(KEY_SLOWED) instanceof Map<?, ?> given) {
+                given.forEach(
+                        (text, share) -> {
+                            final State state = state(file, KEY_SLOWED, String.valueOf(text));
+                            if (state != null && share instanceof Number number) {
+                                slowed.put(
+                                        state.toString(),
+                                        (int) Math.rint(number.doubleValue() * Units.THOUSAND));
+                            }
+                        });
+            }
+            final List<State> helpless = new ArrayList<>();
+            if (values.get(KEY_HELPLESS) instanceof List<?> given) {
+                for (Object text : given) {
+                    final State state = state(file, KEY_HELPLESS, String.valueOf(text));
+                    if (state != null) {
+                        helpless.add(state);
                     }
                 }
-                out =
-                        new TurnRules(
-                                neededLength(file, values, KEY_ROUND),
-                                neededLength(file, values, KEY_MOVE),
-                                neededLength(file, values, KEY_CLIMB),
-                                neededLength(file, values, KEY_NEAR),
-                                (int) values.number(KEY_ACTIONS),
-                                slowed,
-                                helpless);
             }
+            out =
+                    new TurnRules(
+                            neededLength(file, values, KEY_ROUND),
+                            neededLength(file, values, KEY_MOVE),
+                            neededLength(file, values, KEY_CLIMB),
+                            neededLength(file, values, KEY_NEAR),
+                            (int) values.number(KEY_ACTIONS),
+                            slowed,
+                            helpless);
         }
         return out;
     }
@@ -349,14 +343,9 @@ public final class DefinitionReader {
     /**
      * Declare a pack's tags.
      *
-     * @param pack The pack.
+     * @param file The file that has them.
      */
-    private void readTags(@NonNull PackManifest pack) {
-        final Path path = pack.folder().resolve(TagFile.FILE_NAME);
-        if (!Files.isRegularFile(path)) {
-            return;
-        }
-        final PackFile file = pack.file(path);
+    private void readTags(@NonNull PackFile file) {
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         for (TagFile.Declaration tag :
                 TagFile.declarations(
@@ -434,7 +423,7 @@ public final class DefinitionReader {
         PackFiles.list(packs, ContentLoader.MATERIALS_FOLDER, problems)
                 .forEach(
                         (id, file) -> {
-                            final String name = id.substring(id.indexOf(':') + 1);
+                            final String name = PackIds.nameOf(id);
                             final PackFile other = files.put(name, file);
                             if (other != null) {
                                 problems.add(
@@ -517,14 +506,9 @@ public final class DefinitionReader {
     /**
      * Read a pack's states.
      *
-     * @param pack The pack.
+     * @param file The file that has them.
      */
-    private void readStates(@NonNull PackManifest pack) {
-        final Path path = pack.folder().resolve(STATES_FILE);
-        if (!Files.isRegularFile(path)) {
-            return;
-        }
-        final PackFile file = pack.file(path);
+    private void readStates(@NonNull PackFile file) {
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         root.forEach(
                 (name, raw) -> {

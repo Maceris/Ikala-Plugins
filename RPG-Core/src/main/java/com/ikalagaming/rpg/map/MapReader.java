@@ -9,7 +9,7 @@ import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.pack.PackFile;
-import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -20,8 +20,6 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -252,8 +250,8 @@ public final class MapReader {
                                     checkTarget(
                                             map.file(), KEY_LINKS + "." + id, link, files, maps));
         }
-        for (PackManifest pack : packs.packs()) {
-            readAddedLinks(pack, files, maps);
+        for (PackFile file : packs.files(LINKS_FILE)) {
+            readAddedLinks(file, files, maps);
         }
         return maps;
     }
@@ -314,19 +312,14 @@ public final class MapReader {
     /**
      * Read the links a pack adds to maps, its own or those of packs it needs.
      *
-     * @param pack The pack.
+     * @param file The file that has them.
      * @param files The file of each map.
      * @param maps The maps, which get the links.
      */
     private void readAddedLinks(
-            @NonNull PackManifest pack,
+            @NonNull PackFile file,
             @NonNull SortedMap<String, PackFile> files,
             @NonNull SortedMap<String, GameMap> maps) {
-        final Path path = pack.folder().resolve(LINKS_FILE);
-        if (!Files.isRegularFile(path)) {
-            return;
-        }
-        final PackFile file = pack.file(path);
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         root.forEach(
                 (mapId, raw) -> {
@@ -406,7 +399,7 @@ public final class MapReader {
         // The pack goes in front, so two packs can use the same name
         final MapLink link =
                 new MapLink(
-                        file.pack() + ":" + name,
+                        file.pack() + PackIds.SEPARATOR + name,
                         area,
                         through,
                         values.text(KEY_TO),

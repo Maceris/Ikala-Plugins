@@ -19,17 +19,15 @@ import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.pack.Version;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -126,23 +124,13 @@ public final class SaveFile {
      * @throws IOException If it can't be written.
      */
     public static void save(@NonNull Node root, @NonNull Path file) throws IOException {
-        final Path folder = file.toAbsolutePath().getParent();
-        Files.createDirectories(folder);
-        final Path temporary = Files.createTempFile(folder, file.getFileName().toString(), ".tmp");
-        try {
-            try (OutputStream stream = new BufferedOutputStream(Files.newOutputStream(temporary))) {
-                if (!TreeBinarySerialization.write(root, stream)) {
-                    throw new IOException("Couldn't encode " + file);
-                }
-            }
-            Files.move(
-                    temporary,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
+        SafeFiles.write(
+                file,
+                stream -> {
+                    if (!TreeBinarySerialization.write(root, stream)) {
+                        throw new IOException("Couldn't encode " + file);
+                    }
+                });
     }
 
     /**

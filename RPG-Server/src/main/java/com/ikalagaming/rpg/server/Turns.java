@@ -3,6 +3,7 @@ package com.ikalagaming.rpg.server;
 import com.ikalagaming.rpg.content.TurnRules;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
 
 import lombok.NonNull;
@@ -135,10 +136,8 @@ final class Turns {
      * @return The encounter, or null if time just passes for it.
      */
     Encounter clock(long entity) {
-        long root = entity;
-        while (state.get(GameState.HELD, root) != null) {
-            root = state.get(GameState.HELD, root).holder();
-        }
+        final List<Held> holding = state.holding(entity);
+        final long root = holding.isEmpty() ? entity : holding.getLast().holder();
         final InTurns own = state.get(Parts.IN_TURNS, root);
         return own == null ? around(root) : encounter(own.encounter());
     }

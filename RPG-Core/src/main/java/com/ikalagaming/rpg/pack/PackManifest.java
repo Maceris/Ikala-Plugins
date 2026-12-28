@@ -6,6 +6,7 @@ import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
@@ -218,6 +219,17 @@ public record PackManifest(
      */
     public PackFile file(@NonNull Path path) {
         return PackFile.of(id, folder, path);
+    }
+
+    /**
+     * A file in this pack, if it has it.
+     *
+     * @param path Where it is in the pack, such as {@code turns.yml}.
+     * @return The file, or empty if there is none.
+     */
+    public Optional<PackFile> find(@NonNull String path) {
+        final Path file = folder.resolve(path);
+        return Files.isRegularFile(file) ? Optional.of(file(file)) : Optional.empty();
     }
 
     /**

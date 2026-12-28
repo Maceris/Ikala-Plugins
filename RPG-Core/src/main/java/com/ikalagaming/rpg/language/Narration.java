@@ -8,7 +8,8 @@ import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
-import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
 import com.ikalagaming.rpg.rules.Info;
@@ -23,7 +24,6 @@ import lombok.NonNull;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -1030,12 +1030,10 @@ public final class Narration {
     private Path picture(@NonNull Blueprint kind) {
         Blueprint now = kind;
         while (now != null) {
-            final String name = now.id().substring(now.id().indexOf(':') + 1) + PICTURE;
-            for (PackManifest pack : List.copyOf(packs.packs().packs()).reversed()) {
-                final Path file = pack.folder().resolve(PICTURES_FOLDER).resolve(name);
-                if (packs.packs().mayUse(pack.id(), now.id().substring(0, now.id().indexOf(':')))
-                        && Files.isRegularFile(file)) {
-                    return file;
+            final String name = PICTURES_FOLDER + "/" + PackIds.nameOf(now.id()) + PICTURE;
+            for (PackFile file : packs.packs().files(name).reversed()) {
+                if (packs.packs().mayUse(file.pack(), PackIds.packOf(now.id()))) {
+                    return file.path();
                 }
             }
             now = now.parent() == null ? null : packs.blueprint(now.parent());

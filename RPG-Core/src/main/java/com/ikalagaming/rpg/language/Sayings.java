@@ -6,6 +6,7 @@ import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.Problems;
@@ -19,8 +20,6 @@ import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -121,7 +120,7 @@ public final class Sayings {
     private final Map<String, Map<String, List<Line>>> texts = new HashMap<>();
 
     /** Names, by what has them. */
-    private final Map<String, Map<String, Object>> names = new HashMap<>();
+    private final Map<String, Map<String, Object>> names;
 
     /** How dice are written. */
     private String dice = "{count}d{sides}";
@@ -170,41 +169,31 @@ public final class Sayings {
      * @param packs The packs.
      * @param code The language.
      * @param nameFields What its names say about themselves.
+     * @param names What things are called: what each name says about itself, by what has it.
      * @param wording How it puts things together.
      */
     Sayings(
             @NonNull LoadedPacks packs,
             @NonNull String code,
             @NonNull List<Field> nameFields,
+            @NonNull Map<String, Map<String, Object>> names,
             @NonNull Wording wording) {
         this.packs = packs;
+        this.names = names;
         this.wording = wording;
         final Schema infoSchema = infoSchema(nameFields);
         for (PackManifest pack : packs.packs().packs()) {
-            final Path folder = PackLanguage.folder(pack, code);
-            final Path game = folder.resolve(GAME_FILE);
-            raw(pack, game).forEach((id, raw) -> messages.put(id, lines(pack.file(game), id, raw)));
-            readMessages(pack, folder.resolve(MESSAGES_FILE));
-            readNames(pack, folder.resolve(PackLanguage.NAMES_FILE), nameFields);
-            readTexts(pack, folder.resolve(DESCRIPTIONS_FILE));
-            readRemarks(pack, folder.resolve(REMARKS_FILE));
-            readInfo(pack, folder.resolve(INFO_FILE), infoSchema);
+            pack.find(PackLanguage.path(code, GAME_FILE)).ifPresent(this::readGame);
+            pack.find(PackLanguage.path(code, MESSAGES_FILE)).ifPresent(this::readMessages);
+            pack.find(PackLanguage.path(code, DESCRIPTIONS_FILE)).ifPresent(this::readTexts);
+            pack.find(PackLanguage.path(code, REMARKS_FILE)).ifPresent(this::readRemarks);
+            pack.find(PackLanguage.path(code, INFO_FILE))
+                    .ifPresent(file -> readInfo(file, infoSchema));
         }
     }
 
-    private static Map<String, Object> raw(@NonNull PackManifest pack, @NonNull Path path) {
-        return Files.isRegularFile(path)
-                ? PackYaml.read(pack.file(path), new Problems()).orElse(Map.of())
-                : Map.of();
-    }
-
-    private static Map<String, Object> raw(
-            @NonNull PackManifest pack, @NonNull Path path, @NonNull Schema schema) {
-        return Files.isRegularFile(path)
-                ? PackYaml.read(pack.file(path), schema, new Problems())
-                        .map(Schema.Values::given)
-                        .orElse(Map.of())
-                : Map.of();
+    private static Map<String, Object> raw(@NonNull PackFile file) {
+        return PackYaml.read(file, new Problems()).orElse(Map.of());
     }
 
     private static List<Line> lines(@NonNull PackFile file, @NonNull String pool, Object raw) {
@@ -213,54 +202,19 @@ public final class Sayings {
                 .toList();
     }
 
-    private void readMessages(@NonNull PackManifest pack, @NonNull Path path) {
-        final Set<String> there = packs.rules().messages();
-        raw(pack, path)
-                .forEach(
-                        (id, raw) -> {
-                            final List<Line> lines = lines(pack.file(path), id, raw);
-                            meant(packs, pack.id(), id, there)
-                                    .forEach(message -> messages.put(message, lines));
-                        });
+    private void readGame(@NonNull PackFile file) {
+        raw(file).forEach((id, raw) -> messages.put(id, lines(file, id, raw)));
     }
 
-    private void readNames(
-            @NonNull PackManifest pack, @NonNull Path path, @NonNull List<Field> nameFields) {
-        final Map<String, Object> all = raw(pack, path, PackLanguage.names(nameFields));
-        final String own = pack.id() + ":";
-        fields(all.get(PackLanguage.KEY_THINGS))
+    private void readMessages(@NonNull PackFile file) {
+        final Set<String> there = packs.rules().messages();
+        raw(file)
                 .forEach(
-                        (id, name) ->
-                                described(packs, pack.id(), id)
-                                        .forEach(
-                                                kind ->
-                                                        names.put(
-                                                                PackLanguage.KIND + kind.id(),
-                                                                fields(name))));
-        fields(all.get(PackLanguage.KEY_MAPS))
-                .forEach((id, name) -> names.put(MAP + own + id, fields(name)));
-        fields(all.get(PackLanguage.KEY_AREAS))
-                .forEach(
-                        (map, areas) ->
-                                fields(areas)
-                                        .forEach(
-                                                (id, name) ->
-                                                        names.put(
-                                                                PackLanguage.AREA
-                                                                        + Places.area(
-                                                                                own + map, id),
-                                                                fields(name))));
-        fields(all.get(PackLanguage.KEY_ON_MAPS))
-                .forEach(
-                        (map, things) ->
-                                fields(things)
-                                        .forEach(
-                                                (id, name) ->
-                                                        names.put(
-                                                                PackLanguage.THING
-                                                                        + new ThingId(
-                                                                                own + map, id),
-                                                                fields(name))));
+                        (id, raw) -> {
+                            final List<Line> lines = lines(file, id, raw);
+                            meant(packs, file.pack(), id, there)
+                                    .forEach(message -> messages.put(message, lines));
+                        });
     }
 
     /**
@@ -278,13 +232,13 @@ public final class Sayings {
             @NonNull String pack,
             @NonNull String id,
             @NonNull Collection<String> there) {
-        final String own = pack + ":" + id;
+        final String own = pack + PackIds.SEPARATOR + id;
         if (there.contains(own)) {
             return List.of(own);
         }
         return there.stream()
-                .filter(one -> one.substring(one.indexOf(':') + 1).equals(id))
-                .filter(one -> packs.packs().mayUse(pack, one.substring(0, one.indexOf(':'))))
+                .filter(one -> PackIds.nameOf(one).equals(id))
+                .filter(one -> packs.packs().mayUse(pack, PackIds.packOf(one)))
                 .toList();
     }
 
@@ -302,14 +256,13 @@ public final class Sayings {
         return meant(packs, pack, id, kinds.keySet()).stream().map(kinds::get).toList();
     }
 
-    private void readTexts(@NonNull PackManifest pack, @NonNull Path path) {
-        final Map<String, Object> all = raw(pack, path);
-        final PackFile file = pack.file(path);
-        final String own = pack.id() + ":";
+    private void readTexts(@NonNull PackFile file) {
+        final Map<String, Object> all = raw(file);
+        final String own = file.pack() + PackIds.SEPARATOR;
         fields(all.get(PackLanguage.KEY_THINGS))
                 .forEach(
                         (id, kinds) ->
-                                described(packs, pack.id(), id)
+                                described(packs, file.pack(), id)
                                         .forEach(
                                                 kind ->
                                                         readKinds(
@@ -340,8 +293,8 @@ public final class Sayings {
                                         .put(kind, lines(file, kind, raw)));
     }
 
-    private void readRemarks(@NonNull PackManifest pack, @NonNull Path path) {
-        raw(pack, path)
+    private void readRemarks(@NonNull PackFile file) {
+        raw(file)
                 .forEach(
                         (fact, raw) -> {
                             final Schema.Values remark = REMARK.read(fields(raw));
@@ -357,8 +310,11 @@ public final class Sayings {
                         });
     }
 
-    private void readInfo(@NonNull PackManifest pack, @NonNull Path path, @NonNull Schema schema) {
-        final Map<String, Object> all = raw(pack, path, schema);
+    private void readInfo(@NonNull PackFile file, @NonNull Schema schema) {
+        final Map<String, Object> all =
+                PackYaml.read(file, schema, new Problems())
+                        .map(Schema.Values::given)
+                        .orElse(Map.of());
         dice = all.get(KEY_DICE) instanceof String text ? text : dice;
         range = all.get(KEY_RANGE) instanceof String text ? text : range;
         infoLines(all).forEach(info::put);

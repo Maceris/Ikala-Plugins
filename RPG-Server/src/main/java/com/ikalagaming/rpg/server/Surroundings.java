@@ -305,14 +305,7 @@ final class Surroundings {
      * @return True if it can't be seen from outside.
      */
     boolean isInside(long entity) {
-        Held held = state.get(GameState.HELD, entity);
-        while (held != null) {
-            if (held.relation() == Relation.IN) {
-                return true;
-            }
-            held = state.get(GameState.HELD, held.holder());
-        }
-        return false;
+        return state.holding(entity).stream().anyMatch(held -> held.relation() == Relation.IN);
     }
 
     /**
@@ -342,8 +335,7 @@ final class Surroundings {
             return false;
         }
         long root = container;
-        Held held = state.get(GameState.HELD, container);
-        while (held != null) {
+        for (Held held : state.holding(container)) {
             root = held.holder();
             if (held.relation() == Relation.IN && isShut(root)) {
                 return false;
@@ -351,10 +343,9 @@ final class Surroundings {
             if (root == who) {
                 return true;
             }
-            if (held.relation() == Relation.HELD_BY || held.relation() == Relation.WORN_BY) {
+            if (held.isCarried()) {
                 return false;
             }
-            held = state.get(GameState.HELD, root);
         }
         final Position at = state.whereIs(root);
         final Position from = state.whereIs(who);
@@ -405,14 +396,7 @@ final class Surroundings {
      * @return True if one does.
      */
     private boolean isCarried(long entity) {
-        Held held = state.get(GameState.HELD, entity);
-        while (held != null) {
-            if (held.relation() == Relation.HELD_BY || held.relation() == Relation.WORN_BY) {
-                return true;
-            }
-            held = state.get(GameState.HELD, held.holder());
-        }
-        return false;
+        return state.holding(entity).stream().anyMatch(Held::isCarried);
     }
 
     /**

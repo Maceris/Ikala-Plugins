@@ -231,6 +231,16 @@ public final class PackSet {
     }
 
     /**
+     * A file of every pack that has it.
+     *
+     * @param path Where it is in a pack, such as {@code turns.yml}.
+     * @return The files, in the order the packs load.
+     */
+    public List<PackFile> files(@NonNull String path) {
+        return packs.values().stream().flatMap(pack -> pack.find(path).stream()).toList();
+    }
+
+    /**
      * A pack.
      *
      * @param id Its ID.

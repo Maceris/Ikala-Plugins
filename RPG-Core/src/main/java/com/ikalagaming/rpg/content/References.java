@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.content;
 
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
@@ -45,7 +46,7 @@ public final class References {
             problems.add(file, field, ProblemKind.ID_UNKNOWN, id, folder, suggestion(id, known));
             return false;
         }
-        final String namespace = id.substring(0, id.indexOf(':'));
+        final String namespace = PackIds.packOf(id);
         if (!packs.mayUse(file.pack(), namespace)) {
             problems.add(file, field, ProblemKind.ID_NOT_NEEDED, id, namespace, file.pack());
         }
@@ -64,10 +65,9 @@ public final class References {
         // About one mistake in every four letters
         int least = Math.max(2, given.length() / 4) + 1;
         for (String candidate : new TreeSet<>(known)) {
-            final int colon = candidate.indexOf(':');
             // Leaving out the pack is the likeliest mistake of all
             final int distance =
-                    colon >= 0 && candidate.substring(colon + 1).equals(given)
+                    PackIds.hasPack(candidate) && PackIds.nameOf(candidate).equals(given)
                             ? 0
                             : distance(given, candidate);
             if (distance < least) {

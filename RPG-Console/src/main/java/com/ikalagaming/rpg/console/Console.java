@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.server.Game;
 import com.ikalagaming.rpg.server.GameLoop;
+import com.ikalagaming.rpg.tool.PackOptions;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.io.Reader;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -76,13 +76,11 @@ final class Console {
     /** Where to report what is wrong. */
     private final PrintStream err;
 
-    private final List<Path> folders = new ArrayList<>();
-    private final List<String> with = new ArrayList<>();
-    private String campaign;
+    /** What was asked. The flag is to wait until everything typed is done. */
+    private final PackOptions options = new PackOptions("--wait", this::readOption);
+
     private String load;
     private String blueprint;
-    private String language = PackLanguage.SOURCE;
-    private boolean isWaiting;
 
     /** Where the game is saved. */
     private Path file;
@@ -129,40 +127,18 @@ final class Console {
     }
 
     private boolean read(@NonNull List<String> args) {
-        for (int i = 0; i < args.size(); ++i) {
-            final String arg = args.get(i);
-            if ("--wait".equals(arg)) {
-                isWaiting = true;
-            } else if (!arg.startsWith("-")) {
-                if (campaign != null) {
-                    return false;
-                }
-                campaign = arg;
-            } else if (++i >= args.size() || !readOption(arg, args.get(i))) {
-                return false;
-            }
-        }
-        if (folders.isEmpty()) {
-            folders.add(AppPaths.install().resolve(PackLibrary.FOLDER));
-            folders.add(AppPaths.home().resolve(PackLibrary.FOLDER));
+        if (!options.read(args) || options.getWords().size() > 1) {
+            return false;
         }
         // A save knows what it is of
-        return load == null || campaign == null && with.isEmpty() && blueprint == null;
+        return load == null
+                || options.getWords().isEmpty() && options.getWith().isEmpty() && blueprint == null;
     }
 
     private boolean readOption(@NonNull String option, @NonNull String value) {
         switch (option) {
             case "--load" -> load = value;
             case "--as" -> blueprint = value;
-            case "--with" -> with.add(value);
-            case "--packs" -> {
-                try {
-                    folders.add(Path.of(value));
-                } catch (InvalidPathException e) {
-                    return false;
-                }
-            }
-            case "--language" -> language = value;
             default -> {
                 return false;
             }
@@ -180,7 +156,7 @@ final class Console {
      */
     private Game open() throws IOException, PackException {
         final Path saves = AppPaths.home().resolve(SAVES_FOLDER);
-        final PackLibrary library = PackLibrary.find(folders);
+        final PackLibrary library = PackLibrary.find(options.getFolders());
         if (load != null) {
             // Only a name, so that nothing outside the folder is meant
             final List<String> names = names(saves);
@@ -191,7 +167,8 @@ final class Console {
             file = saves.resolve(load + SAVE);
             return Game.load(file, library);
         }
-        final String id = campaign == null ? USUAL_CAMPAIGN : campaign;
+        final String id =
+                options.getWords().isEmpty() ? USUAL_CAMPAIGN : options.getWords().getFirst();
         final List<String> campaigns =
                 library.packs().values().stream()
                         .filter(pack -> pack.kind() == PackKind.CAMPAIGN)
@@ -204,7 +181,7 @@ final class Console {
         }
         file = unused(saves, id);
         final List<String> ids = new ArrayList<>(List.of(id));
-        ids.addAll(with);
+        ids.addAll(options.getWith());
         final Game game = Game.start(LoadedPacks.load(PackSet.resolve(library, ids)), PLAYER);
         if (blueprint != null) {
             game.enter(blueprint, PLAYER);
@@ -256,6 +233,7 @@ final class Console {
             throws IOException, InterruptedException {
         final LoadedPacks packs = game.getState().getPacks();
         final Problems problems = new Problems();
+        final String language = options.getLanguage();
         final PackLanguage words = PackLanguage.read(packs, language, problems).orElse(null);
         problems.all().forEach(err::println);
         if (words == null) {
@@ -267,6 +245,7 @@ final class Console {
             PackLanguage.read(packs, PackLanguage.SOURCE, problems).ifPresent(languages::add);
         }
         try (GameLoop loop = new GameLoop(game)) {
+            final boolean isWaiting = options.isFlagged();
             final Table table = new Table(game, loop);
             final TextPlayer player = new TextPlayer(packs, languages, table);
             table.player = player;

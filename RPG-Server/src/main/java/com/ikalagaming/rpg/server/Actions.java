@@ -466,16 +466,8 @@ final class Actions {
      * @return True if one does.
      */
     private boolean isCarriedByOther(long who, long thing) {
-        Held held = state.get(GameState.HELD, thing);
-        while (held != null) {
-            if (held.holder() != who
-                    && (held.relation() == Relation.HELD_BY
-                            || held.relation() == Relation.WORN_BY)) {
-                return true;
-            }
-            held = state.get(GameState.HELD, held.holder());
-        }
-        return false;
+        return state.holding(thing).stream()
+                .anyMatch(held -> held.holder() != who && held.isCarried());
     }
 
     /**

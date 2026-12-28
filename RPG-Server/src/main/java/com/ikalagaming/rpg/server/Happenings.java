@@ -8,6 +8,7 @@ import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
@@ -195,27 +196,8 @@ final class Happenings {
 
         @Override
         public boolean carries(@NonNull String holder, @NonNull String role) {
-            return isOn(state, scene.get(role), scene.get(holder));
+            return state.isOn(scene.get(role), scene.get(holder));
         }
-    }
-
-    /**
-     * Whether a thing is on another, in it, or held or worn by it, directly or not.
-     *
-     * @param state The playthrough.
-     * @param entity The thing.
-     * @param holder The other.
-     * @return True if it is.
-     */
-    private static boolean isOn(@NonNull GameState state, long entity, long holder) {
-        Held held = state.get(GameState.HELD, entity);
-        while (held != null) {
-            if (held.holder() == holder) {
-                return true;
-            }
-            held = state.get(GameState.HELD, held.holder());
-        }
-        return false;
     }
 
     /**
@@ -278,12 +260,10 @@ final class Happenings {
      */
     private long putsDown(@NonNull Scene scene, long what) {
         long out = scene.actor();
-        Held held = state.get(GameState.HELD, what);
-        while (held != null) {
+        for (Held held : state.holding(what)) {
             if (state.blueprint(held.holder()).has(Surroundings.CREATURE)) {
                 out = held.holder();
             }
-            held = state.get(GameState.HELD, held.holder());
         }
         return out;
     }
@@ -315,9 +295,7 @@ final class Happenings {
         if (held != null && held.holder() == holder && held.relation() == move.relation()) {
             return MessageIds.ACTION_ALREADY;
         }
-        return holder == what
-                        || isOn(state, holder, what)
-                        || !state.canHold(move.relation(), holder)
+        return holder == what || state.isOn(holder, what) || !state.canHold(move.relation(), holder)
                 ? MessageIds.ACTION_CANNOT
                 : null;
     }
@@ -740,7 +718,7 @@ final class Happenings {
     private Blueprint made(long patient, @NonNull String what) {
         final Definitions definitions = state.getPacks().definitions();
         final String id =
-                what.indexOf(':') >= 0 ? what : definitions.product(state.blueprint(patient), what);
+                PackIds.hasPack(what) ? what : definitions.product(state.blueprint(patient), what);
         return id == null ? null : definitions.blueprints().get(id);
     }
 

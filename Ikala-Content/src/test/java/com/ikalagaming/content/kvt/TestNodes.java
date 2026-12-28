@@ -318,4 +318,29 @@ class TestNodes {
 
         assertThrows(UnsupportedOperationException.class, () -> tree.add("char", 'c'));
     }
+
+    /** Values and arrays have nothing in them, and nothing can be put there. */
+    @Test
+    void testLeaves() {
+        for (KVT leaf :
+                List.of(
+                        new ValueNode<>(NodeType.INTEGER, 1),
+                        new ArrayNode<>(NodeType.STRING_ARRAY, List.of("a")))) {
+            assertThrows(UnsupportedOperationException.class, () -> leaf.add("child"));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.add("child", 1));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.addInteger("child", 1));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.addString("child", "a"));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.addBoolean("child", true));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.addNode("a", new Node()));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.addNodeArray("child"));
+            assertThrows(UnsupportedOperationException.class, () -> leaf.get("child"));
+            assertFalse(leaf.hasChild("child"));
+            assertTrue(leaf.getType("child").isEmpty());
+            assertTrue(leaf.getKeys().isEmpty());
+        }
+        assertEquals(NodeType.INTEGER, new ValueNode<>(NodeType.INTEGER, 1).getType());
+        assertEquals(
+                NodeType.BYTE_ARRAY,
+                new ArrayNode<>(NodeType.BYTE_ARRAY, List.of((byte) 1)).getType());
+    }
 }

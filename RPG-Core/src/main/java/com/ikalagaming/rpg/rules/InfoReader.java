@@ -6,7 +6,6 @@ import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.pack.PackFile;
-import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -17,8 +16,6 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -108,7 +105,7 @@ final class InfoReader {
     private final DefinitionReader definitions;
 
     /** What read the stats. */
-    private final RuleReader rules;
+    private final StatReader rules;
 
     /** Told about whatever is wrong. */
     private final Problems problems;
@@ -141,12 +138,8 @@ final class InfoReader {
      * @return What is good.
      */
     Info read() {
-        for (PackManifest pack : packs.packs()) {
-            final Path path = pack.folder().resolve(RuleReader.INFO_FILE);
-            if (Files.isRegularFile(path)) {
-                final PackFile file = pack.file(path);
-                PackYaml.read(file, SCHEMA, problems).ifPresent(values -> read(file, values));
-            }
+        for (PackFile file : packs.files(RuleReader.INFO_FILE)) {
+            PackYaml.read(file, SCHEMA, problems).ifPresent(values -> read(file, values));
         }
         return new Info(items, listed, texts, facts);
     }

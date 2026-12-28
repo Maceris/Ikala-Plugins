@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.content;
 
 import com.ikalagaming.content.ContentFolders;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
@@ -50,7 +51,7 @@ public final class PackFiles {
                     .forEach(
                             (id, path) -> {
                                 final PackFile file = pack.file(path);
-                                final String namespace = id.substring(0, id.indexOf(':'));
+                                final String namespace = PackIds.packOf(id);
                                 if (!namespace.equals(pack.id())) {
                                     if (!packs.mayUse(pack.id(), namespace)) {
                                         problems.add(

@@ -7,6 +7,7 @@ import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.StateGroup;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -30,10 +31,9 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -129,14 +129,20 @@ public final class PackLanguage {
     @Getter private final Wording wording;
 
     /**
-     * The folder of a pack with a language.
-     *
-     * @param pack The pack.
-     * @param code The language, such as {@code en}.
-     * @return The folder, which may not exist.
+     * The names each pack gives, by its ID, as its file has them. A pack without such a file isn't
+     * in it, nor is one whose file can't be read.
      */
-    public static Path folder(@NonNull PackManifest pack, @NonNull String code) {
-        return pack.folder().resolve(FOLDER).resolve(code);
+    @Getter private final Map<String, Map<String, Object>> givenNames;
+
+    /**
+     * Where a pack has a file of a language.
+     *
+     * @param code The language, such as {@code en}.
+     * @param name What the file is called.
+     * @return Its path in the pack.
+     */
+    public static String path(@NonNull String code, @NonNull String name) {
+        return FOLDER + "/" + code + "/" + name;
     }
 
     /**
@@ -149,23 +155,14 @@ public final class PackLanguage {
      */
     public static Optional<PackLanguage> read(
             @NonNull LoadedPacks packs, @NonNull String code, @NonNull Problems problems) {
-        PackFile grammar = null;
-        for (PackManifest pack : packs.packs().packs()) {
-            grammar = file(pack, code, LANGUAGE_FILE).orElse(grammar);
-        }
-        if (grammar == null) {
+        final List<PackFile> grammars = packs.packs().files(path(code, LANGUAGE_FILE));
+        if (grammars.isEmpty()) {
             return Optional.empty();
         }
-        final PackFile file = grammar;
+        final PackFile file = grammars.getLast();
         return PackYaml.read(file, LanguageReader.GRAMMAR, problems)
                 .filter(values -> values.errors().isEmpty())
                 .map(values -> new Reading(packs, code, problems, file, values).read());
-    }
-
-    private static Optional<PackFile> file(
-            @NonNull PackManifest pack, @NonNull String code, @NonNull String name) {
-        final Path path = folder(pack, code).resolve(name);
-        return Files.isRegularFile(path) ? Optional.of(pack.file(path)) : Optional.empty();
     }
 
     /** Reads the words of every pack. */
@@ -181,6 +178,9 @@ public final class PackLanguage {
          * name takes the place of an earlier one, so that only the new one is understood.
          */
         private final Map<String, Named> names = new LinkedHashMap<>();
+
+        /** What each pack's file with names holds, by the pack's ID. */
+        private final Map<String, Map<String, Object>> given = new HashMap<>();
 
         /**
          * A name.
@@ -212,18 +212,21 @@ public final class PackLanguage {
 
         private PackLanguage read() {
             for (PackManifest pack : packs.packs().packs()) {
-                file(pack, code, VERBS_FILE).ifPresent(this::readVerbs);
-                file(pack, code, COMMANDS_FILE).ifPresent(this::readCommands);
-                file(pack, code, WORDS_FILE).ifPresent(this::readWords);
-                file(pack, code, NAMES_FILE).ifPresent(this::readNames);
+                pack.find(path(code, VERBS_FILE)).ifPresent(this::readVerbs);
+                pack.find(path(code, COMMANDS_FILE)).ifPresent(this::readCommands);
+                pack.find(path(code, WORDS_FILE)).ifPresent(this::readWords);
+                pack.find(path(code, NAMES_FILE)).ifPresent(this::readNames);
             }
             names.forEach(this::noun);
             nameTheRest();
+            final Map<String, Map<String, Object>> said = new HashMap<>();
+            names.forEach((key, named) -> said.put(key, named.name()));
             return new PackLanguage(
                     reader.nameFields(),
                     reader.build(),
-                    new Sayings(packs, code, reader.nameFields(), reader.wording()),
-                    reader.wording());
+                    new Sayings(packs, code, reader.nameFields(), said, reader.wording()),
+                    reader.wording(),
+                    given);
         }
 
         private void noun(@NonNull String key, @NonNull Named named) {
@@ -264,8 +267,7 @@ public final class PackLanguage {
                     .forEach(
                             (key, ways) -> {
                                 final Map<String, ActionKind> actions = packs.rules().actions();
-                                final String id =
-                                        key.indexOf(':') < 0 ? file.pack() + ":" + key : key;
+                                final String id = PackIds.within(file.pack(), key);
                                 if (!references.check(file, key, id, actions.keySet(), "actions")) {
                                     return;
                                 }
@@ -403,8 +405,12 @@ public final class PackLanguage {
             final Map<String, Object> all =
                     PackYaml.read(file, names(reader.nameFields()), problems)
                             .map(Schema.Values::given)
-                            .orElse(Map.of());
-            final String own = file.pack() + ":";
+                            .orElse(null);
+            if (all == null) {
+                return;
+            }
+            given.put(file.pack(), all);
+            final String own = file.pack() + PackIds.SEPARATOR;
             each(
                     all.get(KEY_THINGS),
                     (id, name) ->
@@ -482,7 +488,7 @@ public final class PackLanguage {
      * @param more What the language has names say about themselves.
      * @return The schema.
      */
-    public static Schema names(@NonNull List<Field> more) {
+    private static Schema names(@NonNull List<Field> more) {
         final List<Field> all = new ArrayList<>(more);
         all.add(Field.text(KEY_PROPER_NAME, null, "What those who know them call them"));
         final Schema name = LanguageReader.nameSchema(all);

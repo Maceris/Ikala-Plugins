@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Ground;
 import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.MapThing;
+import com.ikalagaming.rpg.pack.PackIds;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -298,6 +299,33 @@ public final class GameState {
     }
 
     /**
+     * What a thing is on, what that is on, and so on, up to what is on the map itself.
+     *
+     * @param entity The thing's entity.
+     * @return How each is on the next, the thing itself first. None if it is on the map itself.
+     */
+    public List<Held> holding(long entity) {
+        final List<Held> out = new ArrayList<>();
+        Held held = world.get(HELD, entity);
+        while (held != null) {
+            out.add(held);
+            held = world.get(HELD, held.holder());
+        }
+        return out;
+    }
+
+    /**
+     * Whether a thing is on another, in it, or held or worn by it, directly or not.
+     *
+     * @param entity The thing's entity.
+     * @param holder The other's entity.
+     * @return True if it is. A thing isn't on itself.
+     */
+    public boolean isOn(long entity, long holder) {
+        return holding(entity).stream().anyMatch(held -> held.holder() == holder);
+    }
+
+    /**
      * What a thing has of some kind.
      *
      * @param type The kind of component, such as {@link #STATES}.
@@ -381,11 +409,7 @@ public final class GameState {
                             + " "
                             + world.get(KIND, held.holder()).id());
         }
-        long above = held.holder();
-        while (above != entity && world.has(HELD, above)) {
-            above = world.get(HELD, above).holder();
-        }
-        if (above == entity) {
+        if (held.holder() == entity || isOn(held.holder(), entity)) {
             throw new IllegalArgumentException(
                     world.get(KIND, entity).id() + " can't be on itself");
         }
@@ -419,15 +443,8 @@ public final class GameState {
      *     play.
      */
     public boolean isUndisturbed(long entity) {
-        long at = entity;
-        while (!world.has(MOVED, at)) {
-            final Held held = world.get(HELD, at);
-            if (held == null) {
-                return true;
-            }
-            at = held.holder();
-        }
-        return false;
+        return !world.has(MOVED, entity)
+                && holding(entity).stream().noneMatch(held -> world.has(MOVED, held.holder()));
     }
 
     /**
@@ -491,9 +508,7 @@ public final class GameState {
         final String name = blueprint.substring(blueprint.lastIndexOf('/') + 1);
         final long entity =
                 remake(
-                        new ThingId(
-                                position.map(),
-                                name.substring(name.indexOf(':') + 1) + ThingId.MADE + number),
+                        new ThingId(position.map(), PackIds.nameOf(name) + ThingId.MADE + number),
                         blueprint,
                         position);
         setMade(number);

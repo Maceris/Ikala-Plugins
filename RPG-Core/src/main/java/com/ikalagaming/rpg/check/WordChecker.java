@@ -14,6 +14,7 @@ import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapThing;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -84,17 +85,16 @@ final class WordChecker {
         final Set<String> info = new TreeSet<>();
         for (PackManifest pack : packs.packs().packs()) {
             boolean hasSource = false;
-            for (Path language : languages(pack)) {
-                final String code = language.getFileName().toString();
+            for (String code : languages(pack)) {
                 readLanguage(code);
                 final boolean isSource = PackLanguage.SOURCE.equals(code);
                 hasSource |= isSource;
-                checkNames(pack, language, isSource);
-                final Set<String> described = checkDescriptions(pack, language);
-                final Set<String> messages = checkMessages(pack, language);
-                final Set<String> own = checkGame(pack, language);
-                final Set<String> facts = checkInfo(pack, language);
-                final Set<String> found = checkRemarks(pack, language);
+                checkNames(pack, code, isSource);
+                final Set<String> described = checkDescriptions(pack, code);
+                final Set<String> messages = checkMessages(pack, code);
+                final Set<String> own = checkGame(pack, code);
+                final Set<String> facts = checkInfo(pack, code);
+                final Set<String> found = checkRemarks(pack, code);
                 if (isSource) {
                     remarked.addAll(found);
                     written.addAll(messages);
@@ -104,7 +104,7 @@ final class WordChecker {
                 }
             }
             if (!hasSource) {
-                checkNames(pack, sourceLanguage(pack), true);
+                checkNames(pack, PackLanguage.SOURCE, true);
             }
         }
         checkStatesRemarked(remarked);
@@ -140,8 +140,7 @@ final class WordChecker {
         final PackManifest first = packs.packs().packs().iterator().next();
         if (language == null) {
             problems.add(
-                    first.file(
-                            PackLanguage.folder(first, code).resolve(PackLanguage.LANGUAGE_FILE)),
+                    file(first, code, PackLanguage.LANGUAGE_FILE),
                     "",
                     ProblemKind.LANGUAGE_MISSING,
                     PackLanguage.LANGUAGE_FILE);
@@ -187,17 +186,17 @@ final class WordChecker {
      * Check what rules say in a language.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @return The IDs of the messages.
      */
-    private Set<String> checkMessages(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(Sayings.MESSAGES_FILE);
-        if (!Files.isRegularFile(path)) {
+    private Set<String> checkMessages(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file =
+                pack.find(PackLanguage.path(code, Sayings.MESSAGES_FILE)).orElse(null);
+        if (file == null) {
             return Set.of();
         }
         final Set<String> said = packs.rules().messages();
         final Set<String> out = new TreeSet<>();
-        final PackFile file = pack.file(path);
         PackYaml.read(file, problems)
                 .orElse(Map.of())
                 .forEach(
@@ -212,35 +211,23 @@ final class WordChecker {
                                         ProblemKind.MESSAGE_UNUSED,
                                         References.suggestion(message, usable(pack, said)));
                             }
-                            checkPool(
-                                    file,
-                                    code(language),
-                                    message,
-                                    raw,
-                                    true,
-                                    MESSAGE_VALUES,
-                                    List.of());
+                            checkPool(file, code, message, raw, true, MESSAGE_VALUES, List.of());
                         });
         return out;
-    }
-
-    private static String code(@NonNull Path language) {
-        return language.getFileName().toString();
     }
 
     /**
      * Check what the game itself says in a language.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @return The IDs of the messages.
      */
-    private Set<String> checkGame(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(Sayings.GAME_FILE);
-        if (!Files.isRegularFile(path)) {
+    private Set<String> checkGame(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file = pack.find(PackLanguage.path(code, Sayings.GAME_FILE)).orElse(null);
+        if (file == null) {
             return Set.of();
         }
-        final PackFile file = pack.file(path);
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         root.forEach(
                 (message, raw) -> {
@@ -254,7 +241,7 @@ final class WordChecker {
                     }
                     checkPool(
                             file,
-                            code(language),
+                            code,
                             message,
                             raw,
                             true,
@@ -289,7 +276,20 @@ final class WordChecker {
      */
     private PackFile source(@NonNull String name) {
         final PackManifest first = packs.packs().packs().iterator().next();
-        return first.file(sourceLanguage(first).resolve(name));
+        return file(first, PackLanguage.SOURCE, name);
+    }
+
+    /**
+     * A file of a language, whether there is one or not.
+     *
+     * @param pack The pack.
+     * @param code The language.
+     * @param name What the file is called.
+     * @return The file.
+     */
+    private static PackFile file(
+            @NonNull PackManifest pack, @NonNull String code, @NonNull String name) {
+        return pack.file(pack.folder().resolve(PackLanguage.path(code, name)));
     }
 
     /**
@@ -309,17 +309,13 @@ final class WordChecker {
                     now = now.parent() == null ? null : packs.blueprint(now.parent());
                 }
                 if (text.isNeeded() && now == null) {
-                    final String id = kind.id().substring(0, kind.id().indexOf(':'));
-                    final PackManifest pack =
-                            packs.packs().packs().stream()
-                                    .filter(one -> one.id().equals(id))
-                                    .findFirst()
-                                    .orElseThrow();
+                    final String id = PackIds.packOf(kind.id());
+                    final PackManifest pack = packs.packs().pack(id).orElseThrow();
                     problems.add(
-                            pack.file(sourceLanguage(pack).resolve(Sayings.DESCRIPTIONS_FILE)),
+                            file(pack, PackLanguage.SOURCE, Sayings.DESCRIPTIONS_FILE),
                             PackLanguage.KEY_THINGS
                                     + DOT
-                                    + kind.id().substring(id.length() + 1)
+                                    + PackIds.nameOf(kind.id())
                                     + DOT
                                     + text.id(),
                             ProblemKind.TEXT_MISSING,
@@ -352,16 +348,15 @@ final class WordChecker {
      * Check how a language says what the rules know about things.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @return What it says: facts, tags after a {@code #} and units after a {@code $}.
      */
-    private Set<String> checkInfo(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(Sayings.INFO_FILE);
-        final PackLanguage words = read.get(code(language));
-        if (!Files.isRegularFile(path) || words == null) {
+    private Set<String> checkInfo(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file = pack.find(PackLanguage.path(code, Sayings.INFO_FILE)).orElse(null);
+        final PackLanguage words = read.get(code);
+        if (file == null || words == null) {
             return Set.of();
         }
-        final PackFile file = pack.file(path);
         final Schema.Values values =
                 PackYaml.read(file, Sayings.infoSchema(words.getNameFields()), problems)
                         .orElse(null);
@@ -453,28 +448,21 @@ final class WordChecker {
     }
 
     /**
-     * The folder with a pack's English.
-     *
-     * @param pack The pack.
-     * @return The folder, which may not exist.
-     */
-    private static Path sourceLanguage(@NonNull PackManifest pack) {
-        return PackLanguage.folder(pack, PackLanguage.SOURCE);
-    }
-
-    /**
      * The languages a pack has.
      *
      * @param pack The pack.
-     * @return Their folders, sorted by name.
+     * @return What their folders are called, sorted.
      */
-    private List<Path> languages(@NonNull PackManifest pack) {
+    private List<String> languages(@NonNull PackManifest pack) {
         final Path folder = pack.folder().resolve(PackLanguage.FOLDER);
         if (!Files.isDirectory(folder)) {
             return List.of();
         }
         try (Stream<Path> list = Files.list(folder)) {
-            return list.filter(Files::isDirectory).sorted().toList();
+            return list.filter(Files::isDirectory)
+                    .sorted()
+                    .map(language -> language.getFileName().toString())
+                    .toList();
         } catch (IOException e) {
             problems.add(pack.file(folder), "", ProblemKind.FILE_UNREADABLE, e.getMessage());
             return List.of();
@@ -510,9 +498,8 @@ final class WordChecker {
     private Set<String> usable(@NonNull PackManifest pack, @NonNull Collection<String> ids) {
         final Set<String> out = new TreeSet<>();
         for (String id : ids) {
-            final int end = id.indexOf(':');
-            if (packs.packs().mayUse(pack.id(), id.substring(0, end))) {
-                out.add(id.substring(end + 1));
+            if (packs.packs().mayUse(pack.id(), PackIds.packOf(id))) {
+                out.add(PackIds.nameOf(id));
             }
         }
         return out;
@@ -522,23 +509,19 @@ final class WordChecker {
      * Check a pack's names in a language.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @param complete Whether everything has to have a name.
      */
-    private void checkNames(@NonNull PackManifest pack, @NonNull Path language, boolean complete) {
-        final Path path = language.resolve(PackLanguage.NAMES_FILE);
-        final PackFile file = pack.file(path);
-        final PackLanguage words = read.get(language.getFileName().toString());
+    private void checkNames(@NonNull PackManifest pack, @NonNull String code, boolean complete) {
+        final PackLanguage words = read.get(code);
         if (words == null) {
             // Nobody knows what a name can say
             return;
         }
+        final PackFile file = file(pack, code, PackLanguage.NAMES_FILE);
+        // What is wrong with the file itself was noted when the language was read
         final Map<String, Object> given =
-                Files.isRegularFile(path)
-                        ? PackYaml.read(file, PackLanguage.names(words.getNameFields()), problems)
-                                .map(Schema.Values::given)
-                                .orElse(null)
-                        : Map.of();
+                Files.isRegularFile(file.path()) ? words.getGivenNames().get(pack.id()) : Map.of();
         if (given == null) {
             return;
         }
@@ -694,15 +677,14 @@ final class WordChecker {
      * Check a pack's remarks in a language.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @return The facts it has remarks for.
      */
-    private Set<String> checkRemarks(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(Sayings.REMARKS_FILE);
-        if (!Files.isRegularFile(path)) {
+    private Set<String> checkRemarks(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file = pack.find(PackLanguage.path(code, Sayings.REMARKS_FILE)).orElse(null);
+        if (file == null) {
             return Set.of();
         }
-        final PackFile file = pack.file(path);
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         root.forEach(
                 (fact, raw) -> {
@@ -719,7 +701,7 @@ final class WordChecker {
                                 text ->
                                         checkHoles(
                                                 file,
-                                                code(language),
+                                                code,
                                                 fact,
                                                 new Line(List.of(), text),
                                                 Sayings.TEXT_VALUES));
@@ -751,8 +733,7 @@ final class WordChecker {
      * @param remarked The facts there are remarks for.
      */
     private void checkStatesRemarked(@NonNull Set<String> remarked) {
-        final PackManifest first = packs.packs().packs().iterator().next();
-        final PackFile file = first.file(sourceLanguage(first).resolve(Sayings.REMARKS_FILE));
+        final PackFile file = source(Sayings.REMARKS_FILE);
         for (StateGroup group : packs.definitions().states().values()) {
             for (String value : group.states()) {
                 final String state = new State(group.name(), value).toString();
@@ -767,17 +748,17 @@ final class WordChecker {
      * Check a pack's texts about things and maps in a language.
      *
      * @param pack The pack.
-     * @param language The language's folder.
+     * @param code The language.
      * @return The IDs of the kinds of things it has texts about, each with a dot and the kind of
      *     text.
      */
-    private Set<String> checkDescriptions(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(Sayings.DESCRIPTIONS_FILE);
-        if (!Files.isRegularFile(path)) {
+    private Set<String> checkDescriptions(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file =
+                pack.find(PackLanguage.path(code, Sayings.DESCRIPTIONS_FILE)).orElse(null);
+        if (file == null) {
             return Set.of();
         }
         final Set<String> out = new TreeSet<>();
-        final PackFile file = pack.file(path);
         final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
         final Set<String> sections =
                 Set.of(PackLanguage.KEY_THINGS, PackLanguage.KEY_MAPS, PackLanguage.KEY_ON_MAPS);
@@ -790,7 +771,6 @@ final class WordChecker {
                         String.join(", ", new TreeSet<>(sections)));
             }
         }
-        final String code = code(language);
         final Set<String> usable = usable(pack, packs.definitions().blueprints().keySet());
         part(root, PackLanguage.KEY_THINGS)
                 .forEach(

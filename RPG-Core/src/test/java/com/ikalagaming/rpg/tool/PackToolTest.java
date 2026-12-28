@@ -65,6 +65,7 @@ class PackToolTest {
                     {"draw"},
                     {"draw", "room"},
                     {"check", "--quick", "yes"},
+                    {"check", "--packs", "no\0path"},
                     {"card", "mug"},
                     {"look", "room"},
                     {"explain", "inn:room"},

@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * A tree of key-value pairs. All nodes extend this, as all nodes are technically trees.
+ * A tree of key-value pairs. All nodes extend this, as all nodes are technically trees. Unless a
+ * node says otherwise, it is a leaf: it has no children, and adding or getting one throws an {@link
+ * UnsupportedOperationException}.
  *
  * @author Ches Burks
  */
@@ -23,7 +25,9 @@ public interface KVT {
      *
      * @param name The name of the child node.
      */
-    void add(final @NonNull String name);
+    default void add(final @NonNull String name) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -37,7 +41,10 @@ public interface KVT {
      * @param type The type of the node. Always boolean.
      * @param value The value we are storing. Must be a boolean. Must match the specified type.
      */
-    void add(final String name, final @NonNull NodeType type, final @NonNull Boolean value);
+    default void add(
+            final String name, final @NonNull NodeType type, final @NonNull Boolean value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -52,7 +59,10 @@ public interface KVT {
      * @param type The type of the node.
      * @param value The value we are storing. Must match the specified type.
      */
-    <T> void add(final String name, final @NonNull NodeType type, final @NonNull List<T> value);
+    default <T> void add(
+            final String name, final @NonNull NodeType type, final @NonNull List<T> value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -66,7 +76,9 @@ public interface KVT {
      * @param type The type of the node. Always Node.
      * @param value The value we are storing. Must be a Node. Must match the specified type.
      */
-    void add(final String name, final @NonNull NodeType type, final @NonNull Node value);
+    default void add(final String name, final @NonNull NodeType type, final @NonNull Node value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -80,7 +92,9 @@ public interface KVT {
      * @param type The type of the node. Always String.
      * @param value The value we are storing. Must be a String. Must match the specified type.
      */
-    void add(final String name, final @NonNull NodeType type, final @NonNull String value);
+    default void add(final String name, final @NonNull NodeType type, final @NonNull String value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -95,8 +109,10 @@ public interface KVT {
      * @param type The type of the node.
      * @param value The value we are storing. Must be a number. Must match the specified type.
      */
-    <T extends Number> void add(
-            final String name, final @NonNull NodeType type, final @NonNull T value);
+    default <T extends Number> void add(
+            final String name, final @NonNull NodeType type, final @NonNull T value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a child to the node. Only works on non-leaf nodes. A node that is just a literal value
@@ -111,7 +127,9 @@ public interface KVT {
      * @param value The value to store. Must be a primitive wrapper or string.
      * @throws UnsupportedOperationException If trying to call on a leaf node.
      */
-    <T> void add(final @NonNull String name, final @NonNull T value);
+    default <T> void add(final @NonNull String name, final @NonNull T value) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Add a boolean child.
@@ -400,7 +418,9 @@ public interface KVT {
      * @return The primitive wrapper, String, node, or a List containing those. Null if no child of
      *     that name exists.
      */
-    <T> T get(final @NonNull String name);
+    default <T> T get(final @NonNull String name) {
+        throw new UnsupportedOperationException();
+    }
 
     /**
      * Fetch a boolean value.
@@ -612,7 +632,9 @@ public interface KVT {
      *
      * @return The node type for the child node.
      */
-    Optional<NodeType> getType(final @NonNull String name);
+    default Optional<NodeType> getType(final @NonNull String name) {
+        return Optional.empty();
+    }
 
     /**
      * Checks if there is a child with the given name.
@@ -620,7 +642,9 @@ public interface KVT {
      * @param name The name of the child.
      * @return Whether a child with that name exists on this node.
      */
-    boolean hasChild(final @NonNull String name);
+    default boolean hasChild(final @NonNull String name) {
+        return false;
+    }
 
     /**
      * A value, if it is of a type.

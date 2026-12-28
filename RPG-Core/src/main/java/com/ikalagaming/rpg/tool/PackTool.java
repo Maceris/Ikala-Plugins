@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.language.Places;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.pack.PackException;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problem;
@@ -29,7 +30,6 @@ import lombok.NonNull;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -77,14 +77,8 @@ public final class PackTool {
     /** Where to report what is wrong. */
     private final PrintStream err;
 
-    /** What was asked, options left out. */
-    private final List<String> words = new ArrayList<>();
-
-    /** The folders with packs. */
-    private final List<Path> folders = new ArrayList<>();
-
-    /** Expansions to load too. */
-    private final List<String> with = new ArrayList<>();
+    /** What was asked. */
+    private final PackOptions options = new PackOptions("--strict", this::readOption);
 
     /** Where to draw to, or null for a name from the map. */
     private Path output;
@@ -92,11 +86,18 @@ public final class PackTool {
     /** Pixels in a meter. */
     private int scale = USUAL_SCALE;
 
-    /** The language to explain a text in. */
-    private String language = PackLanguage.SOURCE;
-
-    /** Whether warnings count as failing. */
-    private boolean strict;
+    /** Does something with the packs that a command needs. */
+    @FunctionalInterface
+    private interface Command {
+        /**
+         * Do it.
+         *
+         * @param packs The packs.
+         * @return The exit code.
+         * @throws PackException If they are broken.
+         */
+        int run(@NonNull PackSet packs) throws PackException;
+    }
 
     private PackTool(@NonNull PrintStream out, @NonNull PrintStream err) {
         this.out = out;
@@ -132,13 +133,13 @@ public final class PackTool {
             err.println(RpgStrings.format("PACKS_USAGE"));
             return USAGE;
         }
-        return switch (tool.words.getFirst()) {
+        return switch (tool.options.getWords().getFirst()) {
             case "list" -> tool.list();
             case "check" -> tool.check();
-            case "explain" -> tool.explain();
-            case "card" -> tool.card();
-            case "look" -> tool.look();
-            default -> tool.draw();
+            case "explain" -> tool.withPacks(tool::explain);
+            case "card" -> tool.withPacks(tool::card);
+            case "look" -> tool.withPacks(tool::look);
+            default -> tool.withPacks(tool::draw);
         };
     }
 
@@ -149,53 +150,37 @@ public final class PackTool {
      * @return False if they make no sense.
      */
     private boolean read(@NonNull List<String> args) {
-        for (int i = 0; i < args.size(); ++i) {
-            final String arg = args.get(i);
-            if ("--strict".equals(arg)) {
-                strict = true;
-            } else if (!arg.startsWith("-")) {
-                words.add(arg);
-            } else if (++i >= args.size() || !readOption(arg, args.get(i))) {
-                return false;
-            }
-        }
-        if (folders.isEmpty()) {
-            folders.add(AppPaths.install().resolve(PackLibrary.FOLDER));
-            folders.add(AppPaths.home().resolve(PackLibrary.FOLDER));
-        }
-        if (words.isEmpty()) {
+        if (!options.read(args) || options.getWords().isEmpty()) {
             return false;
         }
+        final List<String> words = options.getWords();
         return switch (words.getFirst()) {
             case "list" -> words.size() == 1;
             case "check" -> true;
-            case "explain" -> words.size() == 3 && words.get(1).indexOf(':') > 0;
-            case "card", "look", "draw" -> words.size() == 2 && words.get(1).indexOf(':') > 0;
+            case "explain" -> words.size() == 3 && hasPack(words.get(1));
+            case "card", "look", "draw" -> words.size() == 2 && hasPack(words.get(1));
             default -> false;
         };
     }
 
+    private static boolean hasPack(@NonNull String id) {
+        return id.indexOf(PackIds.SEPARATOR) > 0;
+    }
+
     /**
-     * Read an option with a value.
+     * Read an option that only this has.
      *
      * @param option The option.
      * @param value The value.
      * @return False if they make no sense.
      */
     private boolean readOption(@NonNull String option, @NonNull String value) {
-        try {
-            switch (option) {
-                case "--packs" -> folders.add(Path.of(value));
-                case "--with" -> with.add(value);
-                case "--language" -> language = value;
-                case "-o" -> output = Path.of(value);
-                case "--scale" -> scale = Integer.parseInt(value);
-                default -> {
-                    return false;
-                }
+        switch (option) {
+            case "-o" -> output = Path.of(value);
+            case "--scale" -> scale = Integer.parseInt(value);
+            default -> {
+                return false;
             }
-        } catch (InvalidPathException | NumberFormatException e) {
-            return false;
         }
         return scale > 0 && scale <= BIGGEST_SCALE;
     }
@@ -215,12 +200,12 @@ public final class PackTool {
      * @return The packs, or null if there are none, which is reported.
      */
     private PackLibrary find() {
-        final PackLibrary library = PackLibrary.find(folders);
+        final PackLibrary library = PackLibrary.find(options.getFolders());
         if (library.packs().isEmpty() && library.problems().all().isEmpty()) {
             err.println(
                     RpgStrings.format(
                             "PACKS_NONE",
-                            folders.stream()
+                            options.getFolders().stream()
                                     .map(folder -> folder.toAbsolutePath().normalize().toString())
                                     .collect(Collectors.joining(", "))));
             return null;
@@ -253,6 +238,7 @@ public final class PackTool {
         if (library == null) {
             return BAD;
         }
+        final List<String> words = options.getWords();
         final Collection<String> ids =
                 words.size() > 1 ? words.subList(1, words.size()) : library.packs().keySet();
         final Problems problems = PackChecker.check(library, ids);
@@ -263,7 +249,28 @@ public final class PackTool {
         if (errors > 0) {
             out.println(RpgStrings.format("PACKS_AGAIN"));
         }
-        return errors > 0 || strict && warnings > 0 ? BAD : GOOD;
+        return errors > 0 || options.isFlagged() && warnings > 0 ? BAD : GOOD;
+    }
+
+    /**
+     * Do something with the pack that the second word starts with, and what it needs.
+     *
+     * @param command What to do.
+     * @return The exit code.
+     */
+    private int withPacks(@NonNull Command command) {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final List<String> ids = new ArrayList<>(options.getWith());
+        ids.add(PackIds.packOf(options.getWords().get(1)));
+        try {
+            return command.run(PackSet.resolve(library, ids));
+        } catch (PackException e) {
+            report(e.getProblems());
+            return BAD;
+        }
     }
 
     private void noMap(@NonNull LoadedPacks packs, @NonNull String id) {
@@ -275,36 +282,27 @@ public final class PackTool {
     /**
      * Tell how a text is understood by someone who knows everything on a map.
      *
+     * @param set The packs.
      * @return The exit code.
+     * @throws PackException If they are broken.
      */
-    private int explain() {
-        final PackLibrary library = find();
-        if (library == null) {
+    private int explain(@NonNull PackSet set) throws PackException {
+        final String id = options.getWords().get(1);
+        final LoadedPacks packs = LoadedPacks.load(set);
+        if (!packs.maps().containsKey(id)) {
+            noMap(packs, id);
             return BAD;
         }
-        final String id = words.get(1);
-        final List<String> ids = new ArrayList<>(with);
-        ids.add(id.substring(0, id.indexOf(':')));
-        try {
-            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
-            if (!packs.maps().containsKey(id)) {
-                noMap(packs, id);
-                return BAD;
-            }
-            final PackLanguage found = language(packs);
-            if (found == null) {
-                return BAD;
-            }
-            explain(
-                    found.explain(
-                            words.get(2),
-                            KnownWorld.ofMap(packs, id, Point.ZERO).with(Places.all(packs, id)),
-                            List.of()));
-            return GOOD;
-        } catch (PackException e) {
-            report(e.getProblems());
+        final PackLanguage found = language(packs);
+        if (found == null) {
             return BAD;
         }
+        explain(
+                found.explain(
+                        options.getWords().get(2),
+                        KnownWorld.ofMap(packs, id, Point.ZERO).with(Places.all(packs, id)),
+                        List.of()));
+        return GOOD;
     }
 
     /**
@@ -315,11 +313,15 @@ public final class PackTool {
      */
     private PackLanguage language(@NonNull LoadedPacks packs) {
         final Problems problems = new Problems();
-        final PackLanguage found = PackLanguage.read(packs, language, problems).orElse(null);
+        final PackLanguage found =
+                PackLanguage.read(packs, options.getLanguage(), problems).orElse(null);
         report(problems.all());
         if (found == null) {
             err.println(
-                    RpgStrings.format("PACKS_NO_LANGUAGE", PackLanguage.LANGUAGE_FILE, language));
+                    RpgStrings.format(
+                            "PACKS_NO_LANGUAGE",
+                            PackLanguage.LANGUAGE_FILE,
+                            options.getLanguage()));
         }
         return problems.errors().isEmpty() ? found : null;
     }
@@ -327,76 +329,57 @@ public final class PackTool {
     /**
      * Show everything there is to tell about a kind of thing.
      *
+     * @param set The packs.
      * @return The exit code.
+     * @throws PackException If they are broken.
      */
-    private int card() {
-        final PackLibrary library = find();
-        if (library == null) {
+    private int card(@NonNull PackSet set) throws PackException {
+        final String id = options.getWords().get(1);
+        final LoadedPacks packs = LoadedPacks.load(set);
+        final Blueprint kind = packs.definitions().blueprints().get(id);
+        if (kind == null || !kind.canBeMade()) {
+            err.println(
+                    RpgStrings.format(
+                            "PACKS_NO_THING",
+                            id,
+                            References.suggestion(id, packs.definitions().blueprints().keySet())));
             return BAD;
         }
-        final String id = words.get(1);
-        final List<String> ids = new ArrayList<>(with);
-        ids.add(id.substring(0, id.indexOf(':')));
-        try {
-            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
-            final Blueprint kind = packs.definitions().blueprints().get(id);
-            if (kind == null || !kind.canBeMade()) {
-                err.println(
-                        RpgStrings.format(
-                                "PACKS_NO_THING",
-                                id,
-                                References.suggestion(
-                                        id, packs.definitions().blueprints().keySet())));
-                return BAD;
-            }
-            final PackLanguage found = language(packs);
-            if (found == null) {
-                return BAD;
-            }
-            new Narration(packs, List.of(found)).card(id).plain().forEach(out::println);
-            return GOOD;
-        } catch (PackException e) {
-            report(e.getProblems());
+        final PackLanguage found = language(packs);
+        if (found == null) {
             return BAD;
         }
+        new Narration(packs, List.of(found)).card(id).plain().forEach(out::println);
+        return GOOD;
     }
 
     /**
      * Show what someone reads who comes to a map, for the first time and later.
      *
+     * @param set The packs.
      * @return The exit code.
+     * @throws PackException If they are broken.
      */
-    private int look() {
-        final PackLibrary library = find();
-        if (library == null) {
+    private int look(@NonNull PackSet set) throws PackException {
+        final String id = options.getWords().get(1);
+        final LoadedPacks packs = LoadedPacks.load(set);
+        if (!packs.maps().containsKey(id)) {
+            noMap(packs, id);
             return BAD;
         }
-        final String id = words.get(1);
-        final List<String> ids = new ArrayList<>(with);
-        ids.add(id.substring(0, id.indexOf(':')));
-        try {
-            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
-            if (!packs.maps().containsKey(id)) {
-                noMap(packs, id);
-                return BAD;
-            }
-            final PackLanguage found = language(packs);
-            if (found == null) {
-                return BAD;
-            }
-            final KnownWorld world = KnownWorld.ofMap(packs, id, Point.ZERO);
-            final Known known =
-                    Known.of(
-                            world.known().stream().map(world::view).toList(),
-                            world.self() == null ? List.of() : List.of(world.self()));
-            final Narration narration = new Narration(packs, List.of(found));
-            out.println(RpgStrings.format("LOOK_FIRST", narration.arrive(id, known, List.of())));
-            out.println(RpgStrings.format("LOOK_AGAIN", narration.arrive(id, known, List.of())));
-            return GOOD;
-        } catch (PackException e) {
-            report(e.getProblems());
+        final PackLanguage found = language(packs);
+        if (found == null) {
             return BAD;
         }
+        final KnownWorld world = KnownWorld.ofMap(packs, id, Point.ZERO);
+        final Known known =
+                Known.of(
+                        world.known().stream().map(world::view).toList(),
+                        world.self() == null ? List.of() : List.of(world.self()));
+        final Narration narration = new Narration(packs, List.of(found));
+        out.println(RpgStrings.format("LOOK_FIRST", narration.arrive(id, known, List.of())));
+        out.println(RpgStrings.format("LOOK_AGAIN", narration.arrive(id, known, List.of())));
+        return GOOD;
     }
 
     private void explain(@NonNull Explanation<ThingId> explanation) {
@@ -440,18 +423,12 @@ public final class PackTool {
         };
     }
 
-    private int draw() {
-        final PackLibrary library = find();
-        if (library == null) {
-            return BAD;
-        }
-        final String id = words.get(1);
-        final List<String> ids = new ArrayList<>(with);
-        ids.add(id.substring(0, id.indexOf(':')));
+    private int draw(@NonNull PackSet set) {
+        final String id = options.getWords().get(1);
         try {
             // A map with mistakes in it is still worth seeing
             final Problems problems = new Problems();
-            final LoadedPacks packs = LoadedPacks.read(PackSet.resolve(library, ids), problems);
+            final LoadedPacks packs = LoadedPacks.read(set, problems);
             report(problems.all());
             final GameMap map = packs.maps().get(id);
             if (map == null) {
@@ -470,8 +447,6 @@ public final class PackTool {
             ImageIO.write(new MapDrawing(packs, map, scale).draw(), "png", file.toFile());
             out.println(RpgStrings.format("PACKS_DREW", id, file));
             return problems.errors().isEmpty() ? GOOD : BAD;
-        } catch (PackException e) {
-            report(e.getProblems());
         } catch (IllegalArgumentException | IOException e) {
             err.println(e.getMessage());
         }
