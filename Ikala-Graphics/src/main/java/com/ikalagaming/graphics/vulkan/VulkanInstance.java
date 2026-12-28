@@ -471,6 +471,8 @@ public class VulkanInstance {
         // Bakers and level of detail builders read bake sources and hand batches to the level of
         // detail renderer, so they end before anything below is freed
         state.sections.stopWorkers();
+        // The device is idle, and some of these go back to pools destroyed below
+        runAllDeferredFrees();
 
         if (state.ultra != null) {
             state.ultra.cleanup(state);
@@ -499,10 +501,8 @@ public class VulkanInstance {
             deleteResource(nextEntry);
             nextEntry = GraphicsManager.getDeletionQueue().pop();
         }
-        // The device is idle, so everything deferred can go now
-        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
-            state.runDeferredFrees(i);
-        }
+        // What the cleanup above deferred
+        runAllDeferredFrees();
         textureLoader.cleanup();
         state.bindlessTextures.cleanup(state);
         state.bindlessTextures = null;
@@ -559,6 +559,13 @@ public class VulkanInstance {
         MemoryUtil.memFree(intOutput);
         MemoryUtil.memFree(longOutput);
         MemoryUtil.memFree(pointerOutput);
+    }
+
+    /** Free everything deferred for any frame. The device must be idle. */
+    private void runAllDeferredFrees() {
+        for (int i = 0; i < GraphicsManager.MAX_FRAMES_IN_FLIGHT; i++) {
+            state.runDeferredFrees(i);
+        }
     }
 
     /**

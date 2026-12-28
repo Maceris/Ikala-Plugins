@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Moving a GUI component to another parent, or removing it, left it in the old parent's list or pointing at it
+- Quitting just after a volume atlas grew gave its descriptors back to a pool that was gone
 - Clearcoat was too dark
 - Distant volumes and their shadows lost voxels along rays parallel to an axis
 - Splatted glass and particles read the water's depth at the wrong pixels
