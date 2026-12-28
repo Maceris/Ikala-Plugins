@@ -230,13 +230,19 @@ public final class PackLanguage {
         }
 
         private void noun(@NonNull String key, @NonNull Named named) {
-            tellAbout(named.file());
+            noun(key, named, teller(named.file()));
+        }
+
+        private void noun(
+                @NonNull String key,
+                @NonNull Named named,
+                @NonNull BiConsumer<String, String> told) {
+            reader.tellAbout(told);
             reader.noun(key, named.field(), named.name());
             if (named.name().get(KEY_PROPER_NAME) instanceof String proper) {
-                reader.noun(
-                        PROPER + key,
-                        named.field() + "." + KEY_PROPER_NAME,
-                        Map.of(LanguageReader.KEY_NAME, proper));
+                final Map<String, Object> about = reader.wording().renamed(named.name(), proper);
+                about.remove(LanguageReader.KEY_ALSO);
+                reader.noun(PROPER + key, named.field() + "." + KEY_PROPER_NAME, about);
             }
         }
 
@@ -249,15 +255,18 @@ public final class PackLanguage {
                     named = named.parent() == null ? null : kinds.get(named.parent());
                 }
                 if (named != null && named != kind) {
-                    noun(KIND + kind.id(), names.get(KIND + named.id()));
+                    // What is wrong with the name was told where it is given
+                    noun(KIND + kind.id(), names.get(KIND + named.id()), (field, message) -> {});
                 }
             }
         }
 
         private void tellAbout(@NonNull PackFile file) {
-            reader.tellAbout(
-                    (field, message) ->
-                            problems.add(file, field, ProblemKind.LANGUAGE_BAD, message));
+            reader.tellAbout(teller(file));
+        }
+
+        private BiConsumer<String, String> teller(@NonNull PackFile file) {
+            return (field, message) -> problems.add(file, field, ProblemKind.LANGUAGE_BAD, message);
         }
 
         private void readVerbs(@NonNull PackFile file) {
@@ -365,7 +374,8 @@ public final class PackLanguage {
                     (name, words) -> {
                         final String field = section + "." + name;
                         if (known.contains(name)) {
-                            reader.adjective(prefix + name, words.get(KEY_WORDS));
+                            reader.adjective(
+                                    prefix + name, field + "." + KEY_WORDS, words.get(KEY_WORDS));
                             reader.nouns(prefix + name, field, words.get(KEY_CALLED));
                             return;
                         }

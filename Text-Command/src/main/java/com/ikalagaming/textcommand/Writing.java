@@ -69,6 +69,20 @@ final class Writing {
         return true;
     }
 
+    /**
+     * Whether some writing can be counted as the same as another. Text is evened out a character at
+     * a time, so only one, or a range of them, is ever looked for.
+     *
+     * @param from The writing.
+     * @return True if so.
+     */
+    static boolean isOneOrRange(@NonNull String from) {
+        final BreakIterator characters = BreakIterator.getCharacterInstance(Locale.ROOT);
+        characters.setText(from);
+        return isRange(from.codePoints().toArray())
+                || !from.isEmpty() && characters.following(0) == from.length();
+    }
+
     private static boolean isRange(int @NonNull [] text) {
         return text.length == 3 && text[1] == RANGE.charAt(0);
     }

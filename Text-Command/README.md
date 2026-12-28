@@ -87,6 +87,7 @@ such word went with. `{takes:who}` says which. A capital letter makes the text s
 | `lists` | What goes between several names |
 | `decimal`, `sentences` | What is written in numbers, and between sentences |
 | `unknown` | What to call something nobody knows |
+| `capitals` | What texts start with in place of a letter, such as `{ i: İ }` in Turkish, where a hole is written with a capital |
 
 Traits come from the name's fields and forms, and from the game: `proper`, `you`, `self`, `amount`, and `counted` if there are
 several. `said.yml` in the tests has the same things said in all five languages.

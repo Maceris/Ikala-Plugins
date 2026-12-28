@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Tests what languages are read from. */
 class LanguageReaderTest {
@@ -35,7 +36,16 @@ class LanguageReaderTest {
                     sentences[0]             | {verb} {object} {end}       | {verb:to_do} {object}
                     joins                    | several: [many]             | joins: [and]
                     same                     | several: [many]             | same: { a-z: A-C }
+                    same                     | several: [many]             | same: { ss: s }
                     several                  | several: [many]             | several: many
+                    several                  | several: [many]             | several: [mayn]
+                    may_omit                 | several: [many]             | may_omit: [objcet]
+                    parts.receiver           | only_in: receiver           | only_in: reciever
+                    parts.receiver           | only_in: receiver           | form: mayn
+                    anything.one             | anything: [one]             | anything: { one: [on] }
+                    name_forms.many          | field: plural               | field: plurla
+                    name_fields.uncountable  | only: one                   | only: oen
+                    places.in                 | {name} in {place}"]         | {name} in {place:oen}"]
                     spaces                   | spaces: required            | spaces: maybe
                     fill[0]                  | fill: [fill]                | fill: ["{object}"]
                     fill[0]                  | fill: [fill]                | fill: ["…"]
@@ -77,6 +87,32 @@ class LanguageReaderTest {
         final Language german = Languages.good("de");
         assertEquals(List.of("water_barrel true"), nouns(german, "Wasserfaessern"));
         assertEquals(List.of("scraps false"), nouns(german, "Holzresten"));
+    }
+
+    /** Fields of names can have digits, in forms and in how names are said. */
+    @Test
+    void fieldsCanHaveDigits() {
+        final Map<String, String> problems = new HashMap<>();
+        final String text =
+                Languages.file("de.yml")
+                        .replace("gender", "class2")
+                        .replace("say: \"das {name}\"", "say: \"das {name} {class2}\"");
+        final LanguageReader reader = Languages.reader(text, problems);
+        assertEquals(Map.of(), problems);
+        final Value barrel = new Value.Named(Map.of("name", "Fass", "class2", "n"), 1, Set.of());
+        assertEquals("das Fass n", reader.wording().say(barrel));
+    }
+
+    /** Words with marks on their letters end where they end, not at a mark. */
+    @Test
+    void marksArePartOfWords() {
+        final Writing hindi = new Writing(Writing.Spaces.REQUIRED);
+        final Evened typed = hindi.even("\u0915\u0940\u0915 \u0915\u0940");
+        assertFalse(typed.canEnd(2), "It goes on after a vowel sign");
+        assertTrue(typed.canEnd(3));
+        assertTrue(typed.canEnd(typed.length()));
+        final Evened persian = hindi.even("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645");
+        assertFalse(persian.canEnd(3), "A joiner is not between words");
     }
 
     /** Writing that a language counts as the same comes out the same. */

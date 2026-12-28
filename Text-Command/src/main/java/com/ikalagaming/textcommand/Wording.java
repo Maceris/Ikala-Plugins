@@ -70,6 +70,7 @@ public final class Wording {
     private static final String KEY_DECIMAL = "decimal";
     private static final String KEY_SENTENCES = "sentences";
     private static final String KEY_UNKNOWN = "unknown";
+    private static final String KEY_CAPITALS = "capitals";
 
     /** In a way to say a name, the name. */
     private static final String NAME = "name";
@@ -78,7 +79,7 @@ public final class Wording {
     private static final String COUNT = "count";
 
     /** A hole in a way to say a name. */
-    private static final Pattern HOLE = Pattern.compile("\\{([a-z_]+)(?::([\\w.]+))?}");
+    private static final Pattern HOLE = Pattern.compile("\\{([a-z0-9_]+)(?::([\\w.]+))?}");
 
     /** One way to say a name. */
     private static final Field WAY =
@@ -140,7 +141,11 @@ public final class Wording {
                             "How several things are listed"),
                     Field.text(KEY_DECIMAL, ".", "What is before decimals"),
                     Field.text(KEY_SENTENCES, " ", "What is between sentences"),
-                    Field.text(KEY_UNKNOWN, "?", "What something is called that has no name"));
+                    Field.text(KEY_UNKNOWN, "?", "What something is called that has no name"),
+                    Field.map(
+                            KEY_CAPITALS,
+                            Field.text("capital", null, "It"),
+                            "Capitals of letters where they aren't the usual ones"));
 
     /**
      * One way to say a name.
@@ -212,6 +217,10 @@ public final class Wording {
     private final String others;
     private final String decimal;
     private final String sentences;
+
+    /** What texts that start with some letters start with instead, if that is to be a capital. */
+    private final Map<String, String> capitals;
+
     @Getter private final Value unknown;
 
     /**
@@ -264,6 +273,7 @@ public final class Wording {
         others = (String) lists.get(KEY_OTHERS);
         decimal = given.text(KEY_DECIMAL);
         sentences = given.text(KEY_SENTENCES);
+        capitals = textFields(given.get(KEY_CAPITALS));
         unknown = Value.proper(given.text(KEY_UNKNOWN));
         usual = given.text(KEY_USUAL);
         if (usual != null && !ways.containsKey(usual)) {
@@ -280,6 +290,14 @@ public final class Wording {
         ways.forEach(
                 (way, all) ->
                         all.forEach(one -> checkWay(KEY_WAYS + "." + way, one, known, problems)));
+        final Set<String> takenFor = new HashSet<>();
+        ways.values().forEach(all -> all.forEach(way -> takenFor.addAll(way.as())));
+        for (String trait : agree.keySet()) {
+            if (!knowsTrait(trait) && !takenFor.contains(trait)) {
+                problems.accept(
+                        KEY_AGREE + "." + trait, TextStrings.format("TRAIT_UNKNOWN", trait));
+            }
+        }
     }
 
     private void checkWay(
@@ -292,6 +310,13 @@ public final class Wording {
             if (!known.contains(holes.group(1))) {
                 problems.accept(
                         field, TextStrings.format("PATTERN_SLOT", holes.group(1), sorted(known)));
+            }
+            if (holes.group(2) != null) {
+                for (String feature : Form.of(holes.group(2)).features()) {
+                    if (!knowsTrait(feature)) {
+                        problems.accept(field, TextStrings.format("TRAIT_UNKNOWN", feature));
+                    }
+                }
             }
         }
         if (hasBraces(holes.replaceAll(""))) {
@@ -711,12 +736,41 @@ public final class Wording {
         return Character.isUpperCase(text.codePointAt(0));
     }
 
-    private static String upper(@NonNull String text) {
+    /**
+     * Start a text with a capital: the one the language says, or else the usual one, if there is
+     * one that only the start of a word is written with.
+     *
+     * @param text The text.
+     * @return It, with a capital.
+     */
+    private String upper(@NonNull String text) {
         if (text.isEmpty()) {
             return text;
         }
-        final int end = text.offsetByCodePoints(0, 1);
-        return text.substring(0, end).toUpperCase(Locale.ROOT) + text.substring(end);
+        String start = null;
+        for (String letters : capitals.keySet()) {
+            if (text.startsWith(letters) && (start == null || letters.length() > start.length())) {
+                start = letters;
+            }
+        }
+        if (start != null) {
+            return capitals.get(start) + text.substring(start.length());
+        }
+        final int first = text.codePointAt(0);
+        return Character.toString(Character.toTitleCase(first))
+                + text.substring(Character.charCount(first));
+    }
+
+    /**
+     * What a name says about itself, for another name of the same thing: the same, but for the
+     * forms only the first has.
+     *
+     * @param about What the usual name says about itself.
+     * @param name The other name.
+     * @return What the other says about itself, which can be changed.
+     */
+    public Map<String, Object> renamed(@NonNull Map<String, ?> about, @NonNull String name) {
+        return forms.renamed(about, name);
     }
 
     /**

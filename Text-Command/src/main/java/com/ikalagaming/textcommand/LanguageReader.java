@@ -330,9 +330,15 @@ public final class LanguageReader {
         mayOmit.addAll(grammar.texts(KEY_MAY_OMIT));
         grammar.texts(KEY_SEVERAL).forEach(form -> several.add(Form.of(form)));
         joining.addAll(grammar.texts(KEY_JOINS));
-        parts.putAll(marks(KEY_PARTS, grammar.get(KEY_PARTS)));
         readVerbForms(grammar);
         readNameForms(grammar);
+        fields(grammar.get(KEY_PARTS)).keySet().forEach(part -> parts.put(part, List.of()));
+        parts.putAll(marks(KEY_PARTS, grammar.get(KEY_PARTS)));
+        for (String part : mayOmit) {
+            if (!parts.containsKey(part)) {
+                tell(KEY_MAY_OMIT, "PART_UNKNOWN", part, sorted(parts.keySet()));
+            }
+        }
         patterns(grammar, KEY_ADDRESSING, Set.of(NAME), addressing);
         readSentences(grammar);
         patterns(grammar, KEY_NAMES, NAME_SLOTS, names);
@@ -350,6 +356,7 @@ public final class LanguageReader {
                             places.put(relation, List.copyOf(read));
                         });
         forEachFormed(
+                KEY_ARTICLE,
                 grammar.get(KEY_ARTICLE),
                 (word, forms) -> {
                     articles.add(word, forms == null ? Set.of() : forms);
@@ -407,6 +414,10 @@ public final class LanguageReader {
     }
 
     private void readSame(@NonNull String from, Object to) {
+        if (!Writing.isOneOrRange(from)) {
+            tell(KEY_SAME, "SAME_LONG", from);
+            return;
+        }
         if (!writing.addSame(from, String.valueOf(to))) {
             tell(KEY_SAME, "SAME_BAD", from, to);
         }
@@ -428,16 +439,45 @@ public final class LanguageReader {
         }
     }
 
-    private void forEachFormed(Object given, @NonNull BiConsumer<String, Set<Form>> action) {
+    private void forEachFormed(
+            @NonNull String field, Object given, @NonNull BiConsumer<String, Set<Form>> action) {
         if (given instanceof Map<?, ?> forms) {
             forms.forEach(
-                    (word, labels) ->
-                            action.accept(
-                                    writing.word(String.valueOf(word)),
-                                    Form.of(oneOrMoreTexts(labels))));
+                    (word, labels) -> {
+                        final List<String> texts = oneOrMoreTexts(labels);
+                        texts.forEach(text -> checkForm(field + "." + word, text));
+                        action.accept(writing.word(String.valueOf(word)), Form.of(texts));
+                    });
         } else {
             oneOrMore(given)
                     .forEach(word -> action.accept(writing.word(String.valueOf(word)), null));
+        }
+    }
+
+    /**
+     * Tell about a form that no name in this language ever has, so what needs it never fits. That
+     * can't be told if names have no forms, or one is called after a field that can hold anything.
+     *
+     * @param field The field it is in.
+     * @param text The form.
+     */
+    private void checkForm(@NonNull String field, @NonNull String text) {
+        if (nameForms.isEmpty()) {
+            return;
+        }
+        final Set<String> known = new TreeSet<>(nameForms.features());
+        for (Set<String> used : nameForms.holes().values()) {
+            for (String hole : used) {
+                if (!nameChoices.containsKey(hole)) {
+                    return;
+                }
+                known.addAll(nameChoices.get(hole));
+            }
+        }
+        for (String feature : Form.of(text).features()) {
+            if (!known.contains(feature)) {
+                tell(field, "NAME_FORM_UNKNOWN", feature, sorted(known));
+            }
         }
     }
 
@@ -447,6 +487,7 @@ public final class LanguageReader {
             @NonNull Phrase.Kind kind,
             int count) {
         forEachFormed(
+                key,
                 grammar.get(key),
                 (word, forms) -> {
                     stands.add(word, new Language.Stand(kind, forms, count));
@@ -482,6 +523,12 @@ public final class LanguageReader {
         if (around == null) {
             tell(field, "MARK_BAD", text);
             return Optional.empty();
+        }
+        if (more.get(KEY_FORM) instanceof String form) {
+            checkForm(field, form);
+        }
+        if (more.get(KEY_ONLY_IN) instanceof String slot && !sentenceSlots().contains(slot)) {
+            tell(field, "PATTERN_SLOT", slot, sorted(sentenceSlots()));
         }
         final Mark out =
                 new Mark(
@@ -530,6 +577,11 @@ public final class LanguageReader {
             }
         }
         for (Token token : out) {
+            if (token instanceof Token.Slot slot
+                    && slot.form() != null
+                    && !VERB.equals(slot.name())) {
+                checkForm(field, slot.form());
+            }
             if (token instanceof Token.Word word) {
                 all.add(word.word(), field);
             }
@@ -624,6 +676,29 @@ public final class LanguageReader {
                                         (String) fields(how).get(KEY_FIELD),
                                         textFields(fields(how).get(KEY_ENDINGS)),
                                         textFields(fields(how).get(KEY_ADD))));
+        final Set<String> known = nameFields.stream().map(Field::name).collect(Collectors.toSet());
+        nameForms
+                .fieldsUsed()
+                .forEach(
+                        (form, used) -> {
+                            for (String field : used) {
+                                if (!known.contains(field)) {
+                                    tell(
+                                            KEY_NAME_FORMS + "." + form,
+                                            "NAME_FIELD_UNKNOWN",
+                                            field,
+                                            sorted(known));
+                                }
+                            }
+                        });
+        fields(grammar.get(KEY_NAME_FIELDS))
+                .forEach(
+                        (name, kind) -> {
+                            if (fields(kind).get(KEY_ONLY) instanceof String only) {
+                                checkForm(KEY_NAME_FIELDS + "." + name, only);
+                            }
+                        });
+        grammar.texts(KEY_SEVERAL).forEach(form -> checkForm(KEY_SEVERAL, form));
     }
 
     /**
@@ -764,10 +839,12 @@ public final class LanguageReader {
      * Add words for how things can be.
      *
      * @param key What {@link World#is} will be asked about.
+     * @param field The field they are in, for problems.
      * @param words What {@link #ADJECTIVES} read.
      */
-    public void adjective(@NonNull String key, Object words) {
+    public void adjective(@NonNull String key, @NonNull String field, Object words) {
         forEachFormed(
+                field,
                 words,
                 (word, forms) -> {
                     adjectives.add(word, new Language.Adjective(forms, key));

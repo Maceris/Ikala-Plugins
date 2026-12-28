@@ -20,6 +20,12 @@ record Evened(
         int @NonNull [] origins,
         @NonNull String typed) {
 
+    /** Keeps the letters around it apart, as in Persian. */
+    private static final int NON_JOINER = 0x200c;
+
+    /** Joins the letters around it, as in Hindi. */
+    private static final int JOINER = 0x200d;
+
     /**
      * How long it is.
      *
@@ -49,8 +55,26 @@ record Evened(
         return edges.get(end)
                 && (!isSpaced
                         || end == text.length()
-                        || !Character.isLetterOrDigit(text.codePointAt(end))
-                        || !Character.isLetterOrDigit(text.codePointBefore(end)));
+                        || !isInWord(text.codePointAt(end))
+                        || !isInWord(text.codePointBefore(end)));
+    }
+
+    /**
+     * Whether words are made of a character: letters and digits, the marks that go on them, such as
+     * the vowels of Hindi, and what joins or parts letters within a word.
+     *
+     * @param character The character.
+     * @return False if it is between words.
+     */
+    static boolean isInWord(int character) {
+        return Character.isLetterOrDigit(character)
+                || switch (Character.getType(character)) {
+                    case Character.NON_SPACING_MARK,
+                                    Character.COMBINING_SPACING_MARK,
+                                    Character.ENCLOSING_MARK ->
+                            true;
+                    default -> character == NON_JOINER || character == JOINER;
+                };
     }
 
     /**

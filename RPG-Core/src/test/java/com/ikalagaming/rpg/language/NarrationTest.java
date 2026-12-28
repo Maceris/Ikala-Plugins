@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.language;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -123,6 +124,26 @@ class NarrationTest {
         assertEquals(
                 "Ada misses.",
                 narration.tell(missed, Known.of(List.of(cook, goose), Set.of(COOK, GOOSE))));
+    }
+
+    /**
+     * A proper name is of the same gender as the usual one, and what is wrong with a name is told
+     * once, however many kinds of things are called by it.
+     */
+    @Test
+    void properNamesKeepWhatTheyAre() {
+        files.change(TestPacks.LANGUAGE_FILE, "{ plural: text,", "{ gender: text, plural: text,")
+                .change(TestPacks.LANGUAGE_FILE, "{ one: {},", "{ \"{gender}.one\": {},")
+                .change(
+                        "inn/lang/en/names.yml",
+                        "name: cook }",
+                        "name: cook, gender: f, proper_name: Ada }");
+        final Problems problems = new Problems();
+        PackLanguage.read(load(), "en", problems).orElseThrow();
+        final List<String> told = problems.all().stream().map(Object::toString).toList();
+        assertFalse(told.isEmpty(), "The other names have no gender");
+        assertTrue(told.stream().noneMatch(problem -> problem.contains("cook")), told::toString);
+        assertEquals(new HashSet<>(told).size(), told.size(), told::toString);
     }
 
     /** What a player doesn't know of isn't named to them. */

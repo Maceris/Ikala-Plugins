@@ -952,7 +952,7 @@ final class SentenceMatcher {
         int next = length;
         if (text.isSpaced()) {
             for (int i = text.pastSpace(last) + 1; i < length && next == length; ++i) {
-                final boolean isStart = !Character.isLetterOrDigit(text.text().charAt(i - 1));
+                final boolean isStart = !Evened.isInWord(text.text().codePointBefore(i));
                 if (isStart && !words.getOrDefault(i, Set.of()).isEmpty()) {
                     next = i;
                 }

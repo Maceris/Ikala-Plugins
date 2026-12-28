@@ -4,12 +4,14 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,7 +20,7 @@ import java.util.regex.Pattern;
 final class NameForms {
 
     /** A field of the name in the label of a form, such as {@code {gender}.acc}. */
-    private static final Pattern HOLE = Pattern.compile("\\{([a-z_]+)}");
+    private static final Pattern HOLE = Pattern.compile("\\{([a-z0-9_]+)}");
 
     /**
      * How a form is made.
@@ -91,6 +93,51 @@ final class NameForms {
         made.values().stream()
                 .filter(how -> how.field() != null)
                 .forEach(how -> out.add(how.field()));
+        return out;
+    }
+
+    /**
+     * The same about another name for the same thing, which has forms of its own.
+     *
+     * @param about What the usual name says about itself.
+     * @param name The other name.
+     * @return What the other says about itself, which can be changed.
+     */
+    Map<String, Object> renamed(@NonNull Map<String, ?> about, @NonNull String name) {
+        final Map<String, Object> out = new HashMap<>(about);
+        fields().forEach(out::remove);
+        out.put(LanguageReader.KEY_NAME, name);
+        return out;
+    }
+
+    /**
+     * Find the fields that forms are called after.
+     *
+     * @return Their names, by the form.
+     */
+    Map<String, Set<String>> holes() {
+        final Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (String label : made.keySet()) {
+            final Set<String> used = new TreeSet<>();
+            HOLE.matcher(label).results().forEach(hole -> used.add(hole.group(1)));
+            out.put(label, used);
+        }
+        return out;
+    }
+
+    /**
+     * Find the fields that forms are called after or made with.
+     *
+     * @return Their names, by the form.
+     */
+    Map<String, Set<String>> fieldsUsed() {
+        final Map<String, Set<String>> out = holes();
+        made.forEach(
+                (label, how) -> {
+                    if (how.field() != null) {
+                        out.get(label).add(how.field());
+                    }
+                });
         return out;
     }
 

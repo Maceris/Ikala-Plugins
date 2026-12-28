@@ -460,10 +460,10 @@ public final class Narration {
         if (known.isYou(view.id())) {
             traits.add(Value.YOU);
         }
-        final Map<String, Object> about = name(language, view.id(), view.blueprint());
+        Map<String, Object> about = name(language, view.id(), view.blueprint());
         if (known.characters().contains(view.id())
                 && about.get(PackLanguage.KEY_PROPER_NAME) instanceof String proper) {
-            about.put(LanguageReader.KEY_NAME, proper);
+            about = language.wording.renamed(about, proper);
             traits.add(Value.PROPER);
         }
         return new Value.Named(about, 1, traits);

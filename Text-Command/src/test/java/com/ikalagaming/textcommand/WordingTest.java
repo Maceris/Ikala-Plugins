@@ -190,6 +190,8 @@ class WordingTest {
                     wording.ways.the       | "the {name}"               | "the {nmae}"
                     wording.ways.the       | "the {name}"               | "the {name"
                     wording.ways.a         | { for: [many], say: "some  | { for: [mayn], say: "some
+                    wording.ways.the       | "the {name}"               | "the {name:mayn}"
+                    wording.agree.mayn     | many: { words:             | mayn: { words:
                     wording.lists.others   | last: " and "              | others: x
                     """)
     void mistakesInLanguagesAreTold(String field, String from, String to) {
@@ -199,6 +201,29 @@ class WordingTest {
         Languages.reader(text.replace(from, to), problems);
         assertTrue(problems.containsKey(field), problems::toString);
         assertFalse(problems.get(field).contains("{}"), problems::toString);
+    }
+
+    /** A capital is what a word starts with, and a language can have others. */
+    @Test
+    void capitalsAreTheLanguagesOwn() {
+        final Map<String, Value> values = Map.of("thing", new Value.Text("ince"));
+        final Line line = line("{Thing}.");
+        assertEquals("Ince.", wording("en").say(line, values, null));
+        final Map<String, String> problems = new HashMap<>();
+        final Wording turkish =
+                Languages.reader(
+                                Languages.file("en.yml")
+                                        .replace(
+                                                "unknown: something",
+                                                "capitals: { i: \u0130, ij: IJ }"),
+                                problems)
+                        .wording();
+        assertEquals(Map.of(), problems);
+        assertEquals("\u0130nce.", turkish.say(line, values, null));
+        assertEquals("IJs.", turkish.say(line, Map.of("thing", new Value.Text("ijs")), null));
+        // Georgian has capitals, but doesn't start words with them
+        final Value georgian = new Value.Text("\u10d0\u10d1");
+        assertEquals("\u10d0\u10d1.", wording("en").say(line, Map.of("thing", georgian), null));
     }
 
     private static Line line(String text, String... when) {

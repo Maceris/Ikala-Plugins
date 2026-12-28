@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 sealed interface Token {
 
     /** Words and slots, such as {@code {adjective}*}. */
-    Pattern PIECE = Pattern.compile("\\{([a-z_]+)(?::([\\w.]+))?}([?*])?|[^\\s{}]+|\\s+");
+    Pattern PIECE = Pattern.compile("\\{([a-z0-9_]+)(?::([\\w.]+))?}([?*])?|[^\\s{}]+|\\s+");
 
     /**
      * A word that has to be there.

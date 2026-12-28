@@ -129,7 +129,8 @@ final class Languages {
                                 problems));
             }
         }
-        ((Map<String, Object>) all.get("adjectives")).forEach(reader::adjective);
+        ((Map<String, Object>) all.get("adjectives"))
+                .forEach((key, words) -> reader.adjective(key, key, words));
         ((Map<String, Object>) all.get("nouns"))
                 .forEach(
                         (key, name) ->
