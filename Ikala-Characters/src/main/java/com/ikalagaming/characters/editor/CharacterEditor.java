@@ -19,6 +19,7 @@ import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.view.CharacterBuilds;
 import com.ikalagaming.characters.view.CharacterFiles;
+import com.ikalagaming.characters.view.DecodedImage;
 import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartAssembler;
 import com.ikalagaming.characters.view.PartCategories;
@@ -42,6 +43,7 @@ import com.ikalagaming.graphics.ui.spec.SpecInstance;
 import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.plugins.PluginThreads;
 import com.ikalagaming.random.SeededRandom;
+import com.ikalagaming.util.SafeFiles;
 
 import com.google.gson.GsonBuilder;
 import lombok.NonNull;
@@ -51,7 +53,6 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -67,6 +68,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -246,8 +248,11 @@ public final class CharacterEditor {
     /** The way back to whatever opened the editor, or null while closed. */
     private Runnable back;
 
-    /** Counts characters asked for, so a slow load that was replaced is dropped. */
-    private int loads;
+    /**
+     * Counts characters asked for, so a slow load that was replaced is dropped. Changed only on the
+     * render thread; the threads that build read it.
+     */
+    private final AtomicInteger loads = new AtomicInteger();
 
     /** The last load that finished, shown or failed, so scripts know when to look. */
     private int finishedLoad;
@@ -570,11 +575,20 @@ public final class CharacterEditor {
      */
     private void showDesign(Design design) {
         final CharacterRegistry definitions = registry.get();
-        final int load = ++loads;
+        final int load = loads.incrementAndGet();
         characterName.set("Loading " + design.id() + "...");
         try {
             CompletableFuture.supplyAsync(
-                            () -> PreparedDesign.build(design, definitions, readFiles), builds)
+                            () -> {
+                                PreparedDesign built =
+                                        PreparedDesign.build(design, definitions, readFiles);
+                                return new Loaded(
+                                        built,
+                                        load == loads.get()
+                                                ? DecodedImage.all(built.character())
+                                                : List.of());
+                            },
+                            builds)
                     .whenComplete(
                             (built, failure) ->
                                     graphics.ui().post(() -> loaded(load, design, built, failure)));
@@ -585,19 +599,29 @@ public final class CharacterEditor {
     }
 
     /**
+     * A design built on another thread. The images are kept apart from the design, as they take a
+     * lot of memory and are only needed until they are loaded.
+     *
+     * @param design The built design.
+     * @param images Its character's images decoded, by index; empty if another design was asked for
+     *     while it was built, as it won't be shown.
+     */
+    private record Loaded(PreparedDesign design, List<DecodedImage> images) {}
+
+    /**
      * Put a design built on another thread on the stage, unless another was asked for since.
      *
      * @param load Which load this was.
      * @param design The design.
-     * @param built The built design, or null if it failed.
+     * @param result The built design, or null if it failed.
      * @param failure Why it failed, or null.
      */
-    private void loaded(int load, Design design, PreparedDesign built, Throwable failure) {
-        if (back == null || load != loads) {
+    private void loaded(int load, Design design, Loaded result, Throwable failure) {
+        if (back == null || load != loads.get()) {
             return;
         }
         finishedLoad = load;
-        if (built == null) {
+        if (result == null) {
             Throwable cause = failure.getCause() == null ? failure : failure.getCause();
             log.error(
                     "Couldn't show {} in the character editor: {}",
@@ -612,6 +636,7 @@ public final class CharacterEditor {
         } else {
             session.shown.close();
         }
+        final PreparedDesign built = result.design();
         session.prepared = built;
         session.plan = built.plan();
         ImportedCharacter character = built.character();
@@ -655,6 +680,7 @@ public final class CharacterEditor {
                         session.regions.regions(),
                         built.channels(),
                         built.fallbacks(),
+                        result.images(),
                         new Vector3d(CharacterStage.origin()),
                         new Quaternionf(),
                         session.lastWorn);
@@ -752,8 +778,7 @@ public final class CharacterEditor {
         }
         Path file = current.saveFolder().resolve("design").resolve(name + ".json");
         try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(
+            SafeFiles.write(
                     file,
                     new GsonBuilder().setPrettyPrinting().create().toJson(DataFormat.write(design))
                             + "\n");
@@ -1006,7 +1031,7 @@ public final class CharacterEditor {
         final Runnable goBack = back;
         back = null;
         creatorSave = null;
-        ++loads;
+        loads.incrementAndGet();
         panels.forEach(SpecInstance::close);
         panels.clear();
         GraphicsManager.getWindowManager().removeWindow(INPUT_WINDOW);
@@ -1044,7 +1069,7 @@ public final class CharacterEditor {
         }
         back = null;
         creatorSave = null;
-        ++loads;
+        loads.incrementAndGet();
         panels.clear();
         if (session != null) {
             // Stops its timer, and skips releasing graphics once they are closed
@@ -1125,7 +1150,7 @@ public final class CharacterEditor {
      * @return True once it is.
      */
     boolean isSettled() {
-        return back != null && loads > 0 && finishedLoad == loads;
+        return back != null && loads.get() > 0 && finishedLoad == loads.get();
     }
 
     /** For scripts: take off everything that can be taken off. Call on the render thread. */

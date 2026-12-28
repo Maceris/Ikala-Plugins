@@ -360,7 +360,7 @@ final class CharacterMotion {
         if (animator == null || action == null || standing) {
             return;
         }
-        if (animator.action() != null) {
+        if (animator.actionName() != null) {
             sinceEnded = 0;
             return;
         }

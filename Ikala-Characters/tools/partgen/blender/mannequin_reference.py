@@ -25,6 +25,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bodies import read_seams  # noqa: E402
 from fit_body import plan_forms, plan_slots, slot_radii  # noqa: E402
 from shape_layer import bone_segments, segment_distances  # noqa: E402
 
@@ -144,9 +145,7 @@ def main():
     armature = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     segments = bone_segments(armature)
     variant = os.path.splitext(os.path.basename(args.body))[0]
-    with open(os.path.join(os.path.dirname(os.path.abspath(args.body)), variant + "_seams.json"),
-              encoding="utf-8") as file:
-        seams = json.load(file)["seams"]
+    seams = read_seams(args.body)
     slots = plan_slots()
     radii = slot_radii(variant)
     shares = dict(plan_forms())

@@ -15,7 +15,8 @@ from partgen_lib.batch import Batch, load_config  # noqa: E402
 from partgen_lib.rules import BRIEF_KEYS  # noqa: E402
 
 TRIAL = "pictures_trial"
-# The test set (see the plan's picture trial decision), by the batch each brief is in
+# The test set, by the batch each brief is in: clothing from close fitting to loose, which shows
+# whether a garment hangs past the body, and a tail and horns, which are pictured on their own
 TEST_SET = {
     "mystic_1": ["mage_robe", "monk_robe", "rune_skirt"],
     "tops_1": ["padded_gambeson", "leather_jacket", "work_coveralls"],

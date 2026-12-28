@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
 from bake_body import dress_caps  # noqa: E402
-from bodies import body_meshes, merged, nearest, tree  # noqa: E402
+from bodies import body_meshes, merged, nearest, read_seams, tree  # noqa: E402
 from fit_body import (NECK, leave_unclothed, outer_seams, plan_forms, plan_slots,  # noqa: E402
                       seam_plane, slot_radii)
 from shape_body import (bridge, close_strays, form_of, mannequin_ring, mark_rings,  # noqa: E402
@@ -103,9 +103,7 @@ def main():
     segments = bone_segments(armature)
     slots = plan_slots()
     bones = [b for n in names for b in slots[n]["bones"] if b in segments]
-    with open(os.path.splitext(os.path.abspath(args.body))[0] + "_seams.json",
-              encoding="utf-8") as file:
-        rings = json.load(file)["seams"]
+    rings = read_seams(args.body)
 
     part = import_garment(args.baked, args.name)
     mesh = bmesh.new()

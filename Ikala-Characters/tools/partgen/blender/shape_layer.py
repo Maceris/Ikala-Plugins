@@ -50,9 +50,9 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bodies import load_body, nearest, tree  # noqa: E402
+from bodies import load_body, nearest, read_seams, tree  # noqa: E402
 from fit_layer import SIDE, SIDE_GROW, on_painted  # noqa: E402
-from blend import grown, import_figure, read_mask, render  # noqa: E402
+from blend import grown, import_figure, pieces, read_mask, render  # noqa: E402
 # How many times pushed vertices are smoothed and pushed again
 ROUNDS = 3
 # How strongly each smoothing pass pulls a vertex toward its neighbors
@@ -321,9 +321,7 @@ def parse_cut(text, body):
     if not text:
         return None
     seam, keep, offset = text.split(",")
-    with open(os.path.splitext(os.path.abspath(body))[0] + "_seams.json",
-              encoding="utf-8") as file:
-        return json.load(file)["seams"], seam, keep, float(offset)
+    return read_seams(body), seam, keep, float(offset)
 
 
 def tucked_band(points, cut, gap, reach):
@@ -420,21 +418,8 @@ def drop_crumbs(obj):
     """Drop the garment's loose pieces smaller than CRUMB of it. Gives how many faces went."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
-    seen = set()
     crumbs = []
-    for start in mesh.faces:
-        if start.index in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start.index)
-        while stack:
-            face = stack.pop()
-            piece.append(face)
-            for edge in face.edges:
-                for other in edge.link_faces:
-                    if other.index not in seen:
-                        seen.add(other.index)
-                        stack.append(other)
+    for piece in pieces(mesh):
         if len(piece) < CRUMB * len(mesh.faces):
             crumbs += piece
     bmesh.ops.delete(mesh, geom=crumbs, context="FACES")

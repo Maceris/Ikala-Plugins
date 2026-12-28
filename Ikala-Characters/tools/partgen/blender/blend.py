@@ -130,6 +130,43 @@ def render(path, view, color):
 WELD = 1e-5
 
 
+def pieces(mesh):
+    """A bmesh's connected pieces, each a list of the faces joined through shared edges."""
+    seen, found = set(), []
+    for start in mesh.faces:
+        if start in seen:
+            continue
+        piece, stack = [], [start]
+        seen.add(start)
+        while stack:
+            face = stack.pop()
+            piece.append(face)
+            for edge in face.edges:
+                for other in edge.link_faces:
+                    if other not in seen:
+                        seen.add(other)
+                        stack.append(other)
+        found.append(piece)
+    return found
+
+
+def import_unrigged(path):
+    """A garment from a glb without the armature the file holds or anything else in it, its
+    weights and shape keys kept."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
+    imported = set(bpy.data.objects) - before
+    # The biggest mesh: the glTF importer brings a small sphere along to draw bones with
+    garment = max((o for o in imported if o.type == "MESH"), key=lambda o: len(o.data.vertices))
+    world = garment.matrix_world.copy()
+    garment.parent = None
+    garment.matrix_world = world
+    garment.modifiers.clear()
+    for obj in imported - {garment}:
+        bpy.data.objects.remove(obj)
+    return garment
+
+
 def import_figure(path):
     """The figure's meshes from its glb, joined into one object."""
     before = set(bpy.data.objects)

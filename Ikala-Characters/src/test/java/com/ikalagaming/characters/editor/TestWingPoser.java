@@ -117,12 +117,12 @@ class TestWingPoser {
                         4,
                         0.4f,
                         new Vec3(0.04f, 0.07f, -0.03f));
-        AccessoryAligner.writeDefinition(
+        DefinitionFiles.write(
                 file, id, definition -> definition.add(Part.FIELD_WING, DataFormat.write(poses)));
 
         String text = Files.readString(file, StandardCharsets.UTF_8);
         Assertions.assertTrue(text.startsWith("// wings, batch one\n"));
-        JsonObject definition = AccessoryAligner.definitionIn(JsonText.parse(text, e -> {}), id);
+        JsonObject definition = DefinitionFiles.definitionIn(JsonText.parse(text, e -> {}), id);
         Assertions.assertNotNull(definition);
         BodyPlan.WingPoses back =
                 DataFormat.readDefinition(

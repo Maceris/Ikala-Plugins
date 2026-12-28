@@ -11,6 +11,7 @@ import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,7 +48,7 @@ import java.util.function.Function;
                 + " values and its colors. Slots left out fall back to the variant's default"
                 + " parts.")
 public record Design(
-        @Doc("This design's ID, like \"ikala:design/test_knight\".") Id id,
+        @Doc("This design's ID, like \"ikala:design/test_knight\".") @With Id id,
         @Doc("The body plan.") Id plan,
         @Doc("The plan's variant, like \"female\".") String variant,
         @Doc("The way it moves, like \"ikala:style/zombie\". Left out, it moves the plan's way.")
@@ -63,8 +64,10 @@ public record Design(
                         "Body parts by slot. A part that fills several slots is listed once, under"
                                 + " the first it fills.")
                 @Optional
+                @With
                 Map<String, Id> parts,
-        @Doc("Layer parts, like a jacket or boots, by layer.") @Optional Map<String, Id> layers,
+        @Doc("Layer parts, like a jacket or boots, by layer.") @Optional @With
+                Map<String, Id> layers,
         @Doc("A palette whose colors fill channels the design doesn't color itself.") @Optional
                 Id palette,
         @Doc("Colors by palette channel, like {\"skin\": \"#c58c62\"}.") @Optional

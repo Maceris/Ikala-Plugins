@@ -36,7 +36,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bodies import load_body, nearest, normals, tree, world_vertices  # noqa: E402
-from blend import grown, import_figure, read_mask, render  # noqa: E402
+from blend import grown, import_figure, pieces, read_mask, render  # noqa: E402
 
 # How many vertices ICP fits with, and how many rounds at most
 SAMPLES = 20000
@@ -168,24 +168,9 @@ def cut_garment(figure, keep):
     mesh.faces.ensure_lookup_table()
     dropped = [f for f in mesh.faces if sum(keep[v.index] for v in f.verts) * 2 <= len(f.verts)]
     bmesh.ops.delete(mesh, geom=dropped, context="FACES_ONLY")
-    # Pieces: faces joined through shared edges
-    seen, pieces = set(), []
-    for face in mesh.faces:
-        if face in seen:
-            continue
-        piece, stack = [], [face]
-        seen.add(face)
-        while stack:
-            current = stack.pop()
-            piece.append(current)
-            for edge in current.edges:
-                for other in edge.link_faces:
-                    if other not in seen:
-                        seen.add(other)
-                        stack.append(other)
-        pieces.append(piece)
-    biggest = max((len(p) for p in pieces), default=0)
-    crumbs = [f for p in pieces if len(p) < biggest * CRUMB for f in p]
+    found = pieces(mesh)
+    biggest = max((len(p) for p in found), default=0)
+    crumbs = [f for p in found if len(p) < biggest * CRUMB for f in p]
     bmesh.ops.delete(mesh, geom=crumbs, context="FACES_ONLY")
     loose = [v for v in mesh.verts if not v.link_faces]
     bmesh.ops.delete(mesh, geom=loose, context="VERTS")

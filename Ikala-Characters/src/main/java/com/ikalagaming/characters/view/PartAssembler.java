@@ -641,17 +641,7 @@ public final class PartAssembler {
                                     piece, UnclothedSlots.bones(source.rig(), plan, unclothed));
                 }
                 int material = material(source, piece.material(), part);
-                parts.add(
-                        new ImportedCharacter.Part(
-                                piece.name(),
-                                piece.vertices(),
-                                piece.joints(),
-                                piece.weights(),
-                                piece.indices(),
-                                material,
-                                piece.min(),
-                                piece.max(),
-                                piece.formTargets()));
+                parts.add(piece.withMaterial(material));
                 partIds.add(part.id());
                 forms.add(form);
                 String materialName =
@@ -910,16 +900,7 @@ public final class PartAssembler {
             }
             targets.put(target.getKey(), offsets);
         }
-        return new ImportedCharacter.Part(
-                piece.name(),
-                vertices,
-                piece.joints(),
-                piece.weights(),
-                piece.indices(),
-                piece.material(),
-                min,
-                max,
-                targets);
+        return piece.withVertices(vertices, min, max).withFormTargets(targets);
     }
 
     /**

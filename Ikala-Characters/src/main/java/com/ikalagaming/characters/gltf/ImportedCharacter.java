@@ -5,6 +5,7 @@ import com.ikalagaming.characters.pose.Clip;
 import com.ikalagaming.characters.pose.Skeleton;
 
 import lombok.NonNull;
+import lombok.With;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -35,7 +36,7 @@ public record ImportedCharacter(
         @NonNull String name,
         @NonNull Rig rig,
         @NonNull Map<String, Skeleton.Rest> rest,
-        @NonNull List<Part> parts,
+        @With @NonNull List<Part> parts,
         @NonNull List<ClipData> clips,
         @NonNull List<MaterialData> materials,
         @NonNull List<ImageData> images) {
@@ -59,13 +60,13 @@ public record ImportedCharacter(
     public record Part(
             @NonNull String name,
             float @NonNull [] vertices,
-            int @NonNull [] joints,
+            @With int @NonNull [] joints,
             float @NonNull [] weights,
-            int @NonNull [] indices,
-            int material,
+            @With int @NonNull [] indices,
+            @With int material,
             @NonNull Vector3f min,
             @NonNull Vector3f max,
-            @NonNull Map<String, float[]> formTargets) {
+            @With @NonNull Map<String, float[]> formTargets) {
         /**
          * A mesh without form targets.
          *
@@ -166,13 +167,13 @@ public record ImportedCharacter(
             int image,
             float metallic,
             float roughness,
-            int tintMask,
+            @With int tintMask,
             int normalImage,
             int ormImage,
             boolean packedOcclusion,
             int emissiveImage,
             float @NonNull [] emissive,
-            @NonNull Shading shading) {
+            @With @NonNull Shading shading) {
         /**
          * A material with no shading beyond its textures, as a file holds it.
          *
@@ -254,50 +255,6 @@ public record ImportedCharacter(
                     remap(emissiveImage, images),
                     emissive,
                     shading);
-        }
-
-        /**
-         * The same material with another tint mask.
-         *
-         * @param mask The index of the mask image.
-         * @return The masked material.
-         */
-        public MaterialData withTintMask(int mask) {
-            return new MaterialData(
-                    name,
-                    baseColor,
-                    image,
-                    metallic,
-                    roughness,
-                    mask,
-                    normalImage,
-                    ormImage,
-                    packedOcclusion,
-                    emissiveImage,
-                    emissive,
-                    shading);
-        }
-
-        /**
-         * The same material with other shading.
-         *
-         * @param other The shading.
-         * @return The shaded material.
-         */
-        public MaterialData withShading(@NonNull Shading other) {
-            return new MaterialData(
-                    name,
-                    baseColor,
-                    image,
-                    metallic,
-                    roughness,
-                    tintMask,
-                    normalImage,
-                    ormImage,
-                    packedOcclusion,
-                    emissiveImage,
-                    emissive,
-                    other);
         }
 
         /**
@@ -460,17 +417,7 @@ public record ImportedCharacter(
             for (int j = 0; j < joints.length; ++j) {
                 joints[j] = remap[joints[j]];
             }
-            moved.add(
-                    new Part(
-                            part.name(),
-                            part.vertices(),
-                            joints,
-                            part.weights(),
-                            part.indices(),
-                            part.material(),
-                            part.min(),
-                            part.max(),
-                            part.formTargets()));
+            moved.add(part.withJoints(joints));
         }
         return new ImportedCharacter(name, other, fullRest, moved, clips, materials, images);
     }

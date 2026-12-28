@@ -104,17 +104,12 @@ def frame_chain(part):
     return list(part["covers"])
 
 
-def body_frame(config, framed, roll=0.0):
-    """A view framed on some slots, from the whole body's guide: the square around them with
-    FRAME_PAD meters to spare, for a camera turned roll degrees about its view. Gives its
-    middle (x, z) and size, in meters."""
-    from PIL import Image
+def square_frame(guide, covered, roll):
+    """The square around a guide's covered pixels (a boolean array), with FRAME_PAD meters to
+    spare, for a camera turned roll degrees about its view. Gives its middle (along the view's
+    right, z) and size, in meters."""
     import numpy as np
-    # Body parts are framed on the front view's guide
-    folder = guides(config)
-    guide = json.loads((folder / "guide.json").read_text(encoding="utf8"))
-    slots = np.asarray(Image.open(folder / "slots.png").getchannel("R"))
-    rows, columns = np.nonzero(np.isin(slots, [guide["slots"].index(s) + 1 for s in framed]))
+    rows, columns = np.nonzero(covered)
     size, view = guide["size"], guide["view"]
     # The covered pixels' corners in Blender's x and z, after guide.json's "pixel"
     x = np.concatenate([guide.get("middleX", 0.0) + ((columns + c) / size - 0.5) * view
@@ -130,6 +125,20 @@ def body_frame(config, framed, roll=0.0):
     side = max(np.ptp(across), np.ptp(up)) + 2 * FRAME_PAD
     return (float(middle_across * np.cos(turn) + middle_up * np.sin(turn)),
             float(-middle_across * np.sin(turn) + middle_up * np.cos(turn)), float(side))
+
+
+def body_frame(config, framed, roll=0.0):
+    """A view framed on some slots, from the whole body's guide: the square around them with
+    FRAME_PAD meters to spare, for a camera turned roll degrees about its view. Gives its
+    middle (x, z) and size, in meters."""
+    from PIL import Image
+    import numpy as np
+    # Body parts are framed on the front view's guide
+    folder = guides(config)
+    guide = json.loads((folder / "guide.json").read_text(encoding="utf8"))
+    slots = np.asarray(Image.open(folder / "slots.png").getchannel("R"))
+    return square_frame(guide, np.isin(slots, [guide["slots"].index(s) + 1 for s in framed]),
+                        roll)
 
 
 def guides(config, part=None, view="front"):
@@ -288,19 +297,8 @@ def chain_frame(scout, roll):
     from PIL import Image
     import numpy as np
     guide = json.loads((scout / "guide.json").read_text(encoding="utf8"))
-    rows, columns = np.nonzero(np.asarray(Image.open(scout / "slots.png").getchannel("R")))
-    size, view = guide["size"], guide["view"]
-    x = np.concatenate([guide["middleX"] + ((columns + c) / size - 0.5) * view for c in (0, 1)])
-    z = np.concatenate([guide["middleHeight"] - ((rows + r) / size - 0.5) * view
-                        for r in (0, 1)])
-    turn = np.radians(roll)
-    across = x * np.cos(turn) - z * np.sin(turn)
-    up = x * np.sin(turn) + z * np.cos(turn)
-    middle_across = (across.min() + across.max()) / 2
-    middle_up = (up.min() + up.max()) / 2
-    side = max(np.ptp(across), np.ptp(up)) + 2 * FRAME_PAD
-    return (float(middle_across * np.cos(turn) + middle_up * np.sin(turn)),
-            float(-middle_across * np.sin(turn) + middle_up * np.cos(turn)), float(side))
+    return square_frame(guide, np.asarray(Image.open(scout / "slots.png").getchannel("R")) > 0,
+                        roll)
 
 
 def bare_ends(layer):
@@ -518,6 +516,30 @@ def less_bare_neck(whole, image, gray):
         neck = more
 
 
+def repainted(image, gray):
+    """Where a picture was painted over the mannequin's gray render, both as float arrays. Gives
+    the painted pixels and those of the bare mannequin, as boolean arrays, and whether the garment
+    is colored.
+
+    Mannequin skin the image repainted stays the mannequin's gray, if shaded differently. A
+    colored garment leaves out everything nearly gray; a gray, white or black one only what is
+    also about as light as the render, since its own color is nearly gray too."""
+    import numpy as np
+    distance = np.sqrt(((image - gray) ** 2).sum(-1))
+    chroma = image.max(-1) - image.min(-1)
+    garment = distance > GARMENT_SURE
+    colored = garment.any() and np.median(chroma[garment]) >= COLORED
+    bare = chroma < BARE_CHROMA
+    if not colored:
+        bare &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
+    differs = distance > PAINTED
+    if colored:
+        # The mannequin is gray, so color is the garment's even where it is shaded about as
+        # dark as the render there, like a tan leg's inner side
+        differs |= ~bare
+    return differs & ~bare, bare, colored
+
+
 def painted_area(config, brief, out):
     """Where the brief's picked image was painted, as a mask the guide's size: the pixels that
     differ from the mannequin's render, inside the layer's mask, with gaps closed, holes filled
@@ -549,22 +571,7 @@ def painted_area(config, brief, out):
                       dtype=float)
     folder = out.parent
     image = np.asarray(Image.open(fit_image(folder, brief)).convert("RGB"), dtype=float)
-    distance = np.sqrt(((image - gray) ** 2).sum(-1))
-    differs = distance > PAINTED
-    # Mannequin skin the image repainted stays the mannequin's gray, if shaded differently. A
-    # colored garment leaves out everything nearly gray; a gray, white or black one only what is
-    # also about as light as the render, since its own color is nearly gray too
-    chroma = image.max(-1) - image.min(-1)
-    garment = distance > GARMENT_SURE
-    colored = garment.any() and np.median(chroma[garment]) >= COLORED
-    bare = chroma < BARE_CHROMA
-    if not colored:
-        bare &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
-    else:
-        # The mannequin is gray, so color is the garment's even where it is shaded about as
-        # dark as the render there, like a tan leg's inner side
-        differs |= ~bare
-    differs &= ~bare
+    differs, bare, colored = repainted(image, gray)
     differs &= np.asarray(Image.open(allowed).convert("L")) > 127
     mask = Image.fromarray(differs.astype(np.uint8) * 255).filter(ImageFilter.MedianFilter(5))
     mask = mask.filter(ImageFilter.MaxFilter(PAINT_CLOSE))
@@ -604,7 +611,7 @@ def painted_area(config, brief, out):
     # A gray, white or black garment is neutral too, so for one only what is also about as light
     # as the render there counts: re-opening every neutral region cut a gray chainmail shirt's
     # torso full of holes, and the shirt built from the skin came out in scattered pieces
-    neutral = chroma < NEUTRAL_CHROMA
+    neutral = image.max(-1) - image.min(-1) < NEUTRAL_CHROMA
     if not colored:
         neutral &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
     neutral = Image.fromarray(neutral.astype(np.uint8) * 255)
@@ -672,17 +679,7 @@ def back_area(config, brief, out, picture):
         for name in (BACK_PAINTED, BACK_COLORED):
             mask.save(out / name)
         return out / BACK_PICTURE, out / BACK_PAINTED, out / BACK_COLORED
-    distance = np.sqrt(((image - gray) ** 2).sum(-1))
-    chroma = image.max(-1) - image.min(-1)
-    garment = distance > GARMENT_SURE
-    colored = garment.any() and np.median(chroma[garment]) >= COLORED
-    bare = chroma < BARE_CHROMA
-    if not colored:
-        bare &= np.abs(image.mean(-1) - gray.mean(-1)) < BARE_LIGHTNESS
-    differs = distance > PAINTED
-    if colored:
-        differs |= ~bare
-    differs &= ~bare
+    differs, bare, _ = repainted(image, gray)
     # The front's painted area seen from behind: the back camera's columns run the other way
     front = Image.open(out / "painted_back.png").convert("L").transpose(
         Image.Transpose.FLIP_LEFT_RIGHT).resize((gray.shape[1], gray.shape[0]))

@@ -19,9 +19,7 @@ import com.ikalagaming.graphics.SkinnedPart;
 import com.ikalagaming.graphics.Skins;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.TextureWrap;
-import com.ikalagaming.graphics.Textures;
 import com.ikalagaming.graphics.graph.Material;
-import com.ikalagaming.graphics.scene.LightUnits;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -34,23 +32,15 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 
 /**
  * An imported character in the world: its textures, materials and meshes loaded into graphics, an
@@ -63,15 +53,6 @@ import javax.imageio.stream.ImageInputStream;
  */
 @Slf4j
 public final class ShownCharacter implements AutoCloseable {
-    /** The widest or tallest image a character may use, in pixels. */
-    static final int MAX_IMAGE_SIDE = 16_384;
-
-    /**
-     * The most pixels an image a character uses may have, 2^26 (8192 x 8192), so its RGBA copy
-     * stays under 256 MB and its size in bytes fits an int.
-     */
-    static final long MAX_IMAGE_PIXELS = 1L << 26;
-
     /** How much room to leave around the bones for the skin, in meters. */
     private static final float BOUNDS_MARGIN = 0.4f;
 
@@ -201,15 +182,19 @@ public final class ShownCharacter implements AutoCloseable {
     private volatile boolean closed;
 
     /**
-     * Where its root stands and which way it faces, replaced whole when it moves.
-     *
-     * @param position Where its root stands.
-     * @param facing Which way it faces.
+     * Guards {@link #position}, {@link #facing} and {@link #scale}, which games change each frame
+     * and updates read.
      */
-    private record Placement(Vector3dc position, Quaternionfc facing, float scale) {}
+    private final ReentrantLock placementLock = new ReentrantLock();
 
-    /** Where it stands, read by the updater thread. */
-    private volatile Placement placement;
+    /** Where its root stands, changed in place so moving it doesn't allocate. */
+    private final Vector3d position;
+
+    /** Which way it faces, changed in place too. */
+    private final Quaternionf facing;
+
+    /** How much it is scaled about its root. */
+    private float scale = 1;
 
     /** Its effects, moved with it each pose, or null for none. */
     private volatile CharacterFx fx;
@@ -256,76 +241,22 @@ public final class ShownCharacter implements AutoCloseable {
             @NonNull Vector3d position,
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
-        this(plugin, character, null, null, null, position, facing, shown);
-    }
-
-    /**
-     * An image decoded to RGBA pixels, ready to load as a texture: decoding is slow, so it is done
-     * off the render thread (see {@link #decodeImages}).
-     *
-     * @param pixels Its pixels, four bytes each, rows from the top; direct, as uploads read it
-     *     natively. Loading reads a duplicate, so one decoding can load more than once.
-     * @param width Its width in pixels.
-     * @param height Its height in pixels.
-     */
-    public record DecodedImage(@NonNull ByteBuffer pixels, int width, int height) {}
-
-    /**
-     * Decode a character's images, from any thread, for {@link #ShownCharacter(String,
-     * ImportedCharacter, List, List, List, List, Vector3d, Quaternionf, Collection)} to load.
-     *
-     * @param character The character.
-     * @return Its images decoded, by index, null for any that can't be.
-     */
-    public static List<DecodedImage> decodeImages(@NonNull ImportedCharacter character) {
-        List<DecodedImage> decoded = new ArrayList<>(character.images().size());
-        for (ImportedCharacter.ImageData image : character.images()) {
-            decoded.add(decodePixels(image));
-        }
-        return decoded;
+        this(plugin, character, null, null, null, null, position, facing, shown);
     }
 
     /**
      * Load a character with mask regions on its parts, which {@link #setHiddenRegions} hides, and
-     * place it, standing at rest until a clip is played.
+     * its images decoded already (see {@link DecodedImage#all}), so the render thread only loads
+     * them, and place it, standing at rest until a clip is played.
      *
      * @param plugin The plugin whose graphics context owns it.
      * @param character The character.
      * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
      *     no regions at all.
      * @param channels For each part, the tint slot each tint mask channel (r, g, b, a) takes, or -1
-     *     for none; null for no tinting. See {@link #tintSlots}.
+     *     for none; null for no tinting. See {@link PartMaterials#tintSlots}.
      * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
      *     unset, see {@link SkinnedPart#fallbacks()}; null for white.
-     * @param position Where its root stands.
-     * @param facing Which way it faces; characters face +Z.
-     * @param shown The indices of the parts to show.
-     */
-    public ShownCharacter(
-            @NonNull String plugin,
-            @NonNull ImportedCharacter character,
-            List<int[]> regions,
-            List<int[]> channels,
-            List<int[]> fallbacks,
-            @NonNull Vector3d position,
-            @NonNull Quaternionf facing,
-            @NonNull Collection<Integer> shown) {
-        this(plugin, character, regions, channels, fallbacks, null, position, facing, shown);
-    }
-
-    /**
-     * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List,
-     * Vector3d, Quaternionf, Collection)} does, its images decoded already (see {@link
-     * #decodeImages}), so the render thread only loads them.
-     *
-     * @param plugin The plugin whose graphics context owns it.
-     * @param character The character.
-     * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
-     *     no regions at all.
-     * @param channels For each part, the tint slot each tint mask channel takes, or -1 for none;
-     *     null for no tinting.
-     * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
-     *     unset; null for white.
      * @param decoded The character's images decoded, by index; null to decode them here.
      * @param position Where its root stands.
      * @param facing Which way it faces; characters face +Z.
@@ -338,42 +269,6 @@ public final class ShownCharacter implements AutoCloseable {
             List<int[]> channels,
             List<int[]> fallbacks,
             List<DecodedImage> decoded,
-            @NonNull Vector3d position,
-            @NonNull Quaternionf facing,
-            @NonNull Collection<Integer> shown) {
-        this(
-                plugin, character, regions, channels, fallbacks, decoded, null, position, facing,
-                shown);
-    }
-
-    /**
-     * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List, List,
-     * Vector3d, Quaternionf, Collection)} does, using the parts another character shown from the
-     * same build loaded, if one still shows; see {@link CharacterBuilds.Built#share()}.
-     *
-     * @param plugin The plugin whose graphics context owns it.
-     * @param character The character.
-     * @param regions Each part's mask region per vertex, or null for a part never hidden; null for
-     *     no regions at all.
-     * @param channels For each part, the tint slot each tint mask channel takes, or -1 for none;
-     *     null for no tinting.
-     * @param fallbacks For each part, the color each tint mask channel shows while its tint slot is
-     *     unset; null for white.
-     * @param decoded The character's images decoded, by index; null to decode them here.
-     * @param share Shares the loaded parts between characters made from the same arguments, or null
-     *     to load them for this one alone.
-     * @param position Where its root stands.
-     * @param facing Which way it faces; characters face +Z.
-     * @param shown The indices of the parts to show.
-     */
-    public ShownCharacter(
-            @NonNull String plugin,
-            @NonNull ImportedCharacter character,
-            List<int[]> regions,
-            List<int[]> channels,
-            List<int[]> fallbacks,
-            List<DecodedImage> decoded,
-            SharedParts share,
             @NonNull Vector3d position,
             @NonNull Quaternionf facing,
             @NonNull Collection<Integer> shown) {
@@ -384,7 +279,7 @@ public final class ShownCharacter implements AutoCloseable {
                 channels,
                 fallbacks,
                 decoded,
-                share,
+                null,
                 CharacterLevels.Levels.NONE,
                 position,
                 facing,
@@ -393,8 +288,9 @@ public final class ShownCharacter implements AutoCloseable {
 
     /**
      * Load a character as {@link #ShownCharacter(String, ImportedCharacter, List, List, List, List,
-     * SharedParts, Vector3d, Quaternionf, Collection)} does, with reduced levels of detail it is
-     * drawn at when small on screen (see {@link CharacterLevels}).
+     * Vector3d, Quaternionf, Collection)} does, using the parts another character shown from the
+     * same build loaded, if one still shows (see {@link CharacterBuilds.Built#share()}), and with
+     * reduced levels of detail it is drawn at when small on screen (see {@link CharacterLevels}).
      *
      * @param plugin The plugin whose graphics context owns it.
      * @param character The character.
@@ -429,7 +325,8 @@ public final class ShownCharacter implements AutoCloseable {
         this.character = character;
         drawnParts = new ArrayList<>(character.parts());
         partRegions = regions;
-        placement = new Placement(new Vector3d(position), new Quaternionf(facing), 1);
+        this.position = new Vector3d(position);
+        this.facing = new Quaternionf(facing);
         skeleton = character.skeleton();
         bones = new float[skeleton.size() * BONE_FLOATS];
         proportions = Proportions.neutral(skeleton);
@@ -633,9 +530,9 @@ public final class ShownCharacter implements AutoCloseable {
             decalArt =
                     art == null || restToBox == null
                             ? null
-                            : decode(
+                            : DecodedImage.load(
                                     graphics.textures(),
-                                    art,
+                                    DecodedImage.of(art),
                                     Format.R8G8B8A8_UNORM,
                                     TextureWrap.CLAMP);
             graphics.skins()
@@ -763,7 +660,11 @@ public final class ShownCharacter implements AutoCloseable {
                     List<TextureHandle> images = new ArrayList<>();
                     for (ImportedCharacter.ImageData image : file.images()) {
                         TextureHandle texture =
-                                decode(graphics.textures(), image, Format.R8G8B8A8_SRGB);
+                                DecodedImage.load(
+                                        graphics.textures(),
+                                        DecodedImage.of(image),
+                                        Format.R8G8B8A8_SRGB,
+                                        TextureWrap.REPEAT);
                         images.add(texture);
                         if (texture != null) {
                             textures.add(texture);
@@ -771,7 +672,7 @@ public final class ShownCharacter implements AutoCloseable {
                     }
                     List<Material> made = new ArrayList<>();
                     for (ImportedCharacter.MaterialData data : file.materials()) {
-                        Material material = material(data, images);
+                        Material material = PartMaterials.material(data, images);
                         GraphicsManager.getScene().getMaterialCache().addMaterial(material);
                         materials.add(material);
                         made.add(material);
@@ -796,39 +697,7 @@ public final class ShownCharacter implements AutoCloseable {
     }
 
     /**
-     * Which tint slot each of a part's mask channels takes. A part with a mask takes them all as
-     * mapped. A part without one takes its red channel's color all over if it is untextured; a
-     * textured part without a mask isn't tinted, since one color over a painted texture only
-     * muddies it. Slots past the instance's tint colors are left out.
-     *
-     * @param channels The tint slot each mask channel (r, g, b, a) takes, or -1; null for none.
-     * @param masked Whether it has a tint mask.
-     * @param textured Whether its material has a texture.
-     * @return The packed slots, see {@link SkinnedPart#slots}.
-     */
-    static int tintSlots(int[] channels, boolean masked, boolean textured) {
-        if (channels == null || channels[0] < 0 && !masked) {
-            return SkinnedPart.NO_TINT;
-        }
-        if (masked) {
-            return SkinnedPart.slots(
-                    slot(channels[0]), slot(channels[1]), slot(channels[2]), slot(channels[3]));
-        }
-        return textured ? SkinnedPart.NO_TINT : SkinnedPart.slots(slot(channels[0]), -1, -1, -1);
-    }
-
-    /**
-     * A channel's tint slot, if the instance has one for it.
-     *
-     * @param channel The channel's position, or -1.
-     * @return The slot, or -1.
-     */
-    private static int slot(int channel) {
-        return channel < Skins.TINT_SLOTS ? channel : -1;
-    }
-
-    /**
-     * Whether a part takes tint colors at all, see {@link #tintSlots}.
+     * Whether a part takes tint colors at all, see {@link PartMaterials#tintSlots}.
      *
      * @param part The part's index.
      * @return True if some channel of it is tinted.
@@ -851,48 +720,6 @@ public final class ShownCharacter implements AutoCloseable {
         } finally {
             partsLock.unlock();
         }
-    }
-
-    /**
-     * Make a material from the file's.
-     *
-     * @param data The file's material.
-     * @param imageTextures The loaded images, by index, null where one couldn't be decoded.
-     * @return The material.
-     */
-    static Material material(
-            ImportedCharacter.MaterialData data, List<TextureHandle> imageTextures) {
-        Material material = new Material();
-        float[] color = data.baseColor();
-        // Materials hold sRGB colors, glTF's factors are linear
-        material.getBaseColor().set(encode(color[0]), encode(color[1]), encode(color[2]), color[3]);
-        material.setMetallic(data.metallic());
-        material.setRoughness(data.roughness());
-        material.setSubsurface(data.shading().subsurface());
-        material.setSheen(data.shading().sheen());
-        material.setSheenTint(data.shading().sheenTint());
-        material.setTexture(image(imageTextures, data.image()));
-        material.setNormalMap(image(imageTextures, data.normalImage()));
-        material.setOcclusionRoughnessMetal(image(imageTextures, data.ormImage()));
-        material.setPackedOcclusion(data.packedOcclusion());
-        material.setEmissiveMap(image(imageTextures, data.emissiveImage()));
-        float[] emissive = data.emissive();
-        // Parts give emission at the scale the renderer was tuned at, as imported models do
-        material.getEmissive()
-                .set(emissive[0], emissive[1], emissive[2])
-                .mul(LightUnits.physical(1));
-        return material;
-    }
-
-    /**
-     * A loaded image.
-     *
-     * @param imageTextures The loaded images, by index, null where one couldn't be decoded.
-     * @param index The image's index, or -1 for none.
-     * @return Its texture, or null for none.
-     */
-    private static TextureHandle image(List<TextureHandle> imageTextures, int index) {
-        return index >= 0 && index < imageTextures.size() ? imageTextures.get(index) : null;
     }
 
     /**
@@ -1001,19 +828,31 @@ public final class ShownCharacter implements AutoCloseable {
     /**
      * Where its root stands.
      *
-     * @return The position, which isn't changed in place: moving replaces it.
+     * @param out Where to put it.
+     * @return out.
      */
-    public Vector3dc position() {
-        return placement.position();
+    public Vector3d position(@NonNull Vector3d out) {
+        placementLock.lock();
+        try {
+            return out.set(position);
+        } finally {
+            placementLock.unlock();
+        }
     }
 
     /**
      * Which way it faces; characters face +Z.
      *
-     * @return The turn, which isn't changed in place: moving replaces it.
+     * @param out Where to put the turn.
+     * @return out.
      */
-    public Quaternionfc facing() {
-        return placement.facing();
+    public Quaternionf facing(@NonNull Quaternionf out) {
+        placementLock.lock();
+        try {
+            return out.set(facing);
+        } finally {
+            placementLock.unlock();
+        }
     }
 
     /**
@@ -1024,13 +863,16 @@ public final class ShownCharacter implements AutoCloseable {
      * @param newFacing Which way it faces now; characters face +Z.
      */
     public void moveTo(@NonNull Vector3dc newPosition, @NonNull Quaternionfc newFacing) {
-        Placement moved =
-                new Placement(
-                        new Vector3d(newPosition), new Quaternionf(newFacing), placement.scale());
-        placement = moved;
+        placementLock.lock();
+        try {
+            position.set(newPosition);
+            facing.set(newFacing);
+        } finally {
+            placementLock.unlock();
+        }
         GraphicsManager.forPlugin(plugin)
                 .skins()
-                .transform(instance, moved.position(), moved.facing(), Float.NaN);
+                .transform(instance, newPosition, newFacing, Float.NaN);
     }
 
     /**
@@ -1067,14 +909,16 @@ public final class ShownCharacter implements AutoCloseable {
      * Scale the character uniformly about its root, as a game does to fit a character to the size
      * its entity has.
      *
-     * @param scale The scale, 1 for as built.
+     * @param newScale The scale, 1 for as built.
      */
-    public void setScale(float scale) {
-        Placement now = new Placement(placement.position(), placement.facing(), scale);
-        placement = now;
-        GraphicsManager.forPlugin(plugin)
-                .skins()
-                .transform(instance, now.position(), now.facing(), scale);
+    public void setScale(float newScale) {
+        placementLock.lock();
+        try {
+            scale = newScale;
+        } finally {
+            placementLock.unlock();
+        }
+        GraphicsManager.forPlugin(plugin).skins().transform(instance, null, null, newScale);
     }
 
     /**
@@ -1132,6 +976,12 @@ public final class ShownCharacter implements AutoCloseable {
 
         /** Scratch for a bone's y axis. */
         private final Vector3f axis = new Vector3f();
+
+        /** Scratch for where its root stands. */
+        private final Vector3d stands = new Vector3d();
+
+        /** Scratch for which way it faces. */
+        private final Quaternionf faces = new Quaternionf();
 
         /** Its place in the ticks, see {@link #PHASES}. */
         private final int phase = PHASES.getAndIncrement();
@@ -1230,9 +1080,7 @@ public final class ShownCharacter implements AutoCloseable {
             final WingMotion flapping = wings;
             if (flapping != null) {
                 if (actions != null) {
-                    Animator.Playing acting = actions.action();
-                    flapping.follow(
-                            actions.speed(), acting == null ? null : acting.action().requested());
+                    flapping.follow(actions.speed(), actions.actionName());
                 }
                 flapping.update(passed, solver);
             }
@@ -1270,148 +1118,20 @@ public final class ShownCharacter implements AutoCloseable {
             if (effects != null) {
                 if (actions != null) {
                     effects.setState(FxUse.MOVING, actions.speed() > MOVING_SPEED);
-                    effects.setState(FxUse.ACTING, actions.action() != null);
+                    effects.setState(FxUse.ACTING, actions.actionName() != null);
                 }
-                final Placement at = placement;
-                effects.update(solver, at.position(), at.facing(), at.scale());
-            }
-        }
-    }
-
-    /**
-     * Decode an image and load it as a texture.
-     *
-     * @param textureApi The textures API.
-     * @param image The image.
-     * @param format The format to load it as: sRGB for colors, unsigned normalized for masks.
-     * @return The texture, or null if it can't be decoded.
-     */
-    private static TextureHandle decode(
-            Textures textureApi, ImportedCharacter.ImageData image, Format format) {
-        return decode(textureApi, image, format, TextureWrap.REPEAT);
-    }
-
-    /**
-     * Decode an image and load it as a texture.
-     *
-     * @param textureApi The textures API.
-     * @param image The image.
-     * @param format The format to load it as: sRGB for colors, unsigned normalized for masks.
-     * @param wrap How it wraps past its edges.
-     * @return The texture, or null if it can't be decoded.
-     */
-    private static TextureHandle decode(
-            Textures textureApi,
-            ImportedCharacter.ImageData image,
-            Format format,
-            TextureWrap wrap) {
-        return load(textureApi, decodePixels(image), format, wrap);
-    }
-
-    /**
-     * Load decoded pixels as a texture.
-     *
-     * @param textureApi The textures API.
-     * @param pixels The pixels, or null for an image that couldn't be decoded.
-     * @param format The format to load it as.
-     * @param wrap How it wraps past its edges.
-     * @return The texture, or null for no pixels.
-     */
-    static TextureHandle load(
-            Textures textureApi, DecodedImage pixels, Format format, TextureWrap wrap) {
-        if (pixels == null) {
-            return null;
-        }
-        return textureApi.load(
-                pixels.pixels().duplicate(), format, pixels.width(), pixels.height(), wrap);
-    }
-
-    /**
-     * Decode an image to RGBA pixels, from any thread.
-     *
-     * @param image The image.
-     * @return The pixels, or null if it can't be decoded.
-     */
-    static DecodedImage decodePixels(ImportedCharacter.ImageData image) {
-        BufferedImage decoded;
-        try {
-            decoded = readImage(image.bytes());
-        } catch (IOException e) {
-            log.warn("Couldn't decode the image {}: {}", image.name(), e.getMessage());
-            return null;
-        }
-        if (decoded == null) {
-            log.warn("Couldn't decode the image {} ({})", image.name(), image.mimeType());
-            return null;
-        }
-        final int width = decoded.getWidth();
-        final int height = decoded.getHeight();
-        // Direct, as uploads read it natively; it is copied to staging memory before load returns
-        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
-        int[] row = new int[width];
-        for (int y = 0; y < height; ++y) {
-            decoded.getRGB(0, y, width, 1, row, 0, width);
-            for (int argb : row) {
-                pixels.put((byte) (argb >> 16));
-                pixels.put((byte) (argb >> 8));
-                pixels.put((byte) argb);
-                pixels.put((byte) (argb >>> 24));
-            }
-        }
-        pixels.flip();
-        return new DecodedImage(pixels, width, height);
-    }
-
-    /**
-     * Decode an image, reading its size from the header first so a forged one claiming huge
-     * dimensions is refused before any pixels are allocated.
-     *
-     * @param bytes The encoded image.
-     * @return The image, or null if no reader knows its format.
-     * @throws IOException If it can't be decoded, or is larger than {@link #MAX_IMAGE_SIDE} on a
-     *     side or {@link #MAX_IMAGE_PIXELS} in all.
-     */
-    static BufferedImage readImage(@NonNull byte[] bytes) throws IOException {
-        try (ImageInputStream input =
-                ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-            if (input == null) {
-                return null;
-            }
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                return null;
-            }
-            ImageReader reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                final int width = reader.getWidth(0);
-                final int height = reader.getHeight(0);
-                if (width <= 0
-                        || height <= 0
-                        || width > MAX_IMAGE_SIDE
-                        || height > MAX_IMAGE_SIDE
-                        || (long) width * height > MAX_IMAGE_PIXELS) {
-                    throw new IOException(
-                            "The image is " + width + " x " + height + ", past the size limit");
+                final float size;
+                placementLock.lock();
+                try {
+                    position.get(stands);
+                    faces.set(facing);
+                    size = scale;
+                } finally {
+                    placementLock.unlock();
                 }
-                return reader.read(0);
-            } finally {
-                reader.dispose();
+                effects.update(solver, stands, faces, size);
             }
         }
-    }
-
-    /**
-     * Encode a linear value with the sRGB curve.
-     *
-     * @param linear The linear value, 0 to 1.
-     * @return The encoded value.
-     */
-    private static float encode(float linear) {
-        float value = Math.clamp(linear, 0, 1);
-        return value <= 0.003_130_8f
-                ? value * 12.92f
-                : (float) (1.055 * Math.pow(value, 1 / 2.4) - 0.055);
     }
 
     /** Stop posing it and remove it from the world, releasing what it loaded. */

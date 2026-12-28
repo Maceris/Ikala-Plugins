@@ -288,14 +288,31 @@ public final class WingMotion {
      */
     public static State automatic(float speed, String action) {
         if (action != null) {
-            if (FLAP_ACTIONS.stream().anyMatch(action::startsWith)) {
+            if (startsWithAny(action, FLAP_ACTIONS)) {
                 return State.FLAP;
             }
-            if (GLIDE_ACTIONS.stream().anyMatch(action::startsWith)) {
+            if (startsWithAny(action, GLIDE_ACTIONS)) {
                 return State.GLIDE;
             }
         }
         return speed > SPREAD_SPEED ? State.SPREAD : State.FOLD;
+    }
+
+    /**
+     * Whether an action starts with one of some prefixes. It runs each time a character is posed,
+     * so it allocates nothing.
+     *
+     * @param action The action.
+     * @param prefixes The prefixes.
+     * @return True if it starts with one.
+     */
+    private static boolean startsWithAny(String action, List<String> prefixes) {
+        for (int i = 0; i < prefixes.size(); ++i) {
+            if (action.startsWith(prefixes.get(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

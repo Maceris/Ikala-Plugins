@@ -2,13 +2,12 @@
 import json
 import pathlib
 import shutil
-import subprocess
 
 from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body_of, extension_of,
     folded_shapes, hand_made, is_armor, layer_forms, layer_limits, layer_of, layers_of,
     load_json_with_comments, locked_sliders, material_template, other_side, plan_radii, rule_of,
     shell_slots, side_of, socket_of, templated, thickest_form)
-from partgen_lib.batch import (BLENDER_FLAGS, ENV, Staging, back_image, entry_env, environment,
+from partgen_lib.batch import (ENV, Staging, back_image, entry_env, environment,
     fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args, source_mesh)
 from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
     guide_key, guides, painted_area, painted_on)
@@ -53,6 +52,28 @@ MASK_CHANNELS = ("r", "g", "b", "a")
 SHELL_LEAN = 15
 # Where generated armor's meshes go in the content folder
 ARMOR_FOLDER = "armor"
+
+
+def run_step(config, script, log, report, *arguments):
+    """Run a fit step (see run_blender) that writes a report. Gives the report, or None if the step
+    failed or wrote none."""
+    if not run_blender(config, script, log, *arguments) or not report.exists():
+        return None
+    return json.loads(report.read_text(encoding="utf8"))
+
+
+def write_definition(content, name, definition, *about):
+    """Write a part's definition file into the content folder, headed by what it was made from."""
+    path = content / "part" / ("%s.json" % name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = ("// %s\n// Written by Ikala-Characters/tools/partgen/partgen.py\n"
+              % ", ".join(about))
+    path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
+
+
+def made_from(batch, brief, image):
+    """What a part made from a picture says it is (see write_definition)."""
+    return brief["description"], "batch " + batch.name, "image %d" % image
 
 
 def saved_placement(definition, meshes):
@@ -140,59 +161,48 @@ def fit_layer(config, batch, brief):
     painted = painted_area(config, brief, out)
     if painted is None:
         return
-    with open(folder / "fit.log", "w", encoding="utf8") as stream:
-        result = subprocess.run(
-            [config["blender"], *BLENDER_FLAGS, "--python",
-             str(TOOLS / "blender/fit_layer.py"), "--",
-             "--mesh", str(folder / brief["mesh"]["file"]), "--body", str(body), "--out", str(out),
-             "--painted", str(painted), "--painted-back", str(out / "painted_back.png"),
-             "--guide", str(guides(config) / "guide.json")],
-            stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode != 0 or not (out / "fit.json").exists():
+    report = run_step(
+        config, "fit_layer.py", folder / "fit.log", out / "fit.json",
+        "--mesh", folder / brief["mesh"]["file"], "--body", body, "--out", out,
+        "--painted", painted, "--painted-back", out / "painted_back.png",
+        "--guide", guides(config) / "guide.json")
+    if report is None:
         print("Lining up failed for %s; see %s" % (brief["id"], folder / "fit.log"))
         return
-    report = json.loads((out / "fit.json").read_text(encoding="utf8"))
     rule = layer_of(brief)[1]
-    with open(folder / "shape.log", "w", encoding="utf8") as stream:
-        result = subprocess.run(
-            [config["blender"], *BLENDER_FLAGS, "--python",
-             str(TOOLS / "blender/shape_layer.py"), "--",
-             "--garment", str(out / "garment.glb"), "--body", str(body), "--out", str(out),
-             "--gap", str(rule["gap"]), "--triangles", str(rule["triangles"]),
-             "--bare", ",".join(bare_ends(layer_of(brief)[0])),
-             "--painted", str(painted), "--guide", str(guides(config) / "guide.json")]
-            + (["--reach", str(rule["reach"])] if "reach" in rule else [])
-            + cut_args(rule)
-            + hang_args(rule)
-            + simplifier_args(config),
-            stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode != 0 or not (out / "shape.json").exists():
+    report["shape"] = run_step(
+        config, "shape_layer.py", folder / "shape.log", out / "shape.json",
+        "--garment", out / "garment.glb", "--body", body, "--out", out,
+        "--gap", rule["gap"], "--triangles", rule["triangles"],
+        "--bare", ",".join(bare_ends(layer_of(brief)[0])),
+        "--painted", painted, "--guide", guides(config) / "guide.json",
+        *(["--reach", rule["reach"]] if "reach" in rule else []),
+        *cut_args(rule), *hang_args(rule), *simplifier_args(config))
+    if report["shape"] is None:
         print("Shaping failed for %s; see %s" % (brief["id"], folder / "shape.log"))
         return
-    report["shape"] = json.loads((out / "shape.json").read_text(encoding="utf8"))
     if rule.get("shell") or rule.get("hangs"):
         # The mannequin's skin, cut where the image painted, replaces the reshaped figure; a
         # hanging garment's has a skirt of rings below the waist
-        shelled = run_blender(
-            config, "shell_layer.py", folder / "shell.log",
+        report["shell"] = run_step(
+            config, "shell_layer.py", folder / "shell.log", out / "shell.json",
             "--garment", out / "garment.glb", "--body", body, "--out", out,
             "--painted", painted, "--painted-back", out / "painted_back.png",
             "--guide", guides(config) / "guide.json", "--slots", shell_slots(brief),
             "--gap", rule["gap"], "--triangles", rule["triangles"],
             *(["--reach", rule["reach"]] if "reach" in rule else []),
             *cut_args(rule), *flap_args(rule), *hang_args(rule), *simplifier_args(config))
-        if not shelled or not (out / "shell.json").exists():
+        if report["shell"] is None:
             print("Building the shell failed for %s; see %s" % (brief["id"],
                                                                folder / "shell.log"))
             return
-        report["shell"] = json.loads((out / "shell.json").read_text(encoding="utf8"))
-    weighted = run_blender(config, "weight_layer.py", folder / "weights.log",
-                           "--garment", out / "shaped.glb", "--body", body, "--out", out,
-                           "--bare", ",".join(bare_ends(layer_of(brief)[0])), *hang_args(rule))
-    if not weighted or not (out / "weights.json").exists():
+    weights = run_step(config, "weight_layer.py", folder / "weights.log", out / "weights.json",
+                       "--garment", out / "shaped.glb", "--body", body, "--out", out,
+                       "--bare", ",".join(bare_ends(layer_of(brief)[0])), *hang_args(rule))
+    if weights is None:
         print("Weighting failed for %s; see %s" % (brief["id"], folder / "weights.log"))
         return
-    report["poses"] = json.loads((out / "weights.json").read_text(encoding="utf8"))["poses"]
+    report["poses"] = weights["poses"]
     image = fit_image(folder, brief)
     # A picture of the garment from behind colors its back, when there is one
     back = back_image(folder, brief)
@@ -202,20 +212,18 @@ def fit_layer(config, batch, brief):
         back_args = ["--back-image", picture, "--back-painted", back_painted,
                      "--back-colored", back_colored,
                      "--back-guide", guides(config, layer_of(brief)[0], "back") / "guide.json"]
-    baked = run_blender(config, "bake_layer.py", folder / "bake.log",
-                        "--weighted", out / "weighted.blend", "--figure", out / "pushed.glb",
-                        "--rebuilt", out / "rebuilt.glb",
-                        *(["--max-lean", SHELL_LEAN]
-                          if rule.get("shell") or rule.get("hangs") else []),
-                        "--image", image, "--painted", painted,
-                        *(["--colored", out / COLORED_MASK]
-                          if (out / COLORED_MASK).exists() else []),
-                        "--guide", guides(config) / "guide.json", "--out", out,
-                        "--name", brief["id"], *back_args)
-    if not baked or not (out / "bake.json").exists():
+    report["bake"] = run_step(
+        config, "bake_layer.py", folder / "bake.log", out / "bake.json",
+        "--weighted", out / "weighted.blend", "--figure", out / "pushed.glb",
+        "--rebuilt", out / "rebuilt.glb",
+        *(["--max-lean", SHELL_LEAN] if rule.get("shell") or rule.get("hangs") else []),
+        "--image", image, "--painted", painted,
+        *(["--colored", out / COLORED_MASK] if (out / COLORED_MASK).exists() else []),
+        "--guide", guides(config) / "guide.json", "--out", out,
+        "--name", brief["id"], *back_args)
+    if report["bake"] is None:
         print("Baking failed for %s; see %s" % (brief["id"], folder / "bake.log"))
         return
-    report["bake"] = json.loads((out / "bake.json").read_text(encoding="utf8"))
     part_id = write_layer_part(config, batch, brief, out, rule)
     if part_id is None:
         return None
@@ -351,12 +359,7 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
             part["covers"] = report.get("covers", [])
         if report.get("standoff"):
             part["standoff"] = report["standoff"]
-    definition = content / "part" / ("%s.json" % name)
-    definition.parent.mkdir(parents=True, exist_ok=True)
-    header = ("// %s, batch %s, image %d\n"
-              "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-              % (brief["description"], batch.name, brief["mesh"]["image"]))
-    definition.write_text(header + json.dumps([part], indent=2) + "\n", encoding="utf8")
+    write_definition(content, name, part, *made_from(batch, brief, brief["mesh"]["image"]))
     return part_id
 
 
@@ -506,15 +509,11 @@ def write_body_part(config, batch, brief, part, rule):
     for side, name, definition in definitions:
         if form is not None:
             definition["form"] = form
-        path = content / "part" / ("%s.json" % name)
-        path.parent.mkdir(parents=True, exist_ok=True)
         made = ("hand-made from %s" % pathlib.Path(brief["source"]).name if hand_made(brief)
                 else "image %d" % brief["mesh"]["image"])
-        header = ("// %s, %s side, batch %s, %s\n"
-                  "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], {"l": "left", "r": "right"}.get(side, "middle"),
-                     batch.name, made))
-        path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
+        write_definition(content, name, definition, brief["description"],
+                         {"l": "left", "r": "right"}.get(side, "middle") + " side",
+                         "batch " + batch.name, made)
     measure_standoffs(config, batch, brief)
     return ids
 
@@ -540,14 +539,13 @@ def measure_standoffs(config, batch, brief):
         out = folder / "fit" / ("standoff_%s.json" % side)
         log = folder / ("standoff_%s.log" % side)
         out.unlink(missing_ok=True)
-        if not run_blender(config, "measure_standoff.py", log, "--part", content / glb,
-                           "--mannequin", config["mannequin"],
-                           "--slots", ",".join(definition["fills"]), "--out", out) \
-                or not out.exists():
+        measured = run_step(config, "measure_standoff.py", log, out, "--part", content / glb,
+                            "--mannequin", config["mannequin"],
+                            "--slots", ",".join(definition["fills"]), "--out", out)
+        if measured is None:
             print("Measuring %s's standoff failed; see %s" % (name, log))
             worked = False
             continue
-        measured = json.loads(out.read_text(encoding="utf8"))
         definition["standoff"] = measured["standoff"]
         for key in ("standoffSides", "rests"):
             if measured.get(key):
@@ -774,10 +772,9 @@ def check_fit(config, batch, brief, staging, fields):
     rejected = []
     checks = {}
     if glbs:
-        if not run_blender(config, "check_part.py", folder / "check.log", "--out", out, *glbs) \
-                or not out.exists():
+        found = run_step(config, "check_part.py", folder / "check.log", out, "--out", out, *glbs)
+        if found is None:
             return {}, ["checking its meshes failed; see %s" % (folder / "check.log")], None
-        found = json.loads(out.read_text(encoding="utf8"))
         for path, meshes in found.items():
             name = pathlib.Path(path).name
             checks[name] = meshes
@@ -801,13 +798,12 @@ def check_fit(config, batch, brief, staging, fields):
         poses = folder / "fit" / POSED
         fresh(poses.parent, [POSED])
         shutil.rmtree(folder / "fit" / POSED_RENDERS, ignore_errors=True)
-        if not run_blender(config, "pose_accessory.py", folder / "poses.log",
-                           "--body", pathlib.Path(config["mannequin"]).with_suffix(".blend"),
-                           "--out", poses, "--renders", folder / "fit" / POSED_RENDERS, *worn) \
-                or not poses.exists():
+        found = run_step(config, "pose_accessory.py", folder / "poses.log", poses,
+                         "--body", pathlib.Path(config["mannequin"]).with_suffix(".blend"),
+                         "--out", poses, "--renders", folder / "fit" / POSED_RENDERS, *worn)
+        if found is None:
             return checks, ["posing it failed; see %s" % (folder / "poses.log")], None
-        posed = {pathlib.Path(path).name: p for path, p in
-                 json.loads(poses.read_text(encoding="utf8")).items()}
+        posed = {pathlib.Path(path).name: p for path, p in found.items()}
     # Each mesh is checked once per variant; the same fault named twice says no more
     return checks, list(dict.fromkeys(rejected)), posed
 
@@ -860,12 +856,12 @@ def fit_extension(config, batch, brief):
     template = bool(rule.get("template"))
     pick = brief["review"]["pick"] if template else brief["mesh"]["image"]
     if template:
-        source = ["--image", str(folder / "images" / ("%d.png" % pick)),
-                  "--mask", str(cut_out(config, folder, pick))]
-        script = "blender/fit_cape.py"
+        source = ["--image", folder / "images" / ("%d.png" % pick),
+                  "--mask", cut_out(config, folder, pick)]
+        script = "fit_cape.py"
     else:
-        source = ["--mesh", str(folder / brief["mesh"]["file"]), "--chain", part["chain"]]
-        script = "blender/fit_extension.py"
+        source = ["--mesh", folder / brief["mesh"]["file"], "--chain", part["chain"]]
+        script = "fit_extension.py"
         # The template cape isn't reduced; a generated mesh is
         source += simplifier_args(config)
     for variant in (GUIDE_VARIANT, "female"):
@@ -878,25 +874,21 @@ def fit_extension(config, batch, brief):
         report = folder / ("fit%s.json" % suffix)
         report.unlink(missing_ok=True)
         mannequin = pathlib.Path(config["mannequin"]).parent / ("%s.glb" % variant)
-        size = (["--length", str(part["length"])] if chain_scale is None
-                else ["--chain-scale", str(chain_scale)])
-        with open(log, "w", encoding="utf8") as stream:
-            result = subprocess.run(
-                [config["blender"], *BLENDER_FLAGS, "--python", str(TOOLS / script),
-                 "--"] + source + [
-                 "--mannequin", str(mannequin), "--plan", json.dumps(chains),
-                 "--rule", json.dumps(rule), "--name", names[0], "--out", str(out),
-                 "--preview", str(renders), "--tints", str(folder / ("tints%s.json" % suffix)),
-                 "--report", str(report)] + size
-                + ([] if variant == GUIDE_VARIANT
-                   else ["--match-tints", str(folder / "tints.json")])
-                + (["--mirror", names[1]] if sided else []),
-                stdout=stream, stderr=subprocess.STDOUT)
-        if result.returncode != 0 or not report.exists():
+        size = (["--length", part["length"]] if chain_scale is None
+                else ["--chain-scale", chain_scale])
+        fitted = run_step(
+            config, script, log, report, *source,
+            "--mannequin", mannequin, "--plan", json.dumps(chains),
+            "--rule", json.dumps(rule), "--name", names[0], "--out", out,
+            "--preview", renders, "--tints", folder / ("tints%s.json" % suffix),
+            "--report", report, *size,
+            *([] if variant == GUIDE_VARIANT else ["--match-tints", folder / "tints.json"]),
+            *(["--mirror", names[1]] if sided else []))
+        if fitted is None:
             print("fit failed for %s on the %s body; see %s" % (brief["id"], variant, log))
             return None
         if chain_scale is None:
-            chain_scale = json.loads(report.read_text(encoding="utf8"))["chainLength"]
+            chain_scale = fitted["chainLength"]
         for side, name in enumerate(names):
             key = "*" if variant == GUIDE_VARIANT else variant
             # Meshes and their material keep one name on every body, as the material slot names it
@@ -924,12 +916,7 @@ def fit_extension(config, batch, brief):
         })
         if sided:
             definition["pair"] = ids[1 - side]
-        path = content / "part" / ("%s.json" % name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        header = ("// %s, batch %s, image %d\n"
-                  "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], batch.name, pick))
-        path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
+        write_definition(content, name, definition, *made_from(batch, brief, pick))
     return ids
 
 
@@ -967,22 +954,16 @@ def fit_accessory(config, batch, brief):
             # The guide's colors name the part's tints; the other variants' are the same object
             tints = folder / ("tints%s.json" % suffix)
             mannequin = pathlib.Path(config["mannequin"]).parent / ("%s.glb" % variant)
-            with open(log, "w", encoding="utf8") as stream:
-                result = subprocess.run(
-                    [config["blender"], *BLENDER_FLAGS, "--python",
-                     str(TOOLS / "blender/fit_accessory.py"), "--",
-                     "--mesh", str(folder / brief["mesh"]["file"]),
-                     "--mannequin", str(mannequin),
-                     "--bone", place["bone"], "--rule", json.dumps(rule), "--name", name,
-                     "--out", str(out), "--preview", str(renders), "--tints", str(tints),
-                     "--image", str(folder / "images" / ("%d.png" % brief["mesh"]["image"]))]
-                    + simplifier_args(config)
-                    + (["--mirror"] if mirrored else [])
+            if not run_blender(
+                    config, "fit_accessory.py", log,
+                    "--mesh", folder / brief["mesh"]["file"], "--mannequin", mannequin,
+                    "--bone", place["bone"], "--rule", json.dumps(rule), "--name", name,
+                    "--out", out, "--preview", renders, "--tints", tints,
+                    "--image", folder / "images" / ("%d.png" % brief["mesh"]["image"]),
+                    *simplifier_args(config), *(["--mirror"] if mirrored else []),
                     # Its tint groups take the guide's channels, so both bodies tint alike
-                    + ([] if variant == GUIDE_VARIANT
-                       else ["--match-tints", str(folder / "tints.json")]),
-                    stdout=stream, stderr=subprocess.STDOUT)
-            if result.returncode != 0:
+                    *([] if variant == GUIDE_VARIANT
+                      else ["--match-tints", folder / "tints.json"])):
                 print("fit failed for %s on the %s body; see %s" % (name, variant, log))
                 return None
             meshes["*" if variant == GUIDE_VARIANT else variant] = "%s#%s" % (relative, name)
@@ -1009,16 +990,11 @@ def fit_accessory(config, batch, brief):
     for name, part in parts:
         if len(ids) > 1:
             part["pair"] = next(other for other in ids if other != part["id"])
-        definition = content / "part" / ("%s.json" % name)
-        definition.parent.mkdir(parents=True, exist_ok=True)
         # A placement lined up by hand in the character editor outlives a refit
-        placement = saved_placement(definition, part["meshes"])
+        placement = saved_placement(content / "part" / ("%s.json" % name), part["meshes"])
         if placement:
             part["placement"] = placement
-        header = ("// %s, batch %s, image %d\n"
-                  "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], batch.name, brief["mesh"]["image"]))
-        definition.write_text(header + json.dumps([part], indent=2) + "\n", encoding="utf8")
+        write_definition(content, name, part, *made_from(batch, brief, brief["mesh"]["image"]))
     return ids
 
 
@@ -1183,10 +1159,6 @@ def fit_armor(config, batch, brief):
     for name, definition in parts:
         if len(ids) > 1:
             definition["pair"] = next(other for other in ids if other != definition["id"])
-        path = content / "part" / ("%s.json" % name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        header = ("// %s, batch %s, image %d\n"
-                  "// Written by Ikala-Characters/tools/partgen/partgen.py\n"
-                  % (brief["description"], batch.name, brief["mesh"]["image"]))
-        path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
+        write_definition(content, name, definition,
+                         *made_from(batch, brief, brief["mesh"]["image"]))
     return ids

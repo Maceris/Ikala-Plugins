@@ -6,12 +6,12 @@ import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.plugins.PluginThreads;
 import com.ikalagaming.scripting.ScriptManager;
 import com.ikalagaming.scripting.interpreter.ScriptRuntime;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -325,11 +325,7 @@ public final class EditorScripts {
                     return true;
                 });
         try {
-            Path path = Path.of(file);
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
-            }
-            Files.writeString(path, found[0] + System.lineSeparator());
+            SafeFiles.write(Path.of(file), found[0] + System.lineSeparator());
         } catch (IOException e) {
             log.warn("Couldn't write the fingerprint to {}", file, e);
         }

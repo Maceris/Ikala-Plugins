@@ -23,13 +23,13 @@ public final class Pose {
     /** Local translations, 3 floats per bone. */
     private final float[] translations;
 
-    /** Scratch for clips sampling into this pose, so shared clips needn't hold any. */
+    /** Scratch for resets and clips sampling into this pose, so shared clips needn't hold any. */
     final Quaternionf scratchRotation = new Quaternionf();
 
     /** Scratch for clips sampling into this pose. */
     final Quaternionf scratchRotation2 = new Quaternionf();
 
-    /** Scratch for clips sampling into this pose. */
+    /** Scratch for resets and clips sampling into this pose. */
     final Vector3f scratchTranslation = new Vector3f();
 
     /** Scratch for clips sampling into this pose. */
@@ -49,11 +49,9 @@ public final class Pose {
 
     /** Put every bone back at rest. */
     public void reset() {
-        Quaternionf rotation = new Quaternionf();
-        Vector3f translation = new Vector3f();
         for (int i = 0; i < skeleton.size(); ++i) {
-            setRotation(i, skeleton.restRotation(i, rotation));
-            setTranslation(i, skeleton.restTranslation(i, translation));
+            setRotation(i, skeleton.restRotation(i, scratchRotation));
+            setTranslation(i, skeleton.restTranslation(i, scratchTranslation));
         }
     }
 

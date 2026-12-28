@@ -7,6 +7,7 @@ import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.pose.Clip;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.Skeleton;
+import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.registry.ContentSource;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.management.ManagementFactory;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -236,5 +238,44 @@ class TestAnimator {
         run(0.2f, 4);
         Assertions.assertEquals(-1.0f, angle("thigh.L"), EPSILON);
         Assertions.assertEquals("attack.melee", animator.action().action().found());
+    }
+
+    /** The action layer's action goes by the name it was asked for, and null once it ends. */
+    @Test
+    void testActionName() {
+        run(0.1f, 1);
+        Assertions.assertNull(animator.actionName());
+        animator.play("attack.melee.2", false);
+        run(0.1f, 1);
+        Assertions.assertEquals("attack.melee.2", animator.actionName());
+        run(2, 20);
+        Assertions.assertNull(animator.actionName());
+    }
+
+    /** Once going, posing a character and following it with its wings allocates nothing. */
+    @Test
+    void testNoAllocation() {
+        animator.setMovement("move", 3);
+        animator.play("death", true);
+        // Past the start, the events and the fades
+        poseOften();
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        // The best of a few tries: the virtual machine itself now and then allocates a little
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 5; ++i) {
+            long before = threads.getCurrentThreadAllocatedBytes();
+            poseOften();
+            best = Math.min(best, threads.getCurrentThreadAllocatedBytes() - before);
+        }
+        Assertions.assertEquals(0, best, "bytes allocated");
+    }
+
+    /** Pose the character a few times, asking what a shown character asks each time. */
+    private void poseOften() {
+        for (int i = 0; i < 100; ++i) {
+            animator.update(0.02f, pose);
+            WingMotion.automatic(animator.speed(), animator.actionName());
+        }
     }
 }

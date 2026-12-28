@@ -136,7 +136,7 @@ public final class CharacterBuilds {
             @NonNull List<FxUse> fx,
             ShownDecal decal,
             @NonNull List<ShownCharacter.HeldMesh> held,
-            @NonNull List<ShownCharacter.DecodedImage> images,
+            @NonNull List<DecodedImage> images,
             @NonNull SharedParts share) {
         /**
          * The parts to show: all of them, since only worn parts are built.
@@ -266,7 +266,7 @@ public final class CharacterBuilds {
 
         List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
         float[] tints = tints(plan.allChannels(), codes::get);
-        List<ShownCharacter.DecodedImage> images = ShownCharacter.decodeImages(character);
+        List<DecodedImage> images = DecodedImage.all(character);
         return new Built(
                 design,
                 plan,

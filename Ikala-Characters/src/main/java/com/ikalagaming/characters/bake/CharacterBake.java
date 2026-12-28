@@ -11,16 +11,17 @@ import com.ikalagaming.characters.view.CharacterFiles;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.AssetFormatException;
 import com.ikalagaming.graphics.asset.AssetMetadata;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -198,18 +199,9 @@ public final class CharacterBake {
                 AssetMetadata.of(EXPORTER, BAKE_VERSION)
                         .with(AssetMetadata.SOURCE, file.getFileName().toString())
                         .with(AssetMetadata.SOURCE_HASH, hash);
-        // Written beside it and moved over it, so a reader never sees half a file
-        Path partial = baked.resolveSibling(baked.getFileName() + ".partial");
-        CharacterSections.encode(placed.character(), metadata).write(partial);
-        try {
-            Files.move(
-                    partial,
-                    baked,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(partial, baked, StandardCopyOption.REPLACE_EXISTING);
-        }
+        ByteBuffer contents = CharacterSections.encode(placed.character(), metadata).toBuffer();
+        // Whole or not at all, so a reader never sees half a file
+        SafeFiles.write(baked, out -> Channels.newChannel(out).write(contents));
         return Outcome.BAKED;
     }
 

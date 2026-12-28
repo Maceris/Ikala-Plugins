@@ -2,6 +2,7 @@
 world space, and how far points are from them. Blender space: Z up, the body facing -Y, meters.
 """
 
+import json
 import os
 import sys
 
@@ -70,6 +71,14 @@ def load_body(path, slots=(), stand_in=None):
     bodies = body_meshes()
     chosen = [o for o in bodies if any(s.lower() in o.name.lower() for s in slots)]
     return merged(bodies), (merged(chosen) if chosen else None)
+
+
+def read_seams(body):
+    """The rings of points where a mannequin's slots meet, by seam, from the file beside its
+    .blend."""
+    with open(os.path.splitext(os.path.abspath(body))[0] + "_seams.json",
+              encoding="utf-8") as file:
+        return json.load(file)["seams"]
 
 
 # Vertices of a surface's meshes nearer than this are one when telling inside from outside (see

@@ -43,7 +43,7 @@ public final class PlayerDesigns {
      * @return The text.
      */
     public static String write(@NonNull Design design) {
-        return GSON.toJson(DataFormat.write(withId(design, ID)));
+        return GSON.toJson(DataFormat.write(design.withId(ID)));
     }
 
     /**
@@ -87,7 +87,7 @@ public final class PlayerDesigns {
             throw new IllegalArgumentException(
                     "A broken design: " + (errors.isEmpty() ? "unreadable" : errors.getFirst()));
         }
-        design = withId(design, ID);
+        design = design.withId(ID);
         for (Problem problem : design.validate(registry, Slider.CONTEXT_PLAYER)) {
             if (problem.severity() == Problem.Severity.ERROR) {
                 throw new IllegalArgumentException(
@@ -98,32 +98,6 @@ public final class PlayerDesigns {
             }
         }
         return design;
-    }
-
-    /**
-     * A design with another ID.
-     *
-     * @param design The design.
-     * @param id The ID.
-     * @return The design with that ID.
-     */
-    private static Design withId(Design design, Id id) {
-        if (id.equals(design.id())) {
-            return design;
-        }
-        return new Design(
-                id,
-                design.plan(),
-                design.variant(),
-                design.style(),
-                design.sliders(),
-                design.parts(),
-                design.layers(),
-                design.palette(),
-                design.colors(),
-                design.fx(),
-                design.decal(),
-                design.extensions());
     }
 
     /** Static methods only. */

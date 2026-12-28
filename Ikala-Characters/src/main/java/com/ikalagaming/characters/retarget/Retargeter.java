@@ -169,17 +169,7 @@ public final class Retargeter {
             for (int k = 0; k < joints.length; ++k) {
                 joints[k] = weightTarget[joints[k]];
             }
-            parts.add(
-                    new ImportedCharacter.Part(
-                            part.name(),
-                            part.vertices(),
-                            joints,
-                            part.weights(),
-                            part.indices(),
-                            part.material(),
-                            part.min(),
-                            part.max(),
-                            part.formTargets()));
+            parts.add(part.withJoints(joints));
         }
 
         Context context =

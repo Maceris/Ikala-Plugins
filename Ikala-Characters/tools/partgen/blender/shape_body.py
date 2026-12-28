@@ -39,12 +39,12 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
 from add_caps import CAP_INFIX, make_cap, open_loops  # noqa: E402
-from bodies import load_body, merged, nearest, tree, world_vertices  # noqa: E402
+from bodies import load_body, merged, nearest, read_seams, tree, world_vertices  # noqa: E402
 from fit_body import (NECK, NECK_LEAN, clothed_slots, form_for, front_of_neck,  # noqa: E402
                       leave_unclothed, outer_seams, plan_forms, plan_slots, seam_plane,
                       slot_radii)
 from shape_layer import bone_segments, points_of, reduce, set_points  # noqa: E402
-from blend import import_figure, render  # noqa: E402
+from blend import import_figure, pieces, render  # noqa: E402
 
 # The voxel size the part is rebuilt at, in meters, and the thickness its sheets are given first,
 # in voxels, so their thinnest parts survive
@@ -174,20 +174,7 @@ def orient_out(mesh, segments, bones):
     each face on its own, and so turn over the faces of every hollow, like the back of a knee,
     between plates or under a hoof: their back faces then show as holes and folds."""
     bmesh.ops.recalc_face_normals(mesh, faces=mesh.faces)
-    seen = set()
-    for start in mesh.faces:
-        if start.index in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start.index)
-        while stack:
-            face = stack.pop()
-            piece.append(face)
-            for edge in face.edges:
-                for other in edge.link_faces:
-                    if other.index not in seen:
-                        seen.add(other.index)
-                        stack.append(other)
+    for piece in pieces(mesh):
         middles = np.array([f.calc_center_median() for f in piece])
         feet = nearest_on_bones(middles, segments, bones)
         normals = np.array([f.normal * f.calc_area() for f in piece])
@@ -231,23 +218,9 @@ def keep_biggest(obj):
     out as closed surfaces of their own, inside the outer one."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
-    pieces, seen = [], set()
-    for start in mesh.faces:
-        if start.index in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start.index)
-        while stack:
-            face = stack.pop()
-            piece.append(face)
-            for edge in face.edges:
-                for other in edge.link_faces:
-                    if other.index not in seen:
-                        seen.add(other.index)
-                        stack.append(other)
-        pieces.append(piece)
-    outer = max(pieces, key=lambda p: sum(f.calc_area() for f in p))
-    inner = [f for p in pieces if p is not outer for f in p]
+    found = pieces(mesh)
+    outer = max(found, key=lambda p: sum(f.calc_area() for f in p))
+    inner = [f for p in found if p is not outer for f in p]
     bmesh.ops.delete(mesh, geom=inner, context="FACES")
     mesh.to_mesh(obj.data)
     mesh.free()
@@ -867,9 +840,7 @@ def main():
     segments = bone_segments(armature)
     slots = plan_slots()
     bones = [b for name in names for b in slots[name]["bones"] if b in segments]
-    with open(os.path.splitext(os.path.abspath(args.body))[0] + "_seams.json",
-              encoding="utf-8") as file:
-        rings = json.load(file)["seams"]
+    rings = read_seams(args.body)
     seams = outer_seams(names)
     unknown = left_open - set(seams)
     if unknown:

@@ -97,8 +97,8 @@ Animators are built the same way for both (`CharacterAnimations`): a plan's clip
 thread, and shared by every character of that plan, since a crowd of one rig would otherwise read and bind the same
 clip files per character.
 
-A game moves its characters each frame (`ShownCharacter.moveTo`). The position and facing are replaced together,
-never changed in place, since the updater thread reads them to place effects.
+A game moves its characters each frame (`ShownCharacter.moveTo`). The position and facing change in place, so moving
+allocates nothing, and together, under a lock the updater thread takes to copy them when it places effects.
 
 ## Games and the editor read baked files
 

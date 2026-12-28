@@ -236,19 +236,7 @@ public final class CharacterCrowd {
                 throw new IllegalArgumentException("Designs don't list accessories like " + id);
             }
         }
-        return new Design(
-                design.id(),
-                design.plan(),
-                design.variant(),
-                design.style(),
-                design.sliders(),
-                body,
-                layers,
-                design.palette(),
-                design.colors(),
-                design.fx(),
-                design.decal(),
-                design.extensions());
+        return design.withParts(body).withLayers(layers);
     }
 
     /**

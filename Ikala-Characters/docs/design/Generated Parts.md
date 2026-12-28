@@ -131,9 +131,9 @@ quarter of each tail's outside, the lion's tufts with it. A surface counts as un
 
 A brief says `"material": "fur"` for a furry part, which gives its material slot the `ikala:mat/fur` template. Material
 templates hold the shading a part's textures don't: how much light scatters under the surface and how much it catches at
-grazing angles. Fur takes a third subsurface, as the soft coat the user picked has, and some sheen. That coat was also
-anisotropic, which stretches highlights along the surface's tangent; a fitted part's tangents follow its texture layout,
-which runs any way across the fur, so anisotropy waits for a layout combed along the part.
+grazing angles. Fur takes a third subsurface, so light softens in it as in a thick coat, and some sheen. It isn't
+anisotropic, though real fur is: that stretches highlights along the surface's tangent, and a fitted part's tangents
+follow its texture layout, which runs any way across the fur. Anisotropy needs a layout combed along the part.
 
 ## Hands and feet are pictured from the palm and sole
 

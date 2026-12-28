@@ -335,9 +335,9 @@ final class WingPoser {
     BodyPlan.WingPoses poses() {
         Vec3 moved =
                 new Vec3(
-                        round(offset[0] / MILLIMETERS, 4),
-                        round(offset[1] / MILLIMETERS, 4),
-                        round(offset[2] / MILLIMETERS, 4));
+                        DefinitionFiles.round(offset[0] / MILLIMETERS, 4),
+                        DefinitionFiles.round(offset[1] / MILLIMETERS, 4),
+                        DefinitionFiles.round(offset[2] / MILLIMETERS, 4));
         return new BodyPlan.WingPoses(
                 turns(angles.get(0)),
                 turns(angles.get(1)),
@@ -358,24 +358,16 @@ final class WingPoser {
     private static List<Vec3> turns(List<float[]> fields) {
         List<Vec3> turns = new ArrayList<>();
         for (float[] field : fields) {
-            turns.add(new Vec3(round(field[0], 2), round(field[1], 2), round(field[2], 2)));
+            turns.add(
+                    new Vec3(
+                            DefinitionFiles.round(field[0], 2),
+                            DefinitionFiles.round(field[1], 2),
+                            DefinitionFiles.round(field[2], 2)));
         }
         while (!turns.isEmpty() && Vec3.ZERO.equals(turns.getLast())) {
             turns.removeLast();
         }
         return turns;
-    }
-
-    /**
-     * Round to some decimal places.
-     *
-     * @param value The value.
-     * @param places How many places.
-     * @return The rounded value.
-     */
-    private static float round(float value, int places) {
-        double factor = Math.pow(10, places);
-        return (float) (Math.round(value * factor) / factor);
     }
 
     /**
@@ -547,8 +539,9 @@ final class WingPoser {
         }
         int at = index * ShownCharacter.BONE_FLOATS;
         Vector3f head =
-                shown.facing().transform(new Vector3f(posed[at], posed[at + 1], posed[at + 2]));
-        return new Vector3d(shown.position()).add(head.x, head.y, head.z);
+                shown.facing(new Quaternionf())
+                        .transform(new Vector3f(posed[at], posed[at + 1], posed[at + 2]));
+        return shown.position(new Vector3d()).add(head.x, head.y, head.z);
     }
 
     /**
@@ -568,12 +561,12 @@ final class WingPoser {
         List<String> saved = new ArrayList<>();
         for (Id id : parts) {
             try {
-                Path file = AccessoryAligner.findDefinition(registry.get(), id);
+                Path file = DefinitionFiles.find(registry.get(), id);
                 if (file == null) {
                     status = "Not saved: no definition file of " + id + " is on disk";
                     return;
                 }
-                AccessoryAligner.writeDefinition(
+                DefinitionFiles.write(
                         file,
                         id,
                         definition -> definition.add(Part.FIELD_WING, DataFormat.write(poses)));

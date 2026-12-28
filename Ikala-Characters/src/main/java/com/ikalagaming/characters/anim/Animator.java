@@ -216,18 +216,40 @@ public final class Animator {
                 out.blend(scratch, blend, null);
             }
         }
+    }
+
+    /** What a layer was doing at the end of the last update, reused so updates don't allocate. */
+    private static final class Shown {
+        /** What its action resolved to, or null when nothing plays. */
+        ActionLookup.Resolved resolved;
+
+        /** The clip playing, or the one weighted most when blending by speed. */
+        ActionClip clip;
+
+        /** How far into that clip, in seconds of clip time. */
+        float time;
 
         /**
-         * What it is doing.
+         * Take what a track is doing now.
          *
-         * @return What it plays, or null when nothing does.
+         * @param track The track.
+         */
+        void set(Track track) {
+            resolved = track.resolved;
+            clip =
+                    track.blending
+                            ? track.clips.get(track.blend < 0.5f ? track.lower : track.lower + 1)
+                            : track.single;
+            time = track.time;
+        }
+
+        /**
+         * What the layer was doing.
+         *
+         * @return What it played, or null when nothing did.
          */
         Playing playing() {
-            if (resolved == null) {
-                return null;
-            }
-            ActionClip clip = blending ? clips.get(blend < 0.5f ? lower : lower + 1) : single;
-            return new Playing(resolved, clip, time);
+            return resolved == null ? null : new Playing(resolved, clip, time);
         }
     }
 
@@ -246,7 +268,7 @@ public final class Animator {
     /** Picks among an action's clips. */
     private final RandomGenerator random;
 
-    /** Guards the requests. */
+    /** Guards the requests and what is shown. */
     private final ReentrantLock lock = new ReentrantLock();
 
     /** The movement action asked for. */
@@ -309,11 +331,11 @@ public final class Animator {
     /** Scratch for a root's rest translation. */
     private final Vector3f rest = new Vector3f();
 
-    /** What the editor sees: the latest movement, set at the end of each update. */
-    private volatile Playing movementPlaying;
+    /** What others see of the movement, set at the end of each update. */
+    private final Shown movementShown = new Shown();
 
-    /** What the editor sees: the latest action, or null. */
-    private volatile Playing actionPlaying;
+    /** What others see of the action, set at the end of each update. */
+    private final Shown actionShown = new Shown();
 
     /** How fast the character moved at the last update, in meters per second. */
     private volatile float speedPlayed;
@@ -412,7 +434,12 @@ public final class Animator {
      * @return What it plays, or null before the first update or if nothing does.
      */
     public Playing movement() {
-        return movementPlaying;
+        lock.lock();
+        try {
+            return movementShown.playing();
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -421,7 +448,27 @@ public final class Animator {
      * @return What it plays, or null if nothing does.
      */
     public Playing action() {
-        return actionPlaying;
+        lock.lock();
+        try {
+            return actionShown.playing();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * The action the action layer plays, as of the last update, for callers that ask each time the
+     * character is posed: unlike {@link #action}, it allocates nothing.
+     *
+     * @return The action as asked for, like {@code jump}, or null if nothing plays.
+     */
+    public String actionName() {
+        lock.lock();
+        try {
+            return actionShown.resolved == null ? null : actionShown.resolved.requested();
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -491,8 +538,16 @@ public final class Animator {
         }
         keepInPlace(pose);
         speedPlayed = speed;
-        movementPlaying = movement.playing();
-        actionPlaying = action.active() ? action.playing() : null;
+        lock.lock();
+        try {
+            movementShown.set(movement);
+            actionShown.set(action);
+            if (!action.active()) {
+                actionShown.resolved = null;
+            }
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**

@@ -201,15 +201,6 @@ public final class SpringChains {
     }
 
     /**
-     * The bones the chains move, for debug views.
-     *
-     * @return Each chain's bones, from the root out.
-     */
-    public List<int[]> chainBones() {
-        return chains.stream().map(chain -> chain.bones.clone()).toList();
-    }
-
-    /**
      * Whether a chain keeps out of another worn chain, so must move after it.
      *
      * @param extension The chain, or null.

@@ -142,7 +142,7 @@ class TestAccessoryFit {
 
         String text = Files.readString(file, StandardCharsets.UTF_8);
         Assertions.assertTrue(text.startsWith("// a hat, batch one\n// Written by partgen.py\n"));
-        JsonObject definition = AccessoryAligner.definitionIn(JsonText.parse(text, e -> {}), id);
+        JsonObject definition = DefinitionFiles.definitionIn(JsonText.parse(text, e -> {}), id);
         Assertions.assertNotNull(definition);
         JsonObject placements = definition.getAsJsonObject(Part.FIELD_PLACEMENT);
         Assertions.assertEquals(

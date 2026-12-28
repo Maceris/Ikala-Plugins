@@ -11,6 +11,7 @@ import com.ikalagaming.graphics.scene.debug.DebugLine;
 import com.ikalagaming.graphics.scene.debug.DebugSphere;
 
 import lombok.NonNull;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -56,6 +57,9 @@ final class BoneView {
 
     /** Scratch. */
     private final Vector3f model = new Vector3f();
+
+    /** Scratch for which way the character faces. */
+    private final Quaternionf facing = new Quaternionf();
 
     /**
      * Set up the view.
@@ -145,7 +149,7 @@ final class BoneView {
             debug.draw(new DebugSphere(to, capsule.radius(), color, false));
             if (capsule.out() != null) {
                 Vector3d middle = new Vector3d(from).add(to).mul(0.5);
-                shown.facing().transform(model.set(capsule.out()));
+                shown.facing(facing).transform(model.set(capsule.out()));
                 Vector3d side = new Vector3d(middle).fma(capsule.radius(), new Vector3d(model));
                 debug.draw(new DebugArrow(middle, side, color, true));
             }
@@ -161,8 +165,8 @@ final class BoneView {
      */
     private Vector3d head(ShownCharacter shown, int bone) {
         int at = bone * ShownCharacter.BONE_FLOATS;
-        shown.facing().transform(model.set(bones[at], bones[at + 1], bones[at + 2]));
-        return new Vector3d(shown.position()).add(model.x, model.y, model.z);
+        shown.facing(facing).transform(model.set(bones[at], bones[at + 1], bones[at + 2]));
+        return shown.position(new Vector3d()).add(model.x, model.y, model.z);
     }
 
     /**
@@ -175,7 +179,7 @@ final class BoneView {
      */
     private Vector3d tip(ShownCharacter shown, int bone, double length) {
         int at = bone * ShownCharacter.BONE_FLOATS;
-        shown.facing().transform(model.set(bones[at + 3], bones[at + 4], bones[at + 5]));
+        shown.facing(facing).transform(model.set(bones[at + 3], bones[at + 4], bones[at + 5]));
         return head(shown, bone).fma(length, new Vector3d(model));
     }
 }

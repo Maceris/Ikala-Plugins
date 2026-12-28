@@ -18,7 +18,7 @@ import javax.imageio.ImageIO;
  *
  * @author Ches Burks
  */
-class TestShownCharacterImages {
+class TestDecodedImage {
     /**
      * A PNG of only a gray 8 bit header, with a valid CRC, claiming a size; it has no pixel data.
      *
@@ -46,15 +46,15 @@ class TestShownCharacterImages {
     void testForgedSizesRefused() {
         int[][] sizes = {
             {100_000, 100_000},
-            {ShownCharacter.MAX_IMAGE_SIDE + 1, 1},
-            {1, ShownCharacter.MAX_IMAGE_SIDE + 1},
+            {DecodedImage.MAX_IMAGE_SIDE + 1, 1},
+            {1, DecodedImage.MAX_IMAGE_SIDE + 1},
             // Each side fits, the total doesn't
-            {ShownCharacter.MAX_IMAGE_SIDE, ShownCharacter.MAX_IMAGE_SIDE}
+            {DecodedImage.MAX_IMAGE_SIDE, DecodedImage.MAX_IMAGE_SIDE}
         };
         for (int[] size : sizes) {
             byte[] png = forgedPng(size[0], size[1]);
             IOException thrown =
-                    Assertions.assertThrows(IOException.class, () -> ShownCharacter.readImage(png));
+                    Assertions.assertThrows(IOException.class, () -> DecodedImage.readImage(png));
             Assertions.assertTrue(thrown.getMessage().contains("size limit"), thrown.getMessage());
         }
     }
@@ -70,11 +70,11 @@ class TestShownCharacterImages {
         source.setRGB(1, 1, 0xFF00FF00);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(source, "png", out);
-        BufferedImage decoded = ShownCharacter.readImage(out.toByteArray());
+        BufferedImage decoded = DecodedImage.readImage(out.toByteArray());
         Assertions.assertNotNull(decoded);
         Assertions.assertEquals(3, decoded.getWidth());
         Assertions.assertEquals(2, decoded.getHeight());
         Assertions.assertEquals(0xFF00FF00, decoded.getRGB(1, 1));
-        Assertions.assertNull(ShownCharacter.readImage(new byte[] {1, 2, 3}));
+        Assertions.assertNull(DecodedImage.readImage(new byte[] {1, 2, 3}));
     }
 }

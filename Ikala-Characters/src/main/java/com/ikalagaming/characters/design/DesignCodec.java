@@ -448,16 +448,6 @@ public final class DesignCodec {
     }
 
     /**
-     * An effect offset snapped to what the encoding holds.
-     *
-     * @param meters The offset along one axis.
-     * @return The nearest centimeter.
-     */
-    public static float snapOffset(float meters) {
-        return offsetStep(meters) / OFFSET_STEPS;
-    }
-
-    /**
      * An effect's scale, rate or intensity as an unsigned step.
      *
      * @param factor The factor.

@@ -45,7 +45,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bodies import load_body, nearest, tree, world_vertices  # noqa: E402
+from bodies import load_body, nearest, read_seams, tree, world_vertices  # noqa: E402
 from fit_layer import (MAX_TURN, apply, cut_garment, first_guess, guide_pixels, icp,  # noqa: E402
                        turn_degrees)
 from shape_layer import (bone_segments, match_limbs, owners, points_of, set_points,  # noqa: E402
@@ -886,9 +886,7 @@ def main():
             guide = json.load(file)
     framed = guide is not None and guide["view"] < WHOLE_VIEW
     variant = os.path.splitext(os.path.basename(args.body))[0]
-    with open(os.path.join(os.path.dirname(os.path.abspath(args.body)),
-                           variant + "_seams.json"), encoding="utf-8") as file:
-        seams = json.load(file)["seams"]
+    seams = read_seams(args.body)
     candidates, slid, centered, picture_overlap = None, None, None, None
     # A head's figure is placed by its picture and its neck, not by its body
     head = framed and not args.isolated and not args.armor and NECK in outer_seams(list(slots))

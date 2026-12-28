@@ -260,16 +260,7 @@ public record PartRegions(
             split.set(p, result.part());
             regions.add(result.regions());
         }
-        ImportedCharacter moved =
-                new ImportedCharacter(
-                        character.name(),
-                        character.rig(),
-                        character.rest(),
-                        split,
-                        character.clips(),
-                        character.materials(),
-                        character.images());
-        return new PartRegions(moved, regions, hides);
+        return new PartRegions(character.withParts(split), regions, hides);
     }
 
     /**
@@ -341,17 +332,7 @@ public record PartRegions(
                 kept.add(p);
             }
         }
-        return new Trimmed(
-                new ImportedCharacter(
-                        character.name(),
-                        character.rig(),
-                        character.rest(),
-                        keptParts,
-                        character.clips(),
-                        character.materials(),
-                        character.images()),
-                keptRegions,
-                kept);
+        return new Trimmed(character.withParts(keptParts), keptRegions, kept);
     }
 
     /**
@@ -398,24 +379,50 @@ public record PartRegions(
                 newIndices[at++] = newIndex[vertex];
             }
         }
+        int[] keptRegions = new int[sources.size()];
+        Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+        Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+        Vector3f position = new Vector3f();
+        float[] vertices = part.vertices();
+        for (int v = 0; v < keptRegions.length; ++v) {
+            int from = sources.get(v);
+            keptRegions[v] = regions[from];
+            position.set(
+                    vertices[from * STRIDE],
+                    vertices[from * STRIDE + 1],
+                    vertices[from * STRIDE + 2]);
+            min.min(position);
+            max.max(position);
+        }
+        return new Split(gather(part, sources, newIndices, min, max), keptRegions);
+    }
+
+    /**
+     * A part made of copies of another's vertices.
+     *
+     * @param part The other part.
+     * @param sources Which of its vertices each new vertex is a copy of.
+     * @param indices The new part's triangles, among the new vertices.
+     * @param min The minimum corner of the new part's rest bounds.
+     * @param max The maximum corner of its rest bounds.
+     * @return The new part.
+     */
+    private static ImportedCharacter.Part gather(
+            ImportedCharacter.Part part,
+            List<Integer> sources,
+            int[] indices,
+            Vector3f min,
+            Vector3f max) {
         int count = sources.size();
         float[] vertices = new float[count * STRIDE];
         int[] joints = new int[count * INFLUENCES];
         float[] weights = new float[count * INFLUENCES];
-        int[] keptRegions = new int[count];
-        Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
-        Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
-        Vector3f position = new Vector3f();
         for (int v = 0; v < count; ++v) {
             int from = sources.get(v);
             System.arraycopy(part.vertices(), from * STRIDE, vertices, v * STRIDE, STRIDE);
             System.arraycopy(part.joints(), from * INFLUENCES, joints, v * INFLUENCES, INFLUENCES);
             System.arraycopy(
                     part.weights(), from * INFLUENCES, weights, v * INFLUENCES, INFLUENCES);
-            keptRegions[v] = regions[from];
-            position.set(vertices[v * STRIDE], vertices[v * STRIDE + 1], vertices[v * STRIDE + 2]);
-            min.min(position);
-            max.max(position);
         }
         Map<String, float[]> targets = new LinkedHashMap<>();
         part.formTargets()
@@ -427,18 +434,16 @@ public record PartRegions(
                             }
                             targets.put(slot, copied);
                         });
-        return new Split(
-                new ImportedCharacter.Part(
-                        part.name(),
-                        vertices,
-                        joints,
-                        weights,
-                        newIndices,
-                        part.material(),
-                        min,
-                        max,
-                        targets),
-                keptRegions);
+        return new ImportedCharacter.Part(
+                part.name(),
+                vertices,
+                joints,
+                weights,
+                indices,
+                part.material(),
+                min,
+                max,
+                targets);
     }
 
     /**
@@ -550,41 +555,8 @@ public record PartRegions(
                                 return copy;
                             });
         }
-        int count = sources.size();
-        float[] vertices = new float[count * STRIDE];
-        int[] joints = new int[count * INFLUENCES];
-        float[] weights = new float[count * INFLUENCES];
-        int[] regions = new int[count];
-        for (int v = 0; v < count; ++v) {
-            int from = sources.get(v);
-            System.arraycopy(part.vertices(), from * STRIDE, vertices, v * STRIDE, STRIDE);
-            System.arraycopy(part.joints(), from * INFLUENCES, joints, v * INFLUENCES, INFLUENCES);
-            System.arraycopy(
-                    part.weights(), from * INFLUENCES, weights, v * INFLUENCES, INFLUENCES);
-            regions[v] = sourceRegions.get(v);
-        }
-        Map<String, float[]> targets = new LinkedHashMap<>();
-        part.formTargets()
-                .forEach(
-                        (slot, deltas) -> {
-                            float[] copied = new float[count * 3];
-                            for (int v = 0; v < count; ++v) {
-                                System.arraycopy(deltas, sources.get(v) * 3, copied, v * 3, 3);
-                            }
-                            targets.put(slot, copied);
-                        });
-        return new Split(
-                new ImportedCharacter.Part(
-                        part.name(),
-                        vertices,
-                        joints,
-                        weights,
-                        newIndices,
-                        part.material(),
-                        part.min(),
-                        part.max(),
-                        targets),
-                regions);
+        int[] regions = sourceRegions.stream().mapToInt(Integer::intValue).toArray();
+        return new Split(gather(part, sources, newIndices, part.min(), part.max()), regions);
     }
 
     /**

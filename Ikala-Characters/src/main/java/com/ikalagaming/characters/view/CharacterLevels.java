@@ -99,8 +99,8 @@ public final class CharacterLevels {
      */
     public record Far(
             ImportedCharacter.@NonNull Part mesh,
-            ShownCharacter.@NonNull DecodedImage colors,
-            ShownCharacter.@NonNull DecodedImage looks) {}
+            @NonNull DecodedImage colors,
+            @NonNull DecodedImage looks) {}
 
     /**
      * A character's levels.
@@ -134,7 +134,7 @@ public final class CharacterLevels {
      */
     public record Look(
             @NonNull List<ImportedCharacter.MaterialData> materials,
-            @NonNull List<ShownCharacter.DecodedImage> images,
+            @NonNull List<DecodedImage> images,
             List<int[]> channels,
             List<int[]> fallbacks,
             float @NonNull [] tints) {}
@@ -280,8 +280,8 @@ public final class CharacterLevels {
                         -1,
                         min,
                         max),
-                new ShownCharacter.DecodedImage(colors, count, 1),
-                new ShownCharacter.DecodedImage(looks, count, 1));
+                new DecodedImage(colors, count, 1),
+                new DecodedImage(looks, count, 1));
     }
 
     /**
@@ -295,15 +295,12 @@ public final class CharacterLevels {
      */
     static void averageLook(ImportedCharacter.Part part, int index, Look look, float[] out) {
         final ImportedCharacter.MaterialData material = materialOf(part, look);
-        final ShownCharacter.DecodedImage image =
-                material == null ? null : imageOf(look, material.image());
-        final ShownCharacter.DecodedImage mask =
-                material == null ? null : imageOf(look, material.tintMask());
-        final ShownCharacter.DecodedImage orm =
-                material == null ? null : imageOf(look, material.ormImage());
+        final DecodedImage image = material == null ? null : imageOf(look, material.image());
+        final DecodedImage mask = material == null ? null : imageOf(look, material.tintMask());
+        final DecodedImage orm = material == null ? null : imageOf(look, material.ormImage());
         final boolean textured = material != null && material.image() >= 0;
         final int slots =
-                ShownCharacter.tintSlots(
+                PartMaterials.tintSlots(
                         look.channels() == null ? null : look.channels().get(index),
                         mask != null,
                         textured);
@@ -395,7 +392,7 @@ public final class CharacterLevels {
         if (material == null) {
             return 0;
         }
-        final ShownCharacter.DecodedImage orm = imageOf(look, material.ormImage());
+        final DecodedImage orm = imageOf(look, material.ormImage());
         if (orm == null) {
             return material.metallic();
         }
@@ -440,7 +437,7 @@ public final class CharacterLevels {
      * @param index The image's index, or -1.
      * @return The image, or null for none.
      */
-    private static ShownCharacter.DecodedImage imageOf(Look look, int index) {
+    private static DecodedImage imageOf(Look look, int index) {
         return index >= 0 && index < look.images().size() ? look.images().get(index) : null;
     }
 
@@ -487,7 +484,7 @@ public final class CharacterLevels {
      * @param v The v texture coordinate.
      * @param out Receives its four channels, 0 to 1.
      */
-    private static void sample(ShownCharacter.DecodedImage image, float u, float v, float[] out) {
+    private static void sample(DecodedImage image, float u, float v, float[] out) {
         final int x = Math.floorMod((int) Math.floor(u * image.width()), image.width());
         final int y = Math.floorMod((int) Math.floor(v * image.height()), image.height());
         final int at = (y * image.width() + x) * TEXEL_BYTES;

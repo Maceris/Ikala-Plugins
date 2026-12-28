@@ -119,16 +119,7 @@ public final class UnclothedSlots {
         if (kept == mesh.indices()) {
             return mesh;
         }
-        return new ImportedCharacter.Part(
-                mesh.name(),
-                mesh.vertices(),
-                mesh.joints(),
-                mesh.weights(),
-                kept,
-                mesh.material(),
-                mesh.min(),
-                mesh.max(),
-                mesh.formTargets());
+        return mesh.withIndices(kept);
     }
 
     /**

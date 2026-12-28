@@ -542,21 +542,6 @@ public record Part(
         public static final String FIELD_SCALE = "scale";
 
         /**
-         * This placement moved further.
-         *
-         * @param by How much further, in meters, in model space.
-         * @return The moved placement.
-         */
-        public Placement movedBy(@NonNull Vector3fc by) {
-            Vec3 moved =
-                    offset == null
-                            ? new Vec3(by.x(), by.y(), by.z())
-                            : new Vec3(
-                                    offset.x() + by.x(), offset.y() + by.y(), offset.z() + by.z());
-            return new Placement(moved, rotate, scale);
-        }
-
-        /**
          * The placement as a transform in model space.
          *
          * @param socket Where the socket bone is at rest on the rig's reference body.

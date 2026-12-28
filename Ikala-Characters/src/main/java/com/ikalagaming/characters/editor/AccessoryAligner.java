@@ -2,7 +2,6 @@ package com.ikalagaming.characters.editor;
 
 import com.ikalagaming.characters.data.DataFormat;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.JsonText;
 import com.ikalagaming.characters.data.Scale;
 import com.ikalagaming.characters.data.Vec3;
 import com.ikalagaming.characters.definition.Part;
@@ -22,9 +21,6 @@ import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.scene.debug.DebugLine;
 import com.ikalagaming.graphics.scene.debug.DebugSphere;
 
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -35,16 +31,11 @@ import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * The character editor's Align tab: lines an accessory up on its socket by hand. Its placement
@@ -639,29 +630,21 @@ final class AccessoryAligner {
     Part.Placement placement() {
         Vec3 moved =
                 new Vec3(
-                        round(offset[0] / MILLIMETERS, 4),
-                        round(offset[1] / MILLIMETERS, 4),
-                        round(offset[2] / MILLIMETERS, 4));
-        Vec3 turned = new Vec3(round(turn[0], 2), round(turn[1], 2), round(turn[2], 2));
+                        DefinitionFiles.round(offset[0] / MILLIMETERS, 4),
+                        DefinitionFiles.round(offset[1] / MILLIMETERS, 4),
+                        DefinitionFiles.round(offset[2] / MILLIMETERS, 4));
+        Vec3 turned =
+                new Vec3(
+                        DefinitionFiles.round(turn[0], 2),
+                        DefinitionFiles.round(turn[1], 2),
+                        DefinitionFiles.round(turn[2], 2));
         return new Part.Placement(
                 Vec3.ZERO.equals(moved) ? null : moved,
                 Vec3.ZERO.equals(turned) ? null : turned,
                 new Scale(
-                        Math.max(0.01f, round(scale[0], 4)),
-                        Math.max(0.01f, round(scale[1], 4)),
-                        Math.max(0.01f, round(scale[2], 4))));
-    }
-
-    /**
-     * Round to some decimal places.
-     *
-     * @param value The value.
-     * @param places How many places.
-     * @return The rounded value.
-     */
-    private static float round(float value, int places) {
-        double factor = Math.pow(10, places);
-        return (float) (Math.round(value * factor) / factor);
+                        Math.max(0.01f, DefinitionFiles.round(scale[0], 4)),
+                        Math.max(0.01f, DefinitionFiles.round(scale[1], 4)),
+                        Math.max(0.01f, DefinitionFiles.round(scale[2], 4))));
     }
 
     /**
@@ -889,7 +872,7 @@ final class AccessoryAligner {
         Id id = worn.part().id();
         Path file;
         try {
-            file = findDefinition(registry.get(), id);
+            file = DefinitionFiles.find(registry.get(), id);
         } catch (IOException e) {
             status = "Not saved: " + e.getMessage();
             return;
@@ -916,56 +899,6 @@ final class AccessoryAligner {
     }
 
     /**
-     * Find the file that defines a part, in its namespace's content folder.
-     *
-     * @param definitions The loaded definitions, which know the content folders.
-     * @param id The part's ID.
-     * @return The file, or null if none on disk does.
-     * @throws IOException If the folder can't be searched.
-     */
-    static Path findDefinition(CharacterRegistry definitions, Id id) throws IOException {
-        Path root = definitions.asset(id.namespace(), "");
-        if (root == null || !Files.isDirectory(root)) {
-            return null;
-        }
-        String quoted = "\"" + id + "\"";
-        try (Stream<Path> files = Files.walk(root)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".json")).toList()) {
-                String text = Files.readString(file, StandardCharsets.UTF_8);
-                if (text.contains(quoted)
-                        && definitionIn(JsonText.parse(text, e -> {}), id) != null) {
-                    return file;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Find a part's definition among a file's.
-     *
-     * @param json The file's JSON, one definition or an array of them.
-     * @param id The part's ID.
-     * @return The definition, or null if it isn't there.
-     */
-    static JsonObject definitionIn(JsonElement json, Id id) {
-        List<JsonElement> found = new ArrayList<>();
-        if (json instanceof JsonArray array) {
-            array.forEach(found::add);
-        } else if (json != null) {
-            found.add(json);
-        }
-        for (JsonElement element : found) {
-            if (element instanceof JsonObject object
-                    && object.has("id")
-                    && id.toString().equals(object.get("id").getAsString())) {
-                return object;
-            }
-        }
-        return null;
-    }
-
-    /**
      * Write a placement into a definition file. Comment lines at the top of the file stay; a file
      * with comments further down is left alone, since writing it again would drop them.
      *
@@ -978,7 +911,7 @@ final class AccessoryAligner {
      */
     static void writePlacement(Path file, Id id, String variant, Part.Placement placement)
             throws IOException {
-        writeDefinition(
+        DefinitionFiles.write(
                 file,
                 id,
                 definition -> {
@@ -989,41 +922,5 @@ final class AccessoryAligner {
                     placements.add(variant, DataFormat.write(placement));
                     definition.add(Part.FIELD_PLACEMENT, placements);
                 });
-    }
-
-    /**
-     * Change a part's definition in its file. Comment lines at the top of the file stay; a file
-     * with comments further down is left alone, since writing it again would drop them.
-     *
-     * @param file The file.
-     * @param id The part's ID.
-     * @param change Changes the definition's JSON.
-     * @throws IOException If the file can't be read or written.
-     * @throws IllegalArgumentException If the file has comments past its top or lacks the part.
-     */
-    static void writeDefinition(Path file, Id id, Consumer<JsonObject> change) throws IOException {
-        String text = Files.readString(file, StandardCharsets.UTF_8);
-        StringBuilder header = new StringBuilder();
-        String[] lines = text.split("\\R", -1);
-        int body = 0;
-        while (body < lines.length && lines[body].trim().startsWith("//")) {
-            header.append(lines[body]).append('\n');
-            ++body;
-        }
-        String rest = String.join("\n", List.of(lines).subList(body, lines.length));
-        if (rest.contains("//") || rest.contains("/*")) {
-            throw new IllegalArgumentException(
-                    file.getFileName() + " has comments inside; change it by hand");
-        }
-        JsonElement json = JsonText.parse(rest, e -> {});
-        JsonObject definition = definitionIn(json, id);
-        if (definition == null) {
-            throw new IllegalArgumentException(file.getFileName() + " doesn't define " + id);
-        }
-        change.accept(definition);
-        Files.writeString(
-                file,
-                header + new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n",
-                StandardCharsets.UTF_8);
     }
 }

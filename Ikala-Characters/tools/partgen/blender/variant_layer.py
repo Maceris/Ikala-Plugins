@@ -31,7 +31,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
 import texels  # noqa: E402
-from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
+from bodies import body_meshes, nearest, read_seams, tree, world_vertices  # noqa: E402
 from shape_layer import (ARM_CHAINS, LIMBS, hang_surface, parse_cut, points_of, shape,  # noqa: E402
                          tucked_band)
 from weight_layer import transfer_weights, weight_source  # noqa: E402
@@ -76,18 +76,8 @@ def cage(name, data):
 
 def import_garment(path, name):
     """A garment from a glb alone, without any skin or weights it had, named as given."""
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
-    imported = set(bpy.data.objects) - before
-    # The biggest mesh: the glTF importer brings a small sphere along to draw bones with
-    garment = max((o for o in imported if o.type == "MESH"), key=lambda o: len(o.data.vertices))
-    world = garment.matrix_world.copy()
-    garment.parent = None
-    garment.matrix_world = world
-    garment.modifiers.clear()
+    garment = blend.import_unrigged(path)
     garment.vertex_groups.clear()
-    for obj in imported - {garment}:
-        bpy.data.objects.remove(obj)
     blend.select_only(garment)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     garment.name = name
@@ -261,9 +251,7 @@ def shell_variant(args, carried, surface, armature, bodies, cut, hang_body=None)
     import bake_layer
     import shell_layer
     if hang_body is not None:
-        with open(os.path.splitext(os.path.abspath(args.body))[0] + "_seams.json",
-                  encoding="utf-8") as file:
-            seams = json.load(file)["seams"]
+        seams = read_seams(args.body)
         shell = shell_layer.hang_shell(args.shell_slots.split(","), *hang_body, armature, seams,
                                        points_of(carried))
     else:

@@ -113,7 +113,7 @@ final class LoadedParts {
             List<int[]> regions,
             List<int[]> channels,
             List<int[]> fallbacks,
-            List<ShownCharacter.DecodedImage> decoded,
+            List<DecodedImage> decoded,
             CharacterLevels.@NonNull Levels levels) {
         GraphicsContext graphics = GraphicsManager.forPlugin(plugin);
         Skins skins = graphics.skins();
@@ -147,12 +147,12 @@ final class LoadedParts {
             List<TextureHandle> imageTextures = new ArrayList<>();
             for (int i = 0; i < character.images().size(); ++i) {
                 ImportedCharacter.ImageData image = character.images().get(i);
-                ShownCharacter.DecodedImage pixels =
+                DecodedImage pixels =
                         decoded != null && i < decoded.size()
                                 ? decoded.get(i)
-                                : ShownCharacter.decodePixels(image);
+                                : DecodedImage.of(image);
                 TextureHandle texture =
-                        ShownCharacter.load(
+                        DecodedImage.load(
                                 graphics.textures(),
                                 pixels,
                                 linearImages.contains(i)
@@ -167,7 +167,7 @@ final class LoadedParts {
             // Parts share their file's materials; colors come from each instance's tints
             List<Material> byIndex = new ArrayList<>();
             for (ImportedCharacter.MaterialData data : character.materials()) {
-                Material material = ShownCharacter.material(data, imageTextures);
+                Material material = PartMaterials.material(data, imageTextures);
                 GraphicsManager.getScene().getMaterialCache().addMaterial(material);
                 materials.add(material);
                 byIndex.add(material);
@@ -194,7 +194,7 @@ final class LoadedParts {
                 partMasks.add(mask);
                 boolean textured = material != null && material.getTexture() != null;
                 int[] mapped = channels == null ? null : channels.get(p);
-                partSlots.add(ShownCharacter.tintSlots(mapped, mask != null, textured));
+                partSlots.add(PartMaterials.tintSlots(mapped, mask != null, textured));
                 partFallbacks.add(
                         fallbacks == null || fallbacks.get(p) == null
                                 ? new int[] {
@@ -268,11 +268,11 @@ final class LoadedParts {
         meshes.add(handle);
         // Clamped, so the texels at the ends aren't blended with the other end's
         TextureHandle colors =
-                ShownCharacter.load(
+                DecodedImage.load(
                         graphics.textures(), far.colors(), Format.R8G8B8A8_SRGB, TextureWrap.CLAMP);
         textures.add(colors);
         TextureHandle looks =
-                ShownCharacter.load(
+                DecodedImage.load(
                         graphics.textures(), far.looks(), Format.R8G8B8A8_UNORM, TextureWrap.CLAMP);
         textures.add(looks);
         Material material = new Material();

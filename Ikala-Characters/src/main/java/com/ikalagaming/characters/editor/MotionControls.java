@@ -452,15 +452,7 @@ final class MotionControls {
                 equipped.lookAs() == null ? OWN_LOOK : PreparedDesign.label(equipped.lookAs());
         if (IkGui.beginCombo("Look as##look-as", lookAs)) {
             if (IkGui.selectable(OWN_LOOK + "##own", equipped.lookAs() == null)) {
-                equip(
-                        session,
-                        slot,
-                        new Equipment.Equipped(
-                                equipped.item(),
-                                equipped.state(),
-                                null,
-                                equipped.hidden(),
-                                equipped.dye()));
+                equip(session, slot, equipped.withLookAs(null));
             }
             for (Item item : fits) {
                 if (item.id().equals(equipped.item())) {
@@ -469,29 +461,13 @@ final class MotionControls {
                 if (IkGui.selectable(
                         PreparedDesign.label(item.id()) + "##look-" + item.id(),
                         item.id().equals(equipped.lookAs()))) {
-                    equip(
-                            session,
-                            slot,
-                            new Equipment.Equipped(
-                                    equipped.item(),
-                                    equipped.state(),
-                                    item.id(),
-                                    equipped.hidden(),
-                                    equipped.dye()));
+                    equip(session, slot, equipped.withLookAs(item.id()));
                 }
             }
             IkGui.endCombo();
         }
         if (IkGui.checkbox("Hidden##hidden", equipped.hidden())) {
-            equip(
-                    session,
-                    slot,
-                    new Equipment.Equipped(
-                            equipped.item(),
-                            equipped.state(),
-                            equipped.lookAs(),
-                            !equipped.hidden(),
-                            equipped.dye()));
+            equip(session, slot, equipped.withHidden(!equipped.hidden()));
         }
     }
 

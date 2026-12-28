@@ -325,7 +325,7 @@ final class LookTabs {
             for (Fx fx : all) {
                 if (IkGui.selectable(
                         PreparedDesign.label(fx.id()) + "##" + fx.id(), fx.id().equals(use.fx()))) {
-                    changeLook.accept(changed -> changed.setFx(index, withFx(use, fx.id())));
+                    changeLook.accept(changed -> changed.setFx(index, use.withFx(fx.id())));
                 }
             }
             IkGui.endCombo();
@@ -356,11 +356,11 @@ final class LookTabs {
         String color = use.color() == null ? "its own" : use.color();
         if (IkGui.beginCombo("Color##color", color)) {
             if (IkGui.selectable("its own##own", use.color() == null)) {
-                changeLook.accept(changed -> changed.setFx(index, colored(use, null)));
+                changeLook.accept(changed -> changed.setFx(index, use.withColor(null)));
             }
             for (String channel : session.plan.allChannels()) {
                 if (IkGui.selectable(channel + "##" + channel, channel.equals(use.color()))) {
-                    changeLook.accept(changed -> changed.setFx(index, colored(use, channel)));
+                    changeLook.accept(changed -> changed.setFx(index, use.withColor(channel)));
                 }
             }
             IkGui.endCombo();
@@ -386,44 +386,13 @@ final class LookTabs {
             startEdit.run();
             session.look.dragFx(
                     index,
-                    new FxUse(
-                            use.fx(),
-                            use.bone(),
-                            use.socket(),
-                            use.offset(),
-                            use.color(),
-                            Math.max(MIN_FX_SCALE, DesignCodec.snapFactor(scale[0])),
-                            DesignCodec.snapFactor(rate[0]),
-                            DesignCodec.snapFactor(intensity[0]),
-                            use.when(),
-                            use.to(),
-                            use.turn()));
+                    use.withScale(Math.max(MIN_FX_SCALE, DesignCodec.snapFactor(scale[0])))
+                            .withRate(DesignCodec.snapFactor(rate[0]))
+                            .withIntensity(DesignCodec.snapFactor(intensity[0])));
         }
         if (IkGui.button("Remove")) {
             changeLook.accept(changed2 -> changed2.setFx(index, null));
         }
-    }
-
-    /**
-     * An effect with another effect definition.
-     *
-     * @param use The effect.
-     * @param fx The new definition.
-     * @return The changed effect.
-     */
-    private static FxUse withFx(FxUse use, Id fx) {
-        return new FxUse(
-                fx,
-                use.bone(),
-                use.socket(),
-                use.offset(),
-                use.color(),
-                use.scale(),
-                use.rate(),
-                use.intensity(),
-                use.when(),
-                use.to(),
-                use.turn());
     }
 
     /**
@@ -435,40 +404,7 @@ final class LookTabs {
      * @return The changed effect.
      */
     private static FxUse onPlace(FxUse use, String bone, String socket) {
-        return new FxUse(
-                use.fx(),
-                bone,
-                socket,
-                null,
-                use.color(),
-                use.scale(),
-                use.rate(),
-                use.intensity(),
-                use.when(),
-                use.to(),
-                use.turn());
-    }
-
-    /**
-     * An effect with another color.
-     *
-     * @param use The effect.
-     * @param channel The palette channel, or null for the effect's own colors.
-     * @return The changed effect.
-     */
-    private static FxUse colored(FxUse use, String channel) {
-        return new FxUse(
-                use.fx(),
-                use.bone(),
-                use.socket(),
-                use.offset(),
-                channel,
-                use.scale(),
-                use.rate(),
-                use.intensity(),
-                use.when(),
-                use.to(),
-                use.turn());
+        return use.withBone(bone).withSocket(socket).withOffset(null);
     }
 
     /**

@@ -3,6 +3,7 @@ package com.ikalagaming.characters.registry;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.gltf.GltfImporter;
 import com.ikalagaming.characters.pose.Skeleton;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import org.joml.Quaternionfc;
@@ -123,6 +124,7 @@ public final class RigRests {
     public static void write(Path rig, Path body) throws IOException {
         Map<String, Skeleton.Rest> rest = GltfImporter.read(body).rest();
         List<String> lines = Files.readAllLines(rig, StandardCharsets.UTF_8);
-        Files.write(rig, withRest(lines, rest), StandardCharsets.UTF_8);
+        String end = System.lineSeparator();
+        SafeFiles.write(rig, String.join(end, withRest(lines, rest)) + end);
     }
 }

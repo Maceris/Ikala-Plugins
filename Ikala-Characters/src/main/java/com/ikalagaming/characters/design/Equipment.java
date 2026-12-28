@@ -12,6 +12,7 @@ import com.ikalagaming.characters.definition.Item;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +43,7 @@ public record Equipment(
      * @param dye Its dye colors, by palette channel.
      */
     @Doc("One equipped item.")
+    @With
     public record Equipped(
             @Doc("The item's look, like \"ikala:item/iron_helm\".") Id item,
             @Doc("The state it is in, like \"sheathed\". Left out, its first.") @Optional
@@ -69,16 +71,6 @@ public record Equipment(
          */
         public Id shown() {
             return lookAs == null ? item : lookAs;
-        }
-
-        /**
-         * The same item in another state.
-         *
-         * @param newState The state, or null for its first.
-         * @return The changed item.
-         */
-        public Equipped withState(String newState) {
-            return new Equipped(item, newState, lookAs, hidden, dye);
         }
     }
 

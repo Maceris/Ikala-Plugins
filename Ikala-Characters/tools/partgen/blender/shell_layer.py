@@ -46,7 +46,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shape_layer as shaping  # noqa: E402
-from bodies import body_meshes, load_body, tree  # noqa: E402
+from bodies import body_meshes, load_body, read_seams, tree  # noqa: E402
 from blend import blurred, face_normals, import_figure, read_mask  # noqa: E402
 
 # How far out along the skin's normal the shell may move onto the TRELLIS garment, in meters
@@ -547,9 +547,7 @@ def main():
     chains = shaping.ARM_CHAINS if args.hang else shaping.LIMBS
     if args.hang:
         surface = tree(*shaping.hang_surface(body, body_faces, armature))
-        with open(os.path.splitext(os.path.abspath(args.body))[0] + "_seams.json",
-                  encoding="utf-8") as file:
-            seams = json.load(file)["seams"]
+        seams = read_seams(args.body)
         figure = import_figure(args.garment)
         shell = hang_shell(args.slots.split(","), body, body_faces, armature, seams,
                            shaping.points_of(figure))

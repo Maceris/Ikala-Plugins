@@ -10,6 +10,7 @@ import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.data.Vec3;
 
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.function.BiFunction;
 
@@ -35,6 +36,7 @@ import java.util.function.BiFunction;
  * @author Ches Burks
  */
 @Doc("An effect placed on a character: which effect, the bone or socket it follows, and tuning.")
+@With
 public record FxUse(
         @Doc("The effect, like \"ikala:fx/hand_flame\".") Id fx,
         @Doc("The bone it follows, like \"hand.R\". Give a bone or a socket.") @Optional
@@ -159,17 +161,6 @@ public record FxUse(
      */
     public boolean shownIn(@NonNull java.util.Set<String> states) {
         return ALWAYS.equals(when) || states.contains(when);
-    }
-
-    /**
-     * The same use shown at another time.
-     *
-     * @param newWhen When it shows.
-     * @return The changed use.
-     */
-    public FxUse withWhen(@NonNull String newWhen) {
-        return new FxUse(
-                fx, bone, socket, offset, color, scale, rate, intensity, newWhen, to, turn);
     }
 
     /**

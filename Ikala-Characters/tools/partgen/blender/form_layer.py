@@ -156,17 +156,7 @@ def hang_floor(points, clear, armature):
 def import_skinned(path):
     """A garment from a glb with its weights, its shape keys dropped. The file's armature is
     dropped too: it is the same rig, and exporting with the body's keeps the rest pose exact."""
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
-    imported = set(bpy.data.objects) - before
-    # The biggest mesh: the glTF importer brings a small sphere along to draw bones with
-    garment = max((o for o in imported if o.type == "MESH"), key=lambda o: len(o.data.vertices))
-    world = garment.matrix_world.copy()
-    garment.parent = None
-    garment.matrix_world = world
-    garment.modifiers.clear()
-    for obj in imported - {garment}:
-        bpy.data.objects.remove(obj)
+    garment = blend.import_unrigged(path)
     if garment.data.shape_keys:
         garment.shape_key_clear()
     blend.select_only(garment)
