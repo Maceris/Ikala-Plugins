@@ -19,6 +19,11 @@ import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
 public class IkIO {
+    /** How far the mouse can move in a frame and still count as stationary, in pixels. */
+    private static final float STATIONARY_THRESHOLD_MOUSE = 2.0f;
+
+    /** How far a finger or pen can move in a frame and still count as stationary, in pixels. */
+    private static final float STATIONARY_THRESHOLD_TOUCH = 3.0f;
 
     /** Whether we are accepting events. */
     @Getter private boolean appAcceptingEvents;
@@ -64,7 +69,7 @@ public class IkIO {
 
     /**
      * Enable various debug tools showing buttons that will call debugBreak(), for when a debugger
-     * is attached. Put a breakpoint in IkGuiInternal.debugBreak() to stop in the code that
+     * is attached. Put a breakpoint in IkGuiImplDebugTools.debugBreak() to stop in the code that
      * submitted the item or window.
      */
     public boolean configDebugIsDebuggerPresent;
@@ -1364,10 +1369,15 @@ public class IkIO {
             mouseDelta.set(0, 0);
         }
 
-        if (mouseDelta.lengthSquared() > 0) {
-            mouseStationaryTimer = 0;
-        } else {
+        // A hand resting on the mouse still moves it a little
+        final float stationaryThreshold =
+                mouseSource == MouseSource.MOUSE
+                        ? STATIONARY_THRESHOLD_MOUSE
+                        : STATIONARY_THRESHOLD_TOUCH;
+        if (mouseDelta.lengthSquared() <= stationaryThreshold * stationaryThreshold) {
             mouseStationaryTimer += deltaTime;
+        } else {
+            mouseStationaryTimer = 0;
         }
 
         for (int i = 0; i < MouseButton.COUNT; ++i) {

@@ -220,6 +220,30 @@ class IkGuiImplCombo {
         return beginComboPopup(popupID, bb, comboFlags);
     }
 
+    /** Clips the items of simple combo boxes. */
+    private static final ListClipper COMBO_CLIPPER = new ListClipper();
+
+    /** Combo popup window names made so far, by depth. */
+    private static final String[] COMBO_NAMES = new String[32];
+
+    /**
+     * A combo popup's window name, made once for each depth rather than formatted every frame.
+     *
+     * @param depth How many combos it is inside.
+     * @return The name.
+     */
+    private static String comboName(int depth) {
+        final boolean kept = depth >= 0 && depth < COMBO_NAMES.length;
+        if (kept && COMBO_NAMES[depth] != null) {
+            return COMBO_NAMES[depth];
+        }
+        final String name = String.format("##Combo_%02d", depth);
+        if (kept) {
+            COMBO_NAMES[depth] = name;
+        }
+        return name;
+    }
+
     /**
      * Begin the popup part of a combo box.
      *
@@ -271,7 +295,7 @@ class IkGuiImplCombo {
         }
 
         // This is essentially a specialized version of beginPopupEx(), recycling windows by depth
-        final String name = String.format("##Combo_%02d", context.beginComboDepth);
+        final String name = comboName(context.beginComboDepth);
 
         // Set the position given a custom constraint (peek into the expected window size so we can
         // position it)
@@ -320,6 +344,11 @@ class IkGuiImplCombo {
             return false;
         }
         context.beginComboDepth++;
+        // A combo inside the popup sets its own
+        context.windowStack
+                .getLast()
+                .parentLastComboPreviewRect
+                .set(context.comboPreviewData.previewRect);
         return true;
     }
 
@@ -406,12 +435,14 @@ class IkGuiImplCombo {
     /** End a combo box, only call this if beginCombo() returned true. */
     public static void endCombo() {
         context.beginComboDepth--;
-        final String name = String.format("##Combo_%02d", context.beginComboDepth);
+        final String name = comboName(context.beginComboDepth);
         if (context.windowCurrent == null || !name.equals(context.windowCurrent.name)) {
             IkGuiImplDebugTools.reportError(log, "Calling endCombo() in the wrong window!");
             context.beginComboDepth++;
             return;
         }
+        context.comboPreviewData.previewRect.set(
+                context.windowStack.getLast().parentLastComboPreviewRect);
         IkGuiImplPopups.endPopup();
     }
 
@@ -429,7 +460,7 @@ class IkGuiImplCombo {
             @NonNull IkInt currentItem,
             @NonNull String[] items,
             int popupMaxHeightInItems) {
-        return combo(label, currentItem, i -> items[i], items.length, popupMaxHeightInItems);
+        return comboEx(label, currentItem, items, null, items.length, popupMaxHeightInItems);
     }
 
     /**
@@ -448,13 +479,47 @@ class IkGuiImplCombo {
             @NonNull IntFunction<String> getter,
             int itemsCount,
             int popupMaxHeightInItems) {
+        return comboEx(label, currentItem, null, getter, itemsCount, popupMaxHeightInItems);
+    }
+
+    /**
+     * The name of an item of a combo box, from whichever of its two sources it has.
+     *
+     * @param items The names, or null to use the getter.
+     * @param getter Fetches a name, used without names.
+     * @param index The item's index.
+     * @return The name, which may be null.
+     */
+    private static String itemName(String[] items, IntFunction<String> getter, int index) {
+        return items != null ? items[index] : getter.apply(index);
+    }
+
+    /**
+     * A simple combo box, with the names of the items either in an array or fetched. Both come here
+     * as they are, as wrapping an array in a getter would allocate every frame.
+     *
+     * @param label The label, which is also used for the ID.
+     * @param currentItem The index of the selected item, updated when the selection changes.
+     * @param items The names, or null to use the getter.
+     * @param getter Fetches a name, used without names.
+     * @param itemsCount The number of items to choose from.
+     * @param popupMaxHeightInItems The maximum height of the popup in items, -1 for the default.
+     * @return True if the selection changed.
+     */
+    private static boolean comboEx(
+            @NonNull String label,
+            @NonNull IkInt currentItem,
+            String[] items,
+            IntFunction<String> getter,
+            int itemsCount,
+            int popupMaxHeightInItems) {
         // Get the preview string
         String previewValue = null;
         if (((context.nextItemData.itemFlags | context.currentItemFlags) & ItemFlags.MIXED_VALUE)
                 != 0) {
             previewValue = "";
         } else if (currentItem.get() >= 0 && currentItem.get() < itemsCount) {
-            previewValue = getter.apply(currentItem.get());
+            previewValue = itemName(items, getter, currentItem.get());
         }
 
         if (popupMaxHeightInItems != -1
@@ -469,7 +534,8 @@ class IkGuiImplCombo {
 
         // Display the items, only submitting the visible ones
         boolean valueChanged = false;
-        final ListClipper clipper = new ListClipper();
+        // Kept: begin() sets what a combo uses, and the items of a combo hold no other
+        final ListClipper clipper = COMBO_CLIPPER;
         clipper.begin(itemsCount);
         // Always include the selected item so the popup can focus it when opening
         if (currentItem.get() >= 0 && currentItem.get() < itemsCount) {
@@ -477,7 +543,7 @@ class IkGuiImplCombo {
         }
         while (clipper.step()) {
             for (int i = clipper.displayStart; i < clipper.displayEnd; ++i) {
-                final String name = getter.apply(i);
+                final String name = itemName(items, getter, i);
                 final String itemText = name != null ? name : "*Unknown item*";
                 IkGuiImplUtils.pushID(i);
                 final boolean itemSelected = i == currentItem.get();

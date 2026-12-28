@@ -433,6 +433,7 @@ class IkGuiImplUtils {
         // Update viewports (after processing the input queue, so the mouse hovered viewport is
         // set)
         IkGuiImplViewports.updateViewportsNewFrame();
+        IkGuiImplViewports.updateFullScreenClipRect();
 
         context.withinFrameScope = true;
 
@@ -674,6 +675,29 @@ class IkGuiImplUtils {
     }
 
     /**
+     * Add a window that isn't a child to the draw data, with its children, if it is visible.
+     *
+     * @param window The window.
+     * @param dimBehindWindow The window to dim the background behind, or null.
+     * @param dimBehindList The Ctrl+Tab list to dim the background behind in its own viewport, or
+     *     null.
+     */
+    private static void addRootWindowToDrawData(
+            @NonNull Window window, Window dimBehindWindow, Window dimBehindList) {
+        if (!IkGuiInternal.isWindowActiveAndVisible(window)) {
+            return;
+        }
+        if (context.dimBackgroundRatio > 0.0f) {
+            if (window == dimBehindWindow) {
+                window.viewport.drawData.drawLists.add(context.dimBackgroundDrawList);
+            } else if (window == dimBehindList) {
+                window.viewport.drawData.drawLists.add(context.dimBehindListDrawList);
+            }
+        }
+        addWindowToDrawData(window, (window.flags & WindowFlags.INTERNAL_TOOLTIP) != 0);
+    }
+
+    /**
      * Finalize the draw data for the frame. This ends the frame if that hasn't been done yet, then
      * builds the list of draw lists in the order they should be rendered.
      */
@@ -735,8 +759,8 @@ class IkGuiImplUtils {
                         viewportRect.getBottom());
                 IkGuiInternal.renderRectFilledWithHole(
                         drawList,
-                        dimmedWindow.rootWindowDockTree.getRect(),
-                        dimmedWindow.rootWindow.getRect(),
+                        dimmedWindow.rootWindowDockTree.getRect(context.scratch.rect()),
+                        dimmedWindow.rootWindow.getRect(context.scratch.rect()),
                         getColor(
                                 modalWindow != null
                                         ? ColorType.MODAL_WINDOWING_DIM_BACKGROUND
@@ -762,6 +786,7 @@ class IkGuiImplUtils {
                 bb.expand(-distance - 1.0f, -distance - 1.0f);
             }
             final DrawList drawList = windowingTarget.drawList;
+            drawList.channelsMerge();
             drawList.pushClipRect(
                     viewport.position.x,
                     viewport.position.y,
@@ -779,7 +804,30 @@ class IkGuiImplUtils {
             drawList.popClipRect();
         }
 
-        // Draw the dimming background on the other viewports than the one our window is in
+        // The Ctrl+Tab list can be in another viewport than the target, dimmed behind the list
+        final Window windowList = context.navWindowingListWindow;
+        final Window dimBehindList =
+                dimForWindowList
+                                && windowList != null
+                                && windowList.active
+                                && windowList.viewport != null
+                                && windowList.viewport != windowingTarget.viewport
+                        ? windowList
+                        : null;
+        final DrawList dimListDrawList = context.dimBehindListDrawList;
+        dimListDrawList.clear();
+        if (dimBehindList != null && context.dimBackgroundRatio > 0.0f) {
+            final RectFloat viewportRect =
+                    dimBehindList.viewport.getMainRect(context.scratch.rect());
+            dimListDrawList.addRectFilled(
+                    viewportRect.getLeft(),
+                    viewportRect.getTop(),
+                    viewportRect.getRight(),
+                    viewportRect.getBottom(),
+                    getColor(ColorType.NAV_WINDOWING_DIM_BACKGROUND, context.dimBackgroundRatio));
+        }
+
+        // Draw the dimming background on the other viewports than the ones our windows are in
         if (dimBehindWindow != null && context.dimBackgroundRatio > 0.0f) {
             final int dimColor =
                     getColor(
@@ -787,8 +835,10 @@ class IkGuiImplUtils {
                                     ? ColorType.MODAL_WINDOWING_DIM_BACKGROUND
                                     : ColorType.NAV_WINDOWING_DIM_BACKGROUND,
                             context.dimBackgroundRatio);
-            for (Viewport viewport : context.viewports) {
-                if (viewport == dimBehindWindow.viewport) {
+            for (int viewportIndex = 0; viewportIndex < context.viewports.size(); ++viewportIndex) {
+                final Viewport viewport = context.viewports.get(viewportIndex);
+                if (viewport == dimBehindWindow.viewport
+                        || (dimBehindList != null && viewport == dimBehindList.viewport)) {
                     continue;
                 }
                 if (modalWindow != null
@@ -806,16 +856,27 @@ class IkGuiImplUtils {
             }
         }
 
-        // Add draw lists to render. Tooltips are drawn on a layer above other windows.
+        // Add draw lists to render. Tooltips are drawn on a layer above other windows. The Ctrl+Tab
+        // target is shown as the top-most window while it is picked, with the list above it.
+        final Window navTarget = context.navWindowingTarget;
+        final Window topMostTarget =
+                navTarget != null && (navTarget.flags & WindowFlags.NO_BRING_TO_FRONT_ON_FOCUS) == 0
+                        ? navTarget.rootWindowDockTree
+                        : null;
+        final Window topMostList = navTarget != null ? windowList : null;
         for (int windowIndex = 0; windowIndex < context.windowDisplayOrder.size(); ++windowIndex) {
             final Window window = context.windowDisplayOrder.get(windowIndex);
-            if (IkGuiInternal.isWindowActiveAndVisible(window)
-                    && (window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) == 0) {
-                if (window == dimBehindWindow && context.dimBackgroundRatio > 0.0f) {
-                    window.viewport.drawData.drawLists.add(dimDrawList);
-                }
-                addWindowToDrawData(window, (window.flags & WindowFlags.INTERNAL_TOOLTIP) != 0);
+            if ((window.flags & WindowFlags.INTERNAL_CHILD_WINDOW) == 0
+                    && window != topMostTarget
+                    && window != topMostList) {
+                addRootWindowToDrawData(window, dimBehindWindow, dimBehindList);
             }
+        }
+        if (topMostTarget != null) {
+            addRootWindowToDrawData(topMostTarget, dimBehindWindow, dimBehindList);
+        }
+        if (topMostList != null) {
+            addRootWindowToDrawData(topMostList, dimBehindWindow, dimBehindList);
         }
 
         // Draw the software mouse cursor if requested by io.configMouseDrawCursor
@@ -1271,6 +1332,10 @@ class IkGuiImplUtils {
     public static int getKeyPressedAmount(@NonNull Key key, long repeatDelay, long repeatRate) {
         final long t = context.io.getKeyDownDuration(key);
         if (t < 0) {
+            return 0;
+        }
+        // Durations are in whole milliseconds, so they can stay at 0 for several fast frames
+        if (t == 0 && context.io.keysDownDurationPrevious[key.ordinal()] >= 0) {
             return 0;
         }
         return IkGuiInternal.calcTypematicRepeatAmount(
@@ -1794,7 +1859,8 @@ class IkGuiImplUtils {
         // Durations are in whole milliseconds, so they can stay at 0 for several fast frames.
         // Check whether the button went down this frame instead.
         boolean pressed = context.io.mouseDownDurationPrevious[button.index] < 0;
-        if (!pressed && repeat) {
+        // At 0 it would count as another click for each of those frames
+        if (!pressed && repeat && t > 0) {
             pressed =
                     IkGuiInternal.calcTypematicRepeatAmount(
                                     t - context.io.deltaTime,
@@ -2074,6 +2140,11 @@ class IkGuiImplUtils {
 
         // When changing hovered window we require a bit of stationary delay before activating
         // hover timer
+        if ((hoveredFlags & HoveredFlags.FOR_TOOLTIP) != 0) {
+            hoveredFlags =
+                    applyHoverFlagsForTooltip(
+                            hoveredFlags, context.style.variable.hoverFlagsForTooltipMouse);
+        }
         return (hoveredFlags & HoveredFlags.STATIONARY) == 0
                 || context.hoverWindowUnlockedStationaryID == referenceWindow.id;
     }
@@ -2447,6 +2518,10 @@ class IkGuiImplUtils {
     }
 
     public static void setNextItemOpen(boolean isOpen, @NonNull Condition condition) {
+        if (context.windowCurrent.skipItems) {
+            // The item it is for returns early, and would leave this for the next one
+            return;
+        }
         context.nextItemData.fieldFlags |= NextItemFlags.HAS_OPEN;
         context.nextItemData.openValue = isOpen;
         context.nextItemData.openCondition = condition;
@@ -2482,11 +2557,11 @@ class IkGuiImplUtils {
     public static void setScrollHereY(float centerYRatio) {
         final Window window = IkGuiInternal.getCurrentWindow();
         final float spacingY = Math.max(window.padding.y, context.style.variable.itemSpacing.y);
-        final RectFloat rect = context.lastItemData.rect;
+        // The last line rather than the last item, as a list clipper moves the line past the rows
+        // it skipped without submitting an item there
+        final float lineTop = window.cursorPreviousLinePosition.y;
         final float targetPositionY =
-                rect.getTop()
-                        - spacingY
-                        + (rect.getBottom() + spacingY - (rect.getTop() - spacingY)) * centerYRatio;
+                lineTop - spacingY + (window.lineSizePrevious.y + spacingY * 2) * centerYRatio;
         IkGuiInternal.setScrollFromPosY(window, targetPositionY - window.position.y, centerYRatio);
 
         // Tweak: snap on edges when aiming at an item very close to the edge

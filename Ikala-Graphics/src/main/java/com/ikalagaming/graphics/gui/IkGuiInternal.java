@@ -1857,8 +1857,8 @@ public class IkGuiInternal {
      */
     public static Vector2f calcWindowNextAutoFitSize(
             @NonNull Window window, @NonNull Vector2f output) {
-        Vector2f current = new Vector2f();
-        Vector2f ideal = new Vector2f();
+        final Vector2f current = context.scratch.vector();
+        final Vector2f ideal = context.scratch.vector();
         IkGuiImplWindows.calcWindowContentSizes(window, current, ideal);
         IkGuiImplWindows.calcWindowAutoFitSize(window, ideal, 0x03, output);
         IkGuiImplWindows.calcWindowSizeAfterConstraint(window, output, 0x03, output);
@@ -2708,13 +2708,15 @@ public class IkGuiInternal {
                                             context.io.getKeyDownDuration(Key.ENTER)),
                                     context.io.getKeyDownDuration(
                                             IkGuiImplNav.navGamepadActivateKey()));
+                    // Whole milliseconds stay at 0 for several fast frames, which aren't presses
                     navActivatedByInputs =
-                            calcTypematicRepeatAmount(
-                                            t1 - context.io.deltaTime,
-                                            t1,
-                                            context.io.keyRepeatDelay,
-                                            context.io.keyRepeatRate)
-                                    > 0;
+                            t1 > 0
+                                    && calcTypematicRepeatAmount(
+                                                    t1 - context.io.deltaTime,
+                                                    t1,
+                                                    context.io.keyRepeatDelay,
+                                                    context.io.keyRepeatRate)
+                                            > 0;
                 }
                 if (navActivatedByCode || navActivatedByInputs) {
                     // Set the active ID so it can be queried with isItemActive(), equivalent of

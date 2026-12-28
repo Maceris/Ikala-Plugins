@@ -511,7 +511,10 @@ class IkGuiImplLayout {
         final float separator1X1 = posX;
         final float separator2X2 = bb.getRight();
         final float separatorsY =
-                IkGuiInternal.truncate((bb.getTop() + bb.getBottom()) * 0.5f + 0.999f);
+                IkGuiInternal.truncate((bb.getTop() + bb.getBottom()) * 0.5f)
+                        + 1.0f
+                        // An even thickness has the larger half above, to stay on whole pixels
+                        - (separatorThickness % 2.0f == 0.0f ? 0.5f : 0.0f);
 
         final float labelAvailableWidth =
                 Math.max(0.0f, separator2X2 - separator1X1 - padding.x * 2.0f);

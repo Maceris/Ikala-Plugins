@@ -565,7 +565,7 @@ class IkGuiImplMetrics {
             new KeyLayoutData(0, 2, "W", Key.W),
             new KeyLayoutData(0, 3, "E", Key.E),
             new KeyLayoutData(0, 4, "R", Key.R),
-            new KeyLayoutData(1, 0, "", Key.NONE),
+            new KeyLayoutData(1, 0, "", Key.CAPS_LOCK),
             new KeyLayoutData(1, 1, "A", Key.A),
             new KeyLayoutData(1, 2, "S", Key.S),
             new KeyLayoutData(1, 3, "D", Key.D),
@@ -624,7 +624,7 @@ class IkGuiImplMetrics {
                     Color.rgba(64, 64, 64, 255),
                     keyData.label,
                     0.0f);
-            if (keyData.key != Key.NONE && IkGui.isKeyDown(keyData.key)) {
+            if (IkGui.isKeyDown(keyData.key)) {
                 drawList.addRectFilled(
                         keyMinX,
                         keyMinY,
@@ -775,7 +775,7 @@ class IkGuiImplMetrics {
                 0, "Debug breaks", helpSize.x + context.style.variable.separatorTextPadding.x);
         IkGui.sameLine();
         metricsHelpMarker(
-                "Will call IkGuiInternal.debugBreak(), put a breakpoint there to stop in the"
+                "Will call IkGuiImplDebugTools.debugBreak(), put a breakpoint there to stop in the"
                         + " debugger and see the call stack.");
         if (IkGui.checkbox("Show Item Picker", context.debugItemPickerActive)
                 && context.debugItemPickerActive.get()) {

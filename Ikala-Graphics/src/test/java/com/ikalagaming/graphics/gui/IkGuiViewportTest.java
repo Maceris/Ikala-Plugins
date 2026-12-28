@@ -206,6 +206,44 @@ class IkGuiViewportTest extends IkGuiHeadless {
     }
 
     @Test
+    void testFullScreenClipCoversEveryViewport() {
+        final DrawList list = new DrawList("Test");
+        final float[] firstRight = new float[1];
+        final boolean[] outside = new boolean[1];
+        final Runnable ui =
+                () -> {
+                    window("Inside", 200, 200, null);
+                    if (outside[0]) {
+                        window("Outside", 1500, 50, null);
+                        if (firstRight[0] == 0) {
+                            // Also on the frame its viewport is added
+                            list.pushClipRectFullScreen();
+                            firstRight[0] = list.getClipRectMaxX();
+                            list.popClipRect();
+                        }
+                    }
+                };
+        frames(2, ui);
+        list.pushClipRectFullScreen();
+        assertEquals(MAIN_X, list.getClipRectMinX(), DELTA);
+        assertEquals(MAIN_Y, list.getClipRectMinY(), DELTA);
+        assertEquals(MAIN_X + 1280, list.getClipRectMaxX(), DELTA);
+        list.popClipRect();
+
+        outside[0] = true;
+        frame(ui);
+        frames(2, ui);
+        final Viewport viewport = find("Outside").viewport;
+        assertNotSame(context.mainViewport, viewport);
+        list.pushClipRectFullScreen();
+        assertEquals(50, list.getClipRectMinY(), DELTA);
+        assertTrue(list.getClipRectMaxX() >= 1800);
+        list.popClipRect();
+        // The window has its position then, and gets its size later in the frame
+        assertTrue(firstRight[0] >= 1500, "Reached " + firstRight[0]);
+    }
+
+    @Test
     void testDraggingWindowOutAndBack() {
         final Runnable ui = () -> window("Drag", MAIN_X + 50, MAIN_Y + 50, null);
         frames(3, ui);

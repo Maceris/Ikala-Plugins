@@ -142,6 +142,12 @@ public class DockNode {
     /** A copy of {@link #windows} the tab bar walks each frame, kept to be reused. */
     public final List<Window> tabWindowsScratch = new java.util.ArrayList<>();
 
+    /** The title of the window that hosts this node, once it was needed. */
+    public String hostWindowTitle;
+
+    /** The {@link #id} the {@link #hostWindowTitle} was made for. */
+    public int hostWindowTitleID;
+
     public DockNode(int id) {
         authorityForPosition = DataAuthority.DOCK_NODE;
         authorityForSize = DataAuthority.DOCK_NODE;

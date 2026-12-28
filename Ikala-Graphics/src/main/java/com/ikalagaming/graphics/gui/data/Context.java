@@ -207,6 +207,15 @@ public class Context {
     /** Draw list used to dim the background behind modal windows. */
     public DrawList dimBackgroundDrawList;
 
+    /** Draw list used to dim behind the Ctrl+Tab list, in another viewport than the target. */
+    public DrawList dimBehindListDrawList;
+
+    /**
+     * The area covering every viewport, for draw lists that clip to nothing smaller. Viewports are
+     * placed in desktop coordinates, so it doesn't always start at 0, 0.
+     */
+    public final RectFloat fullScreenClipRect = new RectFloat();
+
     public float disabledAlphaBackup;
     public short disabledStackSize;
 
@@ -1043,6 +1052,7 @@ public class Context {
         debugShowGroupRects = false;
         dimBackgroundRatio = 0.0f;
         dimBackgroundDrawList = new DrawList("DimBackground");
+        dimBehindListDrawList = new DrawList("DimBehindList");
         disabledAlphaBackup = 0.0f;
         disabledStackSize = 0;
         dockContext = new DockContext();

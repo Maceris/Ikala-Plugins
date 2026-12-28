@@ -104,6 +104,36 @@ class IkGuiImplPopups {
         return name;
     }
 
+    /** How many menus deep {@link #menuName(String, int)} keeps names for. */
+    private static final int MENU_NAMES_KEPT = 32;
+
+    /** The label the menu open at each depth had last. */
+    private static final String[] MENU_LABELS = new String[MENU_NAMES_KEPT];
+
+    /** The window name for each of {@link #MENU_LABELS}. */
+    private static final String[] MENU_NAMES = new String[MENU_NAMES_KEPT];
+
+    /**
+     * A menu's window name. Only one menu is open at each depth, so the last name of each is kept
+     * rather than formatted every frame.
+     *
+     * @param label The menu's label.
+     * @param depth How many menus it is inside.
+     * @return The name.
+     */
+    private static String menuName(@NonNull String label, int depth) {
+        final boolean kept = depth >= 0 && depth < MENU_NAMES_KEPT;
+        if (kept && label.equals(MENU_LABELS[depth])) {
+            return MENU_NAMES[depth];
+        }
+        final String name = String.format("%s###Menu_%02d", label, depth);
+        if (kept) {
+            MENU_LABELS[depth] = label;
+            MENU_NAMES[depth] = name;
+        }
+        return name;
+    }
+
     /** Tooltip window names made so far, by drag and drop or not, then count. */
     private static final String[][] TOOLTIP_NAMES = new String[2][100];
 
@@ -556,10 +586,6 @@ class IkGuiImplPopups {
 
     /** Close the popup we have begun into. */
     public static void closeCurrentPopup() {
-        IkGuiImplDebugTools.debugLog(
-                DebugLogFlags.EVENT_POPUP,
-                "[popup] CloseCurrentPopup %d",
-                context.beginPopupStack.size() - 1);
         final List<PopupData> openStack = context.openPopupStack;
         final List<PopupData> beginStack = context.beginPopupStack;
         int popupIndex = beginStack.size() - 1;
@@ -583,7 +609,18 @@ class IkGuiImplPopups {
             }
             popupIndex--;
         }
+        IkGuiImplDebugTools.debugLog(
+                DebugLogFlags.EVENT_POPUP,
+                "[popup] CloseCurrentPopup %d -> %d",
+                beginStack.size() - 1,
+                popupIndex);
         closePopupToLevel(popupIndex, true);
+
+        // A popup is often closed by picking an item that opens another window. Hide the navigation
+        // highlight in the parent window for a frame, so it doesn't flash there in between.
+        if (context.navFocusedWindow != null) {
+            context.navFocusedWindow.navHideHighlightOneFrame = true;
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -653,7 +690,7 @@ class IkGuiImplPopups {
         }
 
         // Recycle windows based on depth
-        final String name = String.format("%s###Menu_%02d", label, context.beginMenuDepth);
+        final String name = menuName(label, context.beginMenuDepth);
         final boolean isOpen =
                 IkGuiImplWindows.begin(name, null, extraWindowFlags | WindowFlags.INTERNAL_POPUP);
         if (!isOpen) {
@@ -1167,7 +1204,8 @@ class IkGuiImplPopups {
             final float scale = context.style.variable.mouseCursorScale;
             final Vector2f reference = navCalcPreferredRefPos(false, context.scratch.vector());
 
-            if (context.io.mouseSource == MouseSource.TOUCH_SCREEN) {
+            if (context.io.mouseSource == MouseSource.TOUCH_SCREEN
+                    && IkGuiImplNav.navCalcPreferredRefPosSource(false) == GuiInputSource.MOUSE) {
                 final float x =
                         reference.x
                                 + TOOLTIP_DEFAULT_OFFSET_TOUCH_X * scale
@@ -1183,13 +1221,18 @@ class IkGuiImplPopups {
             }
 
             // The exact dimensions are not very important, this is based on the expected shape of
-            // the mouse cursor
+            // the mouse cursor. There is no cursor to avoid when the tooltip is for the item under
+            // the navigation cursor, unless navigation moves the mouse there.
+            final boolean avoidOnlyItem =
+                    context.navCursorVisible
+                            && context.navHighlightItemUnderNav
+                            && !context.io.configNavMoveSetMousePosition;
             final RectFloat avoid =
                     context.scratch.rect(
                             reference.x - 16,
                             reference.y - 8,
-                            reference.x + 24 * scale,
-                            reference.y + 24 * scale);
+                            reference.x + (avoidOnlyItem ? 16 : 24 * scale),
+                            reference.y + (avoidOnlyItem ? 8 : 24 * scale));
             return findBestWindowPosForPopupEx(
                     reference.x + TOOLTIP_DEFAULT_OFFSET_MOUSE_X * scale,
                     reference.y + TOOLTIP_DEFAULT_OFFSET_MOUSE_Y * scale,

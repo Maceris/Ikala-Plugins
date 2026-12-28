@@ -112,20 +112,33 @@ class IkGuiImplKeys {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Calculate the delay and rate for repeating keys.
+     * Calculate the delay before a key repeats.
      *
      * @param inputFlags Input flags, which may contain a repeat rate.
-     * @return The repeat delay and rate, in milliseconds.
+     * @return The repeat delay, in milliseconds.
      */
-    static long[] getTypematicRepeatRate(int inputFlags) {
+    static long getTypematicRepeatDelay(int inputFlags) {
         final long delay = context.io.keyRepeatDelay;
+        return switch (inputFlags & InputFlags.INTERNAL_REPEAT_RATE_MASK) {
+            case InputFlags.INTERNAL_REPEAT_RATE_NAV_MOVE,
+                            InputFlags.INTERNAL_REPEAT_RATE_NAV_TWEAK ->
+                    (long) (delay * 0.72f);
+            default -> delay;
+        };
+    }
+
+    /**
+     * Calculate the time between repeats of a key.
+     *
+     * @param inputFlags Input flags, which may contain a repeat rate.
+     * @return The repeat rate, in milliseconds.
+     */
+    static long getTypematicRepeatRate(int inputFlags) {
         final long rate = context.io.keyRepeatRate;
         return switch (inputFlags & InputFlags.INTERNAL_REPEAT_RATE_MASK) {
-            case InputFlags.INTERNAL_REPEAT_RATE_NAV_MOVE ->
-                    new long[] {(long) (delay * 0.72f), (long) (rate * 0.80f)};
-            case InputFlags.INTERNAL_REPEAT_RATE_NAV_TWEAK ->
-                    new long[] {(long) (delay * 0.72f), (long) (rate * 0.30f)};
-            default -> new long[] {delay, rate};
+            case InputFlags.INTERNAL_REPEAT_RATE_NAV_MOVE -> (long) (rate * 0.80f);
+            case InputFlags.INTERNAL_REPEAT_RATE_NAV_TWEAK -> (long) (rate * 0.30f);
+            default -> rate;
         };
     }
 
@@ -174,10 +187,9 @@ class IkGuiImplKeys {
         // Check whether the key went down this frame instead.
         boolean pressed = context.io.keysDownDurationPrevious[key.ordinal()] < 0;
         if (!pressed && (inputFlags & InputFlags.REPEAT) != 0) {
-            final long[] repeat = getTypematicRepeatRate(inputFlags);
-            pressed =
-                    t > repeat[0]
-                            && IkGuiImplUtils.getKeyPressedAmount(key, repeat[0], repeat[1]) > 0;
+            final long delay = getTypematicRepeatDelay(inputFlags);
+            final long rate = getTypematicRepeatRate(inputFlags);
+            pressed = t > delay && IkGuiImplUtils.getKeyPressedAmount(key, delay, rate) > 0;
             if (pressed && (inputFlags & InputFlags.INTERNAL_REPEAT_UNTIL_MASK) != 0) {
                 final double keyPressedTime = context.time - t;
                 if ((inputFlags & InputFlags.INTERNAL_REPEAT_UNTIL_KEY_MODS_CHANGE) != 0

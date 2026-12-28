@@ -627,14 +627,14 @@ class IkGuiImplDragDrop {
                 bb.getTop(),
                 bb.getRight(),
                 bb.getBottom(),
-                IkGuiImplUtils.getColor(ColorType.DRAG_DROP_TARGET_BACKGROUND),
+                IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.DRAG_DROP_TARGET_BACKGROUND),
                 rounding);
         drawList.addRect(
                 bb.getLeft(),
                 bb.getTop(),
                 bb.getRight(),
                 bb.getBottom(),
-                IkGuiImplUtils.getColor(ColorType.DRAG_DROP_TARGET),
+                IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.DRAG_DROP_TARGET),
                 rounding,
                 DrawFlags.ROUND_CORNERS_ALL,
                 context.style.variable.dragDropTargetBorderSize);

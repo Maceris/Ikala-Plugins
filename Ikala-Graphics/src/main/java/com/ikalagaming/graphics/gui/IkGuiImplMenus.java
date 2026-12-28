@@ -590,8 +590,7 @@ class IkGuiImplMenus {
         }
 
         if (menuIsOpen) {
-            final LastItemData lastItemInParent = new LastItemData();
-            lastItemInParent.set(context.lastItemData);
+            final LastItemData lastItemInParent = context.scratch.itemData(context.lastItemData);
             // The position is a reference for findBestWindowPosForPopup(), not the actual
             // position
             IkGuiImplWindows.setNextWindowPos(

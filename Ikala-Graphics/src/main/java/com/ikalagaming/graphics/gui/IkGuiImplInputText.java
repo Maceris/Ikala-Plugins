@@ -50,6 +50,61 @@ class IkGuiImplInputText {
     private static final RectFloat EX_CLIP_RECT = new RectFloat();
     private static final IntArrayList EX_ROW_STARTS = new IntArrayList();
     private static final int[] EX_LINE_VISIBLE = new int[2];
+
+    /** What the callback for an edited text gets. */
+    private static final GuiInputTextCallbackData CALLBACK_DATA = new GuiInputTextCallbackData();
+
+    /** The keys any active text field owns. */
+    private static final Key[] EDITING_KEYS = {
+        Key.ARROW_LEFT, Key.ARROW_RIGHT, Key.DELETE, Key.BACKSPACE, Key.HOME, Key.END
+    };
+
+    /** The text of the number being submitted. An input reads it, and keeps only its string. */
+    private static final IkString SCALAR_TEXT = new IkString(SCALAR_BUFFER_SIZE);
+
+    /** The step of the number being submitted. */
+    private static final Step STEP = new Step();
+
+    /** The step of the number being submitted while Ctrl is held. */
+    private static final Step STEP_FAST = new Step();
+
+    /** A step for the buttons of a number, used again for every number rather than boxed. */
+    private static final class Step extends Number {
+        /** Exact for every step given, which are floats, doubles and ints. */
+        private double value;
+
+        /**
+         * Use this for a step.
+         *
+         * @param newValue The step, 0 or less for none.
+         * @return This, or null for none.
+         */
+        private Step with(double newValue) {
+            value = newValue;
+            return newValue > 0.0 ? this : null;
+        }
+
+        @Override
+        public int intValue() {
+            return (int) value;
+        }
+
+        @Override
+        public long longValue() {
+            return (long) value;
+        }
+
+        @Override
+        public float floatValue() {
+            return (float) value;
+        }
+
+        @Override
+        public double doubleValue() {
+            return value;
+        }
+    }
+
     private static final Vector2f EX_CURSOR_OFFSET = new Vector2f();
     private static final RectFloat EX_SELECTION_RECT = new RectFloat();
     private static final RectFloat EX_CURSOR_RECT = new RectFloat();
@@ -395,8 +450,7 @@ class IkGuiImplInputText {
         if (end <= start) {
             return 0.0f;
         }
-        final float[] offsets = DrawList.calcTextOffsets(context.fontSize, text, start, end);
-        return offsets[offsets.length - 1];
+        return DrawList.calcTextOffset(context.fontSize, text, start, end);
     }
 
     /**
@@ -553,6 +607,8 @@ class IkGuiImplInputText {
             }
             // The child window
             drawWindow = context.windowCurrent;
+            // So endChild() shows that the box can be entered, even without a scrollbar
+            drawWindow.navLayersActiveMaskNext |= 1 << drawWindow.navLayerCurrent;
             drawWindow.cursorPosition.add(style.framePadding);
             innerSize.x -= drawWindow.scrollbarSizes.x;
 
@@ -669,9 +725,7 @@ class IkGuiImplInputText {
 
             // Preserve the cursor position and undo/redo stack if we come back to the same widget
             boolean recycleState = state.id == id && !initChangedSpecsMultiline;
-            if (recycleState
-                    && !initChangedSpecsReadOnly
-                    && !state.text.toString().equals(userText)) {
+            if (recycleState && !initChangedSpecsReadOnly && !userText.contentEquals(state.text)) {
                 recycleState = false;
             }
 
@@ -728,15 +782,7 @@ class IkGuiImplInputText {
         }
         if (context.activeID == id && state != null) {
             // Declare some inputs, the others are registered and polled via shortcut() routing
-            for (Key key :
-                    new Key[] {
-                        Key.ARROW_LEFT,
-                        Key.ARROW_RIGHT,
-                        Key.DELETE,
-                        Key.BACKSPACE,
-                        Key.HOME,
-                        Key.END
-                    }) {
+            for (Key key : EDITING_KEYS) {
                 IkGuiImplKeys.setKeyOwner(key, id, 0);
             }
             if (userClicked) {
@@ -766,7 +812,7 @@ class IkGuiImplInputText {
             }
 
             // Read-only mode always reads from the user string. Refresh the copy when active.
-            if (isReadOnly && !state.text.toString().equals(userText)) {
+            if (isReadOnly && !userText.contentEquals(state.text)) {
                 state.setText(userText);
             }
             state.cursorClamp();
@@ -1173,7 +1219,7 @@ class IkGuiImplInputText {
                     applyNewText = "";
                     valueChanged = true;
                     state.replace("");
-                } else if (!state.text.toString().equals(state.textToRevertTo)) {
+                } else if (!state.textToRevertTo.contentEquals(state.text)) {
                     // Restore the initial value. Push records onto the undo stack so we can undo
                     // the revert itself.
                     applyNewText = state.textToRevertTo;
@@ -1215,7 +1261,9 @@ class IkGuiImplInputText {
                     // Undo stack reconciling needs a backup of the text
                     state.callbackTextBackup = state.getText();
 
-                    final GuiInputTextCallbackData callbackData = new GuiInputTextCallbackData();
+                    // Kept, as a callback may be called every frame. Everything is set again.
+                    final GuiInputTextCallbackData callbackData = CALLBACK_DATA;
+                    callbackData.setEventChar(0);
                     callbackData.setId(id);
                     callbackData.setFlags(flags);
                     callbackData.setEventFlag(eventFlag);
@@ -1799,7 +1847,8 @@ class IkGuiImplInputText {
         } else {
             context.lastItemData.itemFlags &= ~ItemFlags.LIVE_EDIT_ON_INPUT_TEXT;
         }
-        final IkString buf = new IkString(text, SCALAR_BUFFER_SIZE);
+        final IkString buf = SCALAR_TEXT;
+        buf.set(text);
         if (!tempInputText(bb, id, label, buf, flags, null)) {
             return false;
         }
@@ -1967,9 +2016,31 @@ class IkGuiImplInputText {
         final BigInteger parsed = new BigInteger(number, radix);
         BigInteger result = negative ? parsed.negate() : parsed;
 
-        // Like scanf, hexadecimal input wraps around for 32-bit integers (e.g. FFFFFFFF is -1)
-        if (radix == 16 && dataType == SliderDataType.INT && result.bitLength() <= 32) {
-            return OptionalLong.of(result.intValue());
+        // Hexadecimal and octal numbers show the bits of the type, so they are read as those bits:
+        // FF is -1 for a byte
+        if (radix != 10 && !negative) {
+            switch (dataType) {
+                case BYTE -> {
+                    if (parsed.bitLength() <= Byte.SIZE) {
+                        return OptionalLong.of(parsed.byteValue());
+                    }
+                }
+                case SHORT -> {
+                    if (parsed.bitLength() <= Short.SIZE) {
+                        return OptionalLong.of(parsed.shortValue());
+                    }
+                }
+                case INT -> {
+                    if (parsed.bitLength() <= Integer.SIZE) {
+                        return OptionalLong.of(parsed.intValue());
+                    }
+                }
+                default -> {
+                    if (parsed.bitLength() <= Long.SIZE) {
+                        return OptionalLong.of(parsed.longValue());
+                    }
+                }
+            }
         }
         final BigInteger longMin = BigInteger.valueOf(Long.MIN_VALUE);
         final BigInteger longMax = BigInteger.valueOf(Long.MAX_VALUE);
@@ -2125,7 +2196,8 @@ class IkGuiImplInputText {
                                         dataType, data, index, referenceValue)
                         ? ""
                         : IkGuiImplSliders.formatScalar(dataType, data, index, format);
-        final IkString buf = new IkString(text, SCALAR_BUFFER_SIZE);
+        final IkString buf = SCALAR_TEXT;
+        buf.set(text);
 
         // Disable the markItemEdited() call in inputText, but keep the edited status flag. We
         // call markItemEdited() ourselves by comparing the actual data rather than the string.
@@ -2239,8 +2311,8 @@ class IkGuiImplInputText {
                 label,
                 SliderDataType.DOUBLE,
                 value,
-                step > 0.0 ? step : null,
-                stepFast > 0.0 ? stepFast : null,
+                STEP.with(step),
+                STEP_FAST.with(stepFast),
                 format,
                 inputTextFlags);
     }
@@ -2256,8 +2328,8 @@ class IkGuiImplInputText {
                 label,
                 SliderDataType.FLOAT,
                 value,
-                step > 0.0f ? step : null,
-                stepFast > 0.0f ? stepFast : null,
+                STEP.with(step),
+                STEP_FAST.with(stepFast),
                 format,
                 inputTextFlags);
     }
@@ -2290,8 +2362,8 @@ class IkGuiImplInputText {
                 label,
                 SliderDataType.INT,
                 value,
-                step > 0 ? step : null,
-                stepFast > 0 ? stepFast : null,
+                STEP.with(step),
+                STEP_FAST.with(stepFast),
                 format,
                 inputTextFlags);
     }

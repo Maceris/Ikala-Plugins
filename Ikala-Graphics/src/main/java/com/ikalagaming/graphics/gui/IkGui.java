@@ -1193,7 +1193,8 @@ public class IkGui {
 
     /**
      * Start the item picker, to visually select an item with the mouse and call debugBreak() when
-     * it is next submitted. Put a breakpoint in IkGuiInternal.debugBreak() to see the call stack.
+     * it is next submitted. Put a breakpoint in IkGuiImplDebugTools.debugBreak() to see the call
+     * stack.
      */
     public static void debugStartItemPicker() {
         IkGuiImplDebugTools.debugStartItemPicker();

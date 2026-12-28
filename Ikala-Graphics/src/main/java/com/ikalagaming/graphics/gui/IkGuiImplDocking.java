@@ -1017,6 +1017,18 @@ class IkGuiImplDocking {
         };
     }
 
+    /** The nodes touching a splitter on its first side, used within one splitter only. */
+    private static final List<DockNode> TOUCHING_NODES_0 = new ArrayList<>();
+
+    /** The nodes touching a splitter on its second side, used within one splitter only. */
+    private static final List<DockNode> TOUCHING_NODES_1 = new ArrayList<>();
+
+    /** Where a dragged window would dock within a node, used within one drop target only. */
+    private static final DockPreviewData SPLIT_INNER = new DockPreviewData();
+
+    /** Where a dragged window would dock beside a whole tree, used within one drop target only. */
+    private static final DockPreviewData SPLIT_OUTER = new DockPreviewData();
+
     /** The directions in index order, starting with NONE. */
     private static final Direction[] DIRECTIONS_WITH_NONE = {
         Direction.NONE, Direction.LEFT, Direction.RIGHT, Direction.UP, Direction.DOWN
@@ -1029,7 +1041,12 @@ class IkGuiImplDocking {
      * @return The title.
      */
     static String dockNodeGetHostWindowTitle(@NonNull DockNode node) {
-        return String.format("##DockNode_%02X", node.id);
+        // Floating nodes ask for it every frame
+        if (node.hostWindowTitle == null || node.hostWindowTitleID != node.id) {
+            node.hostWindowTitle = String.format("##DockNode_%02X", node.id);
+            node.hostWindowTitleID = node.id;
+        }
+        return node.hostWindowTitle;
     }
 
     /**
@@ -3730,13 +3747,11 @@ class IkGuiImplDocking {
 
                 // Find the resizing limits by gathering the list of nodes that are touching the
                 // splitter line
-                final List<DockNode> touchingNodes0 = new ArrayList<>();
-                final List<DockNode> touchingNodes1 = new ArrayList<>();
+                final List<DockNode> touchingNodes0 = TOUCHING_NODES_0;
+                final List<DockNode> touchingNodes1 = TOUCHING_NODES_1;
                 final float minSize = style.windowMinSize.get(axis);
-                final float[] resizeLimits = {
-                    child0.position.get(axis) + minSize,
-                    child1.position.get(axis) + child1.size.get(axis) - minSize
-                };
+                float resizeLimit0 = child0.position.get(axis) + minSize;
+                float resizeLimit1 = child1.position.get(axis) + child1.size.get(axis) - minSize;
 
                 final int splitterID = IkGuiImplUtils.getID("##Splitter");
                 // Only process when the splitter is active
@@ -3744,14 +3759,13 @@ class IkGuiImplDocking {
                     dockNodeTreeUpdateSplitterFindTouchingNode(child0, axisEnum, 1, touchingNodes0);
                     dockNodeTreeUpdateSplitterFindTouchingNode(child1, axisEnum, 0, touchingNodes1);
                     for (DockNode touchingNode : touchingNodes0) {
-                        resizeLimits[0] =
-                                Math.max(
-                                        resizeLimits[0], touchingNode.position.get(axis) + minSize);
+                        resizeLimit0 =
+                                Math.max(resizeLimit0, touchingNode.position.get(axis) + minSize);
                     }
                     for (DockNode touchingNode : touchingNodes1) {
-                        resizeLimits[1] =
+                        resizeLimit1 =
                                 Math.min(
-                                        resizeLimits[1],
+                                        resizeLimit1,
                                         touchingNode.position.get(axis)
                                                 + touchingNode.size.get(axis)
                                                 - minSize);
@@ -3763,9 +3777,9 @@ class IkGuiImplDocking {
                 // From the frame scratch: the splitter writes the sizes into the first entry
                 final float[] currentSize0 = context.scratch.floats(child0.size.get(axis), 0, 0);
                 final float[] currentSize1 = context.scratch.floats(child1.size.get(axis), 0, 0);
-                final float minSize0 = resizeLimits[0] - child0.position.get(axis);
+                final float minSize0 = resizeLimit0 - child0.position.get(axis);
                 final float minSize1 =
-                        child1.position.get(axis) + child1.size.get(axis) - resizeLimits[1];
+                        child1.position.get(axis) + child1.size.get(axis) - resizeLimit1;
                 final int backgroundColor =
                         IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.WINDOW_BACKGROUND);
                 if (IkGuiImplLayout.splitterBehavior(
@@ -3822,6 +3836,9 @@ class IkGuiImplDocking {
                             null);
                     IkGuiInternal.markIniSettingsDirty();
                 }
+                // Emptied before the children's splitters use them, and to not hold on to nodes
+                touchingNodes0.clear();
+                touchingNodes1.clear();
                 IkGuiImplUtils.popID();
             }
         }
@@ -4545,7 +4562,8 @@ class IkGuiImplDocking {
         if (!context.dragDropActive) {
             return;
         }
-        if (!IkGuiImplDragDrop.beginDragDropTargetCustom(window.getRect(), window.id)) {
+        if (!IkGuiImplDragDrop.beginDragDropTargetCustom(
+                window.getRect(context.scratch.rect()), window.id)) {
             return;
         }
 
@@ -4621,8 +4639,10 @@ class IkGuiImplDocking {
             if (doPreview && (node != null || dockIntoFloatingWindow)) {
                 // If we have a non-leaf node it means we are hovering the border of a parent node,
                 // in which case only outer markers will appear
-                final DockPreviewData splitInner = new DockPreviewData();
-                final DockPreviewData splitOuter = new DockPreviewData();
+                final DockPreviewData splitInner = SPLIT_INNER;
+                final DockPreviewData splitOuter = SPLIT_OUTER;
+                splitInner.reset();
+                splitOuter.reset();
                 DockPreviewData splitData = splitInner;
                 if (node != null
                         && (node.parentNode != null
@@ -4664,6 +4684,8 @@ class IkGuiImplDocking {
                             splitData.splitRatio,
                             splitData == splitOuter);
                 }
+                splitInner.splitNode = null;
+                splitOuter.splitNode = null;
             }
         }
         IkGuiImplDragDrop.endDragDropTarget();

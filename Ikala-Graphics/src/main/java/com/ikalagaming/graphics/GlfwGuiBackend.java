@@ -20,7 +20,6 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFWGamepadState;
 import org.lwjgl.glfw.GLFWMonitorCallback;
 import org.lwjgl.glfw.GLFWVidMode;
-import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -802,6 +801,19 @@ final class GlfwGuiBackend {
         return action == GLFW_RELEASE ? mods & ~modifier : mods | modifier;
     }
 
+    /** The state of a gamepad as GLFW fills it in, kept between frames. */
+    private static final GLFWGamepadState GAMEPAD_STATE = GLFWGamepadState.create();
+
+    /** The buttons of {@link #GAMEPAD_STATE}. */
+    private static final byte[] GAMEPAD_BUTTONS = new byte[GLFW_GAMEPAD_BUTTON_LAST + 1];
+
+    /** The axes of {@link #GAMEPAD_STATE}. */
+    private static final float[] GAMEPAD_AXES = new float[GLFW_GAMEPAD_AXIS_LAST + 1];
+
+    /** Passes gamepad keys on to IkGui, kept so it isn't made every frame. */
+    private static final GamepadInput.KeySink GAMEPAD_SINK =
+            (key, down, value) -> IkGui.getIO().addKeyAnalogEvent(key, down, value);
+
     /**
      * Send the first connected gamepad's state to IkGui, and tell IkGui whether there is one.
      *
@@ -813,22 +825,17 @@ final class GlfwGuiBackend {
             if (!glfwJoystickIsGamepad(joystick)) {
                 continue;
             }
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                GLFWGamepadState state = GLFWGamepadState.malloc(stack);
-                if (!glfwGetGamepadState(joystick, state)) {
-                    continue;
-                }
-                byte[] buttons = new byte[GLFW_GAMEPAD_BUTTON_LAST + 1];
-                float[] axes = new float[GLFW_GAMEPAD_AXIS_LAST + 1];
-                for (int i = 0; i < buttons.length; ++i) {
-                    buttons[i] = state.buttons(i);
-                }
-                for (int i = 0; i < axes.length; ++i) {
-                    axes[i] = state.axes(i);
-                }
-                io.backendFlags |= BackendFlags.HAS_GAMEPAD;
-                GamepadInput.apply(buttons, axes, io::addKeyAnalogEvent);
+            if (!glfwGetGamepadState(joystick, GAMEPAD_STATE)) {
+                continue;
             }
+            for (int i = 0; i < GAMEPAD_BUTTONS.length; ++i) {
+                GAMEPAD_BUTTONS[i] = GAMEPAD_STATE.buttons(i);
+            }
+            for (int i = 0; i < GAMEPAD_AXES.length; ++i) {
+                GAMEPAD_AXES[i] = GAMEPAD_STATE.axes(i);
+            }
+            io.backendFlags |= BackendFlags.HAS_GAMEPAD;
+            GamepadInput.apply(GAMEPAD_BUTTONS, GAMEPAD_AXES, GAMEPAD_SINK);
             return;
         }
     }

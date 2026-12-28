@@ -614,9 +614,8 @@ public class DrawList {
     }
 
     public void pushClipRectFullScreen() {
-        IkIO io = IkGui.getIO();
         final RectFloat newRect = takeClipRect();
-        newRect.set(0, 0, io.displaySize.x, io.displaySize.y);
+        newRect.set(IkGui.getContext().fullScreenClipRect);
         clipRects.addFirst(newRect);
     }
 
@@ -2092,6 +2091,43 @@ public class DrawList {
     public static float[] calcTextOffsets(
             int fontSize, @NonNull CharSequence text, int start, int end) {
         return calcTextOffsets(fontSize, text, start, end, new float[Math.max(0, end - start) + 1]);
+    }
+
+    /**
+     * The last of the widths {@link #calcTextOffsets(int, CharSequence, int, int)} calculates: how
+     * far into a line of text a character is. This makes no array, as the position of the cursor is
+     * needed every frame.
+     *
+     * @param fontSize The font size.
+     * @param text The text to measure, the range of which should not contain newlines.
+     * @param start The start of the range to measure (inclusive).
+     * @param end The end of the range to measure (exclusive).
+     * @return The width of the range in pixels.
+     */
+    public static float calcTextOffset(
+            int fontSize, @NonNull CharSequence text, int start, int end) {
+        final int count = Math.max(0, end - start);
+        if (count == 0) {
+            return 0.0f;
+        }
+        if (!hasAnyFont()) {
+            final float fontScale =
+                    (float) IkGui.getContext().dpiScaleScreen / IkGui.getContext().dpiScaleFont;
+            return (float) Math.ceil(count * fontSize * fontScale * 0.5f);
+        }
+        final FontAtlas atlas = IkGui.getContext().io.fonts;
+        float penX = 0;
+        for (int i = start; i < end; ++i) {
+            final char c = text.charAt(i);
+            final FontAtlas.CharInfo info = atlas.charInfo(c, fontSize);
+            if (info != null) {
+                penX += info.advance;
+                if (i + 1 < end) {
+                    penX += atlas.getKerning(c, text.charAt(i + 1), fontSize);
+                }
+            }
+        }
+        return (float) Math.ceil(penX);
     }
 
     /**

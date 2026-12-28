@@ -469,7 +469,7 @@ class IkGuiImplColor {
                     log, "colorPicker3 requires a color array with at least 3 elements");
             return false;
         }
-        final float[] color4 = {color[0], color[1], color[2], 1.0f};
+        final float[] color4 = context.scratch.floats(color[0], color[1], color[2], 1.0f);
         if (!colorPicker4(label, color4, colorEditFlags | ColorEditFlags.NO_ALPHA, null)) {
             return false;
         }
@@ -669,7 +669,7 @@ class IkGuiImplColor {
                                 triangleClosestPoint(
                                         triangleA, triangleB, triangleC, currentOffsetUnrotated);
                     }
-                    final float[] uvw = new float[3];
+                    final float[] uvw = context.scratch.floats(0.0f, 0.0f, 0.0f);
                     triangleBarycentricCoords(
                             triangleA, triangleB, triangleC, currentOffsetUnrotated, uvw);
                     hsv[2] = MathUtil.clamp(1.0f - uvw[1], 0.0001f, 1.0f);
@@ -756,12 +756,12 @@ class IkGuiImplColor {
                     squareSize * 2);
             if (referenceColor != null) {
                 IkGuiImplText.text("Original");
-                final float[] reference = {
-                    referenceColor[0],
-                    referenceColor[1],
-                    referenceColor[2],
-                    noAlpha ? 1.0f : referenceColor[3]
-                };
+                final float[] reference =
+                        context.scratch.floats(
+                                referenceColor[0],
+                                referenceColor[1],
+                                referenceColor[2],
+                                noAlpha ? 1.0f : referenceColor[3]);
                 if (colorButton(
                         "##original",
                         reference,
@@ -826,20 +826,18 @@ class IkGuiImplColor {
 
         // Try to cancel hue wrap (after colorEdit4 call), if any
         if (valueChangedFixHueWrap && (flags & ColorEditFlags.INPUT_RGB) != 0) {
-            final float[] newHSV = new float[3];
+            final float[] newHSV = context.scratch.floats(0.0f, 0.0f, 0.0f);
             Color.rgbTohsv(color, newHSV);
             if (newHSV[0] <= 0 && hsv[0] > 0) {
                 if (newHSV[2] <= 0 && hsv[2] != newHSV[2]) {
                     Color.hsvToColor(
-                            new float[] {
-                                hsv[0], hsv[1], newHSV[2] <= 0 ? hsv[2] * 0.5f : newHSV[2]
-                            },
+                            context.scratch.floats(
+                                    hsv[0], hsv[1], newHSV[2] <= 0 ? hsv[2] * 0.5f : newHSV[2]),
                             color);
                 } else if (newHSV[1] <= 0) {
                     Color.hsvToColor(
-                            new float[] {
-                                hsv[0], newHSV[1] <= 0 ? hsv[1] * 0.5f : newHSV[1], newHSV[2]
-                            },
+                            context.scratch.floats(
+                                    hsv[0], newHSV[1] <= 0 ? hsv[1] * 0.5f : newHSV[1], newHSV[2]),
                             color);
                 }
             }
@@ -1309,7 +1307,8 @@ class IkGuiImplColor {
         final boolean noAlpha = (colorEditFlags & ColorEditFlags.NO_ALPHA) != 0 || color.length < 4;
         final float size =
                 IkGuiInternal.getFontSize() * 3 + context.style.variable.framePadding.y * 2;
-        final float[] previewColor = {color[0], color[1], color[2], noAlpha ? 1.0f : color[3]};
+        final float[] previewColor =
+                context.scratch.floats(color[0], color[1], color[2], noAlpha ? 1.0f : color[3]);
         final int cr = floatToInt8Saturated(color[0]);
         final int cg = floatToInt8Saturated(color[1]);
         final int cb = floatToInt8Saturated(color[2]);
@@ -1521,7 +1520,7 @@ class IkGuiImplColor {
                                     | (pickerFlags & ColorEditFlags.PICKER_MASK);
                 }
                 IkGuiImplUtils.setCursorScreenPos(backupPosition.x, backupPosition.y);
-                final float[] previewingReference = new float[4];
+                final float[] previewingReference = context.scratch.floats(0.0f, 0.0f, 0.0f, 0.0f);
                 System.arraycopy(
                         referenceColor,
                         0,
@@ -1965,7 +1964,7 @@ class IkGuiImplColor {
 
     /** Convert the first 3 elements of an array from HSV to RGB, in place. */
     private static void hsvToRgbInPlace(float[] values) {
-        Color.hsvToColor(new float[] {values[0], values[1], values[2]}, values);
+        Color.hsvToColor(context.scratch.floats(values[0], values[1], values[2]), values);
     }
 
     /** Convert the first 3 elements of an array from RGB to HSV, in place. */

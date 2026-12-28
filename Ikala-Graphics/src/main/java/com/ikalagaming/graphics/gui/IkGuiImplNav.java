@@ -38,6 +38,12 @@ class IkGuiImplNav {
     /** Time before the highlight and screen dimming starts fading in, in milliseconds. */
     private static final long NAV_WINDOWING_HIGHLIGHT_DELAY = 200;
 
+    /**
+     * Time to hold the gamepad's activate button for the activation to become a text input, in
+     * milliseconds.
+     */
+    private static final long NAV_ACTIVATE_INPUT_WITH_GAMEPAD_DELAY = 600;
+
     /** Time before the window list starts to appear, in milliseconds. */
     private static final long NAV_WINDOWING_LIST_APPEAR_DELAY = 150;
 
@@ -70,8 +76,14 @@ class IkGuiImplNav {
     /** Gamepad button for toggling the menu layer, or holding for window switching. */
     private static final Key NAV_GAMEPAD_MENU = Key.GAMEPAD_FACE_LEFT;
 
-    /** Gamepad button for text input. */
-    private static final Key NAV_GAMEPAD_INPUT = Key.GAMEPAD_FACE_UP;
+    /** Gamepad button for opening the context menu, the same as Shift+F10. */
+    private static final Key NAV_GAMEPAD_CONTEXT_MENU = Key.GAMEPAD_FACE_UP;
+
+    /** Gamepad button that slows scrolling down while held. */
+    private static final Key NAV_GAMEPAD_TWEAK_SLOW = Key.GAMEPAD_L1;
+
+    /** Gamepad button that speeds scrolling up while held. */
+    private static final Key NAV_GAMEPAD_TWEAK_FAST = Key.GAMEPAD_R1;
 
     static Context context;
 
@@ -106,6 +118,19 @@ class IkGuiImplNav {
     private static boolean navWindowAcceptsInputs() {
         return context.navFocusedWindow != null
                 && (context.navFocusedWindow.flags & WindowFlags.NO_NAV_INPUTS) == 0;
+    }
+
+    /**
+     * How far a pair of opposite keys is pressed, from -1 to 1. Keyboard keys count fully, the
+     * directions of a stick by how far it is pushed.
+     *
+     * @param keyLess The key for left or up.
+     * @param keyMore The key for right or down.
+     * @return How far, positive for right or down.
+     */
+    private static float getKeyMagnitude(@NonNull Key keyLess, @NonNull Key keyMore) {
+        return context.io.keysAnalogValue[keyMore.ordinal()]
+                - context.io.keysAnalogValue[keyLess.ordinal()];
     }
 
     /**
@@ -996,7 +1021,7 @@ class IkGuiImplNav {
      * @param popupWindow Whether this is for a popup window.
      * @return The input source to use.
      */
-    private static GuiInputSource navCalcPreferredRefPosSource(boolean popupWindow) {
+    static GuiInputSource navCalcPreferredRefPosSource(boolean popupWindow) {
         final boolean activatedShortcut =
                 context.activeID != 0
                         && context.activeIDFromShortcut
@@ -1076,7 +1101,9 @@ class IkGuiImplNav {
      * @return The tweak amount, positive for right/down.
      */
     static float getNavTweakPressedAmount(@NonNull Axis axis) {
-        final long[] repeat =
+        final long delay =
+                IkGuiImplKeys.getTypematicRepeatDelay(InputFlags.INTERNAL_REPEAT_RATE_NAV_TWEAK);
+        final long rate =
                 IkGuiImplKeys.getTypematicRepeatRate(InputFlags.INTERNAL_REPEAT_RATE_NAV_TWEAK);
 
         final Key keyLess;
@@ -1089,8 +1116,8 @@ class IkGuiImplNav {
             keyMore = axis == Axis.X ? Key.ARROW_RIGHT : Key.ARROW_DOWN;
         }
         float amount =
-                (float) IkGuiImplUtils.getKeyPressedAmount(keyMore, repeat[0], repeat[1])
-                        - (float) IkGuiImplUtils.getKeyPressedAmount(keyLess, repeat[0], repeat[1]);
+                (float) IkGuiImplUtils.getKeyPressedAmount(keyMore, delay, rate)
+                        - (float) IkGuiImplUtils.getKeyPressedAmount(keyLess, delay, rate);
         // Cancel when opposite directions are held, regardless of repeat phase
         if (amount != 0.0f && context.io.getKeyDown(keyLess) && context.io.getKeyDown(keyMore)) {
             amount = 0.0f;
@@ -1229,10 +1256,17 @@ class IkGuiImplNav {
                             && (IkGuiImplKeys.isKeyPressed(Key.ENTER, 0, KEY_OWNER_NO_OWNER)
                                     || IkGuiImplKeys.isKeyPressed(
                                             Key.NUMPAD_ENTER, 0, KEY_OWNER_NO_OWNER));
+            // Holding the button activates again as a text input. Only for items that take one, so
+            // regular buttons aren't pressed twice.
+            final int activateIndex = navGamepadActivateKey().ordinal();
             final boolean inputPressedGamepad =
                     navGamepadActive
                             && (context.navIDItemFlags & ItemFlags.INTERNAL_INPUTABLE) != 0
-                            && IkGuiImplKeys.isKeyPressed(NAV_GAMEPAD_INPUT, 0, KEY_OWNER_NO_OWNER);
+                            && IkGuiImplKeys.isKeyDown(navGamepadActivateKey(), KEY_OWNER_NO_OWNER)
+                            && io.keysDownDurationPrevious[activateIndex]
+                                    < NAV_ACTIVATE_INPUT_WITH_GAMEPAD_DELAY
+                            && io.keysDownDuration[activateIndex]
+                                    >= NAV_ACTIVATE_INPUT_WITH_GAMEPAD_DELAY;
             final boolean inputPressed = inputPressedKeyboard || inputPressedGamepad;
             final boolean activeIsNav = context.activeID == 0 || context.activeID == context.navID;
 
@@ -1312,7 +1346,32 @@ class IkGuiImplNav {
                                                     * scrollSpeed));
                 }
             }
-            // TODO(ches) scrolling with the gamepad left stick once analog values are tracked
+            // Manual scroll with the left stick. The next movement request clamps the navigation
+            // rectangle to the visible area, so navigation resumes within it.
+            if (navGamepadActive) {
+                final float scrollX =
+                        getKeyMagnitude(Key.GAMEPAD_LSTICK_LEFT, Key.GAMEPAD_LSTICK_RIGHT);
+                final float scrollY =
+                        getKeyMagnitude(Key.GAMEPAD_LSTICK_UP, Key.GAMEPAD_LSTICK_DOWN);
+                final float tweakFactor;
+                if (io.getKeyDown(NAV_GAMEPAD_TWEAK_SLOW)) {
+                    tweakFactor = 0.1f;
+                } else {
+                    tweakFactor = io.getKeyDown(NAV_GAMEPAD_TWEAK_FAST) ? 10.0f : 1.0f;
+                }
+                if (scrollX != 0.0f && window.scrollbarX) {
+                    IkGuiInternal.setScrollX(
+                            window,
+                            IkGuiInternal.truncate(
+                                    window.scrollPosition.x + scrollX * scrollSpeed * tweakFactor));
+                }
+                if (scrollY != 0.0f) {
+                    IkGuiInternal.setScrollY(
+                            window,
+                            IkGuiInternal.truncate(
+                                    window.scrollPosition.y + scrollY * scrollSpeed * tweakFactor));
+                }
+            }
         }
 
         // Always prioritize mouse highlight if navigation is disabled
@@ -1907,6 +1966,10 @@ class IkGuiImplNav {
                         && (IkGuiImplKeys.isKeyReleased(Key.MENU, KEY_OWNER_NO_OWNER)
                                 || (IkGuiImplKeys.isKeyPressed(Key.F10, 0, KEY_OWNER_NO_OWNER)
                                         && context.io.keyMods == KeyModFlags.SHIFT));
+        request |=
+                navGamepadActive
+                        && IkGuiImplKeys.isKeyPressed(
+                                NAV_GAMEPAD_CONTEXT_MENU, 0, KEY_OWNER_NO_OWNER);
         if (!request) {
             return;
         }
@@ -2420,17 +2483,19 @@ class IkGuiImplNav {
             }
         }
 
-        // Move the window with the arrow keys
+        // Move the window with the arrow keys, or the gamepad's left stick
         if (context.navWindowingTarget != null
-                && (context.navWindowingTarget.flags & WindowFlags.NO_MOVE) == 0
-                && context.navInputSource == GuiInputSource.KEYBOARD
-                && !io.keyShift) {
-            final float moveX =
-                    (io.getKeyDown(Key.ARROW_RIGHT) ? 1.0f : 0.0f)
-                            - (io.getKeyDown(Key.ARROW_LEFT) ? 1.0f : 0.0f);
-            final float moveY =
-                    (io.getKeyDown(Key.ARROW_DOWN) ? 1.0f : 0.0f)
-                            - (io.getKeyDown(Key.ARROW_UP) ? 1.0f : 0.0f);
+                && (context.navWindowingTarget.flags & WindowFlags.NO_MOVE) == 0) {
+            float moveX = 0.0f;
+            float moveY = 0.0f;
+            if (context.navInputSource == GuiInputSource.KEYBOARD && !io.keyShift) {
+                moveX = getKeyMagnitude(Key.ARROW_LEFT, Key.ARROW_RIGHT);
+                moveY = getKeyMagnitude(Key.ARROW_UP, Key.ARROW_DOWN);
+            }
+            if (context.navInputSource == GuiInputSource.GAMEPAD) {
+                moveX = getKeyMagnitude(Key.GAMEPAD_LSTICK_LEFT, Key.GAMEPAD_LSTICK_RIGHT);
+                moveY = getKeyMagnitude(Key.GAMEPAD_LSTICK_UP, Key.GAMEPAD_LSTICK_DOWN);
+            }
             if (moveX != 0.0f || moveY != 0.0f) {
                 final float navMoveSpeed = 800.0f;
                 final float moveStep = navMoveSpeed * io.deltaTime / 1000.0f;
@@ -2542,12 +2607,11 @@ class IkGuiImplNav {
                     label = "(Untitled)";
                 }
             }
+            // Windows can show the same label, so tell them apart by their IDs
+            IkGuiImplUtils.pushID(window.id);
             IkGuiImplMiscWidgets.selectable(
-                    label + "##" + window.id,
-                    context.navWindowingTarget == window,
-                    SelectableFlags.NONE,
-                    0,
-                    0);
+                    label, context.navWindowingTarget == window, SelectableFlags.NONE, 0, 0);
+            IkGuiImplUtils.popID();
         }
         IkGuiImplWindows.end();
         IkGuiImplUtils.popStyleVar();

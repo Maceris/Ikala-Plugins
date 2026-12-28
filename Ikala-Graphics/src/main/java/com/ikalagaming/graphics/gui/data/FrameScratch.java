@@ -39,6 +39,12 @@ public final class FrameScratch {
     /** Arrays of four ints, those before {@link #intQuadsUsed} handed out this frame. */
     private final List<int[]> intQuads = new ArrayList<>();
 
+    /** Item data, those before {@link #itemDataUsed} handed out this frame. */
+    private final List<LastItemData> itemData = new ArrayList<>();
+
+    /** How many item data were handed out this frame. */
+    private int itemDataUsed;
+
     /** How many arrays of four ints were handed out this frame. */
     private int intQuadsUsed;
 
@@ -61,6 +67,28 @@ public final class FrameScratch {
         triplesUsed = 0;
         quadsUsed = 0;
         intQuadsUsed = 0;
+        itemDataUsed = 0;
+    }
+
+    /**
+     * A copy of an item's data for this frame, to put back after submitting other items. Each one
+     * is its own, so items may nest between taking it and putting it back.
+     *
+     * @param other The data to copy.
+     * @return The copy.
+     */
+    public LastItemData itemData(@NonNull LastItemData other) {
+        final LastItemData data;
+        if (itemDataUsed >= LIMIT) {
+            data = new LastItemData();
+        } else {
+            if (itemDataUsed == itemData.size()) {
+                itemData.add(new LastItemData());
+            }
+            data = itemData.get(itemDataUsed++);
+        }
+        data.set(other);
+        return data;
     }
 
     /**

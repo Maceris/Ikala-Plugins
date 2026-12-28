@@ -644,9 +644,9 @@ class IkGuiImplTableHeaders {
                 } else {
                     // Draw the border
                     drawList.addLine(
-                            shapeX[0] - table.borderSize * 0.5f,
+                            shapeX[0] + table.borderSize * 0.5f,
                             shapeY[0],
-                            shapeX[3] - table.borderSize * 0.5f,
+                            shapeX[3] + table.borderSize * 0.5f,
                             shapeY[3],
                             IkGuiImplTables.tableGetColumnBorderColor(table, order, columnIndex),
                             table.borderSize);

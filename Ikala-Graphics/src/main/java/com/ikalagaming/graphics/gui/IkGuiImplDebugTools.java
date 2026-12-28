@@ -118,7 +118,7 @@ class IkGuiImplDebugTools {
         IkGuiImplLayout.separator();
         IkGuiImplText.textUnformatted(
                 "Choose one way that doesn't interfere with what you are trying to debug!\n"
-                        + "Put a breakpoint in IkGuiInternal.debugBreak() to stop there.");
+                        + "Put a breakpoint in IkGuiImplDebugTools.debugBreak() to stop there.");
         IkGuiImplPopups.endTooltip();
     }
 

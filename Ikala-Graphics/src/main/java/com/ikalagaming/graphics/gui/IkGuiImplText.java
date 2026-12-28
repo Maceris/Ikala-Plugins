@@ -36,6 +36,9 @@ class IkGuiImplText {
     /** Scratch for a text item's size, as text is submitted many times a frame. */
     private static final Vector2f TEXT_SIZE = new Vector2f();
 
+    /** The color of the text link being drawn. */
+    private static final Vector4f TEXT_LINK_COLOR = new Vector4f();
+
     static Context context;
 
     /**
@@ -143,6 +146,7 @@ class IkGuiImplText {
             log.warn(
                     "The font {} was unloaded while it was on the font stack, ignoring it",
                     backupInfo.name());
+            context.fontSize = backupInfo.size();
             return;
         }
         context.font = context.io.fonts.getFont(backupInfo.name());
@@ -342,16 +346,16 @@ class IkGuiImplText {
         }
 
         // Brighten and shift the hue when hovered or held, and use a darker underline
-        final Vector4f linkColor = new Vector4f();
+        final Vector4f linkColor = TEXT_LINK_COLOR;
         IkGuiImplUtils.colorConvertU32ToFloat4(
                 IkGuiImplUtils.getColor(ColorType.TEXT_LINK), linkColor);
-        final float[] hsv = new float[3];
-        Color.rgbTohsv(new float[] {linkColor.x, linkColor.y, linkColor.z}, hsv);
+        final float[] hsv = context.scratch.floats(0.0f, 0.0f, 0.0f);
+        Color.rgbTohsv(context.scratch.floats(linkColor.x, linkColor.y, linkColor.z), hsv);
         if (held.get() || hovered.get()) {
             hsv[2] = MathUtil.clamp(hsv[2] + (held.get() ? 0.4f : 0.3f), 0.0f, 1.0f);
             hsv[0] = (hsv[0] + 0.02f) % 1.0f;
         }
-        final float[] rgb = new float[3];
+        final float[] rgb = context.scratch.floats(0.0f, 0.0f, 0.0f);
         Color.hsvToColor(hsv, rgb);
         final int textColor = Color.rgba(rgb[0], rgb[1], rgb[2], linkColor.w);
         hsv[2] = MathUtil.clamp(hsv[2] - 0.2f, 0.0f, 1.0f);

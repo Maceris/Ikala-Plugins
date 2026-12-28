@@ -273,8 +273,18 @@ public class InputTextState {
     /** Whether the layout was built for a single line. */
     private boolean layoutSingleLine;
 
+    /** The display texts of passwords made so far, by length. */
+    private static final String[] PASSWORD_TEXTS = new String[128];
+
+    /** What {@link #getText()} returned last. */
+    private String textString;
+
+    /** Which side of a row a click or drag was on, see locateCoord(). */
+    private final int[] sideOnLine = new int[1];
+
     public InputTextState() {
         text = new StringBuilder();
+        textString = "";
         textToRevertTo = "";
         callbackTextBackup = "";
         scroll = new Vector2f();
@@ -301,6 +311,7 @@ public class InputTextState {
     public void clearFreeMemory() {
         text.setLength(0);
         text.trimToSize();
+        textString = "";
         textToRevertTo = "";
         callbackTextBackup = "";
         textChanged();
@@ -321,7 +332,11 @@ public class InputTextState {
      * @return The text being edited.
      */
     public String getText() {
-        return text.toString();
+        // The text field asks for it every frame, and it rarely changes
+        if (!textString.contentEquals(text)) {
+            textString = text.toString();
+        }
+        return textString;
     }
 
     /**
@@ -617,7 +632,7 @@ public class InputTextState {
         layoutWrapWidth = wrapWidth;
         layoutFlags = flags;
         layoutSingleLine = singleLine;
-        layoutText = (flags & InputTextFlags.PASSWORD) != 0 ? passwordText(text) : text.toString();
+        layoutText = (flags & InputTextFlags.PASSWORD) != 0 ? passwordText(text) : getText();
         buildRowStarts(layoutText, !singleLine, wrapWidth, fontSize, rowStarts);
     }
 
@@ -628,7 +643,17 @@ public class InputTextState {
      * @return A string of '*' characters, one per character so indices match the real text.
      */
     public static String passwordText(@NonNull CharSequence value) {
-        return "*".repeat(value.length());
+        // Password fields ask for it every frame
+        final int length = value.length();
+        if (length >= PASSWORD_TEXTS.length) {
+            return "*".repeat(length);
+        }
+        String text = PASSWORD_TEXTS[length];
+        if (text == null) {
+            text = "*".repeat(length);
+            PASSWORD_TEXTS[length] = text;
+        }
+        return text;
     }
 
     /**
@@ -791,8 +816,7 @@ public class InputTextState {
         if (end <= start) {
             return 0.0f;
         }
-        final float[] offsets = DrawList.calcTextOffsets(fontSize, layoutText, start, end);
-        return offsets[offsets.length - 1];
+        return DrawList.calcTextOffset(fontSize, layoutText, start, end);
     }
 
     /**
@@ -902,7 +926,7 @@ public class InputTextState {
         if (singleLine) {
             y = 0;
         }
-        final int[] sideOnLine = new int[1];
+
         cursor = locateCoord(x, y, sideOnLine);
         selectStart = cursor;
         selectEnd = cursor;
@@ -923,7 +947,7 @@ public class InputTextState {
         if (selectStart == selectEnd) {
             selectStart = cursor;
         }
-        final int[] sideOnLine = new int[1];
+
         cursor = selectEnd = locateCoord(x, y, sideOnLine);
         lastMoveDirectionLR = sideOnLine[0] != 0 ? Direction.RIGHT : Direction.LEFT;
     }

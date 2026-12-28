@@ -397,6 +397,18 @@ class IkGuiImplViewports {
     }
 
     /**
+     * Set the area draw lists clip to when they clip to nothing smaller, which is what covers every
+     * viewport. Called at the start of the frame, once the viewports are updated.
+     */
+    static void updateFullScreenClipRect() {
+        final RectFloat area = context.fullScreenClipRect;
+        context.mainViewport.getMainRect(area);
+        for (int i = 0; i < context.viewports.size(); ++i) {
+            area.add(context.viewports.get(i).getMainRect(context.scratch.rect()));
+        }
+    }
+
+    /**
      * Update viewports and monitor info at the start of the frame. This runs even if multiple
      * viewports are not enabled, in order to clear unused viewports (if any) and update monitor
      * info.
@@ -826,6 +838,10 @@ class IkGuiImplViewports {
             // This is useful for our platform z-order heuristic when the mouse hovered viewport
             // is not available.
             viewport.lastFocusedStampCount = ++context.viewportFocusedStampCount;
+
+            // The clip rect is made for all viewports at the start of a frame, but this one was
+            // added in the middle of it
+            context.fullScreenClipRect.add(viewport.getMainRect(context.scratch.rect()));
 
             // Store the initial DPI scale before the OS platform window is created, based on the
             // expected monitor data. This is so we can select an appropriate font size on the

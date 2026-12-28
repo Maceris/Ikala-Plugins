@@ -1235,6 +1235,10 @@ class IkGuiImplWindows {
                                 titleBarRect.getBottom()),
                         name,
                         open);
+            } else if ((windowFlags & WindowFlags.NO_TITLE_BAR) == 0 && context.logEnabled) {
+                // The title of a docked window is drawn by the tab bar, so it's not logged there
+                IkGuiImplLogging.logText(Hash.getDisplayedText(window.name));
+                IkGuiImplLogging.logText("\n");
             }
 
             // Clear hit test shape every frame
@@ -1794,6 +1798,8 @@ class IkGuiImplWindows {
         }
 
         context.withinEndChildID = backupWithinEndChildID;
+        // Logged text after the child starts on a new line
+        context.logLinePosY = -Float.MAX_VALUE;
     }
 
     public static int getWindowDockID() {
@@ -2127,6 +2133,9 @@ class IkGuiImplWindows {
         return output;
     }
 
+    /** What a size constraint callback gets, used within one call only. */
+    private static final SizeCallbackData SIZE_CALLBACK_DATA = new SizeCallbackData();
+
     /**
      * Apply the size constraints and minimum size to a desired size.
      *
@@ -2156,7 +2165,7 @@ class IkGuiImplWindows {
                             : window.sizeFull.y;
             final Consumer<SizeCallbackData> callback = context.nextWindowData.sizeCallback;
             if (callback != null) {
-                final SizeCallbackData data = new SizeCallbackData();
+                final SizeCallbackData data = SIZE_CALLBACK_DATA;
                 data.position.set(window.position);
                 data.currentSize.set(window.sizeFull);
                 data.desiredSize.set(newX, newY);
@@ -3714,7 +3723,7 @@ class IkGuiImplWindows {
                         window.drawList,
                         markerX,
                         markerY,
-                        IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.TEXT));
+                        IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.UNSAVED_MARKER));
                 clipRect.setRight(
                         Math.min(clipRect.getRight(), markerX - (int) (markerSizeX * 0.5f)));
             }
@@ -3793,11 +3802,11 @@ class IkGuiImplWindows {
                                 ? ColorType.BUTTON_ACTIVE
                                 : hovered.get() ? ColorType.BUTTON_HOVERED : ColorType.BUTTON);
         final int textColor = IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.TEXT);
-        IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.COMPACT, -1.0f);
         if (hovered.get() || held.get()) {
             window.drawList.addRectFilled(
                     bb.getLeft(), bb.getTop(), bb.getRight(), bb.getBottom(), backgroundColor);
         }
+        IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.COMPACT, -1.0f);
         if (dockNode != null) {
             IkGuiInternal.renderArrowDockMenu(
                     window.drawList, bb.getLeft(), bb.getTop(), size, textColor);
@@ -3856,7 +3865,6 @@ class IkGuiImplWindows {
         }
 
         // Render
-        IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.COMPACT, -1.0f);
         if (hovered.get()) {
             final int backgroundColor =
                     IkGuiImplUtils.getColorWithGlobalAlpha(
@@ -3864,6 +3872,7 @@ class IkGuiImplWindows {
             window.drawList.addRectFilled(
                     bb.getLeft(), bb.getTop(), bb.getRight(), bb.getBottom(), backgroundColor);
         }
+        IkGuiImplNav.renderNavCursor(bb, id, NavRenderCursorFlags.COMPACT, -1.0f);
         final int crossColor = IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.TEXT);
         final float centerX = (bb.getLeft() + bb.getRight()) * 0.5f - 0.5f;
         final float centerY = (bb.getTop() + bb.getBottom()) * 0.5f - 0.5f;
@@ -3954,6 +3963,45 @@ class IkGuiImplWindows {
     }
 
     /**
+     * Extend the part of an item that reacts to the mouse to the edge of its window, if the item is
+     * right next to it and the window ends where the screen does. The mouse can then be thrown
+     * against the edge of the screen to reach the item.
+     *
+     * @param window The window the item is in.
+     * @param bb The part that reacts to the mouse, which is changed.
+     * @param threshold How far from the window's edge still counts as next to it.
+     * @param axis The axis to extend it along.
+     */
+    private static void extendHitBoxWhenNearViewportEdge(
+            @NonNull Window window, @NonNull RectFloat bb, float threshold, @NonNull Axis axis) {
+        final RectFloat windowRect = window.rootWindow.getRect(context.scratch.rect());
+        final RectFloat viewportRect = window.viewport.getMainRect(context.scratch.rect());
+        if (axis == Axis.X) {
+            if (windowRect.getLeft() == viewportRect.getLeft()
+                    && bb.getLeft() > windowRect.getLeft()
+                    && bb.getLeft() - threshold <= windowRect.getLeft()) {
+                bb.setLeft(windowRect.getLeft());
+            }
+            if (windowRect.getRight() == viewportRect.getRight()
+                    && bb.getRight() < windowRect.getRight()
+                    && bb.getRight() + threshold >= windowRect.getRight()) {
+                bb.setRight(windowRect.getRight());
+            }
+        } else {
+            if (windowRect.getTop() == viewportRect.getTop()
+                    && bb.getTop() > windowRect.getTop()
+                    && bb.getTop() - threshold <= windowRect.getTop()) {
+                bb.setTop(windowRect.getTop());
+            }
+            if (windowRect.getBottom() == viewportRect.getBottom()
+                    && bb.getBottom() < windowRect.getBottom()
+                    && bb.getBottom() + threshold >= windowRect.getBottom()) {
+                bb.setBottom(windowRect.getBottom());
+            }
+        }
+    }
+
+    /**
      * A generic scrollbar.
      *
      * @param bbFrame The bounding box of the scrollbar.
@@ -4026,12 +4074,18 @@ class IkGuiImplWindows {
                                 Math.max(grabHMinSize, scrollbarSizeV));
         final float grabHNorm = grabHPixels / scrollbarSizeV;
 
+        // Next to the edge of the screen, the scrollbar can be reached with the mouse at the very
+        // edge, where the window's border is
+        final RectFloat bbHit = context.scratch.rect(bbFrame);
+        extendHitBoxWhenNearViewportEdge(
+                window, bbHit, style.windowBorderSize, axis == Axis.X ? Axis.Y : Axis.X);
+
         // Handle input right away. None of the code of begin() is relying on scrolling position
         // before calling scrollbar().
         final IkBoolean held = SCROLLBAR_HELD.with(false);
         final IkBoolean hovered = SCROLLBAR_HOVERED.with(false);
         IkGuiInternal.itemAdd(bbFrame, id, null, ItemFlags.NO_NAV);
-        IkGuiInternal.buttonBehavior(bbFrame, id, hovered, held, ButtonFlags.INTERNAL_NO_NAV_FOCUS);
+        IkGuiInternal.buttonBehavior(bbHit, id, hovered, held, ButtonFlags.INTERNAL_NO_NAV_FOCUS);
 
         final float scrollMax = Math.max(1.0f, sizeContents - sizeVisible);
         float scroll = scrollValue;

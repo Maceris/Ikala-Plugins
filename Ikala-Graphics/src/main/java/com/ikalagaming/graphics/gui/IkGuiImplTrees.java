@@ -82,8 +82,7 @@ class IkGuiImplTrees {
 
         if (visible != null) {
             // Create a small overlapping close button
-            final LastItemData lastItemBackup = new LastItemData();
-            lastItemBackup.set(context.lastItemData);
+            final LastItemData lastItemBackup = context.scratch.itemData(context.lastItemData);
             final float buttonSize = IkGuiInternal.getFontSize();
             final RectFloat rect = context.lastItemData.rect;
             final float framePaddingX = context.style.variable.framePadding.x;
@@ -392,6 +391,10 @@ class IkGuiImplTrees {
      * @param storageID The ID to store the open state under.
      */
     static void setNextItemStorageID(int storageID) {
+        if (context.windowCurrent.skipItems) {
+            // The item it is for returns early, and would leave this for the next one
+            return;
+        }
         context.nextItemData.fieldFlags |= NextItemFlags.HAS_STORAGE_ID;
         context.nextItemData.storageID = storageID;
     }
@@ -515,11 +518,7 @@ class IkGuiImplTrees {
         // Include the collapsing arrow
         final float textWidth = iconWidth + labelSize.x + (displayFrame ? paddingX * 2.0f : 0.0f);
 
-        // We vertically grow up to the current line height, up to the typical widget height
-        final float frameHeight =
-                Math.max(
-                        Math.min(window.lineSizeCurrent.y, fontSize + style.framePadding.y * 2),
-                        labelSize.y + paddingY * 2);
+        final float frameHeight = labelSize.y + paddingY * 2;
         final boolean spanAllColumns =
                 (treeNodeFlags & TreeNodeFlags.SPAN_ALL_COLUMNS) != 0
                         && context.currentTable != null;
@@ -538,12 +537,11 @@ class IkGuiImplTrees {
                         : (treeNodeFlags & TreeNodeFlags.SPAN_LABEL_WIDTH) != 0
                                 ? window.cursorPosition.x + textWidth + paddingX
                                 : window.rectWork.getRight();
+        // The frame goes around the text, which can be further down to line up with taller items
+        // before it on the line
+        final float frameMinY = window.cursorPosition.y + (textOffsetY - paddingY);
         final RectFloat frameBB = SCRATCH_FRAME;
-        frameBB.set(
-                frameMinX,
-                window.cursorPosition.y,
-                frameMaxX,
-                window.cursorPosition.y + frameHeight);
+        frameBB.set(frameMinX, frameMinY, frameMaxX, frameMinY + frameHeight);
 
         final float textPosX = window.cursorPosition.x + textOffsetX;
         final float textPosY = window.cursorPosition.y + textOffsetY;

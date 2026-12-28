@@ -32,6 +32,19 @@ public class DockPreviewData {
 
     public DockPreviewData() {
         futureNode = new DockNode(0);
+        dropRectsDraw = new RectFloat[5];
+        for (int i = 0; i < dropRectsDraw.length; ++i) {
+            dropRectsDraw[i] = new RectFloat();
+        }
+        splitDirection = Direction.NONE;
+        reset();
+    }
+
+    /**
+     * Make this as if it were new, to use it for another preview. The future node keeps its shape
+     * and buttons, which every preview sets.
+     */
+    public void reset() {
         isDropAllowed = false;
         isCenterAvailable = false;
         isSidesAvailable = false;
@@ -39,11 +52,8 @@ public class DockPreviewData {
         splitNode = null;
         splitDirection = Direction.NONE;
         splitRatio = 0.0f;
-        dropRectsDraw = new RectFloat[5];
-        for (int i = 0; i < dropRectsDraw.length; ++i) {
-            dropRectsDraw[i] =
-                    new RectFloat(
-                            Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
+        for (RectFloat rect : dropRectsDraw) {
+            rect.set(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE);
         }
     }
 }

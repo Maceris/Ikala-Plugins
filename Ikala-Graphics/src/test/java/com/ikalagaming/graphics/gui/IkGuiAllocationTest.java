@@ -3,12 +3,22 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.Allocations;
+import com.ikalagaming.graphics.gui.callback.GuiInputTextCallback;
+import com.ikalagaming.graphics.gui.data.GuiInputTextCallbackData;
+import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Condition;
+import com.ikalagaming.graphics.gui.enums.Direction;
+import com.ikalagaming.graphics.gui.enums.Key;
+import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ChildFlags;
+import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
+import com.ikalagaming.graphics.gui.flags.DockNodeFlags;
+import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.MultiSelectFlags;
+import com.ikalagaming.graphics.gui.flags.TabItemFlags;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
@@ -51,7 +61,23 @@ class IkGuiAllocationTest extends IkGuiHeadless {
         TAB_BAR(0),
         CHILD_SCROLLING(0),
         DOCKING(0),
-        PLOTS_AND_PROGRESS(0);
+        PLOTS_AND_PROGRESS(0),
+        NUMBER_FIELDS(0),
+        COLOR_PICKER_3(0),
+        COLOR_PICKER_ORIGINAL(0),
+        TEXT_LINKS(0),
+        CLOSABLE_TABS(0),
+        CLOSABLE_HEADERS(0),
+        OPEN_MENUS(0),
+        ARRAY_COMBO(0),
+        OPEN_ARRAY_COMBO(0),
+        PASSWORD(0),
+        ACTIVE_TEXT(0),
+        HELD_KEY(0),
+        FLOATING_DOCK_NODES(0),
+        DOCK_PREVIEW(0),
+        DIMMED_BY_MODAL(0),
+        WINDOW_LIST(0);
 
         /** The most it may allocate per frame, in bytes. */
         final long budget;
@@ -97,7 +123,9 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     @EnumSource(Family.class)
     void eachFamilyStaysWithinItsBudget(Family family) {
         final Runnable ui = () -> scene(family);
+        prepare(family, ui);
         final long best = Allocations.perRun(() -> frame(ui));
+        checkPrepared(family);
         System.out.printf(
                 "Allocation %s: %d bytes per frame (budget %d)%n", family, best, family.budget);
         assertTrue(
@@ -107,6 +135,78 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                         + best
                         + " bytes per frame, over its budget of "
                         + family.budget);
+    }
+
+    /**
+     * Bring a scene that shows something open, active or dragged into that state.
+     *
+     * @param family The family.
+     * @param ui Draws its scene.
+     */
+    private void prepare(Family family, Runnable ui) {
+        switch (family) {
+            case OPEN_MENUS -> {
+                frames(3, ui);
+                click(menuX, menuY, ui);
+                frames(3, ui);
+                moveMouse(subMenuX, subMenuY);
+                // Hovering opens it after a while
+                frames(60, ui);
+            }
+            case OPEN_ARRAY_COMBO, PASSWORD, ACTIVE_TEXT -> {
+                frames(3, ui);
+                click(itemX, itemY, ui);
+                frames(3, ui);
+            }
+            case HELD_KEY -> {
+                context.io.addKeyEvent(Key.SPACE, true);
+                frames(60, ui);
+            }
+            case DOCK_PREVIEW -> {
+                frames(3, ui);
+                // The title bar of the loose window
+                moveMouse(DRAGGED_X + 60, DRAGGED_Y + 8);
+                frame(ui);
+                mouseButton(MouseButton.LEFT, true);
+                frames(2, ui);
+                moveMouse(300, 300);
+                frames(5, ui);
+            }
+            case WINDOW_LIST -> {
+                context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
+                frames(3, ui);
+                context.io.addKeyEvent(Key.LEFT_CTRL, true);
+                context.io.addKeyEvent(Key.MOD_CTRL, true);
+                frame(ui);
+                context.io.addKeyEvent(Key.TAB, true);
+                frame(ui);
+                context.io.addKeyEvent(Key.TAB, false);
+                frames(60, ui);
+            }
+            default -> {
+                // Drawn as it is
+            }
+        }
+    }
+
+    /**
+     * Check that a scene really showed what its family measures.
+     *
+     * @param family The family.
+     */
+    private void checkPrepared(Family family) {
+        final boolean shown =
+                switch (family) {
+                    case OPEN_MENUS -> context.openPopupStack.size() == 2;
+                    case OPEN_ARRAY_COMBO, DIMMED_BY_MODAL -> context.openPopupStack.size() == 1;
+                    case PASSWORD, ACTIVE_TEXT -> context.activeID != 0;
+                    case HELD_KEY -> repeats > 0;
+                    case FLOATING_DOCK_NODES -> splitNodeID != 0;
+                    case DOCK_PREVIEW -> context.dragDropActive;
+                    case WINDOW_LIST -> context.navWindowingTarget != null;
+                    default -> true;
+                };
+        assertTrue(shown, family + " wasn't shown as meant");
     }
 
     /**
@@ -226,8 +326,96 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                 IkGui.plotHistogram("Bars", PLOTTED, PLOTTED.length);
                 IkGui.progressBar(0.4f);
             }
+            case NUMBER_FIELDS -> {
+                IkGui.inputFloat("Float", value, 0.1f, 1.5f);
+                IkGui.inputDouble("Double", doubleValue, 0.25, 2.5);
+                IkGui.inputInt("Int", intValue, 1, 1000);
+                IkGui.inputFloat3("Floats", color);
+            }
+            case COLOR_PICKER_3 -> IkGui.colorPicker3("Picker", color);
+            case COLOR_PICKER_ORIGINAL ->
+                    IkGui.colorPicker4("Picker", color, ColorEditFlags.INPUT_HSV, ORIGINAL_COLOR);
+            case TEXT_LINKS -> {
+                for (int i = 0; i < 6; ++i) {
+                    IkGui.textLink(ROW_LABELS[i]);
+                }
+            }
+            case CLOSABLE_TABS -> {
+                if (IkGui.beginTabBar("Tabs")) {
+                    for (int i = 0; i < 4; ++i) {
+                        if (IkGui.beginTabItem(ROW_LABELS[i], open, TabItemFlags.NONE)) {
+                            IkGui.endTabItem();
+                        }
+                    }
+                    IkGui.endTabBar();
+                }
+            }
+            case CLOSABLE_HEADERS -> {
+                for (int i = 0; i < 4; ++i) {
+                    IkGui.collapsingHeader(ROW_LABELS[i], open);
+                }
+            }
+            case OPEN_MENUS -> {
+                if (IkGui.beginMenu(ROW_LABELS[0])) {
+                    if (IkGui.beginMenu(ROW_LABELS[1])) {
+                        IkGui.menuItem(ROW_LABELS[2]);
+                        IkGui.endMenu();
+                    }
+                    subMenuX = IkGui.getItemRectMinX() + 5;
+                    subMenuY = IkGui.getItemRectMinY() + 5;
+                    IkGui.endMenu();
+                }
+                menuX = IkGui.getItemRectMinX() + 5;
+                menuY = IkGui.getItemRectMinY() + 5;
+            }
+            case ARRAY_COMBO, OPEN_ARRAY_COMBO -> {
+                IkGui.combo("Combo", listItem, ITEMS);
+                markItem();
+            }
+            case PASSWORD -> {
+                IkGui.inputText("Password", text, InputTextFlags.PASSWORD);
+                markItem();
+                IkGui.inputText("Idle", text, InputTextFlags.PASSWORD);
+            }
+            case ACTIVE_TEXT -> {
+                IkGui.inputText("Line", text, InputTextFlags.CALLBACK_ALWAYS, CALLBACK);
+                markItem();
+            }
+            case HELD_KEY -> {
+                if (IkGui.isKeyPressed(Key.SPACE)) {
+                    ++repeats;
+                }
+            }
+            case DIMMED_BY_MODAL -> {
+                if (!IkGui.isPopupOpen("Modal")) {
+                    IkGui.openPopup("Modal");
+                }
+                if (IkGui.beginPopupModal("Modal")) {
+                    IkGui.textUnformatted(ROW_LABELS[0]);
+                    IkGui.endPopup();
+                }
+            }
+            case FLOATING_DOCK_NODES, DOCK_PREVIEW, WINDOW_LIST -> {
+                // Their windows are drawn after this one
+            }
         }
         IkGui.end();
+        switch (family) {
+            case FLOATING_DOCK_NODES -> floatingDockNodes();
+            case DOCK_PREVIEW -> {
+                IkGui.setNextWindowPos(DRAGGED_X, DRAGGED_Y, Condition.ONCE);
+                IkGui.setNextWindowSize(200, 100, Condition.ONCE);
+                IkGui.begin("Dragged");
+                IkGui.end();
+            }
+            case WINDOW_LIST -> {
+                IkGui.begin("Other");
+                IkGui.end();
+            }
+            default -> {
+                // Only the one window
+            }
+        }
         if (docking) {
             // Two windows docked as tabs in the scene's dock space
             for (int i = 0; i < 2; ++i) {
@@ -238,6 +426,76 @@ class IkGuiAllocationTest extends IkGuiHeadless {
             }
         }
     }
+
+    /** Remember where the last item is, to click it. */
+    private void markItem() {
+        itemX = IkGui.getItemRectMinX() + 5;
+        itemY = IkGui.getItemRectMinY() + 5;
+    }
+
+    /** Draw a floating dock node split in two, each half with a window. */
+    private void floatingDockNodes() {
+        if (splitNodeID == 0) {
+            splitNodeID = IkGuiInternal.dockBuilderAddNode(0, DockNodeFlags.NONE);
+            IkGuiInternal.dockBuilderSetNodePos(splitNodeID, 750, 100);
+            IkGuiInternal.dockBuilderSetNodeSize(splitNodeID, 400, 300);
+            final IkInt left = new IkInt();
+            final IkInt right = new IkInt();
+            IkGuiInternal.dockBuilderSplitNode(splitNodeID, Direction.LEFT, 0.5f, left, right);
+            IkGuiInternal.dockBuilderDockWindow(ROW_LABELS[0], left.get());
+            IkGuiInternal.dockBuilderDockWindow(ROW_LABELS[1], right.get());
+            IkGuiInternal.dockBuilderFinish(splitNodeID);
+        }
+        for (int i = 0; i < 2; ++i) {
+            IkGui.begin(ROW_LABELS[i]);
+            IkGui.end();
+        }
+    }
+
+    /** Where the window dragged over the scene starts. */
+    private static final float DRAGGED_X = 800;
+
+    /** See {@link #DRAGGED_X}. */
+    private static final float DRAGGED_Y = 200;
+
+    private static final float[] ORIGINAL_COLOR = {0.1f, 0.2f, 0.3f, 1};
+
+    /** Called for the active text field every frame. */
+    private static final GuiInputTextCallback CALLBACK =
+            new GuiInputTextCallback() {
+                @Override
+                public void accept(GuiInputTextCallbackData data) {
+                    // Only that it is called matters
+                }
+            };
+
+    private final double[] doubleValue = {1.25};
+    private final int[] intValue = {12_345};
+    private final IkBoolean open = new IkBoolean(true);
+
+    /** Where the item to click is, as drawn last. */
+    private float itemX;
+
+    /** See {@link #itemX}. */
+    private float itemY;
+
+    /** Where the outer menu is, as drawn last. */
+    private float menuX;
+
+    /** See {@link #menuX}. */
+    private float menuY;
+
+    /** Where the menu inside the outer one is, as drawn last. */
+    private float subMenuX;
+
+    /** See {@link #subMenuX}. */
+    private float subMenuY;
+
+    /** How often the held key counted as pressed. */
+    private int repeats;
+
+    /** The floating node split in two, 0 before it is made. */
+    private int splitNodeID;
 
     /** Values for the plots. */
     private static final float[] PLOTTED = {0.1f, 0.5f, 0.3f, 0.9f, 0.4f, 0.7f};

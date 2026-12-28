@@ -425,6 +425,9 @@ class IkGuiImplTabs {
             if (tab.id == tabBar.selectedTabID) {
                 foundSelectedTabID = true;
             }
+            if (scrollToTabID == 0 && context.navJustMovedToID == tab.id) {
+                scrollToTabID = tab.id;
+            }
 
             // Refresh the tab width immediately, otherwise changes of style would noticeably lag
             final String tabName = tabBarGetTabName(tab);
@@ -865,7 +868,12 @@ class IkGuiImplTabs {
 
         // Clamp attempts to scroll to leading/trailing section items
         if ((tab.flags & TabItemFlags.LEADING) != 0) {
-            tab = tabBar.tabs.get(sections[SECTION_LEADING].tabCount);
+            final int next = sections[SECTION_LEADING].tabCount;
+            if (next >= tabBar.tabs.size()) {
+                // Leading tabs alone don't scroll
+                return;
+            }
+            tab = tabBar.tabs.get(next);
         } else if ((tab.flags & TabItemFlags.TRAILING) != 0) {
             tab =
                     tabBar.tabs.get(
@@ -1882,13 +1890,7 @@ class IkGuiImplTabs {
         final float y1 = bb.getTop() + 1.0f;
         final float y2 = bb.getBottom() - style.tabBarBorderSize;
         drawList.addRectFilled(
-                bb.getLeft(),
-                bb.getTop(),
-                bb.getRight(),
-                y2,
-                color,
-                rounding,
-                DrawFlags.ROUND_CORNERS_TOP);
+                bb.getLeft(), y1, bb.getRight(), y2, color, rounding, DrawFlags.ROUND_CORNERS_TOP);
         if (style.tabBorderSize > 0.0f) {
             drawList.pathLineTo(bb.getLeft() + 0.5f, y2);
             drawList.pathArcToFast(
@@ -1988,8 +1990,7 @@ class IkGuiImplTabs {
                     buttonY + buttonSize * 0.5f,
                     IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.UNSAVED_MARKER));
         } else if (closeButtonVisible) {
-            final LastItemData lastItemBackup = new LastItemData();
-            lastItemBackup.set(context.lastItemData);
+            final LastItemData lastItemBackup = context.scratch.itemData(context.lastItemData);
             if (IkGuiImplWindows.closeButton(closeButtonID, buttonX, buttonY)) {
                 closeButtonPressed = true;
             }

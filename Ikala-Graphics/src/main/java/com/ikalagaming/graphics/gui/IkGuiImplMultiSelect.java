@@ -382,13 +382,14 @@ class IkGuiImplMultiSelect {
                 boxSelectRect.getTop(),
                 boxSelectRect.getRight(),
                 boxSelectRect.getBottom(),
-                IkGuiImplUtils.getColor(ColorType.SEPARATOR_HOVERED, 0.30f));
+                IkGuiImplUtils.applyGlobalAlpha(
+                        IkGuiImplUtils.getColor(ColorType.SEPARATOR_HOVERED, 0.30f), false));
         drawWindow.drawList.addRect(
                 boxSelectRect.getLeft(),
                 boxSelectRect.getTop(),
                 boxSelectRect.getRight(),
                 boxSelectRect.getBottom(),
-                IkGuiImplUtils.getColor(ColorType.NAV_CURSOR));
+                IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.NAV_CURSOR));
 
         // Scroll
         final boolean enableScroll =
