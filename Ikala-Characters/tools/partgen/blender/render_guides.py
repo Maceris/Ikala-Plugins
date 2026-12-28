@@ -204,8 +204,8 @@ def render_gray(path, size, only=None, turn=None):
     forward, right = Vector(LOOK), Vector(RIGHT)
     middle = right * MIDDLE_X + Vector((0, 0, MIDDLE_HEIGHT)) - forward * DISTANCE
     if LOOK == VIEWS["front"][0]:
-        # Built as it always was: the same camera built the general way rounds differently and
-        # moves a few edge pixels of earlier guides
+        # Built apart, though the general way gives the same camera: that rounds differently and
+        # moves a few edge pixels, and the guides in the work folder have pictures painted on them
         turn = Matrix.Rotation(math.radians(ROLL), 4, "Y")
         facing = Euler((math.pi / 2, 0, 0)).to_matrix().to_4x4()
     else:

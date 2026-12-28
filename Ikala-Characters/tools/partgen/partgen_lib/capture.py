@@ -3,13 +3,14 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import time
 
 from partgen_lib.rules import (PLAN, armor_of, is_armor, load_json_with_comments, other_side,
     socket_of)
-from partgen_lib.batch import CONFIG_EXAMPLE, ready
+from partgen_lib.batch import CONFIG_EXAMPLE, newest, ready
 
 
 # Editor captures: the mannequin design per body variant, unless config.json's "captureDesigns"
@@ -45,6 +46,11 @@ CAPTURE_SETTLE_FRAMES = 30
 CAPTURE_START_FRAMES = 180
 CAPTURE_START_SECONDS = 90
 CAPTURE_BRIEF_SECONDS = 60
+# A jar's file name: its name, its version, and what tells it from the other jars of that version,
+# like "-natives-windows". A name this doesn't fit is never taken for a version of another jar
+JAR_NAME = re.compile(r"(?P<name>.+)-\d+(?:\.\d+)*(?:-(?:alpha|beta|rc|SNAPSHOT)[\d.]*)?"
+                      r"(?P<classifier>(?:-[A-Za-z][\w-]*)?)\.jar")
+CORE_JARS = "Ikala-Core-*.jar"
 # Log lines that mean the capture script stopped
 CAPTURE_FAILURES = ("Script failed", "stopping it", "Could not start the startup script",
                     "Script: no tool")
@@ -241,8 +247,8 @@ def run_editor(config, script, timeout):
     script ends (exitAfterScript), and is stopped here if it logs a failure or runs past the
     timeout. Returns True if the script logged "capture done" and the editor exited cleanly."""
     editor = pathlib.Path(config["editor"])
-    core = sorted(editor.glob("Ikala-Core-*.jar"))
-    if not core:
+    core = newest(editor, CORE_JARS)
+    if core is None:
         raise SystemExit("No Ikala-Core jar in the editor folder " + str(editor))
     log = editor / "logs" / "latest.log"
     start = log.stat().st_size if log.exists() else 0
@@ -253,7 +259,7 @@ def run_editor(config, script, timeout):
         [config.get("java", "java"), "-Dikala.headless=%dx%d" % (size, size),
          "-Dikala.home=" + str(editor), "-Dikala.cache=" + str(editor / "cache"),
          "-Dikala.test.script=" + str(script), "-Dikala.test.exitAfterScript=true",
-         "-jar", core[-1].name],
+         "-jar", core.name],
         cwd=editor, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     done = False
     failed = False
@@ -290,20 +296,38 @@ def run_editor(config, script, timeout):
     return done and not failed and process.returncode in (0, None)
 
 
+def jar_versions(jar):
+    """The other files in a jar's folder that are the same jar in another version (see JAR_NAME)."""
+    match = JAR_NAME.fullmatch(jar.name)
+    if not match or not jar.parent.is_dir():
+        return []
+    found = []
+    for other in sorted(jar.parent.iterdir()):
+        same = JAR_NAME.fullmatch(other.name)
+        if (same and same.groupdict() == match.groupdict() and other.is_file()
+                and other.name.lower() != jar.name.lower()):
+            found.append(other)
+    return found
+
+
 def sync_editor(config):
     """Bring the capture editor up to date with the asset editor it was copied from (config.json's
     "editorSource"): its Ikala-Core jar, libraries, plugin jars and the plugins' files, each copied
     where the source's is newer or missing. Its own plugin configs (plugins/*/config/config.yml,
-    which point the character plugin at the content) are kept. A capture editor left behind ran
-    old code: unknown fields in new parts, or plugins that no longer start."""
+    which point the character plugin at the content) are kept. A capture editor left behind would
+    run old code: unknown fields in new parts, or plugins that don't start. A jar copied takes the
+    place of its other versions, which would be loaded beside it."""
     source = pathlib.Path(config["editorSource"])
     editor = pathlib.Path(config["editor"])
-    wanted = list(source.glob("Ikala-Core-*.jar"))
+    core = newest(source, CORE_JARS)
+    wanted = [core] if core else []
     for folder in ("libs", "plugins"):
         wanted += [f for f in (source / folder).rglob("*") if f.is_file()]
     if not wanted:
         raise SystemExit("No asset editor build in the editorSource folder " + str(source))
     copied = 0
+    inside = editor.resolve()
+    held = {file.relative_to(source) for file in wanted}
     for file in wanted:
         relative = file.relative_to(source)
         target = editor / relative
@@ -315,7 +339,16 @@ def sync_editor(config):
         # A newer file there, like a jar built from a branch and copied in, stays
         if target.exists() and target.stat().st_mtime >= file.stat().st_mtime:
             continue
+        # Versions the source holds too are its own to have, and a folder linked in from
+        # elsewhere isn't the capture editor's to clear
+        others = [other for other in jar_versions(target)
+                  if other.relative_to(editor) not in held and inside in other.resolve().parents]
+        if any(other.stat().st_mtime >= file.stat().st_mtime for other in others):
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
+        # Before the copy: one that is in use stops it here, and the next run tries again
+        for other in others:
+            other.unlink()
         shutil.copy2(file, target)
         copied += 1
     if copied:

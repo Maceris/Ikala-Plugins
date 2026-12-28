@@ -347,9 +347,18 @@ def check_rules():
             if not isinstance(rule, dict):
                 continue
             unknown_keys(rule, RULE_KEYS, "%s's rule %s" % (name, rule_id))
+            check_scale(rule, "%s's rule %s" % (name, rule_id))
             for socket_id, override in rule.get("bySocket", {}).items():
                 unknown_keys(override, RULE_KEYS, "%s's rule %s for %s" % (name, rule_id,
                                                                           socket_id))
+
+
+def check_scale(rule, where):
+    """Complain about a rule that gives a "scale" to a helmet fitted by its eye slits: they set its
+    height and the head its width and depth, so a scale would only stretch it upward."""
+    if rule.get("eyesAt") and "scale" in rule:
+        raise SystemExit("%s gives a \"scale\" to a helmet with \"eyesAt\": its eye slits and the "
+                         "head it holds set its size, so leave the scale out" % where)
 
 
 def check_brief(brief, whole=True):
@@ -384,6 +393,8 @@ def check_brief(brief, whole=True):
     if not isinstance(fit, dict):
         raise SystemExit("%s's \"fit\" is an object of rule keys" % where)
     unknown_keys(fit, RULE_KEYS, where + "'s fit")
+    if "scale" in fit or "eyesAt" in fit:
+        check_scale(dict(rule_of(brief)[1], **fit), where)
 
 
 def material_template(brief):

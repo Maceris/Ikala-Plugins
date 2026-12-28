@@ -9,6 +9,8 @@ import http.server
 import json
 import urllib.parse
 
+from partgen_lib.batch import PREVIEWS
+
 MARKS = {"brief": ("keep", "drop", None), "mesh": ("keep", "drop", None),
          "part": ("keep", "drop", None)}
 
@@ -214,7 +216,7 @@ function card(b) {
     const grid = document.createElement("div"); grid.className = "imgs views";
     for (let i = 0; i < 3; i++) {
       grid.append(stage === "meshes" ? image(`${b.id}/${b.mesh.views}/view_${i}.png`, b.mesh.file)
-                                     : image(`${b.id}/fit/preview_${i}.png`, b.part));
+                                     : image(`${b.id}/${b.previews || "fit"}/preview_${i}.png`, b.part));
     }
     div.append(grid);
     // The part in the editor, on each mannequin, from partgen capture
@@ -259,6 +261,17 @@ setInterval(load, 4000);
 """
 
 
+def with_previews(manifest, folder):
+    """The manifest with where each fitted part's preview renders are filled in: armor's are in a
+    folder in "fit" named for its part, which entries may not say (see PREVIEWS)."""
+    for entry in manifest["briefs"]:
+        if entry.get("part") and PREVIEWS not in entry:
+            own = "fit/" + entry["part"].rsplit("/", 1)[-1]
+            if (folder / entry["id"] / own / "preview_0.png").is_file():
+                entry[PREVIEWS] = own
+    return manifest
+
+
 def serve(batch, port, zooms=None):
     """Serve the review page for a batch; zooms are the boxes to crop each brief's images to."""
     folder = batch.folder.resolve()
@@ -279,7 +292,8 @@ def serve(batch, port, zooms=None):
             elif url.path == "/zooms":
                 self.send(200, zoom_body, "application/json")
             elif url.path == "/manifest":
-                self.send(200, batch.path.read_bytes(), "application/json")
+                shown = with_previews(batch.load(), folder)
+                self.send(200, json.dumps(shown).encode("utf8"), "application/json")
             elif url.path == "/file":
                 relative = urllib.parse.parse_qs(url.query).get("path", [""])[0]
                 path = (folder / relative).resolve()

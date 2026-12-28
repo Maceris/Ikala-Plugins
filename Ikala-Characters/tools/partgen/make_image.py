@@ -77,8 +77,8 @@ def main():
             parser.error("%s was painted over the mannequin's guide; partgen.py images --more "
                          "makes more of those" % out)
         sketch_file = settings.get("sketch")
-        # Written as controlStrength and controlEnd, as partgen writes them; sketchStrength and
-        # sketchEnd by older runs
+        # Written as controlStrength and controlEnd, as partgen writes them; some folders'
+        # settings name them sketchStrength and sketchEnd
         strength = setting(settings, "controlStrength", "sketchStrength",
                            comfy.SKETCH_STRENGTH)
         end = setting(settings, "controlEnd", "sketchEnd", comfy.SKETCH_END)
@@ -125,10 +125,10 @@ def main():
          "controlEnd": end if sketch else None}, indent=2), encoding="utf8")
 
 
-def setting(settings, name, old_name, default):
-    """A saved setting by its name or the name older runs wrote it under; the default when
+def setting(settings, name, other_name, default):
+    """A saved setting by its name or the other name some folders have it under; the default when
     neither was saved. Zero is a setting, not a missing one."""
-    for key in (name, old_name):
+    for key in (name, other_name):
         if settings.get(key) is not None:
             return settings[key]
     return default

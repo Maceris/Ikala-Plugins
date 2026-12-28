@@ -25,6 +25,9 @@ BACKS = "backs"
 # (see file_hash, cached in the work folder's HASHES), and the stage's settings. Each picture's own
 # settings are kept in its images folder's IMAGE_SETTINGS, by seed
 ENV = "env"
+# The folder in a brief's folder that its part's preview renders are in, in its manifest entry
+# where it isn't "fit" (see review.with_previews)
+PREVIEWS = "previews"
 HASHES = "hashes.json"
 HASH_DIGITS = 16
 # The Hugging Face models TRELLIS.2 loads (see trellis_run.py)

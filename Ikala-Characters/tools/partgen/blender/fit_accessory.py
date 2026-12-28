@@ -360,8 +360,8 @@ def place_bottom_crown(high, mannequin, armature, rule):
 
 def mirror_x(obj):
     """Mirror a mesh across the body's middle, keeping its faces turned out: applying a negative
-    scale turns its faces back itself (reversing them again, as this once did, left mirrored
-    sides inside out, their baked normals shading them dark)."""
+    scale turns its faces back itself, so reversing them here too would leave the mirrored side
+    inside out, its baked normals shading it dark."""
     obj.scale = (-1, 1, 1)
     select_only(obj)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
@@ -711,7 +711,7 @@ def place_around_limb(high, mannequin, armature, bone, rule):
     def holds(scale):
         # The tube's height z lies (z - center_z) * scale toward the root from the socket. Past
         # the limb's ends, over the elbow or the hand, it needn't hold the skin: growing it to
-        # hold the upper arm only made it longer, reaching further up
+        # hold the upper arm only makes it longer, reaching further up
         for z, wall in walls:
             where = socket_along - (z - center_z) * scale
             if not 0 <= where <= length:
@@ -779,8 +779,8 @@ CAVITY_START = 0.01
 # share, or they met the bottom of a solid mesh rather than the inside of a hollow one
 CAVITY_LEAST_TOP = 0.5
 # The cavity's top is the median of rays cast up from this many points on a ring round the axis,
-# this share of the helmet's half width out: one up the axis itself went into a hollow knob on top
-# of a kettle helm, and the head was made to fit inside the knob
+# this share of the helmet's half width out: one up the axis itself can go into a hollow knob, like
+# a kettle helm's, and the head would be made to fit inside the knob
 CAVITY_TOP_RAYS = 8
 CAVITY_TOP_RING = 0.35
 
@@ -927,11 +927,11 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     """Size and place a helmet by its inside, as a head goes into it: the smallest size at which
     its cavity holds the head at every height it covers, each way round with "cavityClearance" to
     spare, its cavity's top "topClearance" over the head's. Heights below its opening don't count,
-    so it ends where its shape does; checking only down to the brow left a kettle helm's dome over
-    the ears, which poked through it. Brims,
-    crests, knobs and the shell's thickness don't count, and a helmet reaches as far down as its
-    own shape goes: a kettle helm to about the brow, a great helm to the neck. Gives a report, or
-    None if the mesh has no cavity to fit (a solid mesh), for the fit by its outside instead."""
+    so it ends where its shape does; checking only down to the brow would let the ears poke through
+    a kettle helm's dome. Brims, crests, knobs and the shell's thickness don't count, and a helmet
+    reaches as far down as its own shape goes: a kettle helm to about the brow, a great helm to the
+    neck. Gives a report, or None if the mesh has no cavity to fit (a solid mesh), for the fit by
+    its outside instead."""
     profile = cavity_profile(high)
     if profile is None:
         return None
@@ -982,8 +982,8 @@ def place_enclose_cavity(high, mannequin, armature, rule):
     if rule.get("eyesAt"):
         # A closed helmet's eye slits go at the eyes, its inside's top over the crown, which sets
         # its height; its width and depth are then the least that hold the head, nose and chin
-        # too. Sized evenly to hold the head, a great helm with a long face plate rested on the
-        # shoulders with its slits at the mouth; sized evenly by its slits, the face poked out
+        # too. Sized evenly to hold the head, a great helm with a long face plate rests on the
+        # shoulders with its slits at the mouth; sized evenly by its slits, the face pokes out
         eyes = (armature.matrix_world @ bones[rule["eyesAt"]].head_local).z
         slits = slit_depth(directions, walls, (inner_top - float(vertices(high)[:, 2].min())) * 0.8)
         if slits is None:
@@ -1439,8 +1439,8 @@ def main():
     surface = texels.surface_maps(low, size)
     if not rule.get("shell") and slots:
         # Pushed out of the skin only after baking: pushed first, the moved vertices' bake rays
-        # started off the generated surface and smeared a kettle helm's brim and emblem along
-        # the bottom of its dome where it came near the ears. The texture follows the UVs
+        # start off the generated surface and smear, say, a kettle helm's brim and emblem along
+        # the bottom of its dome where it comes near the ears. The texture follows the UVs
         push_out_of_skin(low, mannequin, rule.get("gap", 0.0))
     if rule.get("shell"):
         fill_unbaked(base, covered, surface)

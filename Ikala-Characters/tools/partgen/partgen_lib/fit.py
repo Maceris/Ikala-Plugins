@@ -7,7 +7,7 @@ from partgen_lib.rules import (BODY_SIDE, PLAN, TOOLS, armor_of, beyond_of, body
     folded_shapes, hand_made, is_armor, layer_forms, layer_limits, layer_of, layers_of,
     load_json_with_comments, locked_sliders, material_template, other_side, plan_radii, rule_of,
     shell_slots, side_of, socket_of, templated, thickest_form)
-from partgen_lib.batch import (ENV, Staging, back_image, entry_env, environment,
+from partgen_lib.batch import (ENV, PREVIEWS, Staging, back_image, entry_env, environment,
     fit_image, fit_number, fresh, kept, ready, run_blender, simplifier_args, source_mesh)
 from partgen_lib.masks import (BACK_CUT, COLORED_MASK, GUIDE_VARIANT, back_area, bare_ends,
     guide_key, guides, painted_area, painted_on)
@@ -50,6 +50,8 @@ MASK_CHANNELS = ("r", "g", "b", "a")
 # How far a garment built from the mannequin's skin lets its baked normals lean, in degrees:
 # its smooth surface shows the crumples of TRELLIS's cloth as blotches past that
 SHELL_LEAN = 15
+# What form_layer.py reports in its preview folder (see add_form_targets)
+FORM_REPORT = "form.json"
 # Where generated armor's meshes go in the content folder
 ARMOR_FOLDER = "armor"
 
@@ -69,6 +71,13 @@ def write_definition(content, name, definition, *about):
     header = ("// %s\n// Written by Ikala-Characters/tools/partgen/partgen.py\n"
               % ", ".join(about))
     path.write_text(header + json.dumps([definition], indent=2) + "\n", encoding="utf8")
+
+
+def read_definitions(path):
+    """A part file's comments heading it, and its definitions."""
+    header = "".join(line for line in path.read_text(encoding="utf8").splitlines(keepends=True)
+                     if line.startswith("//"))
+    return header, load_json_with_comments(path)
 
 
 def made_from(batch, brief, image):
@@ -249,20 +258,23 @@ def layer_slot(name, layers, defaults, template):
 def add_form_targets(config, folder, brief, out, rule, variant, target, log_name=None):
     """Give a layer's mesh its clothing form targets in place (see form_layer.py): a move per body
     slot out to the bulkiest form, which the character code scales by how far the body part worn
-    there stands out, after pulling a layer others go over in to its reach. Its report (form.json
-    in the preview folder) says which slots it really covers and how far it stands out over each.
-    Gives whether it worked."""
+    there stands out, after pulling a layer others go over in to its reach. Its report
+    (FORM_REPORT, see form_report; none for a rule without targets) says which slots it really
+    covers and how far it stands out over each. Gives whether it worked."""
+    suffix = "" if variant == GUIDE_VARIANT else "_" + variant
+    preview = out / ("form" + suffix)
+    # A report of an earlier mesh would pass for this one's
+    fresh(preview, [FORM_REPORT])
     forms = layer_forms()
     if not forms or not rule.get("forms", True):
         return True
     mannequins = pathlib.Path(config["mannequin"]).parent
-    suffix = "" if variant == GUIDE_VARIANT else "_" + variant
     log = folder / ("%s%s.log" % (log_name or "form", suffix))
     temporary = target.with_name(target.stem + "_forms.glb")
     slots, reach = layer_limits(brief)
     if rule.get("hangs"):
         # A hanging garment, like a robe, stands well off the body by design, and nothing goes
-        # snugly over it: pulled in to a shirt's reach, its wide sleeves were squashed onto the
+        # snugly over it: pulling it in to a shirt's reach squashes its wide sleeves onto the
         # arms, webbing under the armpits with the body showing through
         reach = None
     if not run_blender(config, "form_layer.py", log, "--mesh", target,
@@ -271,7 +283,7 @@ def add_form_targets(config, folder, brief, out, rule, variant, target, log_name
                        "--slots", ",".join(slots),
                        *(["--reach", reach] if reach is not None else []),
                        "--gap", rule["gap"], *hang_args(rule),
-                       "--out", temporary, "--preview", out / ("form" + suffix)):
+                       "--out", temporary, "--preview", preview):
         print("The %s form targets failed for %s; see %s" % (variant, brief["id"], log))
         temporary.unlink(missing_ok=True)
         return False
@@ -279,13 +291,38 @@ def add_form_targets(config, folder, brief, out, rule, variant, target, log_name
     return True
 
 
-def write_layer_part(config, batch, brief, out, rule, only_forms=False):
+def form_report(out):
+    """What the form targets given to the guide's mesh (see add_form_targets, its reports under
+    out) found it covers and how far it stands out over each slot, or None if it was given none."""
+    path = out / "form" / FORM_REPORT
+    return json.loads(path.read_text(encoding="utf8")) if path.exists() else None
+
+
+def set_covered(definition, report, slots):
+    """Write what a form report found into a layer's definition: the slots it covers, when they
+    aren't all of its layers' slots, and how far it stands out over each."""
+    definition.pop("covers", None)
+    definition.pop("standoff", None)
+    if set(report.get("covers", [])) != set(slots):
+        definition["covers"] = report.get("covers", [])
+    if report.get("standoff"):
+        definition["standoff"] = report["standoff"]
+
+
+def drop_form_meshes(content, name, suffix):
+    """Delete a layer's whole meshes for each clothing form, which a content folder may still hold:
+    the mesh's form targets take their place."""
+    for form, _ in layer_forms():
+        old = content / ("layer/%s%s_%s.glb" % (name, suffix, form))
+        old.unlink(missing_ok=True)
+        shutil.rmtree(old.with_name(old.stem + "_masks"), ignore_errors=True)
+
+
+def write_layer_part(config, batch, brief, out, rule):
     """Put a baked garment in the content folder as a layer part: the male mesh, a female one
     carried over through the body cages, each with its clothing form targets (see
     add_form_targets) and its tint mask beside it (found by the file's name), and the part's
-    definition. Other body types wear the male's. With only_forms, the meshes already there are
-    kept and only given their form targets again. Gives the part's ID, or None if a mesh
-    failed."""
+    definition. Other body types wear the male's. Gives the part's ID, or None if a mesh failed."""
     folder = batch.brief_folder(brief["id"])
     content = pathlib.Path(config["content"])
     mannequins = pathlib.Path(config["mannequin"]).parent
@@ -297,15 +334,7 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
         meshes["*" if variant == GUIDE_VARIANT else variant] = "%s#%s" % (glb, name)
         target = content / glb
         target.parent.mkdir(parents=True, exist_ok=True)
-        # Meshes for whole forms came before form targets
-        for form, _ in layer_forms():
-            old = content / ("layer/%s%s_%s.glb" % (name, suffix, form))
-            old.unlink(missing_ok=True)
-            shutil.rmtree(old.with_name(old.stem + "_masks"), ignore_errors=True)
-        if only_forms and target.exists():
-            if not add_form_targets(config, folder, brief, out, rule, variant, target):
-                return None
-            continue
+        drop_form_meshes(content, name, suffix)
         log = folder / ("variant%s.log" % suffix)
         if variant == GUIDE_VARIANT:
             shutil.copyfile(out / "baked.glb", target)
@@ -352,15 +381,61 @@ def write_layer_part(config, batch, brief, out, rule, only_forms=False):
         # The thickest body part it goes over in the editor
         part["fitsOver"] = brief["fitsOver"]
     # What the guide's mesh really covers and how far it stands out, from its form targets' report
-    formed = out / "form" / "form.json"
-    if formed.exists():
-        report = json.loads(formed.read_text(encoding="utf8"))
-        if set(report.get("covers", [])) != set(layer_limits(brief)[0]):
-            part["covers"] = report.get("covers", [])
-        if report.get("standoff"):
-            part["standoff"] = report["standoff"]
+    report = form_report(out)
+    if report:
+        set_covered(part, report, layer_limits(brief)[0])
     write_definition(content, name, part, *made_from(batch, brief, brief["mesh"]["image"]))
     return part_id
+
+
+def layer_forms_again(config, batch, brief):
+    """Give a fitted layer's meshes in the content folder their clothing form targets again, in
+    place, for when what makes them has changed (see add_form_targets), and its definition what they
+    found. The rest of the definition is kept: the brief's fit folder may hold a newer fit that was
+    rejected, whose tints are another mesh's. Gives whether it worked."""
+    folder = batch.brief_folder(brief["id"])
+    out = folder / "fit"
+    content = pathlib.Path(config["content"])
+    name = brief["id"]
+    path = content / "part" / ("%s.json" % name)
+    if not path.exists():
+        print("%s has no definition in the content folder; fit it again" % name)
+        return False
+    header, definitions = read_definitions(path)
+    rule = layer_of(brief)[1]
+    for variant in (GUIDE_VARIANT, "female"):
+        suffix = "" if variant == GUIDE_VARIANT else "_" + variant
+        target = content / ("layer/%s%s.glb" % (name, suffix))
+        if not target.exists():
+            if variant == GUIDE_VARIANT:
+                print("%s has no mesh in the content folder; fit it again" % name)
+                return False
+            continue
+        drop_form_meshes(content, name, suffix)
+        if not add_form_targets(config, folder, brief, out, rule, variant, target):
+            return False
+    report = form_report(out)
+    if report:
+        set_covered(definitions[0], report, layer_limits(brief)[0])
+        path.write_text(header + json.dumps(definitions, indent=2) + "\n", encoding="utf8")
+    return True
+
+
+def forms_again(config, batch, brief):
+    """Give a fitted layer's or armor's meshes their clothing form targets again, staged as a fit
+    is, so a failure leaves the content folder as it was. Gives whether it worked."""
+    staging = Staging(config, batch, brief)
+    try:
+        worked = (armor_forms if is_armor(brief) else layer_forms_again)(
+            staging.config, batch, brief)
+    except BaseException:
+        staging.discard()
+        raise
+    if worked:
+        staging.commit()
+    else:
+        staging.discard()
+    return worked
 
 
 def body_slot(name, defaults, skin, rule, template, channels=None, materials=None):
@@ -530,10 +605,7 @@ def measure_standoffs(config, batch, brief):
         path = content / "part" / ("%s.json" % name)
         if not path.exists():
             continue
-        text = path.read_text(encoding="utf8")
-        header = "".join(line for line in text.splitlines(keepends=True)
-                         if line.startswith("//"))
-        definitions = load_json_with_comments(path)
+        header, definitions = read_definitions(path)
         definition = definitions[0]
         glb = definition["meshes"]["*"].split("#", 1)[0]
         out = folder / "fit" / ("standoff_%s.json" % side)
@@ -633,7 +705,8 @@ def fit_body_part(config, batch, brief):
          # yellow, may have it split off at a smaller share (see tints.TINT_SPLIT_SHARE)
          + (["--tint-split", fit["tintSplit"]] if "tintSplit" in fit else [])
          + (["--keep-paint"] if fit.get("keepPaint") and not hand_made(brief) else [])
-         # TRELLIS made a gray wolf's fur solid metal; a brief may say how metal its part can be
+         # TRELLIS can make fur, like a gray wolf's, solid metal; a brief may say how metal its
+         # part can be
          + (["--metal", fit["metal"]] if "metal" in fit else [])),
     ]
     reports = {}
@@ -675,20 +748,15 @@ def fit_body_part(config, batch, brief):
 
 def command_fit(config, batch, args):
     if args.forms:
-        # Only the clothing form targets, for layers and armor fitted before they changed
+        # Only the clothing form targets, for when what makes them has changed
         for brief in ready(batch.load(), args, lambda b: (b["kind"] == "layer" or is_armor(b))
                            and b["part"] is not None):
-            if is_armor(brief):
-                worked = armor_forms(config, batch, brief)
-                print("forms", brief["part"] if worked else "failed for " + brief["id"])
-                continue
-            out = batch.brief_folder(brief["id"]) / "fit"
-            part_id = write_layer_part(config, batch, brief, out, layer_of(brief)[1],
-                                       only_forms=True)
-            print("forms", part_id or "failed for " + brief["id"])
+            worked = forms_again(config, batch, brief)
+            print("forms", brief["part"] if worked else "failed for " + brief["id"])
         return
     if args.standoff:
-        # Only how far body parts stand out over their slots, for parts fitted before it was kept
+        # Only how far body parts stand out over their slots, for parts whose definitions don't
+        # say or when how it is measured has changed
         for brief in ready(batch.load(), args,
                            lambda b: b["kind"] == "body" and not is_armor(b)
                            and b["part"] is not None):
@@ -816,7 +884,8 @@ def fit_one(config, batch, brief):
         return (ids, {}) if ids else None
     if is_armor(brief):
         ids = fit_armor(config, batch, brief)
-        return (ids, {}) if ids else None
+        # Its previews are in a folder for each piece; the brief's own piece is shown
+        return (ids, {PREVIEWS: "fit/" + ids[0].rsplit("/", 1)[-1]}) if ids else None
     if brief["kind"] == "layer":
         return fit_layer(config, batch, brief)
     if brief["kind"] == "body":
@@ -1005,8 +1074,8 @@ def armor_part_path(layer_id):
 
 def armor_forms(config, batch, brief):
     """Give an armor brief's fitted pieces their clothing form targets again, in place, as fit_armor
-    does after fitting them (see add_form_targets), for pieces fitted before the targets changed.
-    Gives whether every piece worked."""
+    does after fitting them (see add_form_targets), for when what makes them has changed. Stops
+    at the first piece that fails. Gives whether every piece worked."""
     folder = batch.brief_folder(brief["id"])
     part, rule = armor_of(brief)
     out = folder / "fit"
@@ -1014,7 +1083,6 @@ def armor_forms(config, batch, brief):
     layer_id = part["layer"]["id"]
     one_sided = layer_id.endswith(BODY_SIDE) and not rule.get("bothSides")
     sides = [layer_id] + ([other_side(layer_id)] if one_sided else [])
-    worked = True
     for layer in sides:
         name = brief["id"] if len(sides) == 1 else "%s_%s" % (brief["id"], layer[-1].lower())
         side_brief = dict(brief, layer=layer)
@@ -1026,9 +1094,10 @@ def armor_forms(config, batch, brief):
                 continue
             renders = out / (name + suffix)
             renders.mkdir(parents=True, exist_ok=True)
-            worked &= add_form_targets(config, folder, side_brief, renders, rule, variant,
-                                       target, log_name="form_" + name)
-    return worked
+            if not add_form_targets(config, folder, side_brief, renders, rule, variant, target,
+                                    log_name="form_" + name):
+                return False
+    return True
 
 
 def fit_armor(config, batch, brief):
@@ -1147,9 +1216,8 @@ def fit_armor(config, batch, brief):
                 definition.pop("fitsOver", None)
         # What it hides, and for one taking a body part's place, what it locks and replaces
         definition.update(part_rules(brief, rule, folded_shapes(part, rule) if body else ()))
-        formed = renders.with_name(name) / "form" / "form.json"
-        if formed.exists():
-            report = json.loads(formed.read_text(encoding="utf8"))
+        report = form_report(renders.with_name(name))
+        if report:
             if not body and set(report.get("covers", [])) != set(layer_limits(side_brief)[0]):
                 definition["covers"] = report.get("covers", [])
             if report.get("standoff"):

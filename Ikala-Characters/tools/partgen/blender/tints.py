@@ -202,12 +202,12 @@ def color_groups(linear, split_share=TINT_SPLIT_SHARE):
     return np.argsort(order)[labels], count, split
 
 
-def tidied(labels, covered, size, count):
-    """Each covered texel's group, as the most of the covered texels round it take (see
-    TINT_TIDY), on the texture's grid."""
+def tidied(labels, covered, size, groups):
+    """Each covered texel's group, one of the given groups' numbers, as the most of the covered
+    texels round it take (see TINT_TIDY), on the texture's grid."""
     width = 2 * TINT_TIDY + 1
     votes = []
-    for group in range(count):
+    for group in groups:
         grid = ((labels == group) & covered).reshape(size, size).astype(np.int32)
         padded = np.pad(grid, TINT_TIDY)
         total = np.zeros_like(grid)
@@ -216,7 +216,7 @@ def tidied(labels, covered, size, count):
                 total += padded[dy:dy + size, dx:dx + size]
         votes.append(total.ravel())
     out = labels.copy()
-    out[covered] = np.argmax(np.stack(votes, axis=1), axis=1)[covered]
+    out[covered] = np.asarray(groups)[np.argmax(np.stack(votes, axis=1), axis=1)[covered]]
     return out
 
 
@@ -253,8 +253,10 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     if match:
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found
+    # The mask channels the groups take, not always the first ones (see matched_channels)
+    channels = np.unique(found)
     if split:
-        labels = tidied(labels, covered, size, count)
+        labels = tidied(labels, covered, size, channels)
     if (~covered).any():
         index = texels.sources(covered, size, *(surface or (None, None)))
         labels[~covered] = labels[index[~covered]]
@@ -264,7 +266,7 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     colorful = saturation(linear)
     own = np.zeros(len(linear), dtype=bool)
     percent = PAINTED_REFERENCE if painted else TINT_REFERENCE
-    for group in range(count):
+    for group in channels:
         members = labels == group
         # A colorless group split off a colored one keeps its lightness (see TINT_SPLIT)
         detail = 1.0 if split and np.median(colorful[members & covered]) < TINT_SPLIT \
@@ -284,7 +286,7 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
             detail = 1.0
             tinted = np.clip(lightness / level, 0, 1)[:, None] * reference
             apart = np.linalg.norm((lab(linear) - lab(tinted))[:, 1:], axis=1) > PAINTED_APART
-            apart = tidied(apart.astype(np.int64), covered, size, 2) == 1
+            apart = tidied(apart.astype(np.int64), covered, size, (0, 1)) == 1
             own |= members & apart
             members &= ~apart
         linear[members] = (np.clip(lightness[members] / level, 0, 1) ** detail)[:, None]
@@ -316,7 +318,8 @@ def matched_tints(path):
 
 def matched_channels(labels, count, linear, match):
     """Renumber color groups so each takes the channel of the nearest of another fit's default
-    colors, nearest pairs first; groups left over take the channels left over."""
+    colors, nearest pairs first; groups left over take the first channels left over. A fit with
+    fewer groups than the other can so leave out any channel, not only the last."""
     means = [linear[labels == g].mean(0) for g in range(count)]
     wanted = [(channel, srgb_to_linear(np.array([int(color[i:i + 2], 16) / 255
                                                  for i in (1, 3, 5)])))
@@ -326,9 +329,9 @@ def matched_channels(labels, count, linear, match):
     taken = {}
     for _, group, channel in pairs:
         index = MASK_CHANNELS.index(channel)
-        if group not in taken and index not in taken.values() and index < count:
+        if group not in taken and index not in taken.values():
             taken[group] = index
-    free = [i for i in range(count) if i not in taken.values()]
+    free = [i for i in range(len(MASK_CHANNELS)) if i not in taken.values()]
     for group in range(count):
         if group not in taken:
             taken[group] = free.pop(0)

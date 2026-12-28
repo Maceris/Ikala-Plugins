@@ -16,17 +16,16 @@ ZhengPeng7 weights, not the RMBG-2.0 weights TRELLIS.2's config names (non-comme
 Each glb comes out in TRELLIS.2's space: a 1 m box around the origin, +Y up, facing +Z, with
 <out>.json beside it giving the seed it was made with.
 
-Meshes after the first in a run used to hang curtains of long thin streaks: a few hundred of
-the decoded mesh's vertices came out with garbage heights (around 1e11 m), which cleanup
-clamped to the top of the box, so each became an upright streak. It is a race on the GPU:
-something in the shape decoder isn't finished when the voxels are turned into a mesh, and
-waiting for the GPU just before that turns every run clean (4 of 4 runs curtained before, 0 of
-3 after, same image and seed, no slower). So that wait is put in below; the checks stay as a
-guard. It wasn't the only race: meshes after the first, again, could come out shattered into a
-few small scraps of the object, the peak memory creeping up mesh by mesh, and the outline check
-retrying seeds in vain. Running CUDA's kernels one at a time (CUDA_LAUNCH_BLOCKING) made every
-mesh of a run clean (3 of 3 after 9 of 10 shattered, same images), no slower than a run's first
-mesh, so it is set below too.
+Two races on the GPU spoil meshes after the first in a run, and both are held off below, with
+the checks as a guard. Something in the shape decoder isn't finished when the voxels are turned
+into a mesh, so a few hundred of its vertices come out with garbage heights (around 1e11 m),
+which cleanup clamps to the top of the box, each an upright streak: curtains of long thin ones.
+Waiting for the GPU just before that keeps every run clean (0 of 3 runs curtained with the wait,
+4 of 4 without, same image and seed, no slower). And meshes can come out shattered into a few
+small scraps of the object, the peak memory creeping up mesh by mesh, and the outline check
+retrying seeds in vain. Running CUDA's kernels one at a time (CUDA_LAUNCH_BLOCKING) keeps every
+mesh of a run clean (3 of 3 with it, 1 of 10 without, same images), no slower than a run's first
+mesh.
 
 Some seeds hang curtains of long thin streaks off a figure, from its arms and body or from the
 top of TRELLIS.2's volume, and some pose a limb their own way, like an arm hung straight down.
@@ -234,8 +233,8 @@ def main():
 def mesh_checks(glb):
     """How whole a mesh is, for the review page: its loose parts (connected by shared edges),
     those over LOOSE_SHARE of its area, the largest one's share of the area, and how much of the
-    whole mesh's bounding box the largest one's box fills. A mesh scattered in scraps, which
-    made glbs of 4-5 MB, has many parts and a small largest share."""
+    whole mesh's bounding box the largest one's box fills. A mesh scattered in scraps has many
+    parts and a small largest share."""
     import trimesh
     # Welded by position: the glb's vertices are split along UV seams, which split it in parts
     glb = trimesh.Trimesh(np.asarray(glb.vertices), np.asarray(glb.faces), process=False)
@@ -251,6 +250,15 @@ def mesh_checks(glb):
     return {"parts": len(parts), "sizableParts": int((areas / total > LOOSE_SHARE).sum()),
             "largestShare": round(float(areas.max()) / total, 3),
             "boxFill": round(float(own / whole), 3)}
+
+
+def write_report(path, report):
+    """Write a mesh's report, put in place whole: partgen records a mesh once its report is there,
+    so half of one, or an empty one, must never be."""
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(report, file)
+    os.replace(temporary, path)
 
 
 def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, objects,
@@ -300,14 +308,12 @@ def make_one(pipeline, baker, torch, Image, args, image_path, out, figures, obje
               % (os.path.basename(image_path), seed), flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     glb.export(out)
-    with open(out + ".json", "w", encoding="utf-8") as file:
-        json.dump({"seed": seed, "lastSeed": last, "type": args.type,
-                   "extraOutline": check[0] if figure else None,
-                   "overlap": check[1] if figure else None,
-                   "streaks": check[0] if thing else None,
-                   "checks": dict(mesh_checks(glb), megabytes=round(
-                       os.path.getsize(out) / 1024 ** 2, 1))},
-                  file)
+    write_report(out + ".json", {
+        "seed": seed, "lastSeed": last, "type": args.type,
+        "extraOutline": check[0] if figure else None,
+        "overlap": check[1] if figure else None,
+        "streaks": check[0] if thing else None,
+        "checks": dict(mesh_checks(glb), megabytes=round(os.path.getsize(out) / 1024 ** 2, 1))})
     print("[trellis] %s in %.0f s, seed %d, peak %.2f GB" % (
         out, time.perf_counter() - start, seed, torch.cuda.max_memory_allocated() / 1024 ** 3),
         flush=True)
