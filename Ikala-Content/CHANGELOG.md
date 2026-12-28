@@ -10,3 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Content folders that aren't plugins', which say their own namespace
 - Materials have properties and products, which they inherit from their parents
 - Materials can be registered from values read from any file format
+
+### Changed
+- KVT text with a value its type can't hold is refused, rather than read without what follows it
+
+### Fixed
+- Binary KVT that claims to be bigger than it is, or whose keys have periods in them, is refused without using up memory
+  or the stack
+- Adding or removing several keys of an object in KVT text at once

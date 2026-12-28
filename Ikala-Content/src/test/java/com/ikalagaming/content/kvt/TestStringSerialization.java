@@ -137,6 +137,15 @@ class TestStringSerialization {
         Assertions.assertEquals(Double.POSITIVE_INFINITY, handWritten.get().getDouble("c"));
     }
 
+    /** A value its type can't hold fails the parse, rather than losing what comes after it. */
+    @Test
+    void testValuesThatDoNotFit() {
+        for (String bad : List.of("300b", "70000s", "99999999999", "[B;1,300]", "{c:300b}")) {
+            Assertions.assertTrue(
+                    TreeStringSerialization.fromString("{a:" + bad + ",b:1}").isEmpty(), bad);
+        }
+    }
+
     /** An empty key is written as a pair of quotes, which read back as the empty key. */
     @Test
     void testEmptyKey() {

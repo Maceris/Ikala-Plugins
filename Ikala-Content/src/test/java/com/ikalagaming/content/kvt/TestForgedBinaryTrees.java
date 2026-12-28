@@ -166,6 +166,32 @@ class TestForgedBinaryTrees {
     }
 
     @Test
+    void aSizeTheInputDoesNotHoldIsRefused() throws IOException {
+        // The root claims to be huge, so the array in it seems to fit
+        for (NodeType type : new NodeType[] {NodeType.BYTE_ARRAY, NodeType.LONG_ARRAY}) {
+            final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            final DataOutputStream out = new DataOutputStream(bytes);
+            out.writeLong(Long.MAX_VALUE);
+            header(out, type);
+            out.writeInt(Integer.MAX_VALUE);
+            assertRefused(bytes.toByteArray());
+        }
+    }
+
+    @Test
+    void keysCannotNestNodes() throws IOException {
+        final byte[] key = "a.".repeat(50_000).concat("a").getBytes(StandardCharsets.UTF_8);
+        assertRefused(
+                root(
+                        out -> {
+                            out.writeByte(NodeType.BYTE.getBinaryID());
+                            out.writeInt(key.length);
+                            out.write(key);
+                            out.writeByte(1);
+                        }));
+    }
+
+    @Test
     void unknownTypesAndShortInputAreRefused() throws IOException {
         assertRefused(
                 root(

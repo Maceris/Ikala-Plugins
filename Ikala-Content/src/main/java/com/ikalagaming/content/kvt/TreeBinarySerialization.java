@@ -39,6 +39,12 @@ public class TreeBinarySerialization {
      */
     static final int MAX_BOOLEANS = 1 << 20;
 
+    /**
+     * The most elements a list makes room for before they are read. The sizes in the input are only
+     * claims, so a list that really is longer grows as its elements arrive.
+     */
+    static final int MAX_ROOM = 1 << 13;
+
     /** The smallest a node can be: just its size. */
     private static final int NODE_HEADER_BYTES = 8;
 
@@ -312,7 +318,7 @@ public class TreeBinarySerialization {
         TreeBinarySerialization.checkCount(booleanCount, 0, readCount);
         final int byteCount = (booleanCount + 7) / 8;
 
-        List<Boolean> result = new ArrayList<>(booleanCount);
+        List<Boolean> result = new ArrayList<>(Math.min(booleanCount, MAX_ROOM));
 
         byte[] data = TreeBinarySerialization.readBytes(input, byteCount, readCount);
 
@@ -361,7 +367,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 1, readCount);
 
-        List<Byte> result = new ArrayList<>(size);
+        List<Byte> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readByte(input, readCount));
@@ -421,7 +427,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 8, readCount);
 
-        List<Double> result = new ArrayList<>(size);
+        List<Double> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(Double.longBitsToDouble(TreeBinarySerialization.readLong(input, readCount)));
@@ -444,7 +450,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 4, readCount);
 
-        List<Float> result = new ArrayList<>(size);
+        List<Float> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(Float.intBitsToFloat(TreeBinarySerialization.readInteger(input, readCount)));
@@ -489,7 +495,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 4, readCount);
 
-        List<Integer> result = new ArrayList<>(size);
+        List<Integer> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readInteger(input, readCount));
@@ -534,7 +540,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 8, readCount);
 
-        List<Long> result = new ArrayList<>(size);
+        List<Long> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readLong(input, readCount));
@@ -607,6 +613,13 @@ public class TreeBinarySerialization {
         while (!subCount.isDone()) {
             byte typeID = TreeBinarySerialization.readByte(input, subCount);
             String key = TreeBinarySerialization.readString(input, subCount);
+            if (key.indexOf('.') >= 0) {
+                // Keys with periods are stored as nested nodes, so none are written. Adding one
+                // here would nest a node for each period, past the limit on nesting
+                throw new IOException(
+                        SafeResourceLoader.getStringFormatted(
+                                "NODE_BAD_KEY", ContentStrings.bundle(), "" + key.length()));
+            }
 
             switch (NodeType.fromBinaryID(typeID)) {
                 case BOOLEAN ->
@@ -683,7 +696,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, arrayCount);
         TreeBinarySerialization.checkCount(size, NODE_HEADER_BYTES, arrayCount);
 
-        List<Node> result = new ArrayList<>(size);
+        List<Node> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readNode(input, arrayCount));
@@ -728,7 +741,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, readCount);
         TreeBinarySerialization.checkCount(size, 2, readCount);
 
-        List<Short> result = new ArrayList<>(size);
+        List<Short> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readShort(input, readCount));
@@ -771,7 +784,7 @@ public class TreeBinarySerialization {
         final int size = TreeBinarySerialization.readInteger(input, arrayCount);
         TreeBinarySerialization.checkCount(size, STRING_HEADER_BYTES, arrayCount);
 
-        List<String> result = new ArrayList<>(size);
+        List<String> result = new ArrayList<>(Math.min(size, MAX_ROOM));
 
         for (int i = 0; i < size; ++i) {
             result.add(TreeBinarySerialization.readString(input, arrayCount));

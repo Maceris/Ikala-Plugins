@@ -11,9 +11,11 @@ import org.antlr.v4.runtime.Recognizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javax.annotation.Nullable;
 
 /**
@@ -49,6 +51,14 @@ public final class KvtText {
      */
     private record ObjectSpan(Span span, List<String> entries) {}
 
+    /**
+     * The changes to an object's entries.
+     *
+     * @param added The new entries' text, in order.
+     * @param removed The keys of the entries taken out.
+     */
+    private record EntryChanges(List<String> added, Set<String> removed) {}
+
     /** A change to the text. */
     private record Edit(int start, int end, String text) {}
 
@@ -67,7 +77,10 @@ public final class KvtText {
     /** Each code point's char index, or null when they are the same, as in most files. */
     private int[] charIndex;
 
-    /** The edits so far, applied by {@link #result()}. */
+    /** The keys added and taken out so far, by their object's path. */
+    private final Map<String, EntryChanges> entryChanges = new HashMap<>();
+
+    /** The values replaced so far, applied by {@link #result()}. */
     private final List<Edit> edits = new ArrayList<>();
 
     /**
@@ -248,14 +261,7 @@ public final class KvtText {
         if (object == null) {
             throw new IllegalArgumentException("No object at " + objectPath);
         }
-        final String entryText = Node.formatKey(key) + ":" + valueText;
-        if (object.entries().isEmpty()) {
-            edits.add(new Edit(object.span().start() + 1, object.span().start() + 1, entryText));
-            return;
-        }
-        final String last = object.entries().getLast();
-        final Entry entry = entries.get(objectPath.isEmpty() ? last : objectPath + "." + last);
-        edits.add(new Edit(entry.entry().end(), entry.entry().end(), ", " + entryText));
+        changesTo(objectPath).added().add(Node.formatKey(key) + ":" + valueText);
     }
 
     /**
@@ -272,20 +278,68 @@ public final class KvtText {
         final int dot = path.lastIndexOf('.');
         final String parent = dot < 0 ? "" : path.substring(0, dot);
         final String key = dot < 0 ? path : path.substring(dot + 1);
-        final List<String> keys = objects.get(parent).entries();
-        final int index = keys.indexOf(key);
-        if (keys.size() == 1) {
-            edits.add(new Edit(entry.entry().start(), entry.entry().end(), ""));
-        } else if (index > 0) {
-            // From the end of the entry before, so its comma goes with this one
-            final String before = keys.get(index - 1);
-            final Entry previous = entries.get(parent.isEmpty() ? before : parent + "." + before);
-            edits.add(new Edit(previous.entry().end(), entry.entry().end(), ""));
-        } else {
-            // The first: up to the start of the next
-            final String after = keys.get(index + 1);
-            final Entry next = entries.get(parent.isEmpty() ? after : parent + "." + after);
-            edits.add(new Edit(entry.entry().start(), next.entry().start(), ""));
+        changesTo(parent).removed().add(key);
+    }
+
+    /**
+     * The changes to an object's entries, made when first asked for.
+     *
+     * @param objectPath The object's path.
+     * @return Its changes.
+     */
+    private EntryChanges changesTo(String objectPath) {
+        return entryChanges.computeIfAbsent(
+                objectPath, ignored -> new EntryChanges(new ArrayList<>(), new HashSet<>()));
+    }
+
+    /**
+     * Turn the keys added to and taken out of an object into edits. They are worked out together,
+     * since which commas stay depends on all of them.
+     *
+     * @param objectPath The object's path.
+     * @param changes Its changes.
+     * @param out Where the edits go.
+     */
+    private void editEntries(String objectPath, EntryChanges changes, List<Edit> out) {
+        final ObjectSpan object = objects.get(objectPath);
+        final List<Span> spans = new ArrayList<>();
+        for (String key : object.entries()) {
+            spans.add(entries.get(objectPath.isEmpty() ? key : objectPath + "." + key).entry());
+        }
+        final String added = String.join(", ", changes.added());
+        final int count = spans.size();
+        int kept = 0;
+        for (int i = 0; i < count; ++i) {
+            if (!changes.removed().contains(object.entries().get(i))) {
+                ++kept;
+            }
+        }
+        if (count == 0) {
+            out.add(new Edit(object.span().start() + 1, object.span().start() + 1, added));
+            return;
+        }
+        if (kept == 0) {
+            out.add(new Edit(spans.getFirst().start(), spans.getLast().end(), added));
+            return;
+        }
+        for (int i = 0; i < count; ++i) {
+            if (!changes.removed().contains(object.entries().get(i))) {
+                continue;
+            }
+            final int first = i;
+            while (i + 1 < count && changes.removed().contains(object.entries().get(i + 1))) {
+                ++i;
+            }
+            if (first > 0) {
+                // From the end of the entry before, so its comma goes with these
+                out.add(new Edit(spans.get(first - 1).end(), spans.get(i).end(), ""));
+            } else {
+                // The first ones: up to the start of the next
+                out.add(new Edit(spans.getFirst().start(), spans.get(i + 1).start(), ""));
+            }
+        }
+        if (!changes.added().isEmpty()) {
+            out.add(new Edit(spans.getLast().end(), spans.getLast().end(), ", " + added));
         }
     }
 
@@ -297,6 +351,7 @@ public final class KvtText {
      */
     public String result() {
         final List<Edit> ordered = new ArrayList<>(edits);
+        entryChanges.forEach((path, changes) -> editEntries(path, changes, ordered));
         ordered.sort(Comparator.comparingInt(Edit::start).thenComparingInt(Edit::end).reversed());
         final StringBuilder out = new StringBuilder(text);
         @Nullable Edit previous = null;

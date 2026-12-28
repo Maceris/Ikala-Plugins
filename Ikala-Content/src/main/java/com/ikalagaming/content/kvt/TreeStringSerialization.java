@@ -77,7 +77,18 @@ public class TreeStringSerialization {
 
         Node root = new Node();
 
-        TreeStringSerialization.processNodeContext(root, context.node());
+        try {
+            TreeStringSerialization.processNodeContext(root, context.node());
+        } catch (IllegalArgumentException e) {
+            // Like a number too big for its type. Leaving out the value, or what follows it, would
+            // pass for a file that never had them
+            log.warn(
+                    SafeResourceLoader.getStringFormatted(
+                            "NODE_INVALID_FORMAT",
+                            ContentStrings.bundle(),
+                            String.valueOf(e.getMessage())));
+            return Optional.empty();
+        }
 
         return Optional.of(root);
     }
@@ -249,36 +260,29 @@ public class TreeStringSerialization {
      *
      * @param root The node we are processing and adding contents to.
      * @param context The context of the node we are processing.
+     * @throws IllegalArgumentException If a value can't be read as its type.
      */
     private static void processNodeContext(@NonNull Node root, @NonNull NodeContext context) {
-        try {
-            if (context.entryList() != null) {
-                final int size = context.entryList().entry().size();
-                for (int i = 0; i < size; ++i) {
-                    EntryContext entry = context.entryList().entry(i);
+        if (context.entryList() == null) {
+            return;
+        }
+        final int size = context.entryList().entry().size();
+        for (int i = 0; i < size; ++i) {
+            EntryContext entry = context.entryList().entry(i);
 
-                    String keyText = TreeStringSerialization.trimQuotes(entry.key().getText());
+            String keyText = TreeStringSerialization.trimQuotes(entry.key().getText());
 
-                    if (entry.value().literal() != null) {
-                        TreeStringSerialization.processLiteral(
-                                root, keyText, entry.value().literal());
-                    } else if (entry.value().array() != null) {
-                        TreeStringSerialization.processNodeArray(
-                                root, keyText, entry.value().array());
-                    } else if (entry.value().node() != null) {
-                        Node child = new Node();
-                        root.addNode(keyText, child);
-                        TreeStringSerialization.processNodeContext(child, entry.value().node());
-                    } else {
-                        throw new IllegalArgumentException();
-                    }
-                }
+            if (entry.value().literal() != null) {
+                TreeStringSerialization.processLiteral(root, keyText, entry.value().literal());
+            } else if (entry.value().array() != null) {
+                TreeStringSerialization.processNodeArray(root, keyText, entry.value().array());
+            } else if (entry.value().node() != null) {
+                Node child = new Node();
+                root.addNode(keyText, child);
+                TreeStringSerialization.processNodeContext(child, entry.value().node());
+            } else {
+                throw new IllegalArgumentException(entry.getText());
             }
-
-        } catch (IllegalArgumentException ignored) {
-            log.warn(
-                    SafeResourceLoader.getStringFormatted(
-                            "NODE_INVALID_FORMAT", ContentStrings.bundle(), context.getText()));
         }
     }
 
