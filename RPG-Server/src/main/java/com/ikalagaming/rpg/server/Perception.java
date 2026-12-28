@@ -42,12 +42,14 @@ final class Perception {
         final Position from = state.whereIs(who);
         final Sight sight = surroundings.sight(from.map());
         final Sight.Spot eye = surroundings.eye(who);
+        final boolean isAware = !surroundings.isHelpless(who);
 
         final Set<Long> seen = new LinkedHashSet<>();
         for (long entity : surroundings.thingsOn(from.map())) {
-            if (surroundings.isInside(entity)
-                    && entity != who
-                    && !surroundings.canLookInto(who, entity)) {
+            if (entity != who && !isAware
+                    || surroundings.isInside(entity)
+                            && entity != who
+                            && !surroundings.canLookInto(who, entity)) {
                 continue;
             }
             if (isCarried(entity, who)
@@ -74,7 +76,8 @@ final class Perception {
                 continue;
             }
             final boolean inSight =
-                    view.at().map().equals(from.map())
+                    isAware
+                            && view.at().map().equals(from.map())
                             && sight.seesAny(
                                     eye,
                                     surroundings.spots(

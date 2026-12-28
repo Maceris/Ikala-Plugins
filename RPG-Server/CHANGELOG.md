@@ -11,4 +11,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Real time, turns that cover only the encounter, and pausing
 - Saves at any moment
 - Carrying things, and looking into containers from next to them
+- Things that happen by themselves as rounds pass, by the clock of the encounter they are in
 - Doing things to things by the rules of the packs, with dice that are saved, the same in real time and in turns

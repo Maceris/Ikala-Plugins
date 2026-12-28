@@ -78,6 +78,45 @@ class RulesTest {
         assertEquals("hurts", rules.first(rules.rules().subList(1, 3)).id().substring(14));
     }
 
+    /** Rules can go by the clock and be about others, and actions can take a while. */
+    @Test
+    void rulesCanWaitAndReachOthers() throws PackException {
+        packs.write(
+                "rules/rules/waiting.yml",
+                """
+                waits:
+                  on: { each_round: fire!burning }
+                  when: { test: rounds >= 3 }
+                  do: [{ apply: { kick: rounds }, to: [on, holder] }, { raise: { grit: 1 } }]
+                walked_into:
+                  on: { entered: fire!burning }
+                  do: { restart: fire!burning }
+                """);
+        packs.change(
+                "rules/actions/kick.yml",
+                "check:",
+                "self: also\ntakes: { rounds: 2, say: missed }\nmove: 0.5\ncheck:");
+        packs.write(
+                "rules/turns.yml",
+                "{ round: 6, move: 9, climb: 0.25, near: 4, slowed: { mood!angry: 0.5 },"
+                        + " helpless: [mood!angry] }");
+        final Rules rules = packs.load("inn").rules();
+        final Rule waits = rule(rules, "waits");
+        assertEquals(new Trigger(Trigger.Kind.EACH_ROUND, "fire!burning"), waits.trigger());
+        final Effect.To to = (Effect.To) waits.outcome().effects().getFirst();
+        assertEquals(List.of("on", Effect.HOLDER), to.targets());
+        assertEquals("kick", ((Effect.Apply) to.effect()).what());
+        assertEquals("grit", ((Effect.Raise) waits.outcome().effects().get(1)).stat());
+        assertEquals(Trigger.Kind.ENTERED, rule(rules, "walked_into").trigger().kind());
+        final ActionKind kick = rules.actions().get("rules:kick");
+        assertEquals(ActionKind.Self.ALSO, kick.self());
+        assertEquals(500, kick.move());
+        assertEquals(List.of("rules:missed", "rules:missed"), kick.messages());
+        final var turns = rules.definitions().turns();
+        assertEquals(500, turns.slowed().get("mood!angry"));
+        assertEquals("mood!angry", turns.helpless().getFirst().toString());
+    }
+
     /** A campaign can have a rule for one thing, which goes before those for its kind. */
     @Test
     void oneThingCanBeSpecial() throws PackException {

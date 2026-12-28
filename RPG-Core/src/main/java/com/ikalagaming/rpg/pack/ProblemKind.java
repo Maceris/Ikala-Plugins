@@ -179,6 +179,10 @@ public enum ProblemKind {
     RULE_THING(true),
     /** An effect that does nothing or several things. */
     EFFECT_ONE(true),
+    /** An effect on something that can't be a target. */
+    EFFECT_TO(true),
+    /** An action that is unclear about whether one can do it to oneself. */
+    ACTION_SELF(true),
     /** A group of states nobody declares. */
     STATES_UNKNOWN(true),
     /** A product no material has. */

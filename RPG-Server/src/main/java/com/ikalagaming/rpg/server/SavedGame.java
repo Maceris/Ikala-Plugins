@@ -12,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * What a save holds beside the state of the maps, as {@link RecordTrees} writes it.
@@ -20,17 +22,41 @@ import java.util.OptionalLong;
  * @param encounters The encounters.
  * @param rolls Where the dice are.
  * @param characters The characters that are in the party or have something to do.
+ * @param clocks How long things have been in their states.
  */
 record SavedGame(
         @NonNull Session session,
         @NonNull Encounters encounters,
         @NonNull Rolls rolls,
-        @NonNull List<SavedCharacter> characters) {
+        @NonNull List<SavedCharacter> characters,
+        @NonNull List<SavedClocks> clocks) {
 
-    /** Makes the list unchangeable. */
+    /** Makes the lists unchangeable. */
     SavedGame {
         characters = List.copyOf(characters);
+        clocks = List.copyOf(clocks);
     }
+
+    /**
+     * How long a thing has been in its states.
+     *
+     * @param what What it is called.
+     * @param states For each state that counts.
+     */
+    record SavedClocks(@NonNull ThingId what, @NonNull List<SavedClock> states) {
+        /** Makes the list unchangeable. */
+        SavedClocks {
+            states = List.copyOf(states);
+        }
+    }
+
+    /**
+     * How long a thing has been in a state.
+     *
+     * @param state The state as written.
+     * @param steps For how many steps of time.
+     */
+    record SavedClock(@NonNull String state, int steps) {}
 
     /**
      * A character.
@@ -40,6 +66,7 @@ record SavedGame(
      * @param orders What it has to do.
      * @param turns That it takes turns, or null.
      * @param rest For how many steps of time it can't do the next thing.
+     * @param work What it has begun and not finished, or null.
      * @param known What it knows.
      */
     record SavedCharacter(
@@ -48,6 +75,7 @@ record SavedGame(
             @NonNull Orders orders,
             InTurns turns,
             int rest,
+            Work work,
             @NonNull List<Knowledge.Known> known) {
         /** Makes the list unchangeable. */
         SavedCharacter {
@@ -73,13 +101,24 @@ record SavedGame(
                             state.get(Parts.ORDERS, who),
                             state.get(Parts.IN_TURNS, who),
                             rest == null ? 0 : rest.steps(),
+                            state.get(Parts.WORK, who),
                             List.copyOf(state.get(Parts.KNOWLEDGE, who).things().values())));
+        }
+        final List<SavedClocks> clocks = new ArrayList<>();
+        for (long thing : surroundings.sorted(state.having(Parts.CLOCKS))) {
+            clocks.add(
+                    new SavedClocks(
+                            surroundings.id(thing),
+                            state.get(Parts.CLOCKS, thing).steps().entrySet().stream()
+                                    .map(one -> new SavedClock(one.getKey(), one.getValue()))
+                                    .toList()));
         }
         return new SavedGame(
                 state.shared(Parts.SESSION),
                 state.shared(Parts.ENCOUNTERS),
                 state.shared(Parts.ROLLS),
-                characters);
+                characters,
+                clocks);
     }
 
     /**
@@ -92,6 +131,12 @@ record SavedGame(
         state.share(Parts.SESSION, session);
         state.share(Parts.ENCOUNTERS, encounters);
         state.share(Parts.ROLLS, rolls);
+        for (SavedClocks one : clocks) {
+            final SortedMap<String, Integer> steps = new TreeMap<>();
+            one.states().forEach(clock -> steps.put(clock.state(), clock.steps()));
+            state.find(one.what())
+                    .ifPresent(thing -> state.attach(Parts.CLOCKS, thing, new Clocks(steps)));
+        }
         for (SavedCharacter character : characters) {
             final OptionalLong found = state.find(character.who());
             if (found.isEmpty()) {
@@ -113,6 +158,9 @@ record SavedGame(
             state.attach(Parts.KNOWLEDGE, who, new Knowledge(known));
             if (character.rest() > 0) {
                 state.attach(Parts.REST, who, new Rest(character.rest()));
+            }
+            if (character.work() != null) {
+                state.attach(Parts.WORK, who, character.work());
             }
             if (character.control() != null) {
                 state.attach(Parts.CONTROL, who, character.control());

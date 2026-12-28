@@ -23,6 +23,12 @@ final class Parts {
     /** That a creature can't do the next thing yet. */
     static final ComponentType<Rest> REST = ComponentType.simulated("rpg:rest", Rest.class);
 
+    /** What a creature has begun and not finished. */
+    static final ComponentType<Work> WORK = ComponentType.simulated("rpg:work", Work.class);
+
+    /** How long a thing has been in its states. */
+    static final ComponentType<Clocks> CLOCKS = ComponentType.simulated("rpg:clocks", Clocks.class);
+
     /** Where the dice are. */
     static final ComponentType<Rolls> ROLLS = ComponentType.simulated("rpg:rolls", Rolls.class);
 

@@ -56,6 +56,9 @@ public record Rules(
      */
     public static final String CARRIED = "carried_";
 
+    /** In a rule for each round, for how many rounds the thing has been in the state. */
+    public static final String ROUNDS = "rounds";
+
     /** What goes before a number of the size a thing has. */
     public static final String SIZE = "size.";
 

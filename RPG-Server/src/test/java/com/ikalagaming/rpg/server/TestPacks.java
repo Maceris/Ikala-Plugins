@@ -38,7 +38,7 @@ public final class TestPacks {
         write("rules/pack.yml", "{ id: rules, kind: ruleset, version: 1.0.0 }");
         write(
                 "rules/tags.yml",
-                "{ creature: , container: , openable: , see_through: , solid: , supporter: }");
+                "{ creature: , container: , openable: , see_through: , solid: , supporter: , bog: }");
         write(
                 "rules/states.yml",
                 """
@@ -46,8 +46,13 @@ public final class TestPacks {
                 mood: { for: creature, states: [calm, angry] }
                 shape: { for: solid, states: [whole, bent, ruined] }
                 paint: { for: solid, states: [plain, red] }
+                glow: { for: [solid, bog], states: [dull, glowing] }
+                nerve: { for: creature, states: [steady, shaky, frozen] }
                 """);
-        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4, actions: 3 }");
+        write(
+                "rules/turns.yml",
+                "{ round: 6, move: 9, climb: 0.25, near: 4, actions: 3,"
+                        + " slowed: { nerve!shaky: 0.4 }, helpless: [nerve!frozen] }");
         write("rules/materials/wood.yml", "{ tags: [solid], products: { ruined: rules:rubble } }");
         write("rules/materials/rock.yml", "{ tags: [solid], properties: { stubborn: 9 } }");
         // As unlike the shipped ruleset as can be
@@ -106,6 +111,50 @@ public final class TestPacks {
                   on: echo
                   do: { apply: { echo: echo } }
                 """);
+        write(
+                "rules/rules/glowing.yml",
+                """
+                glows:
+                  on: { each_round: glow!glowing }
+                  do:
+                    - { lower: { grit: 1 } }
+                    - { apply: { warmth: 2 }, to: [on, holder] }
+                    - { apply: { warmth: 3 }, to: touching }
+                fades:
+                  on: { each_round: glow!glowing }
+                  when: { patient: { tag: solid }, test: rounds >= 3 }
+                  do: { set_state: glow!dull }
+                  say: fades
+                warms:
+                  on: warmth
+                  do: { lower: { grit: warmth } }
+                steps_in:
+                  on: { entered: glow!glowing }
+                  when: { patient: { tag: bog } }
+                  do: { apply: { warmth: 1 }, to: actor }
+                calms_down:
+                  on: { each_round: nerve!frozen }
+                  when: { test: rounds >= 2 }
+                  do: [{ set_state: nerve!steady }, { raise: { grit: 100 } }]
+                still_red:
+                  on: { becomes: glow!dull }
+                  do: { restart: glow!dull }
+                """);
+        write(
+                "rules/actions/polish.yml",
+                "{ patient: { tag: solid }, takes: { rounds: 4, say: starts },"
+                        + " do: { set_state: glow!glowing }, say: glows }");
+        write(
+                "rules/actions/tremble.yml",
+                "{ patient: { tag: creature }, self: only, cost: 0, do: { set_state: nerve!shaky } }");
+        write(
+                "rules/actions/calm.yml",
+                "{ patient: { tag: creature }, self: also, cost: 0, move: 0.5,"
+                        + " do: { set_state: nerve!steady } }");
+        write(
+                "rules/actions/shut.yml",
+                "{ patient: { tag: openable }, cost: 0, do: { set_state: openness!closed } }");
+        write("rules/blueprints/bog.yml", "{ tags: [bog], round: 0.8, height: 0.01 }");
         write(
                 "rules/actions/grab.yml",
                 """

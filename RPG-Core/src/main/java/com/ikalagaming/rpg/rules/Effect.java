@@ -26,6 +26,43 @@ public sealed interface Effect {
     record Lower(@NonNull String stat, @NonNull Formula by) implements Effect {}
 
     /**
+     * Put something back into a pool, which sets nothing off.
+     *
+     * @param stat The pool.
+     * @param by How much. It never gets fuller than full.
+     */
+    record Raise(@NonNull String stat, @NonNull Formula by) implements Effect {}
+
+    /**
+     * Count the rounds a thing has been in a state from the start again.
+     *
+     * @param state The state.
+     */
+    record Restart(@NonNull State state) implements Effect {}
+
+    /**
+     * Do something to others instead. For what comes of that, they are the patient, and the patient
+     * is what it is done with.
+     *
+     * @param targets Who or what: {@link Rules#ACTOR}, {@link Rules#INSTRUMENT}, {@link #HOLDER},
+     *     {@link #TOUCHING}, or the key of a {@link Relation} for all that is related to the
+     *     patient this way.
+     * @param effect What is done to each.
+     */
+    record To(@NonNull List<String> targets, @NonNull Effect effect) implements Effect {
+        /** Makes the list unchangeable. */
+        public To {
+            targets = List.copyOf(targets);
+        }
+    }
+
+    /** A target: what the patient is on, in, held or worn by. */
+    String HOLDER = "holder";
+
+    /** A target: whatever is in the same place on the floor as the patient. */
+    String TOUCHING = "touching";
+
+    /**
      * Do something to it that other rules answer.
      *
      * @param what What, such as {@code damage}. The answering rules can use its amount by this

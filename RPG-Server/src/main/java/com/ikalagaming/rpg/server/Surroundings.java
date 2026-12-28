@@ -4,6 +4,7 @@ import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.Cell;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Ground;
@@ -33,6 +34,9 @@ final class Surroundings {
 
     /** How far from something a creature can touch it, from its own edge. */
     static final int REACH = 500;
+
+    /** What is lower than this is under what stands in the same place, like a puddle. */
+    private static final int FLAT = 20;
 
     /** The tag of what is alive, which others have to walk around. */
     static final String CREATURE = "creature";
@@ -65,6 +69,114 @@ final class Surroundings {
     List<Long> sorted(@NonNull List<Long> entities) {
         entities.sort(Comparator.comparing(entity -> id(entity).toString()));
         return entities;
+    }
+
+    /**
+     * Whether a creature is in a state in which it can't do or notice anything.
+     *
+     * @param who The creature.
+     * @return True if so.
+     */
+    boolean isHelpless(long who) {
+        return state.getPacks().definitions().turns().helpless().stream()
+                .anyMatch(one -> one.equals(state.get(GameState.STATES, who).of(one.group())));
+    }
+
+    /**
+     * How much of the way a creature gets in the states it is in.
+     *
+     * @param who The creature.
+     * @return The share, in thousandths.
+     */
+    int pace(long who) {
+        long out = Units.THOUSAND;
+        final Map<String, Integer> slowed = state.getPacks().definitions().turns().slowed();
+        for (State now : state.get(GameState.STATES, who).values()) {
+            out = out * slowed.getOrDefault(now.toString(), Units.THOUSAND) / Units.THOUSAND;
+        }
+        return (int) Math.max(1, out);
+    }
+
+    /**
+     * What is in the same place on the floor as a thing, without a wall between them. Something can
+     * be under a table this way, like a puddle.
+     *
+     * @param entity The thing.
+     * @return The other things, sorted. None if the thing isn't on the floor itself.
+     */
+    List<Long> touching(long entity) {
+        if (!isOnFloor(entity)) {
+            return List.of();
+        }
+        final Position at = state.whereIs(entity);
+        final List<Long> out = thingsOn(at.map());
+        out.removeIf(other -> other == entity || !isTouching(entity, at, other));
+        return out;
+    }
+
+    /**
+     * Whether a thing would be in the same place on the floor as another.
+     *
+     * @param entity The thing.
+     * @param at Where it would be.
+     * @param other The other.
+     * @return True if so.
+     */
+    boolean isTouching(long entity, @NonNull Position at, long other) {
+        final Position there = state.whereIs(other);
+        if (!isOnFloor(other) || !at.map().equals(there.map())) {
+            return false;
+        }
+        final Blueprint kind = state.blueprint(entity);
+        final Blueprint otherKind = state.blueprint(other);
+        final boolean isClose =
+                solid(id(entity), kind, at).distance(there.at()) < within(otherKind)
+                        || solid(id(other), otherKind, there).distance(at.at()) < within(kind);
+        final Sight sight = sight(at.map());
+        return isClose
+                && sight.seesAny(
+                        new Sight.Spot(at.at(), floor(at.map(), at.at())),
+                        List.of(new Sight.Spot(there.at(), floor(there.map(), there.at()))));
+    }
+
+    private boolean isOnFloor(long entity) {
+        final Size size = state.blueprint(entity).size();
+        return state.get(GameState.HELD, entity) == null
+                && size != null
+                && !size.isOpening()
+                && state.whereIs(entity).up() == 0;
+    }
+
+    /**
+     * How far from its middle a kind of thing reaches on every side.
+     *
+     * @param blueprint The kind.
+     * @return The distance.
+     */
+    private static int within(@NonNull Blueprint blueprint) {
+        final Size size = blueprint.size();
+        return size.isRound() ? size.radius() : Math.min(size.width(), size.depth()) / 2;
+    }
+
+    /**
+     * Whether someone or something stands in an opening, so that it can't be closed.
+     *
+     * @param opening The door or window.
+     * @return True if so.
+     */
+    boolean isObstructed(long opening) {
+        final Position at = state.whereIs(opening);
+        final Solid solid = solid(id(opening), state.blueprint(opening), at);
+        return thingsOn(at.map()).stream()
+                .filter(other -> other != opening && isOnFloor(other))
+                .filter(
+                        other ->
+                                state.blueprint(other).has(CREATURE)
+                                        || state.blueprint(other).blocks())
+                .anyMatch(
+                        other ->
+                                solid.distance(state.whereIs(other).at())
+                                        < within(state.blueprint(other)));
     }
 
     /**
@@ -183,7 +295,7 @@ final class Surroundings {
                                 && isOpen(map, opening),
                 cell -> state.ground(map, cell),
                 state.getPacks().definitions().turns().climb(),
-                radius(blueprint));
+                height < FLAT && !blueprint.blocks() ? 0 : radius(blueprint));
     }
 
     /**

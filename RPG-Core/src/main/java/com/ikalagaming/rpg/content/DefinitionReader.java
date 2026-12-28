@@ -72,6 +72,8 @@ public final class DefinitionReader {
     private static final String KEY_CLIMB = "climb";
     private static final String KEY_NEAR = "near";
     private static final String KEY_ACTIONS = "actions";
+    private static final String KEY_SLOWED = "slowed";
+    private static final String KEY_HELPLESS = "helpless";
     private static final String KEY_STATES = "states";
     private static final String KEY_MATERIAL = "material";
     private static final String KEY_HEIGHT = "height";
@@ -153,7 +155,15 @@ public final class DefinitionReader {
                     length(KEY_NEAR, "How close to someone taking turns the world waits, in meters")
                             .asRequired(),
                     Field.integer(
-                            KEY_ACTIONS, 1, 1, MOST_ACTIONS, "How much a creature does a round"));
+                            KEY_ACTIONS, 1, 1, MOST_ACTIONS, "How much a creature does a round"),
+                    Field.map(
+                            KEY_SLOWED,
+                            Field.number("share", 1, 0.001, 1, "How much of the way it gets"),
+                            "The states that slow a creature down"),
+                    Field.textList(
+                            KEY_HELPLESS,
+                            null,
+                            "The states in which a creature can't do anything"));
 
     /** The packs. */
     private final PackSet packs;
@@ -250,13 +260,36 @@ public final class DefinitionReader {
                 // One that can't be read still counts, so only its own problems are noted
                 final Schema.Values values =
                         PackYaml.read(file, TURNS, problems).orElseGet(() -> TURNS.read(Map.of()));
+                final SortedMap<String, Integer> slowed = new TreeMap<>();
+                if (values.get(KEY_SLOWED) instanceof Map<?, ?> given) {
+                    given.forEach(
+                            (text, share) -> {
+                                final State state = state(file, KEY_SLOWED, String.valueOf(text));
+                                if (state != null && share instanceof Number number) {
+                                    slowed.put(
+                                            state.toString(),
+                                            (int) Math.rint(number.doubleValue() * Units.THOUSAND));
+                                }
+                            });
+                }
+                final List<State> helpless = new ArrayList<>();
+                if (values.get(KEY_HELPLESS) instanceof List<?> given) {
+                    for (Object text : given) {
+                        final State state = state(file, KEY_HELPLESS, String.valueOf(text));
+                        if (state != null) {
+                            helpless.add(state);
+                        }
+                    }
+                }
                 out =
                         new TurnRules(
                                 neededLength(file, values, KEY_ROUND),
                                 neededLength(file, values, KEY_MOVE),
                                 neededLength(file, values, KEY_CLIMB),
                                 neededLength(file, values, KEY_NEAR),
-                                (int) values.number(KEY_ACTIONS));
+                                (int) values.number(KEY_ACTIONS),
+                                slowed,
+                                helpless);
             }
         }
         return out;

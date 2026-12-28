@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.map.Shape;
@@ -76,10 +77,11 @@ final class Actions {
      * round.
      *
      * @param step Which step it is. Only where it is in its round matters.
+     * @param pace How much of the way the creature gets, in thousandths.
      * @return The distance.
      */
-    private int share(long step) {
-        final long move = state.getPacks().definitions().turns().move();
+    private int share(long step, long pace) {
+        final long move = state.getPacks().definitions().turns().move() * pace / Units.THOUSAND;
         final long index = Math.floorMod(step, (long) stepsPerRound);
         return (int) (move * (index + 1) / stepsPerRound - move * index / stepsPerRound);
     }
@@ -93,9 +95,15 @@ final class Actions {
     void act(long who, long time) {
         recover(who);
         final Orders orders = state.get(Parts.ORDERS, who);
-        if (orders.steps().isEmpty() || orders.held()) {
+        final Work work = state.get(Parts.WORK, who);
+        if (work != null
+                && (orders.steps().isEmpty() || !orders.steps().getFirst().equals(work.step()))) {
+            state.detach(Parts.WORK, who);
+        }
+        if (orders.steps().isEmpty() || orders.held() || surroundings.isHelpless(who)) {
             return;
         }
+        final Position from = state.whereIs(who);
         switch (orders.steps().getFirst()) {
             case Step.WalkTo walk -> walkTo(who, walk, time);
             case Step.GoTo go -> goTo(who, go.thing(), time);
@@ -103,6 +111,7 @@ final class Actions {
             case Step.Act act -> act(who, act, time);
             case Step.Leave leave -> leave(who, leave, time);
         }
+        happenings.walked(who, from);
     }
 
     /**
@@ -141,7 +150,11 @@ final class Actions {
      * @param who The character.
      */
     private void finish(long who) {
-        state.attach(Parts.ORDERS, who, state.get(Parts.ORDERS, who).next());
+        final Orders orders = state.get(Parts.ORDERS, who);
+        // What it did may have left it unable to do more
+        if (!orders.steps().isEmpty()) {
+            state.attach(Parts.ORDERS, who, orders.next());
+        }
     }
 
     /**
@@ -302,7 +315,8 @@ final class Actions {
             fail(who, MessageIds.ACTION_UNKNOWN);
             return;
         }
-        if (!reach(who, step.patient(), time)) {
+        final boolean isSelf = step.patient().equals(surroundings.id(who));
+        if (!isSelf && !reach(who, step.patient(), time)) {
             return;
         }
         final long patient = state.find(step.patient()).orElseThrow();
@@ -312,7 +326,8 @@ final class Actions {
             fail(who, MessageIds.ACTION_CARRIED, value);
             return;
         }
-        if (patient == who || !happenings.fits(action.patient(), patient)) {
+        if (action.self() == (isSelf ? ActionKind.Self.NEVER : ActionKind.Self.ONLY)
+                || !happenings.fits(action.patient(), patient)) {
             fail(who, MessageIds.ACTION_CANNOT, value);
             return;
         }
@@ -321,7 +336,7 @@ final class Actions {
             return;
         }
         final long instrument = instrument(who, step);
-        if (instrument < 0 || instrument == patient) {
+        if (instrument < 0 || instrument == patient && step.instrument() != null) {
             fail(
                     who,
                     MessageIds.ACTION_NOT_HELD,
@@ -348,12 +363,61 @@ final class Actions {
             }
             return;
         }
-        if (!spend(who, action.cost())) {
+        if (!move(who, step, action) || !spend(who, action.cost())) {
             return;
         }
+        final int rounds = happenings.rounds(who, action, instrument, patient);
+        if (rounds > 1) {
+            final Work work = state.get(Parts.WORK, who);
+            final int done = work == null ? 1 : work.rounds() + 1;
+            if (done == 1) {
+                happenings.begin(who, action, instrument, patient);
+            }
+            if (done < rounds) {
+                state.attach(Parts.WORK, who, new Work(step, done, 0));
+                return;
+            }
+        }
+        state.detach(Parts.WORK, who);
         if (!happenings.perform(who, action, instrument, patient)) {
             finish(who);
         }
+    }
+
+    /**
+     * Use some of the way a character can walk in a round for something else, such as getting up.
+     * In real time, that takes as long as walking there would.
+     *
+     * @param who The character.
+     * @param step What it does.
+     * @param action The kind of action, with how much of the way it takes.
+     * @return False if it has to wait.
+     */
+    private boolean move(long who, @NonNull Step step, @NonNull ActionKind action) {
+        final int share = action.move();
+        if (share == 0) {
+            return true;
+        }
+        final InTurns turns = state.get(Parts.IN_TURNS, who);
+        if (turns == null) {
+            final Work work = state.get(Parts.WORK, who);
+            final int steps = work == null ? 1 : work.steps() + 1;
+            state.attach(Parts.WORK, who, new Work(step, 0, steps));
+            return (long) steps * Units.THOUSAND >= (long) share * stepsPerRound;
+        }
+        if (turns.actionsLeft() < action.cost()) {
+            // It has to wait anyway, so this doesn't take anything yet
+            return true;
+        }
+        final long all = state.getPacks().definitions().turns().move();
+        final int needed = (int) Math.ceilDiv(all * share, Units.THOUSAND);
+        if (turns.moveLeft() < needed) {
+            party.hold(who);
+            party.tell(who, MessageIds.WALK_OUT_OF_MOVE);
+            return false;
+        }
+        state.attach(Parts.IN_TURNS, who, turns.walked(needed));
+        return true;
     }
 
     /**
@@ -590,7 +654,15 @@ final class Actions {
      */
     private boolean advance(long who, long time, @NonNull Space space, @NonNull Orders orders) {
         final InTurns turns = state.get(Parts.IN_TURNS, who);
-        final int may = turns == null ? share(time) : Math.min(share(time), turns.moveLeft());
+        // Crawling a meter takes as much out of a round as walking two
+        final long pace = surroundings.pace(who);
+        final int may =
+                turns == null
+                        ? share(time, pace)
+                        : (int)
+                                Math.min(
+                                        share(time, pace),
+                                        Math.ceilDiv(turns.moveLeft() * pace, Units.THOUSAND));
         final LinkedList<Point> path = new LinkedList<>(orders.path());
         final Position from = state.whereIs(who);
         Point at = from.at();
@@ -618,7 +690,13 @@ final class Actions {
         if (isMoved) {
             state.move(who, new Position(from.map(), at, 0, from.turn()));
             if (turns != null) {
-                state.attach(Parts.IN_TURNS, who, turns.walked(may - left));
+                state.attach(
+                        Parts.IN_TURNS,
+                        who,
+                        turns.walked(
+                                Math.min(
+                                        turns.moveLeft(),
+                                        (int) ((may - left) * (long) Units.THOUSAND / pace))));
             }
         }
         if (path.isEmpty()) {
@@ -634,7 +712,7 @@ final class Actions {
             return false;
         }
         state.attach(Parts.ORDERS, who, orders.along(path, 0));
-        if (turns != null && may == left + turns.moveLeft()) {
+        if (turns != null && state.get(Parts.IN_TURNS, who).moveLeft() == 0) {
             party.hold(who);
             party.tell(who, MessageIds.WALK_OUT_OF_MOVE);
         }

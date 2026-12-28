@@ -128,6 +128,22 @@ final class Turns {
     }
 
     /**
+     * The encounter whose clock what happens to a thing by itself follows. For what a character
+     * holds, that is the character's.
+     *
+     * @param entity The thing, which can be someone who takes turns.
+     * @return The encounter, or null if time just passes for it.
+     */
+    Encounter clock(long entity) {
+        long root = entity;
+        while (state.get(GameState.HELD, root) != null) {
+            root = state.get(GameState.HELD, root).holder();
+        }
+        final InTurns own = state.get(Parts.IN_TURNS, root);
+        return own == null ? around(root) : encounter(own.encounter());
+    }
+
+    /**
      * Start taking turns around a character. Party members close by are in it too.
      *
      * @param who The character.

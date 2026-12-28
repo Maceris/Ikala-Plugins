@@ -202,6 +202,28 @@ class BrokenPacksTest {
                                 TestPacks.RULES_FILE,
                                 "keep: fire } }",
                                 "keep: fire }, destroy: true }"),
+                broken(ProblemKind.EFFECT_TO, "then.good.do.to")
+                        .change("rules/actions/kick.yml", "kick: 2 }", "kick: 2 }, to: neighbor"),
+                broken(ProblemKind.EFFECT_ONE, "then.good.do")
+                        .change("rules/actions/kick.yml", "apply: { kick: 2 }", "to: holder"),
+                broken(ProblemKind.ACTION_SELF, "self")
+                        .change("rules/actions/kick.yml", "check:", "self: maybe\ncheck:"),
+                broken(ProblemKind.FORMULA_NAME, "takes.rounds")
+                        .change(
+                                "rules/actions/kick.yml",
+                                "check:",
+                                "takes: { rounds: rounds }\ncheck:"),
+                broken(ProblemKind.FORMULA_NAME, "crumbles.when.test")
+                        .change(TestPacks.RULES_FILE, "patient.grit <= 0", "rounds > 2"),
+                broken(ProblemKind.STATE_UNKNOWN, "crumbles.on.each_round")
+                        .change(
+                                TestPacks.RULES_FILE,
+                                "{ lowered: grit }",
+                                "{ each_round: fire!hot }"),
+                broken(ProblemKind.STATE_UNKNOWN, "slowed")
+                        .change("rules/turns.yml", "near: 4", "near: 4, slowed: { mood!sad: 0.5 }"),
+                broken(ProblemKind.STATE_UNKNOWN, "helpless")
+                        .change("rules/turns.yml", "near: 4", "near: 4, helpless: [mood!sad]"),
                 broken(ProblemKind.STATES_UNKNOWN, "crumbles.do.replace.keep")
                         .change(TestPacks.RULES_FILE, "keep: fire", "keep: water"),
                 broken(ProblemKind.PRODUCT_UNKNOWN, "crumbles.do.replace.with")

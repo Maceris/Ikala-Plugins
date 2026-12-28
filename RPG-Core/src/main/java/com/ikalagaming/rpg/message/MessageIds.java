@@ -51,6 +51,12 @@ public final class MessageIds {
     /** The thing is where it was meant to go already. */
     public static final String ACTION_ALREADY = "action.already";
 
+    /** Something is in the way of the thing, so it can't be closed. */
+    public static final String ACTION_BLOCKED = "action.blocked";
+
+    /** The character is in no state to do anything. */
+    public static final String ACTION_HELPLESS = "action.helpless";
+
     /** There is no free place to put the thing. */
     public static final String ACTION_NO_ROOM = "action.no_room";
 

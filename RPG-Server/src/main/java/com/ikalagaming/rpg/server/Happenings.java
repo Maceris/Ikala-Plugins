@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Definitions;
+import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
@@ -25,24 +26,29 @@ import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
 
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Works out what comes of what characters do, by the rules of the packs. One rule at most answers
  * each thing that happens, and what it does can set off others.
  */
 @Slf4j
-@RequiredArgsConstructor
 final class Happenings {
 
     /** How many rules can set each other off in a row. More is a mistake in a pack. */
     private static final int DEEPEST = 32;
+
+    /** The most rounds anything can take. */
+    private static final int MOST_ROUNDS = 10_000;
 
     /** The most things one effect can make. */
     private static final int MOST_MADE = 50;
@@ -56,20 +62,60 @@ final class Happenings {
     /** Told what happens. */
     private final Party party;
 
+    /** How many steps of time a round has. */
+    private final int stepsPerRound;
+
+    /** The states rules ask about each round, as written. */
+    private final Set<String> counted;
+
+    /** The states of things that rules care about being walked into, as written. */
+    private final Set<String> entered;
+
     /** Whether someone should give up on what they keep doing. */
     private boolean isStopped;
 
     /** How many rules have set each other off so far. */
     private int depth;
 
+    Happenings(
+            @NonNull GameState state,
+            @NonNull Surroundings surroundings,
+            @NonNull Party party,
+            int stepsPerRound) {
+        this.state = state;
+        this.surroundings = surroundings;
+        this.party = party;
+        this.stepsPerRound = stepsPerRound;
+        counted = about(Trigger.Kind.EACH_ROUND);
+        entered = about(Trigger.Kind.ENTERED);
+    }
+
+    private Set<String> about(@NonNull Trigger.Kind kind) {
+        return state.getPacks().rules().rules().stream()
+                .map(Rule::trigger)
+                .filter(trigger -> trigger.kind() == kind)
+                .map(Trigger::what)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
     /**
      * Who does what to what.
      *
-     * @param actor Who.
+     * @param actor Who. For what happens by itself, that is the patient.
      * @param instrument What with, which is the actor for bare hands.
      * @param patient To what.
      */
     private record Scene(long actor, long instrument, long patient) {
+
+        /**
+         * What happens to another because of what happens to the patient.
+         *
+         * @param target The other.
+         * @return The scene, in which the other is the patient.
+         */
+        Scene at(long target) {
+            return new Scene(actor == patient ? target : actor, patient, target);
+        }
 
         /**
          * One of them.
@@ -192,13 +238,54 @@ final class Happenings {
         for (Outcome outcome : action.outcomes().values()) {
             for (Effect effect : outcome.effects()) {
                 final String obstacle =
-                        effect instanceof Effect.Move move ? obstacle(scene, move) : null;
+                        switch (effect) {
+                            case Effect.Move move -> obstacle(scene, move);
+                            case Effect.SetState(State now) -> obstacle(patient, now);
+                            default -> null;
+                        };
                 if (obstacle != null) {
                     return obstacle;
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Why something can't be put into a state.
+     *
+     * @param patient The thing.
+     * @param now The state.
+     * @return The ID of the message about it, or null if it can.
+     */
+    private String obstacle(long patient, @NonNull State now) {
+        final Size size = state.blueprint(patient).size();
+        return GameState.OPENNESS.equals(now.group())
+                        && !GameState.OPEN.equals(now)
+                        && size != null
+                        && size.isOpening()
+                        && surroundings.isObstructed(patient)
+                ? MessageIds.ACTION_BLOCKED
+                : null;
+    }
+
+    /**
+     * Where something is put down: next to whoever carries it, or else next to the actor.
+     *
+     * @param scene Who and what is involved.
+     * @param what The thing.
+     * @return The creature.
+     */
+    private long putsDown(@NonNull Scene scene, long what) {
+        long out = scene.actor();
+        Held held = state.get(GameState.HELD, what);
+        while (held != null) {
+            if (state.blueprint(held.holder()).has(Surroundings.CREATURE)) {
+                out = held.holder();
+            }
+            held = state.get(GameState.HELD, held.holder());
+        }
+        return out;
     }
 
     /**
@@ -212,14 +299,15 @@ final class Happenings {
         final long what = scene.get(move.what());
         final Blueprint kind = state.blueprint(what);
         final Held held = state.get(GameState.HELD, what);
-        if (what == scene.actor() || kind.size() != null && kind.size().isOpening()) {
+        if (kind.has(Surroundings.CREATURE) && what == scene.actor()
+                || kind.size() != null && kind.size().isOpening()) {
             return MessageIds.ACTION_CANNOT;
         }
         if (move.relation() == null) {
             if (held == null) {
                 return MessageIds.ACTION_ALREADY;
             }
-            return surroundings.floorNextTo(scene.actor(), kind) == null
+            return surroundings.floorNextTo(putsDown(scene, what), kind) == null
                     ? MessageIds.ACTION_NO_ROOM
                     : null;
         }
@@ -305,6 +393,175 @@ final class Happenings {
                 && !isStopped
                 && isThere(patient)
                 && !until.equals(state.get(GameState.STATES, patient).of(until.group()));
+    }
+
+    /**
+     * How long someone has to go on with something before anything comes of it.
+     *
+     * @param actor Who.
+     * @param action What.
+     * @param instrument What with, which is the actor for bare hands.
+     * @param patient To what.
+     * @return For how many rounds, at least 1.
+     */
+    int rounds(long actor, @NonNull ActionKind action, long instrument, long patient) {
+        if (action.takes() == null) {
+            return 1;
+        }
+        final Names names = new Names(state, new Scene(actor, instrument, patient), Map.of());
+        return (int)
+                Math.clamp(
+                        Math.ceilDiv(action.takes().rounds().value(names, Dice.MOST), Formula.ONE),
+                        1,
+                        MOST_ROUNDS);
+    }
+
+    /**
+     * Tell those around that someone starts on something that takes a while.
+     *
+     * @param actor Who.
+     * @param action What.
+     * @param instrument What with, which is the actor for bare hands.
+     * @param patient To what.
+     */
+    void begin(long actor, @NonNull ActionKind action, long instrument, long patient) {
+        carryOut(
+                new Scene(actor, instrument, patient),
+                new Outcome(List.of(), action.takes().say()),
+                Map.of(),
+                List.of());
+    }
+
+    /**
+     * Everything that has a state rules ask about each round.
+     *
+     * @return The things, sorted.
+     */
+    List<Long> counted() {
+        final List<Long> out = counted.isEmpty() ? new ArrayList<>() : state.things();
+        out.removeIf(
+                entity ->
+                        state.get(Parts.CLOCKS, entity) == null
+                                && state.get(GameState.STATES, entity).values().stream()
+                                        .noneMatch(now -> counted.contains(now.toString())));
+        return surroundings.sorted(out);
+    }
+
+    /**
+     * Let one step of time pass for a thing, and have happen what does every round.
+     *
+     * @param entity The thing, which may be gone.
+     */
+    void pass(long entity) {
+        if (!isThere(entity)) {
+            return;
+        }
+        final Clocks before = state.get(Parts.CLOCKS, entity);
+        final SortedMap<String, Integer> now = new TreeMap<>();
+        final List<State> due = new ArrayList<>();
+        for (State one : state.get(GameState.STATES, entity).values()) {
+            final String written = one.toString();
+            if (counted.contains(written)) {
+                final int steps =
+                        1 + (before == null ? 0 : before.steps().getOrDefault(written, 0));
+                now.put(written, steps);
+                if (steps % stepsPerRound == 0) {
+                    due.add(one);
+                }
+            }
+        }
+        if (now.isEmpty()) {
+            state.detach(Parts.CLOCKS, entity);
+            return;
+        }
+        state.attach(Parts.CLOCKS, entity, new Clocks(now));
+        for (State one : due) {
+            // What happened for the one before may have changed this
+            if (isThere(entity) && isIn(entity, one)) {
+                final long rounds = now.get(one.toString()) / stepsPerRound;
+                isStopped = false;
+                depth = 0;
+                happen(
+                        new Scene(entity, entity, entity),
+                        new Trigger(Trigger.Kind.EACH_ROUND, one.toString()),
+                        Map.of(Rules.ROUNDS, rounds * Formula.ONE));
+            }
+        }
+    }
+
+    private boolean isIn(long entity, @NonNull State wanted) {
+        return wanted.equals(state.get(GameState.STATES, entity).of(wanted.group()));
+    }
+
+    /**
+     * Have happen what does when a creature walks into things.
+     *
+     * @param who The creature.
+     * @param from Where it was before.
+     */
+    void walked(long who, @NonNull Position from) {
+        final Position at = state.whereIs(who);
+        if (entered.isEmpty() || at.equals(from)) {
+            return;
+        }
+        for (long thing : surroundings.thingsOn(at.map())) {
+            for (String written : entered) {
+                if (thing != who
+                        && isThere(thing)
+                        && isIn(thing, State.parse(written).orElseThrow())
+                        && surroundings.isTouching(who, at, thing)
+                        && !surroundings.isTouching(who, from, thing)) {
+                    isStopped = false;
+                    depth = 0;
+                    happen(
+                            new Scene(who, who, thing),
+                            new Trigger(Trigger.Kind.ENTERED, written),
+                            Map.of());
+                }
+            }
+        }
+    }
+
+    /**
+     * Who or what an effect is for that isn't for the patient.
+     *
+     * @param scene Who and what is involved.
+     * @param target What the pack calls them.
+     * @return Them, sorted.
+     */
+    private List<Long> targets(@NonNull Scene scene, @NonNull String target) {
+        final long patient = scene.patient();
+        switch (target) {
+            case Rules.ACTOR, Rules.INSTRUMENT -> {
+                return List.of(scene.get(target));
+            }
+            case Effect.HOLDER -> {
+                final Held held = state.get(GameState.HELD, patient);
+                return held == null ? List.of() : List.of(held.holder());
+            }
+            case Effect.TOUCHING -> {
+                return surroundings.touching(patient);
+            }
+            default -> {
+                final Relation relation = Relation.of(target).orElseThrow();
+                final List<Long> out = new ArrayList<>(state.on(patient));
+                out.removeIf(other -> state.get(GameState.HELD, other).relation() != relation);
+                return surroundings.sorted(out);
+            }
+        }
+    }
+
+    /**
+     * Forget how long a thing has been in a state.
+     *
+     * @param entity The thing.
+     * @param before The state.
+     */
+    private void restart(long entity, @NonNull State before) {
+        final Clocks clocks = state.get(Parts.CLOCKS, entity);
+        if (clocks != null) {
+            state.attach(Parts.CLOCKS, entity, clocks.without(before.toString()));
+        }
     }
 
     private static String degree(@NonNull Check check, @NonNull Names names) {
@@ -406,6 +663,11 @@ final class Happenings {
                 final State before = state.get(GameState.STATES, patient).of(now.group());
                 if (before != null && !before.equals(now)) {
                     state.set(patient, now);
+                    restart(patient, before);
+                    if (surroundings.isHelpless(patient)
+                            && state.get(Parts.ORDERS, patient) != null) {
+                        state.attach(Parts.ORDERS, patient, Orders.NONE);
+                    }
                     happen(scene, new Trigger(Trigger.Kind.BECOMES, now.toString()), Map.of());
                 }
             }
@@ -414,6 +676,19 @@ final class Happenings {
                 if (amount > 0) {
                     state.lose(patient, pool, amount);
                     happen(scene, new Trigger(Trigger.Kind.LOWERED, pool), Map.of());
+                }
+            }
+            case Effect.Raise(String pool, Formula by) ->
+                    state.lose(patient, pool, (int) -Math.max(0, by.value(names, this::roll)));
+            case Effect.Restart(State one) -> restart(patient, one);
+            case Effect.To(List<String> targets, Effect what) -> {
+                for (String name : targets) {
+                    for (long target : targets(scene, name)) {
+                        if (isThere(target) && isThere(patient)) {
+                            final Scene there = scene.at(target);
+                            carryOut(there, what, new Names(state, there, names.locals()));
+                        }
+                    }
                 }
             }
             case Effect.Apply(String what, Formula much) ->
@@ -435,7 +710,8 @@ final class Happenings {
                     if (move.relation() == null) {
                         state.move(
                                 what,
-                                surroundings.floorNextTo(scene.actor(), state.blueprint(what)));
+                                surroundings.floorNextTo(
+                                        putsDown(scene, what), state.blueprint(what)));
                     } else {
                         state.put(
                                 what,
@@ -508,13 +784,20 @@ final class Happenings {
     }
 
     /**
-     * Where something made next to another thing goes: on the floor on the actor's side.
+     * Where something made next to another thing goes: on the floor on the actor's side, or next to
+     * whoever carries the other thing.
      *
      * @param scene Who and what is involved.
      * @param kind What is made.
      * @return The place.
      */
     private Position beside(@NonNull Scene scene, @NonNull Blueprint kind) {
+        if (state.get(GameState.HELD, scene.patient()) != null
+                && putsDown(scene, scene.patient()) != scene.patient()) {
+            final long who = putsDown(scene, scene.patient());
+            final Position floor = surroundings.floorNextTo(who, kind);
+            return floor == null ? state.whereIs(who) : floor;
+        }
         final Position at = state.whereIs(scene.patient());
         final Position from = state.whereIs(scene.actor());
         final Solid solid =

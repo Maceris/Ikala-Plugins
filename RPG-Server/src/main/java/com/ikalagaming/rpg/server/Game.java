@@ -14,6 +14,7 @@ import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.SaveFile;
@@ -77,6 +78,9 @@ public final class Game {
     /** Who takes turns. */
     private final Turns turns;
 
+    /** Works out what comes of things, and what happens by itself. */
+    private final Happenings happenings;
+
     /** Has characters do things. */
     private final Actions actions;
 
@@ -118,13 +122,8 @@ public final class Game {
                             }
                         });
         turns = new Turns(state, surroundings, party, stepsPerRound);
-        actions =
-                new Actions(
-                        state,
-                        surroundings,
-                        party,
-                        new Happenings(state, surroundings, party),
-                        stepsPerRound);
+        happenings = new Happenings(state, surroundings, party, stepsPerRound);
+        actions = new Actions(state, surroundings, party, happenings, stepsPerRound);
         perception = new Perception(state, surroundings);
     }
 
@@ -453,8 +452,12 @@ public final class Game {
                     case Step.WalkTo walk -> null;
                     case Step.Leave leave -> null;
                 };
+        if (surroundings.isHelpless(who)) {
+            party.tell(who, MessageIds.ACTION_HELPLESS);
+            return;
+        }
         if (thing != null
-                && (thing.equals(surroundings.id(who))
+                && (thing.equals(surroundings.id(who)) && !isForOneself(step)
                         || state.get(Parts.KNOWLEDGE, who).view(thing) == null)) {
             // Says the same about what isn't there and what the character hasn't noticed
             party.tell(
@@ -472,6 +475,20 @@ public final class Game {
                 Parts.ORDERS,
                 who,
                 then && !orders.steps().isEmpty() ? orders.then(step) : Orders.only(step));
+    }
+
+    /**
+     * Whether something can be done by a character to itself.
+     *
+     * @param step What.
+     * @return True if so.
+     */
+    private boolean isForOneself(@NonNull Step step) {
+        final ActionKind action =
+                step instanceof Step.Act act
+                        ? state.getPacks().rules().actions().get(act.action())
+                        : null;
+        return action != null && action.self() != ActionKind.Self.NEVER;
     }
 
     /**
@@ -539,6 +556,16 @@ public final class Game {
         turns.gather();
         turns.passTurns();
         final Session now = session();
+        // Before anyone does anything, so what starts now has a whole round
+        final Map<Integer, List<Long>> things = new HashMap<>();
+        for (long thing : happenings.counted()) {
+            final Encounter clock = turns.clock(thing);
+            if (clock == null) {
+                happenings.pass(thing);
+            } else {
+                things.computeIfAbsent(clock.id(), id -> new ArrayList<>()).add(thing);
+            }
+        }
         final List<Long> busy = surroundings.sorted(state.having(Parts.ORDERS));
         // Settled for everyone first, so nobody has two steps by walking out of an encounter
         final List<Long> free = new ArrayList<>();
@@ -561,7 +588,10 @@ public final class Game {
         free.forEach(who -> actions.act(who, now.time()));
         for (Encounter encounter : turns.encounters().all()) {
             if (encounter.worldTurn()) {
-                passWorldTurn(encounter, inside.getOrDefault(encounter.id(), List.of()));
+                passWorldTurn(
+                        encounter,
+                        things.getOrDefault(encounter.id(), List.of()),
+                        inside.getOrDefault(encounter.id(), List.of()));
             }
         }
         state.share(
@@ -574,13 +604,16 @@ public final class Game {
      * Let some of the world's turn in an encounter pass.
      *
      * @param encounter The encounter.
+     * @param things What something happens to by itself there.
      * @param inside The creatures in it that don't take turns.
      */
-    private void passWorldTurn(@NonNull Encounter encounter, @NonNull List<Long> inside) {
+    private void passWorldTurn(
+            @NonNull Encounter encounter, @NonNull List<Long> things, @NonNull List<Long> inside) {
         final int steps = Math.min(WORLD_TURN_SPEED, encounter.stepsLeft());
         for (int i = 0; i < steps; ++i) {
             // Counting down to 0 is the same as counting up, once around
             final long time = -(long) (encounter.stepsLeft() - i);
+            things.forEach(happenings::pass);
             inside.forEach(who -> actions.act(who, time));
             turns.countDown(encounter.id());
         }

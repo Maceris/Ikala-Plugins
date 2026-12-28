@@ -45,7 +45,7 @@ final class RuleChecker {
         final List<Rule> all = rules.rules();
         for (int i = 0; i < all.size(); ++i) {
             final Rule rule = all.get(i);
-            if (!happening.contains(rule.trigger())) {
+            if (!isByItself(rule.trigger()) && !happening.contains(rule.trigger())) {
                 problems.add(
                         rule.file(), name(rule), ProblemKind.RULE_NEVER, rule.trigger().what());
             }
@@ -55,6 +55,16 @@ final class RuleChecker {
                 }
             }
         }
+    }
+
+    /**
+     * Whether something happens without a rule or an action doing it.
+     *
+     * @param trigger What happens.
+     * @return True if it can.
+     */
+    private static boolean isByItself(@NonNull Trigger trigger) {
+        return trigger.kind() == Trigger.Kind.EACH_ROUND || trigger.kind() == Trigger.Kind.ENTERED;
     }
 
     /**
@@ -75,22 +85,25 @@ final class RuleChecker {
      * @param outcome The outcome.
      */
     private void gather(@NonNull PackFile file, @NonNull String field, @NonNull Outcome outcome) {
-        for (Effect effect : outcome.effects()) {
-            switch (effect) {
-                case Effect.SetState(var state) ->
-                        happening.add(new Trigger(Trigger.Kind.BECOMES, state.toString()));
-                case Effect.Lower(var stat, var by) ->
-                        happening.add(new Trigger(Trigger.Kind.LOWERED, stat));
-                case Effect.Apply(var what, var amount) -> {
-                    final Trigger trigger = new Trigger(Trigger.Kind.APPLIED, what);
-                    happening.add(trigger);
-                    if (rules.rules().stream().noneMatch(rule -> rule.trigger().equals(trigger))) {
-                        problems.add(file, field, ProblemKind.APPLY_UNANSWERED, what);
-                    }
+        outcome.effects().forEach(effect -> gather(file, field, effect));
+    }
+
+    private void gather(@NonNull PackFile file, @NonNull String field, @NonNull Effect effect) {
+        switch (effect) {
+            case Effect.SetState(var state) ->
+                    happening.add(new Trigger(Trigger.Kind.BECOMES, state.toString()));
+            case Effect.Lower(var stat, var by) ->
+                    happening.add(new Trigger(Trigger.Kind.LOWERED, stat));
+            case Effect.Apply(var what, var amount) -> {
+                final Trigger trigger = new Trigger(Trigger.Kind.APPLIED, what);
+                happening.add(trigger);
+                if (rules.rules().stream().noneMatch(rule -> rule.trigger().equals(trigger))) {
+                    problems.add(file, field, ProblemKind.APPLY_UNANSWERED, what);
                 }
-                default -> {
-                    // Sets nothing off
-                }
+            }
+            case Effect.To(var targets, var what) -> gather(file, field, what);
+            default -> {
+                // Sets nothing off
             }
         }
     }

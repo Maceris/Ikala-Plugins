@@ -6,7 +6,7 @@ import lombok.NonNull;
  * What sets a rule off.
  *
  * @param kind The kind of happening.
- * @param what What was applied, the pool that went down, or the state that began.
+ * @param what What was applied, the pool that went down, or the state it is about.
  */
 public record Trigger(@NonNull Kind kind, @NonNull String what) {
 
@@ -17,6 +17,10 @@ public record Trigger(@NonNull Kind kind, @NonNull String what) {
         /** A pool of a thing went down. */
         LOWERED,
         /** A thing went into a state. */
-        BECOMES
+        BECOMES,
+        /** Another round has passed since a thing went into a state it is still in. */
+        EACH_ROUND,
+        /** A creature walked into a thing that is in a state. */
+        ENTERED
     }
 }

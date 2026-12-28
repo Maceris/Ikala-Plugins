@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
@@ -19,9 +20,12 @@ import java.util.stream.Stream;
  * @param id Its ID.
  * @param file The file it is in.
  * @param patient What it can be done to.
+ * @param self Whether a character can do it to itself.
  * @param instrument What it takes to do it, or null if bare hands will do as well as anything.
  * @param needs What has to be true, the first that isn't being told.
  * @param cost How many of a round's actions it takes.
+ * @param takes How long it has to go on before anything comes of it, or null for not at all.
+ * @param move How much of what a creature can walk in a round it takes, in thousandths.
  * @param until The state after which there is no point in going on. Null for doing it once.
  * @param check The ID of the check that says how it goes, or null.
  * @param outcomes What comes of it, for each degree of the check, or {@link #ALWAYS} without one.
@@ -30,9 +34,12 @@ public record ActionKind(
         @NonNull String id,
         @NonNull PackFile file,
         @NonNull Selector patient,
+        @NonNull Self self,
         Selector instrument,
         @NonNull List<Need> needs,
         int cost,
+        Takes takes,
+        int move,
         State until,
         String check,
         @NonNull SortedMap<String, Outcome> outcomes) {
@@ -48,6 +55,24 @@ public record ActionKind(
      */
     public record Need(@NonNull Formula test, @NonNull String say) {}
 
+    /** Whether characters can do something to themselves. */
+    public enum Self {
+        /** Only to others. */
+        NEVER,
+        /** To others and themselves. */
+        ALSO,
+        /** Only to themselves. */
+        ONLY
+    }
+
+    /**
+     * That something takes longer than one go.
+     *
+     * @param rounds How many times its cost has to be spent before it is done.
+     * @param say The ID of the message for when someone starts on it, or null.
+     */
+    public record Takes(@NonNull Formula rounds, String say) {}
+
     /** Makes the collections unchangeable. */
     public ActionKind {
         needs = List.copyOf(needs);
@@ -60,9 +85,12 @@ public record ActionKind(
      * @return The IDs.
      */
     public List<String> messages() {
-        return Stream.concat(
+        return Stream.of(
                         needs.stream().map(Need::say),
-                        outcomes.values().stream().map(Outcome::say).filter(Objects::nonNull))
+                        Stream.ofNullable(takes).map(Takes::say),
+                        outcomes.values().stream().map(Outcome::say))
+                .flatMap(Function.identity())
+                .filter(Objects::nonNull)
                 .toList();
     }
 

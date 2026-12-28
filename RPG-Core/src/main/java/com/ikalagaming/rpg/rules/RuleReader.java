@@ -99,6 +99,20 @@ public final class RuleReader {
     private static final String KEY_NEEDS = "needs";
     private static final String KEY_DESTROY = "destroy";
     private static final String KEY_STOP = "stop";
+    private static final String KEY_RAISE = "raise";
+    private static final String KEY_RESTART = "restart";
+    private static final String KEY_TO = "to";
+    private static final String KEY_EACH_ROUND = "each_round";
+    private static final String KEY_ENTERED = "entered";
+    private static final String KEY_SELF = "self";
+    private static final String KEY_TAKES = "takes";
+    private static final String KEY_ROUNDS = "rounds";
+
+    /** The only patient of an action is whoever does it. */
+    private static final String SELF_ONLY = "only";
+
+    /** Whoever does an action can be its patient too. */
+    private static final String SELF_ALSO = "also";
 
     /** Where something moves that isn't to be on anything. */
     private static final String FLOOR = "floor";
@@ -114,6 +128,10 @@ public final class RuleReader {
 
     /** Who and what an action or a rule involves. */
     private static final Set<String> ROLES = Set.of(Rules.ACTOR, Rules.INSTRUMENT, Rules.PATIENT);
+
+    /** Who and what something can be done to instead, besides what is on the patient. */
+    private static final Set<String> TARGETS =
+            Set.of(Rules.ACTOR, Rules.INSTRUMENT, Effect.HOLDER, Effect.TOUCHING);
 
     /** A stat that is more than a formula. */
     private static final Schema STAT =
@@ -151,6 +169,9 @@ public final class RuleReader {
                     "an effect",
                     Field.text(KEY_SET_STATE, null, "The state to put it into"),
                     Field.map(KEY_LOWER, formula("by", "How much"), "What to take off its pools"),
+                    Field.map(KEY_RAISE, formula("by", "How much"), "What to put into its pools"),
+                    Field.text(KEY_RESTART, null, "The state whose rounds to count anew"),
+                    texts(KEY_TO, "Who or what it is done to instead"),
                     Field.map(KEY_APPLY, formula("amount", "How much"), "What to do to it"),
                     Field.object(
                             KEY_REPLACE,
@@ -216,6 +237,15 @@ public final class RuleReader {
                                     "One thing"),
                             "What has to be true"),
                     Field.integer(KEY_COST, 1, 0, MOST_COST, "How many actions it takes"),
+                    Field.text(KEY_SELF, null, "Whether one can do it to oneself"),
+                    Field.object(
+                            KEY_TAKES,
+                            Schema.of(
+                                    KEY_TAKES,
+                                    formula(KEY_ROUNDS, "For how many rounds").asRequired(),
+                                    Field.text(KEY_SAY, null, "What to say at the start")),
+                            "How long it goes on first"),
+                    Field.number(KEY_MOVE, 0, 0, 1, "How much of a round's walking it takes"),
                     Field.text(KEY_UNTIL, null, "The state to go on until"),
                     Field.text(KEY_CHECK, null, "The check that says how it goes"),
                     Field.map(
@@ -242,7 +272,15 @@ public final class RuleReader {
                                                     Field.text(
                                                             KEY_LOWERED,
                                                             null,
-                                                            "A pool that goes down")),
+                                                            "A pool that goes down"),
+                                                    Field.text(
+                                                            KEY_EACH_ROUND,
+                                                            null,
+                                                            "A state it stays in"),
+                                                    Field.text(
+                                                            KEY_ENTERED,
+                                                            null,
+                                                            "The state of what is walked into")),
                                             "Something else that happens to it"))
                             .asRequired(),
                     Field.object(
@@ -827,6 +865,9 @@ public final class RuleReader {
                     cost,
                     definitions.turns().actions());
         }
+        final ActionKind.Self self = self(file, values.text(KEY_SELF));
+        final ActionKind.Takes takes = takes(file, fields(values.get(KEY_TAKES)));
+        final int move = (int) Math.rint(values.number(KEY_MOVE) * Units.THOUSAND);
         final String until = values.text(KEY_UNTIL);
         final State state = until == null ? null : reader.state(file, KEY_UNTIL, until);
         final String check = values.text(KEY_CHECK);
@@ -864,8 +905,42 @@ public final class RuleReader {
             problems.add(file, KEY_MOVE, ProblemKind.MOVE_NO_INSTRUMENT);
         }
         return problems.errors().size() == before
-                ? new ActionKind(id, file, patient, instrument, needs, cost, state, check, outcomes)
+                ? new ActionKind(
+                        id,
+                        file,
+                        patient,
+                        self,
+                        instrument,
+                        needs,
+                        cost,
+                        takes,
+                        move,
+                        state,
+                        check,
+                        outcomes)
                 : null;
+    }
+
+    private ActionKind.Self self(@NonNull PackFile file, String given) {
+        if (given == null) {
+            return ActionKind.Self.NEVER;
+        }
+        if (!SELF_ONLY.equals(given) && !SELF_ALSO.equals(given)) {
+            problems.add(file, KEY_SELF, ProblemKind.ACTION_SELF);
+        }
+        return SELF_ONLY.equals(given) ? ActionKind.Self.ONLY : ActionKind.Self.ALSO;
+    }
+
+    private ActionKind.Takes takes(@NonNull PackFile file, @NonNull Map<String, Object> given) {
+        if (given.isEmpty()) {
+            return null;
+        }
+        final Formula rounds =
+                formula(file, KEY_TAKES + "." + KEY_ROUNDS, given.get(KEY_ROUNDS), ROLES, Set.of());
+        final String say = (String) given.get(KEY_SAY);
+        return rounds == null
+                ? null
+                : new ActionKind.Takes(rounds, say == null ? null : message(file, say));
     }
 
     private static boolean movesInstrument(@NonNull Outcome outcome) {
@@ -949,10 +1024,7 @@ public final class RuleReader {
         final int before = problems.errors().size();
         final Trigger trigger = trigger(file, prefix + KEY_ON, values.get(KEY_ON));
         final Map<String, Object> when = fields(values.get(KEY_WHEN));
-        final Set<String> locals =
-                trigger != null && trigger.kind() == Trigger.Kind.APPLIED
-                        ? Set.of(trigger.what())
-                        : Set.of();
+        final Set<String> locals = locals(trigger);
         final String within = prefix + KEY_WHEN + ".";
         final Formula test =
                 when.containsKey(KEY_TEST)
@@ -986,6 +1058,23 @@ public final class RuleReader {
     }
 
     /**
+     * The names that mean something because of what sets a rule off.
+     *
+     * @param trigger What does, or null.
+     * @return The names.
+     */
+    private static Set<String> locals(Trigger trigger) {
+        if (trigger == null) {
+            return Set.of();
+        }
+        return switch (trigger.kind()) {
+            case APPLIED -> Set.of(trigger.what());
+            case EACH_ROUND -> Set.of(Rules.ROUNDS);
+            default -> Set.of();
+        };
+    }
+
+    /**
      * Read what sets a rule off.
      *
      * @param file The rule's file.
@@ -1012,10 +1101,15 @@ public final class RuleReader {
                     ? new Trigger(Trigger.Kind.LOWERED, pool)
                     : null;
         }
-        final State state =
-                reader.state(
-                        file, field + "." + KEY_BECOMES, String.valueOf(fields.get(KEY_BECOMES)));
-        return state == null ? null : new Trigger(Trigger.Kind.BECOMES, state.toString());
+        final String key = fields.keySet().iterator().next();
+        final State state = reader.state(file, field + "." + key, String.valueOf(fields.get(key)));
+        final Trigger.Kind kind =
+                switch (key) {
+                    case KEY_EACH_ROUND -> Trigger.Kind.EACH_ROUND;
+                    case KEY_ENTERED -> Trigger.Kind.ENTERED;
+                    default -> Trigger.Kind.BECOMES;
+                };
+        return state == null ? null : new Trigger(kind, state.toString());
     }
 
     private boolean isPool(@NonNull PackFile file, @NonNull String field, @NonNull String name) {
@@ -1165,6 +1259,18 @@ public final class RuleReader {
             @NonNull String field,
             @NonNull Map<String, Object> given,
             @NonNull Collection<String> locals) {
+        if (given.containsKey(KEY_TO)) {
+            final Map<String, Object> rest = new LinkedHashMap<>(given);
+            final List<String> targets = list(rest.remove(KEY_TO));
+            for (String target : targets) {
+                if (!TARGETS.contains(target) && Relation.of(target).isEmpty()) {
+                    problems.add(file, field + "." + KEY_TO, ProblemKind.EFFECT_TO, target);
+                }
+            }
+            return effects(file, field, rest, locals).stream()
+                    .map(effect -> (Effect) new Effect.To(targets, effect))
+                    .toList();
+        }
         if (given.size() != 1) {
             problems.add(file, field, ProblemKind.EFFECT_ONE);
             return List.of();
@@ -1180,14 +1286,23 @@ public final class RuleReader {
                     out.add(new Effect.SetState(state));
                 }
             }
-            case KEY_LOWER ->
+            case KEY_RESTART -> {
+                final State state = reader.state(file, within, String.valueOf(value));
+                if (state != null) {
+                    out.add(new Effect.Restart(state));
+                }
+            }
+            case KEY_LOWER, KEY_RAISE ->
                     fields(value)
                             .forEach(
                                     (pool, by) -> {
                                         final String at = within + "." + pool;
                                         final Formula much = formula(file, at, by, ROLES, locals);
                                         if (isPool(file, at, pool) && much != null) {
-                                            out.add(new Effect.Lower(pool, much));
+                                            out.add(
+                                                    KEY_RAISE.equals(key)
+                                                            ? new Effect.Raise(pool, much)
+                                                            : new Effect.Lower(pool, much));
                                         }
                                     });
             case KEY_APPLY ->
