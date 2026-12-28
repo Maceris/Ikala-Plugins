@@ -60,7 +60,8 @@ public final class SubgraphMaker {
 
     /**
      * Write a subgraph file from part of a graph. The graph isn't changed; {@link #replace} puts
-     * the subgraph in the nodes' place.
+     * the subgraph in the nodes' place. Outputs, and the Input and Output nodes of a graph that is
+     * itself a subgraph, stay behind: they are what the graph is read by.
      *
      * @param texture The graph.
      * @param folder Its file's folder.
@@ -84,7 +85,10 @@ public final class SubgraphMaker {
         float sumY = 0;
         for (String id : ids) {
             final Graph.Node node = graph.node(id);
-            if (node == null || OutputNodes.isOutput(node.getType())) {
+            if (node == null
+                    || OutputNodes.isOutput(node.getType())
+                    || node.getType().startsWith(SubgraphNodes.INPUT_PREFIX)
+                    || node.getType().startsWith(SubgraphNodes.OUTPUT_PREFIX)) {
                 continue;
             }
             taken.add(id);
@@ -94,7 +98,7 @@ public final class SubgraphMaker {
         }
         if (taken.isEmpty()) {
             throw new IllegalArgumentException(
-                    "Choose nodes, other than the Output, to make it of");
+                    "Choose nodes, other than Inputs and Outputs, to make it of");
         }
         // A node outside fed by the chosen ones and feeding them would make a loop through it
         final Set<String> below = new LinkedHashSet<>();

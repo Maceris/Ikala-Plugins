@@ -115,6 +115,31 @@ class SubgraphMakerTest {
                 "b is fed by a and feeds c");
     }
 
+    /** Part of a graph that is itself a subgraph: what that graph is read by stays in it. */
+    @Test
+    void aSubgraphKeepsItsOwnInputsAndOutputs() throws Exception {
+        final TextureGraph texture = new TextureGraph(TextureLibraries.standard());
+        final Graph graph = texture.getGraph();
+        graph.put("in", SubgraphNodes.INPUT_PREFIX + TexturePins.SCALAR, 0, 0);
+        graph.setParam("in", SubgraphNodes.NAME, "value");
+        graph.put("middle", "math/abs", 200, 0);
+        graph.put("out", SubgraphNodes.OUTPUT_PREFIX + TexturePins.SCALAR, 400, 0);
+        graph.setParam("out", SubgraphNodes.NAME, "result");
+        graph.link("in", SubgraphNodes.INPUT_OUT, "middle", "value");
+        graph.link("middle", "result", "out", SubgraphNodes.OUTPUT_IN);
+        final SubgraphMaker.Made made =
+                SubgraphMaker.make(
+                        texture,
+                        folder,
+                        Set.of("in", "middle", "out"),
+                        folder.resolve("inner.texgraph.yml"));
+        assertEquals(Set.of("middle"), made.nodes());
+        assertEquals(1, made.inputs().size());
+        assertEquals("in", made.inputs().getFirst().node());
+        assertEquals(1, made.outputs().size());
+        assertEquals("out", made.outputs().getFirst().node());
+    }
+
     /**
      * Half the graph, closed upstream: a node in the middle and everything feeding it.
      *

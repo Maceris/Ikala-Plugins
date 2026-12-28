@@ -127,6 +127,10 @@ class FieldsTest {
         assertEquals(0, straight.distance(0.05, 0, 0), EPSILON);
     }
 
+    /** An ellipsoid far longer than it is wide, whose field is far less than the distance. */
+    private static final Primitives.Ellipsoid LONG_EGG =
+            new Primitives.Ellipsoid(new double[3], new double[] {0.03, 0.3, 0.03}, FUR);
+
     /** Every field changes by at most a meter per meter, so its distance is a bound. */
     @Test
     void testBounds() {
@@ -192,7 +196,26 @@ class FieldsTest {
                                 Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 0.2)),
                         Map.entry(
                                 "widen", Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 3)),
-                        Map.entry("displace", new Operations.Displaced(BALL, 0.01, 0.03, 3, 7)));
+                        Map.entry("displace", new Operations.Displaced(BALL, 0.01, 0.03, 3, 7)),
+                        Map.entry(
+                                "long egg blended",
+                                new Operations.Combined(
+                                        Operations.Blend.UNION,
+                                        LONG_EGG,
+                                        new Primitives.Ellipsoid(
+                                                new double[] {0.02, 0, 0},
+                                                new double[] {0.03, 0.3, 0.03},
+                                                FUR),
+                                        0.04)),
+                        Map.entry(
+                                "long egg displaced",
+                                new Operations.Displaced(
+                                        new Operations.Scaled(
+                                                LONG_EGG, new double[] {1, 1.5, 1}, new double[3]),
+                                        0.01,
+                                        0.1,
+                                        1,
+                                        7)));
         final Random random = new Random(42);
         for (Map.Entry<String, Sdf> entry : fields.entrySet()) {
             final Sdf field = entry.getValue();
@@ -215,6 +238,16 @@ class FieldsTest {
                 steepest = Math.max(steepest, change / apart);
             }
             assertTrue(steepest <= 1 + 1e-6, entry.getKey() + " changes " + steepest + " a meter");
+            // Anywhere past the box for an amount, the field is more than the amount
+            final Aabb within = field.within(0.01);
+            for (int i = 0; i < 2000; ++i) {
+                final double[] p = inside(within.grow(0.05), random);
+                if (within.distance(p[0], p[1], p[2]) > 0) {
+                    assertTrue(
+                            field.distance(p[0], p[1], p[2]) > 0.01,
+                            entry.getKey() + " outside its box for an amount");
+                }
+            }
             // Outside its box the field is outside the shape
             for (int i = 0; i < 500; ++i) {
                 final double[] p = inside(box.grow(0.05), random);

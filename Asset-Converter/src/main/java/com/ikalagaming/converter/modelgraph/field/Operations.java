@@ -91,11 +91,19 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
             // A smooth minimum is at most a quarter of the radius below the sharp one
             return switch (blend) {
-                case UNION -> first.bounds().union(second.bounds()).grow(radius / 4);
-                case SUBTRACT -> first.bounds();
-                case INTERSECT -> first.bounds().intersect(second.bounds());
+                case UNION -> {
+                    final double each = amount + radius / 4;
+                    yield first.within(each).union(second.within(each));
+                }
+                case SUBTRACT -> first.within(amount);
+                case INTERSECT -> first.within(amount).intersect(second.within(amount));
             };
         }
     }
@@ -191,7 +199,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            final Aabb inner = field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            final Aabb inner = field.within(amount);
             if (inner.isEmpty()) {
                 return inner;
             }
@@ -298,7 +311,13 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            final Aabb inner = field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            final double smallest = Math.min(factors[0], Math.min(factors[1], factors[2]));
+            final Aabb inner = field.within(amount / smallest);
             if (inner.isEmpty()) {
                 return inner;
             }
@@ -362,7 +381,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            final Aabb inner = field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            final Aabb inner = field.within(amount);
             if (inner.isEmpty()) {
                 return inner;
             }
@@ -440,7 +464,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            final Aabb inner = field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            final Aabb inner = field.within(amount);
             if (inner.isEmpty()) {
                 return inner;
             }
@@ -562,8 +591,9 @@ public final class Operations {
             }
             final double sign = Math.signum(k);
             final double radius = 1 / Math.abs(k);
-            final double fromCenter = radius - p[toward] * sign;
-            final double angle = Math.abs(k) * l;
+            // Nothing is bent from past the center, nor from further round than half a turn
+            final double fromCenter = Math.max(radius - p[toward] * sign, 0);
+            final double angle = Math.min(Math.abs(k) * l, Math.PI);
             p[axis] = fromCenter * Math.sin(angle);
             p[toward] = sign * (radius - fromCenter * Math.cos(angle));
         }
@@ -584,6 +614,9 @@ public final class Operations {
             final double k = Math.toRadians(degreesPerMeter);
             // The twisted box is square about the axis, its corners further out by a root of 2
             final double r = (reach(field.bounds(), about, axis) + READ_MARGIN) * Math.sqrt(2);
+            // A move around the axis slides along the turn as well, so the most is the larger
+            // singular value of that shear
+            final double shear = Math.abs(k) * r;
             return new Warped(
                     Warp.TWIST,
                     field,
@@ -593,7 +626,7 @@ public final class Operations {
                     degreesPerMeter,
                     0,
                     0,
-                    Math.sqrt(1 + k * k * r * r));
+                    (shear + Math.sqrt(shear * shear + 4)) / 2);
         }
 
         /**
@@ -656,7 +689,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            final Aabb inner = field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            final Aabb inner = field.within(amount * stretch);
             if (inner.isEmpty()) {
                 return inner;
             }
@@ -872,7 +910,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            return field.bounds().grow(amount);
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double reach) {
+            return field.within(reach * stretch() + amount);
         }
     }
 
@@ -907,7 +950,12 @@ public final class Operations {
 
         @Override
         public Aabb bounds() {
-            return field.bounds();
+            return within(0);
+        }
+
+        @Override
+        public Aabb within(double amount) {
+            return field.within(amount);
         }
     }
 }

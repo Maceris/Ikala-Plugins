@@ -34,4 +34,17 @@ public interface Sdf {
      * @return The box.
      */
     Aabb bounds();
+
+    /**
+     * A box holding everywhere the field is at most some amount, which what combines and changes
+     * fields grows its box by. As a field may be less than the distance to its surface, this can
+     * reach further past {@link #bounds} than the amount. This one is for fields that are the
+     * distance itself outside their box; others override it.
+     *
+     * @param amount The amount, in meters, 0 or more.
+     * @return The box.
+     */
+    default Aabb within(double amount) {
+        return bounds().grow(amount);
+    }
 }

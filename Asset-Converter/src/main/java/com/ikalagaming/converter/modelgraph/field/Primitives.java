@@ -116,6 +116,18 @@ public final class Primitives {
                         center[0] + radii[0], center[1] + radii[1], center[2] + radii[2]
                     });
         }
+
+        @Override
+        public Aabb within(double amount) {
+            // Where the field is the same is an ellipsoid too, each radius longer by the same part
+            final double smallest = Math.min(radii[0], Math.min(radii[1], radii[2]));
+            final double by = 1 + amount / smallest;
+            return new Ellipsoid(
+                            center,
+                            new double[] {radii[0] * by, radii[1] * by, radii[2] * by},
+                            slot)
+                    .bounds();
+        }
     }
 
     /**
