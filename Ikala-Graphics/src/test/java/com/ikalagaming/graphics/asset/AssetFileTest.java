@@ -1,11 +1,14 @@
 package com.ikalagaming.graphics.asset;
 
 import static com.ikalagaming.graphics.asset.AssetFormat.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+
+import com.ikalagaming.util.SafeFiles;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -574,6 +578,28 @@ class AssetFileTest {
                                             .put(bytes)
                                             .flip()
                                             .order(ByteOrder.LITTLE_ENDIAN)));
+        }
+    }
+
+    /** A file that can't be replaced keeps what it held, and nothing is left beside it. */
+    @Test
+    void aFailedWriteLeavesTheOldFile(@TempDir Path folder) throws IOException {
+        Path path = folder.resolve("test.ika");
+        writer().section(NOTE, 1, false, bytes(1, 2, 3)).write(path);
+        byte[] before = Files.readAllBytes(path);
+        // A folder where the new contents would go first makes the write fail
+        Path inTheWay = folder.resolve("test.ika" + SafeFiles.TEMPORARY);
+        Files.createDirectories(inTheWay.resolve("full"));
+        AssetWriter other = writer().section(NOTE, 1, false, bytes(4, 5));
+        assertThrows(IOException.class, () -> writeUnwrapped(other, path));
+        assertArrayEquals(before, Files.readAllBytes(path));
+    }
+
+    private static void writeUnwrapped(AssetWriter writer, Path path) throws IOException {
+        try {
+            writer.write(path);
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
     }
 }

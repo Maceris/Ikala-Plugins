@@ -2,15 +2,15 @@ package com.ikalagaming.graphics.asset;
 
 import static com.ikalagaming.graphics.asset.AssetFormat.*;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.NonNull;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.CRC32C;
@@ -123,7 +123,8 @@ public final class AssetWriter {
     }
 
     /**
-     * Write the container to a file, replacing it if it exists.
+     * Write the container to a file, replacing it if it exists. If it can't be written, a file that
+     * was there is left as it was.
      *
      * @param path Where to write the container.
      * @throws IllegalStateException If no metadata was set.
@@ -131,15 +132,8 @@ public final class AssetWriter {
      */
     public void write(@NonNull Path path) {
         ByteBuffer file = toBuffer();
-        try (FileChannel channel =
-                FileChannel.open(
-                        path,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.WRITE,
-                        StandardOpenOption.TRUNCATE_EXISTING)) {
-            while (file.hasRemaining()) {
-                channel.write(file);
-            }
+        try {
+            SafeFiles.write(path, out -> out.write(file.array(), 0, file.limit()));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not write " + path, e);
         }

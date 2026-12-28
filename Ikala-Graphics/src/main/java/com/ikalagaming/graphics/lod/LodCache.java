@@ -9,7 +9,9 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -199,7 +201,14 @@ public final class LodCache {
         try {
             Files.createDirectories(folder);
             final long replaced = Files.exists(file) ? Files.size(file) : 0;
-            LodCellFile.encode(key, builderVersion, cellKey, cell).write(writing);
+            // Not forced to disk: a cell that didn't all get there fails its checks when read, and
+            // is
+            // built again
+            final ByteBuffer encoded =
+                    LodCellFile.encode(key, builderVersion, cellKey, cell).toBuffer();
+            try (OutputStream out = Files.newOutputStream(writing)) {
+                out.write(encoded.array(), 0, encoded.limit());
+            }
             final long size = Files.size(writing);
             try {
                 Files.move(
