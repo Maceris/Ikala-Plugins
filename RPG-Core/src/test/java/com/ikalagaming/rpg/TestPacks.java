@@ -128,6 +128,15 @@ public final class TestPacks {
                   door: { name: door }
                   window: { name: window }
                 """);
+        write(LANGUAGE_FILE, LANGUAGE);
+        write(VERBS_FILE, "{ kick: [kick, \"give … a kick\"], grab: [grab, pick up] }");
+        write(
+                WORDS_FILE,
+                """
+                states: { fire!burning: { words: [burning], called: [fire] } }
+                materials: { wood: { words: [wooden] } }
+                tags: { creature: { called: [creature] } }
+                """);
         write(
                 "rules/lang/en/remarks.yml",
                 """
@@ -184,6 +193,33 @@ public final class TestPacks {
                 areas: { lane: { verge: { name: the verge } } }
                 """);
     }
+
+    /** The file with {@link #LANGUAGE}. */
+    public static final String LANGUAGE_FILE = "rules/lang/en/language.yml";
+
+    /** The file with ways to say each action. */
+    public static final String VERBS_FILE = "rules/lang/en/verbs.yml";
+
+    /** The file with words for states, materials and tags. */
+    public static final String WORDS_FILE = "rules/lang/en/words.yml";
+
+    /** A little English. */
+    public static final String LANGUAGE =
+            """
+            spaces: required
+            then: [then]
+            sentences: ["{verb} {object} {end} {others}"]
+            parts: { object: "…", tool: "with …" }
+            names: ["{article}? {adjective}* {noun}"]
+            places: { on: ["{name} on {place}"], carried: ["my {name}", "{place} 's {name}"] }
+            article: [the, a]
+            all: [all]
+            it: [it]
+            me: [me]
+            name_fields: { plural: text, plural_only: { only: many }, uncountable: { only: one } }
+            name_forms: { one: {}, many: { field: plural, endings: { "": s } } }
+            several: [many]
+            """;
 
     /** The file with {@link #RULES_TEXT}. */
     public static final String RULES_FILE = "rules/rules/kicking.yml";

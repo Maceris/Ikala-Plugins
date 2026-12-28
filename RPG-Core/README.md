@@ -4,7 +4,7 @@ What both ends of the RPG share: packs, maps, the state of a playthrough with it
 and its players. It has no graphics.
 
 The formats, and why they are as they are, are described in the [RPG repository](https://github.com/Maceris/RPG)'s
-`docs/design` (`Packs.md`, `Maps.md` and `Rules.md`), next to the packs themselves.
+`docs/design` (`Packs.md`, `Maps.md`, `Rules.md` and `Language.md`), next to the packs themselves.
 
 ## Loading and playing
 
@@ -24,6 +24,16 @@ SaveFile.Loaded loaded = SaveFile.load(file, library);   // with notes about wha
 Anything wrong with a pack is a `Problem`: the file, the field, and a `ProblemKind` whose message is in
 `strings.properties`. `PackException` carries all of them, so a pack's author sees every mistake at once.
 
+## Understanding what is typed
+
+```java
+PackLanguage english = PackLanguage.read(packs, PackLanguage.SOURCE, problems).orElseThrow();
+KnownWorld world = new KnownWorld(packs, character, party, seen);     // seen: what the server told the player
+if (english.understand("light the scraps", world, mentioned) instanceof Answer.Understood<ThingId> clear) {
+    world.steps(clear);                                               // takes the tinderbox first
+}
+```
+
 ## Packages
 
 | Package | Holds |
@@ -33,9 +43,10 @@ Anything wrong with a pack is a `Problem`: the file, the field, and a `ProblemKi
 | `map` | Maps as files describe them, shapes, and where walls stand |
 | `rules` | Numbers of things, formulas, checks, actions, and which rule answers what happens |
 | `state` | What is where now, and saves |
+| `language` | The words of packs, and what players mean by them. `Text-Command` does the understanding |
 | `message` | What a server and its players tell each other, and turning records into bytes |
 | `check` | What can be wrong with packs that load |
-| `tool` | The `packs` command: listing, checking, and drawing maps from above |
+| `tool` | The `packs` command: listing, checking, drawing maps from above, and explaining how a text is understood |
 
 ## Adding a check
 

@@ -1,0 +1,61 @@
+# No spaces. A small word after each part tells what it is, so they come in any order. The verb is last
+grammar:
+  spaces: ignored
+  skip: [ください, 下さい, ちょっと]
+  then: [それから, そして, "、", "。"]
+  ends: ["。", "!"]
+  between: [と]
+  addressing: ["{name} 、"]
+  same: { ァ-ヶ: ぁ-ゖ }
+  may_omit: [object]
+  sentences: ["{all} {verb}"]
+  parts:
+    object: ["… を", "… は", { mark: "…", worse: 2 }]      # を is often left out
+    count: "…"                                            # マグを二つ, mugs two
+    tool: "… で"
+    in: ["… の中に", "… に"]
+    on: ["… の上に", "… に"]
+    from: ["… から", "… の中から", "… の上から", "… で"]
+    receiver: "… に"
+  names: ["{adjective}* {number}? {noun}"]
+  places:
+    on: ["{place} の上の {name}", "{place} のうえの {name}"]
+    in: ["{place} の中の {name}"]
+  all: [全部の, すべての]
+  number: { 二つの: 2, 二つ: 2 }
+  it: [それ]
+  me: [自分]
+  verb_forms:
+    te: { endings: { す: して, く: いて, ぐ: いで, む: んで, う: って, つ: って, る: って } }
+    order: { endings: { す: せ, く: け, ぐ: げ, む: め, う: え, つ: て, る: れ } }
+  joins: [te]                                             # 開けて, open and then
+verbs:
+  break: [壊す, 割る]
+  light:
+    - 燃やす
+    - say: 火をつける
+      forms: { te: 火をつけて, order: 火をつけろ }
+      parts: { object: "… に" }
+  douse: [消す]
+  take: [取る, 拾う, 取り出す]
+  open: [{ say: 開ける, forms: { te: 開けて, order: 開けろ } }]
+  put_in: [{ say: 入れる, forms: { te: 入れて, order: 入れろ } }, 置く]
+  put_on: [置く]
+  give: [渡す, { say: あげる, forms: { te: あげて, order: あげろ } }]
+  fill: [満たす, { say: 水をくむ, parts: { object: "… に" } }]
+  lie_down: [{ say: 伏せる, forms: { te: 伏せて, order: 伏せろ } }]
+adjectives: { burning: [燃えている, 燃えてる], wooden: [木の] }
+nouns:
+  scraps: { name: 木くず, also: [木屑] }
+  tinderbox: { name: 火口箱 }
+  torch: { name: 松明, also: [たいまつ] }
+  table: { name: テーブル, also: [机] }
+  bar: { name: カウンター }
+  chair: { name: 椅子, also: [いす] }
+  mug: { name: マグ, also: [カップ] }
+  chest: { name: 箱, also: [宝箱] }
+  bucket: { name: バケツ }
+  water_barrel: { name: 水樽, also: [樽] }
+  barkeep: { name: バーテン }
+  door: { name: ドア, also: [扉] }
+  mira: { name: ミラ }

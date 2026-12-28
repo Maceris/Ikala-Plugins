@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.rules;
 
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.textcommand.Language;
 
 import lombok.NonNull;
 
@@ -9,6 +10,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -19,6 +21,8 @@ import java.util.stream.Stream;
  *
  * @param id Its ID.
  * @param file The file it is in.
+ * @param said Which part of a sentence the patient and the instrument are when someone tells a
+ *     character to do this. One that isn't in here is never said.
  * @param patient What it can be done to.
  * @param self Whether a character can do it to itself.
  * @param instrument What it takes to do it, or null if bare hands will do as well as anything.
@@ -33,6 +37,7 @@ import java.util.stream.Stream;
 public record ActionKind(
         @NonNull String id,
         @NonNull PackFile file,
+        @NonNull SortedMap<String, String> said,
         @NonNull Selector patient,
         @NonNull Self self,
         Selector instrument,
@@ -46,6 +51,10 @@ public record ActionKind(
 
     /** What the outcome is under if there is no check. */
     public static final String ALWAYS = "";
+
+    /** The parts a sentence can have. Each language says how it marks them. */
+    public static final Set<String> PARTS =
+            Set.of(Language.OBJECT, Language.TOOL, Language.FROM, "in", "on", "receiver");
 
     /**
      * Something that has to be true before anyone can do this.
@@ -75,6 +84,7 @@ public record ActionKind(
 
     /** Makes the collections unchangeable. */
     public ActionKind {
+        said = Collections.unmodifiableSortedMap(new TreeMap<>(said));
         needs = List.copyOf(needs);
         outcomes = Collections.unmodifiableSortedMap(new TreeMap<>(outcomes));
     }

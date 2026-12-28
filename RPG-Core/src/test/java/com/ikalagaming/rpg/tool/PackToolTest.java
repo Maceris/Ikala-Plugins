@@ -65,6 +65,8 @@ class PackToolTest {
                     {"draw"},
                     {"draw", "room"},
                     {"check", "--quick", "yes"},
+                    {"explain", "inn:room"},
+                    {"explain", "room", "kick the mug"},
                     {"draw", "inn:room", "--scale", "0"},
                     {"draw", "inn:room", "--scale", "big"}
                 }) {
@@ -79,6 +81,22 @@ class PackToolTest {
         assertEquals(PackTool.GOOD, run("list"));
         assertEquals(3, said(out).lines().count());
         assertTrue(said(out).startsWith("inn 0.1.0 (campaign)"));
+    }
+
+    /** It tells how a text is understood, and what is in the way if it isn't. */
+    @Test
+    void textsAreExplained() {
+        assertEquals(PackTool.GOOD, run("explain", "inn:room", "Kick the burning mug"));
+        assertEquals("", said(err));
+        assertTrue(said(out).startsWith("Read as: kick the burning mug"), said(out));
+        assertTrue(said(out).contains("mug at 17: noun kind rules:mug"), said(out));
+        assertEquals("rules:kick(patient inn:room/mug)", said(out).lines().toList().getLast());
+        assertEquals(PackTool.GOOD, run("explain", "inn:room", "kick the moon"));
+        assertEquals("doesn't know \"moon\"", said(out).lines().toList().getLast());
+        assertEquals(PackTool.BAD, run("explain", "inn:attic", "kick the mug"));
+        assertTrue(said(err).contains("inn:attic"), said(err));
+        assertEquals(PackTool.BAD, run("explain", "inn:room", "kick the mug", "--language", "de"));
+        assertTrue(said(err).contains("language.yml"), said(err));
     }
 
     /** Checking fails on errors, and on warnings if asked to. */

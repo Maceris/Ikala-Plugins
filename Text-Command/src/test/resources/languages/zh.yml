@@ -1,0 +1,56 @@
+# No spaces and no endings. Order and small words tell the parts. Some words go around: 从 … 里
+grammar:
+  spaces: ignored
+  skip: [请, 吧, 一下]
+  then: [然后, 再, ",", "。"]
+  ends: ["。", "!"]
+  between: [和]
+  addressing: ["{name} ,"]
+  same: { 請: 请, 點: 点, 著: 着, 開: 开, 門: 门, 裡: 里, 從: 从, 給: 给, 滅: 灭 }     # Traditional
+  may_omit: [object]
+  sentences:
+    - "{others} {verb} {object} {others}"
+    - "{others} 把 {object} {others} {verb} {others}"
+    - "{verb} {receiver} {object}"
+    - "把 {object} {verb} {receiver}"
+  parts:
+    object: "…"
+    tool: "用 …"
+    in: ["进 … 里", "进 …", "到 … 里", "在 … 里"]
+    on: ["在 … 上", "到 … 上"]
+    from: ["从 … 里", "从 … 上", "从 …", { mark: "… 里", only_in: others }]
+    receiver: ["给 …", { mark: "…", only_in: receiver }]
+  names: ["{number}? {adjective}* {noun}"]
+  places:
+    on: ["{place} 上的 {name}"]
+    in: ["{place} 里的 {name}"]
+  all: [所有的, 所有, 全部]
+  number: { 一个: 1, 两个: 2 }                  # A number comes with a word for the kind of thing: 个
+  it: [它, 它们]
+  me: [自己]
+verbs:
+  break: [打破, 砸碎, 砸, 打碎]
+  light: [点燃, 点着, 点, 烧]
+  douse: [浇灭, 灭掉]
+  take: [拿, 拿起, 拿出, 拿出来, 捡起]
+  open: [打开, 开, "把 {object} 打开"]
+  put_in: [放]
+  put_on: [放]
+  give: [给, 交]
+  fill: [装满, 装]
+  lie_down: [躺下, 趴下]
+adjectives: { burning: [燃烧的, 着火的], wooden: [木头, 木] }
+nouns:
+  scraps: { name: 木屑, also: [碎木] }
+  tinderbox: { name: 火绒盒 }
+  torch: { name: 火把, also: [火炬] }
+  table: { name: 桌子, also: [桌] }
+  bar: { name: 吧台 }
+  chair: { name: 椅子 }
+  mug: { name: 杯子, also: [杯] }
+  chest: { name: 箱子 }
+  bucket: { name: 水桶, also: [桶] }
+  water_barrel: { name: 大水桶, also: [水缸] }
+  barkeep: { name: 酒保 }
+  door: { name: 门 }
+  mira: { name: 米拉 }

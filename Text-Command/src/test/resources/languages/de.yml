@@ -1,0 +1,70 @@
+# The form of the words tells the part, so receiver and object can swap places. Verbs come apart: zünde … an
+grammar:
+  spaces: required
+  skip: [bitte, mal]
+  then: [dann, und, ",", "."]
+  ends: [".", "!"]
+  between: [und, ","]
+  addressing: ["{name} ,"]
+  same: { ä: ae, ö: oe, ü: ue, ß: ss }
+  sentences: ["{verb} {all} {end}", "{all} {verb:infinitive}"]     # nimm den Becher, or den Becher nehmen
+  parts:                                      # A name's words have to share a form with this in it
+    object: { mark: "…", form: acc }
+    tool: { mark: "mit …", form: dat }
+    in: [{ mark: "in …", form: acc }, { mark: "ins …", form: n.acc }]
+    on: [{ mark: "auf …", form: acc }, { mark: "aufs …", form: n.acc }]
+    from: [{ mark: "aus …", form: dat }, { mark: "von …", form: dat }, { mark: "vom …", form: dat }]
+    receiver: { mark: "…", form: dat }
+  names: ["{article}? {number}? {adjective}* {noun}"]
+  places:
+    on: ["{name} auf {place:dat}"]
+    in: ["{name} in {place:dat}", "{name} im {place:dat}"]
+  article:
+    der: [f.dat]
+    den: [m.acc, pl.dat]
+    dem: [m.dat, n.dat]
+    die: [f.acc, pl.acc]
+    das: [n.acc]
+    einen: [m.acc]
+    eine: [f.acc]
+    ein: [n.acc]
+    einem: [m.dat, n.dat]
+    einer: [f.dat]
+  all: [alle, allen]
+  number: { zwei: 2 }
+  it: { ihn: [m.acc], sie: [f.acc, pl.acc], es: [n.acc], ihm: [m.dat, n.dat], ihr: [f.dat] }
+  me: { mich: [m.acc, f.acc], mir: [m.dat, f.dat] }
+  name_fields: { gender: text, plural: text, plural_only: { only: pl } }
+  name_forms:
+    "{gender}.acc": {}
+    "{gender}.dat": {}
+    pl.acc: { field: plural }
+    pl.dat: { field: plural, add: { "": n, n: n, s: s } }
+  several: [pl]
+  verb_forms: { infinitive: {} }
+verbs:
+  break: [zerbrich, zerschlage, zerschlag, "schlage … kaputt"]
+  light: [{ say: ["zünde … an", "zünd … an"], forms: { infinitive: anzünden } }, { say: verbrenne, forms: { infinitive: verbrennen } }]
+  douse: [lösche, lösch]
+  take: [{ say: nimm, forms: { infinitive: nehmen } }, "hebe … auf", "heb … auf", hol]
+  open: [{ say: öffne, forms: { infinitive: öffnen } }, "mach … auf"]
+  put_in: [{ say: [lege, leg, stelle, stell], forms: { infinitive: [legen, stellen] } }]
+  put_on: [{ say: [lege, leg, stelle, stell], forms: { infinitive: [legen, stellen] } }]
+  give: [{ say: gib, forms: { infinitive: geben } }]
+  fill: [fülle, füll]
+  lie_down: [wirf dich hin, leg dich hin]
+adjectives: { burning: [brennende, brennenden, brennendem, brennender], wooden: [hölzerne, hölzernen] }
+nouns:
+  scraps: { name: Holzreste, gender: m, plural_only: true }
+  tinderbox: { name: Zunderbüchse, gender: f, plural: Zunderbüchsen }
+  torch: { name: Fackel, gender: f, plural: Fackeln }
+  table: { name: Tisch, gender: m, plural: Tische }
+  bar: { name: Theke, gender: f, plural: Theken }
+  chair: { name: Stuhl, gender: m, plural: Stühle }
+  mug: { name: Becher, gender: m, plural: Becher, also: [{ word: Tasse, gender: f, plural: Tassen }] }
+  chest: { name: Truhe, gender: f, plural: Truhen, also: [Kiste] }
+  bucket: { name: Eimer, gender: m, plural: Eimer }
+  water_barrel: { name: Wasserfass, gender: n, plural: Wasserfässer, also: [Fass] }
+  barkeep: { name: Wirt, gender: m, plural: Wirte }
+  door: { name: Tür, gender: f, plural: Türen }
+  mira: { name: Mira, gender: f }

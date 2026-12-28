@@ -87,6 +87,30 @@ class BrokenPacksTest {
 
     static Stream<Broken> brokenPacks() {
         return Stream.of(
+                broken(ProblemKind.ACTION_SAID, "said")
+                        .write(
+                                "rules/actions/grab.yml",
+                                "{ patient: {}, said: { patient: under } }"),
+                broken(ProblemKind.ACTION_SAID, "said")
+                        .write(
+                                "rules/actions/grab.yml",
+                                "{ patient: {}, instrument: {}, said: { instrument: object } }"),
+                broken(ProblemKind.LANGUAGE_BAD, "sentences[0]")
+                        .change(TestPacks.LANGUAGE_FILE, "{verb} {object}", "{verb} {what}"),
+                broken(ProblemKind.LANGUAGE_BAD, "kick[0]")
+                        .write(TestPacks.VERBS_FILE, "{ kick: [\"{object}\"], grab: [grab] }"),
+                broken(ProblemKind.LANGUAGE_MISSING, "").remove(TestPacks.LANGUAGE_FILE),
+                broken(ProblemKind.LANGUAGE_MISSING, "")
+                        .write("inn/lang/de/names.yml", "pack: { name: Das Gasthaus }"),
+                broken(ProblemKind.VERB_MISSING, "").write(TestPacks.VERBS_FILE, "grab: [grab]"),
+                broken(ProblemKind.ID_UNKNOWN, "kik")
+                        .write(TestPacks.VERBS_FILE, "{ kick: [kick], grab: [grab], kik: [kik] }"),
+                broken(ProblemKind.STATE_UNKNOWN, "states.fire!hot")
+                        .write(TestPacks.WORDS_FILE, "states: { fire!hot: { words: [hot] } }"),
+                broken(ProblemKind.MATERIAL_UNKNOWN, "materials.gold")
+                        .write(TestPacks.WORDS_FILE, "materials: { gold: { words: [golden] } }"),
+                broken(ProblemKind.TAG_UNKNOWN, "tags.sold")
+                        .write(TestPacks.WORDS_FILE, "tags: { sold: { words: [sold] } }"),
                 broken(ProblemKind.FILE_BAD_YAML, "")
                         .write("inn/maps/room.yml", "rooms: { room: [1, 2 }"),
                 broken(ProblemKind.FILE_BAD_YAML, "").write("rules/tags.yml", "solid:\nsolid:\n"),

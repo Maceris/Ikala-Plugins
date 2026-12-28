@@ -22,6 +22,7 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `RPG-Server` - Runs that game: players, time, turns, and what each player is told.
 * `Random` - Provides random generation utilities.
 * `TestPlugins` - An assortment of plugins for unit testing the Plugin Management system.
+* `Text-Command` - Understands what players type, in any language, and turns it into orders.
 
 ## Creating your own
 

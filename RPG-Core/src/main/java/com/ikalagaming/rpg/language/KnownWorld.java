@@ -1,0 +1,539 @@
+package com.ikalagaming.rpg.language;
+
+import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.content.Blueprint;
+import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.message.Step;
+import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Dice;
+import com.ikalagaming.rpg.rules.Effect;
+import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.rules.Scope;
+import com.ikalagaming.rpg.rules.Selector;
+import com.ikalagaming.rpg.state.Position;
+import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.textcommand.Answer;
+import com.ikalagaming.textcommand.Order;
+import com.ikalagaming.textcommand.World;
+
+import lombok.NonNull;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * What a player knows of the world, for finding out what they mean. It never changes. The rules are
+ * asked what would make sense, but only as far as the player could know, so that how a text is
+ * understood gives nothing away.
+ */
+public final class KnownWorld implements World<ThingId> {
+
+    /** How a language's places say that someone has something on them, held, worn or put away. */
+    private static final String CARRIED = "carried";
+
+    /** The packs. */
+    private final LoadedPacks packs;
+
+    /** Whoever acts, or null. */
+    private final ThingId self;
+
+    /** Whom the player can tell what to do. */
+    private final Set<ThingId> party;
+
+    /** What the player knows about each thing. */
+    private final Map<ThingId, ThingView> things;
+
+    /** How to get hold of something, or null if there is no way. */
+    private final ActionKind take;
+
+    /** Thrown when a formula asks what the player can't know. */
+    private static final class UnknowableException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private UnknowableException() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * What a player knows.
+     *
+     * @param packs The packs.
+     * @param self The character that acts unless someone else is told to, or null.
+     * @param party The characters the player can tell what to do.
+     * @param things Everything the player knows of.
+     */
+    public KnownWorld(
+            @NonNull LoadedPacks packs,
+            ThingId self,
+            @NonNull Collection<ThingId> party,
+            @NonNull Collection<ThingView> things) {
+        this(packs, self, Set.copyOf(party), byId(things), taking(packs.rules()));
+    }
+
+    private KnownWorld(
+            LoadedPacks packs,
+            ThingId self,
+            Set<ThingId> party,
+            Map<ThingId, ThingView> things,
+            ActionKind take) {
+        this.packs = packs;
+        this.self = self;
+        this.party = party;
+        this.things = Collections.unmodifiableMap(things);
+        this.take = take;
+    }
+
+    /**
+     * Things by ID, always in the same order.
+     *
+     * @param views The things.
+     * @return The same by ID.
+     */
+    private static Map<ThingId, ThingView> byId(@NonNull Collection<ThingView> views) {
+        final Map<ThingId, ThingView> out = new LinkedHashMap<>();
+        views.stream()
+                .sorted(Comparator.comparing((ThingView view) -> view.id().toString()))
+                .forEach(view -> out.put(view.id(), view));
+        return out;
+    }
+
+    /**
+     * The action that puts something into one's hands.
+     *
+     * @param rules The rules.
+     * @return The action, or null if there is none.
+     */
+    private static ActionKind taking(@NonNull Rules rules) {
+        final Effect wanted = new Effect.Move(Rules.PATIENT, Relation.HELD_BY, Rules.ACTOR);
+        return rules.actions().values().stream()
+                .filter(action -> action.instrument() == null)
+                .filter(action -> action.outcome(ActionKind.ALWAYS).effects().contains(wanted))
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Override
+    public ThingId self() {
+        return self;
+    }
+
+    @Override
+    public Collection<ThingId> known() {
+        return things.keySet();
+    }
+
+    private Blueprint kind(@NonNull ThingId thing) {
+        return packs.blueprint(things.get(thing).blueprint());
+    }
+
+    private State state(@NonNull ThingId thing, @NonNull String group) {
+        for (State state : things.get(thing).states()) {
+            if (state.group().equals(group)) {
+                return state;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a word's quality is true of a thing.
+     *
+     * @param thing The thing.
+     * @param quality What the word was added as.
+     * @return True if so.
+     */
+    private boolean fits(@NonNull ThingId thing, @NonNull String quality) {
+        final int end = quality.indexOf(' ') + 1;
+        final String what = quality.substring(end);
+        final Blueprint kind = kind(thing);
+        return switch (quality.substring(0, end)) {
+            case PackLanguage.KIND -> what.equals(kind.id());
+            case PackLanguage.THING -> what.equals(thing.toString());
+            case PackLanguage.MATERIAL -> what.equals(kind.material());
+            case PackLanguage.TAG -> kind.has(what);
+            default ->
+                    things.get(thing).states().stream()
+                            .anyMatch(state -> what.equals(state.toString()));
+        };
+    }
+
+    @Override
+    public boolean isCalled(@NonNull ThingId thing, @NonNull String noun) {
+        return fits(thing, noun);
+    }
+
+    @Override
+    public boolean is(@NonNull ThingId thing, @NonNull String adjective) {
+        return fits(thing, adjective);
+    }
+
+    @Override
+    public boolean isAt(@NonNull ThingId thing, @NonNull String relation, @NonNull ThingId place) {
+        if (CARRIED.equals(relation)) {
+            return kind(place).has(Relation.HELD_BY.getHolderTag()) && isFrom(thing, place);
+        }
+        final ThingView view = things.get(thing);
+        return place.equals(view.holder()) && relation.equals(view.relation().getKey());
+    }
+
+    @Override
+    public boolean isFrom(@NonNull ThingId thing, @NonNull ThingId place) {
+        ThingView view = things.get(thing);
+        // What is remembered can be out of date, even so that things are in each other
+        for (int i = 0; i < things.size() && view != null && view.holder() != null; ++i) {
+            if (view.holder().equals(place)) {
+                return true;
+            }
+            view = things.get(view.holder());
+        }
+        return false;
+    }
+
+    @Override
+    public boolean areAlike(@NonNull ThingId one, @NonNull ThingId other) {
+        if (one.equals(other)) {
+            return true;
+        }
+        final ThingView view = things.get(one);
+        final ThingView second = things.get(other);
+        return view.blueprint().equals(second.blueprint())
+                && Set.copyOf(view.states()).equals(Set.copyOf(second.states()))
+                && things.values().stream()
+                        .noneMatch(
+                                thing ->
+                                        one.equals(thing.holder()) || other.equals(thing.holder()));
+    }
+
+    @Override
+    public boolean areOneKind(@NonNull ThingId one, @NonNull ThingId other) {
+        return kind(one).equals(kind(other));
+    }
+
+    @Override
+    public boolean isCarried(@NonNull ThingId thing) {
+        return self != null && isFrom(thing, self);
+    }
+
+    private boolean isHeld(@NonNull ThingId thing) {
+        final ThingView view = things.get(thing);
+        return self != null && self.equals(view.holder()) && view.relation() == Relation.HELD_BY;
+    }
+
+    /**
+     * Whether another creature has something on it.
+     *
+     * @param thing The thing.
+     * @return True if so.
+     */
+    private boolean isSomeoneElses(@NonNull ThingId thing) {
+        return things.keySet().stream()
+                .filter(other -> !other.equals(self))
+                .anyMatch(other -> isAt(thing, CARRIED, other));
+    }
+
+    @Override
+    public long distance(@NonNull ThingId thing) {
+        if (self == null || isCarried(thing)) {
+            return 0;
+        }
+        final Position here = things.get(self).at();
+        final Position there = things.get(thing).at();
+        return here.map().equals(there.map())
+                ? (long) here.at().distance(there.at())
+                : Long.MAX_VALUE;
+    }
+
+    @Override
+    public int against(@NonNull String action, @NonNull Map<String, ThingId> involved) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        final Scene scene = new Scene(kind, involved);
+        final ThingId patient = scene.patient;
+        final ThingId instrument = involved.get(Rules.INSTRUMENT);
+        int out = 0;
+        if (patient != null) {
+            out += unfit(kind.patient(), patient);
+            if (self != null) {
+                final boolean isSelf = patient.equals(self);
+                out += count(kind.self() == ActionKind.Self.NEVER && isSelf);
+                out += count(kind.self() == ActionKind.Self.ONLY && !isSelf);
+            }
+            out += count(isSomeoneElses(patient));
+            out += count(patient.equals(instrument));
+        }
+        if (instrument != null) {
+            out += kind.instrument() == null ? 0 : unfit(kind.instrument(), instrument);
+            out += count(!isHeld(instrument) && !canTake(instrument));
+        }
+        return out + count(scene.isRefused(kind));
+    }
+
+    private static int count(boolean isAgainst) {
+        return isAgainst ? 1 : 0;
+    }
+
+    /**
+     * How badly a thing fits.
+     *
+     * @param selector What it should be.
+     * @param thing The thing.
+     * @return 0 if it fits, and more if it never could than if it is only in the wrong state.
+     */
+    private int unfit(@NonNull Selector selector, @NonNull ThingId thing) {
+        final Blueprint kind = kind(thing);
+        if (selector.fits(
+                thing.toString(), kind, group -> state(thing, group), packs.definitions())) {
+            return 0;
+        }
+        return selector.canBe(kind, packs.definitions()) ? 1 : 2;
+    }
+
+    private boolean canTake(@NonNull ThingId thing) {
+        return take != null && against(take.id(), Map.of(Rules.PATIENT, thing)) == 0;
+    }
+
+    /** Who and what something would involve, as far as is known. */
+    private final class Scene implements Scope {
+        private final ThingId patient;
+        private final ThingId instrument;
+
+        private Scene(@NonNull ActionKind kind, @NonNull Map<String, ThingId> involved) {
+            final ThingId given = involved.get(Rules.PATIENT);
+            patient = given == null && kind.self() == ActionKind.Self.ONLY ? self : given;
+            final ThingId with = involved.get(Rules.INSTRUMENT);
+            // Bare hands count as whoever they are
+            instrument = with == null && kind.instrument() == null ? self : with;
+        }
+
+        /**
+         * Who or what has a role.
+         *
+         * @param role The role.
+         * @return The thing.
+         */
+        private ThingId get(@NonNull String role) {
+            final ThingId out =
+                    switch (role) {
+                        case Rules.ACTOR -> self;
+                        case Rules.PATIENT -> patient;
+                        case Rules.INSTRUMENT -> instrument;
+                        default -> null;
+                    };
+            if (out == null) {
+                throw new UnknowableException();
+            }
+            return out;
+        }
+
+        /**
+         * Whether the first thing anyone would be told is why it can't be done.
+         *
+         * @param kind The action.
+         * @return True if the player can know that.
+         */
+        private boolean isRefused(@NonNull ActionKind kind) {
+            return kind.needs().stream().anyMatch(need -> !mayBe(need.test()))
+                    || kind.outcome(ActionKind.ALWAYS).effects().stream()
+                            .anyMatch(
+                                    effect ->
+                                            effect instanceof Effect.Move move
+                                                    && isPointless(move));
+        }
+
+        /**
+         * Whether something could be true.
+         *
+         * @param test What.
+         * @return False only if the player can know that it isn't.
+         */
+        private boolean mayBe(@NonNull Formula test) {
+            try {
+                return test.isTrue(this);
+            } catch (UnknowableException e) {
+                return true;
+            }
+        }
+
+        /**
+         * Whether something is already where it would be put, or can't ever be.
+         *
+         * @param move Where that is.
+         * @return True if so.
+         */
+        private boolean isPointless(@NonNull Effect.Move move) {
+            try {
+                final ThingId what = get(move.what());
+                final ThingView view = things.get(what);
+                if (move.relation() == null) {
+                    return view.holder() == null;
+                }
+                final ThingId holder = get(move.holder());
+                return holder.equals(what)
+                        || isFrom(holder, what)
+                        || holder.equals(view.holder()) && view.relation() == move.relation();
+            } catch (UnknowableException e) {
+                return false;
+            }
+        }
+
+        @Override
+        public long number(@NonNull Formula.Name name, @NonNull Dice dice) {
+            if (name.role() == null) {
+                throw new UnknowableException();
+            }
+            final ThingId thing = get(name.role());
+            if (!name.name().startsWith(Rules.CARRIED)) {
+                return own(thing, name.name(), dice);
+            }
+            final String stat = name.name().substring(Rules.CARRIED.length());
+            return things.keySet().stream()
+                    .filter(other -> isFrom(other, thing))
+                    .mapToLong(other -> own(other, stat, dice))
+                    .sum();
+        }
+
+        private long own(@NonNull ThingId thing, @NonNull String name, @NonNull Dice dice) {
+            if (packs.rules().isPool(name)) {
+                throw new UnknowableException();
+            }
+            return packs.rules().number(kind(thing), name, dice);
+        }
+
+        @Override
+        public boolean has(@NonNull String role, @NonNull String tag) {
+            return kind(get(role)).has(tag);
+        }
+
+        @Override
+        public boolean is(@NonNull String role, @NonNull String state) {
+            final State wanted = State.parse(state).orElseThrow();
+            return wanted.equals(state(get(role), wanted.group()));
+        }
+
+        @Override
+        public boolean carries(@NonNull String holder, @NonNull String role) {
+            return isFrom(get(role), get(holder));
+        }
+    }
+
+    @Override
+    public KnownWorld after(@NonNull Order<ThingId> order) {
+        final ActionKind kind = packs.rules().actions().get(order.action());
+        final Scene scene = new Scene(kind, order.things());
+        final Map<ThingId, ThingView> now = new LinkedHashMap<>(things);
+        final ThingId instrument = order.things().get(Rules.INSTRUMENT);
+        if (instrument != null && self != null) {
+            put(now, instrument, Relation.HELD_BY, self);
+        }
+        for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
+            apply(now, scene, effect);
+        }
+        return new KnownWorld(packs, self, party, now, take);
+    }
+
+    /**
+     * Change what is known the way an effect would. Only what is certain counts, so anything that
+     * depends on a check or other rules is left as it is.
+     *
+     * @param now What is known, to be changed.
+     * @param scene Who and what is involved.
+     * @param effect The effect.
+     */
+    private static void apply(
+            @NonNull Map<ThingId, ThingView> now, @NonNull Scene scene, @NonNull Effect effect) {
+        try {
+            if (effect instanceof Effect.Move move) {
+                put(
+                        now,
+                        scene.get(move.what()),
+                        move.relation(),
+                        move.holder() == null ? null : scene.get(move.holder()));
+            } else if (effect instanceof Effect.SetState(State state)) {
+                set(now, scene.get(Rules.PATIENT), state);
+            } else if (effect instanceof Effect.To(List<String> targets, Effect.SetState set)) {
+                for (String target : targets) {
+                    set(now, scene.get(target), set.state());
+                }
+            }
+        } catch (UnknowableException e) {
+            // It is done to something nobody was told about
+        }
+    }
+
+    private static void put(
+            @NonNull Map<ThingId, ThingView> now,
+            @NonNull ThingId thing,
+            Relation relation,
+            ThingId holder) {
+        now.computeIfPresent(
+                thing,
+                (id, view) ->
+                        new ThingView(
+                                id,
+                                view.blueprint(),
+                                holder == null || !now.containsKey(holder)
+                                        ? view.at()
+                                        : now.get(holder).at(),
+                                relation,
+                                holder,
+                                view.states(),
+                                view.lostAt()));
+    }
+
+    private static void set(
+            @NonNull Map<ThingId, ThingView> now, @NonNull ThingId thing, @NonNull State state) {
+        now.computeIfPresent(
+                thing,
+                (id, view) -> {
+                    final List<State> states = new ArrayList<>(view.states());
+                    states.replaceAll(old -> old.group().equals(state.group()) ? state : old);
+                    return new ThingView(
+                            id,
+                            view.blueprint(),
+                            view.at(),
+                            view.relation(),
+                            view.holder(),
+                            states,
+                            view.lostAt());
+                });
+    }
+
+    @Override
+    public Optional<World<ThingId>> as(@NonNull ThingId who) {
+        return things.containsKey(who) && party.contains(who)
+                ? Optional.of(new KnownWorld(packs, who, party, things, take))
+                : Optional.empty();
+    }
+
+    /**
+     * The steps that do what someone wants. What it takes and isn't in their hands yet is taken
+     * first.
+     *
+     * @param wanted What they want, understood in this world.
+     * @return The steps, for the character in {@link Answer.Understood#who()}.
+     */
+    public List<Step> steps(@NonNull Answer.Understood<ThingId> wanted) {
+        KnownWorld world = new KnownWorld(packs, wanted.who(), party, things, take);
+        final List<Step> out = new ArrayList<>();
+        for (Order<ThingId> order : wanted.orders()) {
+            final ThingId instrument = order.things().get(Rules.INSTRUMENT);
+            if (instrument != null && take != null && !world.isHeld(instrument)) {
+                out.add(new Step.Act(take.id(), instrument, null));
+            }
+            final ThingId patient = order.things().getOrDefault(Rules.PATIENT, wanted.who());
+            out.add(new Step.Act(order.action(), patient, instrument));
+            world = world.after(order);
+        }
+        return out;
+    }
+}

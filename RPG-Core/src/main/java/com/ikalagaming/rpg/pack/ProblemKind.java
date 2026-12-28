@@ -183,6 +183,14 @@ public enum ProblemKind {
     EFFECT_TO(true),
     /** An action that is unclear about whether one can do it to oneself. */
     ACTION_SELF(true),
+    /** An action whose patient and instrument can't be told apart in a sentence. */
+    ACTION_SAID(true),
+    /** Something a language can't be read from. */
+    LANGUAGE_BAD(true),
+    /** Words in a language without a grammar. */
+    LANGUAGE_MISSING(false),
+    /** An action there is no way to say. */
+    VERB_MISSING(false),
     /** A group of states nobody declares. */
     STATES_UNKNOWN(true),
     /** A product no material has. */

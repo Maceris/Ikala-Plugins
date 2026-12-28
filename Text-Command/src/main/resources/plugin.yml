@@ -1,0 +1,6 @@
+name: Text-Command
+version: 0.0.1-alpha
+description: Turns what someone types, in any language, into what a game can do
+authors: [maceris]
+main-class: com.ikalagaming.textcommand.TextCommandPlugin
+dependencies: []

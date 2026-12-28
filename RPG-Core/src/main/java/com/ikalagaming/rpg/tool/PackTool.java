@@ -4,13 +4,26 @@ import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.check.PackChecker;
+import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
+import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.language.KnownWorld;
+import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.map.GameMap;
+import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.state.GameState;
+import com.ikalagaming.rpg.state.Held;
+import com.ikalagaming.rpg.state.Position;
+import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.textcommand.Answer;
+import com.ikalagaming.textcommand.Explanation;
+import com.ikalagaming.textcommand.Order;
 
 import lombok.NonNull;
 
@@ -21,6 +34,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
@@ -34,6 +48,7 @@ import javax.imageio.ImageIO;
  * packs check                      checks them all
  * packs check tavern               checks one, and what it needs
  * packs draw tavern:taproom        draws a map to taproom.png
+ * packs explain tavern:taproom "take the mug"    tells how that is understood
  * </pre>
  */
 public final class PackTool {
@@ -46,6 +61,9 @@ public final class PackTool {
 
     /** The command makes no sense. */
     static final int USAGE = 2;
+
+    /** What someone has to be to say something. */
+    private static final String CREATURE = Relation.HELD_BY.getHolderTag();
 
     /** Pixels in a meter, unless told otherwise. */
     private static final int USUAL_SCALE = 90;
@@ -73,6 +91,9 @@ public final class PackTool {
 
     /** Pixels in a meter. */
     private int scale = USUAL_SCALE;
+
+    /** The language to explain a text in. */
+    private String language = PackLanguage.SOURCE;
 
     /** Whether warnings count as failing. */
     private boolean strict;
@@ -110,6 +131,7 @@ public final class PackTool {
         return switch (tool.words.getFirst()) {
             case "list" -> tool.list();
             case "check" -> tool.check();
+            case "explain" -> tool.explain();
             default -> tool.draw();
         };
     }
@@ -141,6 +163,7 @@ public final class PackTool {
         return switch (words.getFirst()) {
             case "list" -> words.size() == 1;
             case "check" -> true;
+            case "explain" -> words.size() == 3 && words.get(1).indexOf(':') > 0;
             case "draw" -> words.size() == 2 && words.get(1).indexOf(':') > 0;
             default -> false;
         };
@@ -158,6 +181,7 @@ public final class PackTool {
             switch (option) {
                 case "--packs" -> folders.add(Path.of(value));
                 case "--with" -> with.add(value);
+                case "--language" -> language = value;
                 case "-o" -> output = Path.of(value);
                 case "--scale" -> scale = Integer.parseInt(value);
                 default -> {
@@ -236,6 +260,133 @@ public final class PackTool {
         return errors > 0 || strict && warnings > 0 ? BAD : GOOD;
     }
 
+    private void noMap(@NonNull LoadedPacks packs, @NonNull String id) {
+        err.println(
+                RpgStrings.format(
+                        "PACKS_NO_MAP", id, References.suggestion(id, packs.maps().keySet())));
+    }
+
+    /**
+     * Tell how a text is understood by someone who knows everything on a map.
+     *
+     * @return The exit code.
+     */
+    private int explain() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final String id = words.get(1);
+        final List<String> ids = new ArrayList<>(with);
+        ids.add(id.substring(0, id.indexOf(':')));
+        try {
+            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
+            if (!packs.maps().containsKey(id)) {
+                noMap(packs, id);
+                return BAD;
+            }
+            final Problems problems = new Problems();
+            final PackLanguage found = PackLanguage.read(packs, language, problems).orElse(null);
+            report(problems.all());
+            if (found == null) {
+                err.println(
+                        RpgStrings.format(
+                                "PACKS_NO_LANGUAGE", PackLanguage.LANGUAGE_FILE, language));
+                return BAD;
+            }
+            explain(found.explain(words.get(2), world(packs, id)));
+            return problems.errors().isEmpty() ? GOOD : BAD;
+        } catch (PackException e) {
+            report(e.getProblems());
+            return BAD;
+        }
+    }
+
+    /**
+     * Everything on a map, and someone who knows it.
+     *
+     * @param packs The packs.
+     * @param map The map's ID.
+     * @return What they know.
+     */
+    private static KnownWorld world(@NonNull LoadedPacks packs, @NonNull String map) {
+        final GameState state = new GameState(packs);
+        state.open(map);
+        final String own = map.substring(0, map.indexOf(':') + 1);
+        // Someone of the campaign's own, or whoever there is
+        final Blueprint speaker =
+                packs.definitions().blueprints().values().stream()
+                        .filter(kind -> kind.canBeMade() && kind.has(CREATURE))
+                        .min(Comparator.comparing((Blueprint kind) -> !kind.id().startsWith(own)))
+                        .orElse(null);
+        final ThingId self =
+                speaker == null
+                        ? null
+                        : id(state, state.make(speaker.id(), new Position(map, Point.ZERO, 0, 0)));
+        final List<ThingView> known = new ArrayList<>();
+        for (long thing : state.things()) {
+            final Position at = state.whereIs(thing);
+            if (map.equals(at.map())) {
+                final Held held = state.get(GameState.HELD, thing);
+                known.add(
+                        new ThingView(
+                                id(state, thing),
+                                state.blueprint(thing).id(),
+                                at,
+                                held == null ? null : held.relation(),
+                                held == null ? null : id(state, held.holder()),
+                                state.get(GameState.STATES, thing).values(),
+                                ThingView.IN_SIGHT));
+            }
+        }
+        return new KnownWorld(packs, self, List.of(), known);
+    }
+
+    private static ThingId id(@NonNull GameState state, long thing) {
+        return state.get(GameState.KIND, thing).id();
+    }
+
+    private void explain(@NonNull Explanation<ThingId> explanation) {
+        out.println(RpgStrings.format("EXPLAIN_TEXT", explanation.text()));
+        for (Explanation.Word word : explanation.words()) {
+            out.println(RpgStrings.format("EXPLAIN_WORD", word.word(), word.at(), word.use()));
+        }
+        out.println(RpgStrings.format("EXPLAIN_READINGS"));
+        if (explanation.readings().isEmpty()) {
+            out.println(RpgStrings.format("EXPLAIN_NONE"));
+        }
+        for (Explanation.Reading<ThingId> reading : explanation.readings()) {
+            out.println(
+                    RpgStrings.format("EXPLAIN_READING", reading.cost(), text(reading.answer())));
+        }
+        if (explanation.isTied()) {
+            out.println(RpgStrings.format("EXPLAIN_TIE"));
+        }
+        out.println(text(explanation.answer()));
+    }
+
+    private static String text(@NonNull Answer<ThingId> answer) {
+        return switch (answer) {
+            case Answer.Understood<ThingId> clear ->
+                    RpgStrings.format(
+                            "EXPLAIN_ORDERS",
+                            clear.orders().stream()
+                                    .map(Order::toString)
+                                    .collect(Collectors.joining(", ")));
+            case Answer.Unclear<ThingId> unclear ->
+                    RpgStrings.format(
+                            "EXPLAIN_UNCLEAR",
+                            unclear.reason(),
+                            unclear.role(),
+                            unclear.action(),
+                            unclear.words(),
+                            unclear.options());
+            case Answer.Unknown<ThingId> unknown ->
+                    RpgStrings.format("EXPLAIN_UNKNOWN", unknown.words());
+            case Answer.Senseless<ThingId> senseless -> RpgStrings.format("EXPLAIN_SENSELESS");
+        };
+    }
+
     private int draw() {
         final PackLibrary library = find();
         if (library == null) {
@@ -251,11 +402,7 @@ public final class PackTool {
             report(problems.all());
             final GameMap map = packs.maps().get(id);
             if (map == null) {
-                err.println(
-                        RpgStrings.format(
-                                "PACKS_NO_MAP",
-                                id,
-                                References.suggestion(id, packs.maps().keySet())));
+                noMap(packs, id);
                 return BAD;
             }
             final Path file =

@@ -59,6 +59,7 @@ dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Ikala-Content')
 	compileOnly project(':EntityComponentSystem')
+	compileOnly project(':Text-Command')
 	// Pack files; Ikala-Core brings it at runtime
 	compileOnly "org.yaml:snakeyaml:${snakeYamlVersion}"
 
@@ -66,6 +67,7 @@ dependencies {
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Ikala-Content')
 	testImplementation project(':EntityComponentSystem')
+	testImplementation project(':Text-Command')
 	testImplementation "org.junit.jupiter:junit-jupiter:${junitVersion}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 

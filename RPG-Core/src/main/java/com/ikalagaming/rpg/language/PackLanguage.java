@@ -1,0 +1,433 @@
+package com.ikalagaming.rpg.language;
+
+import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.content.Blueprint;
+import com.ikalagaming.rpg.content.Definitions;
+import com.ikalagaming.rpg.content.References;
+import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.content.StateGroup;
+import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.pack.PackYaml;
+import com.ikalagaming.rpg.pack.ProblemKind;
+import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.textcommand.Action;
+import com.ikalagaming.textcommand.Answer;
+import com.ikalagaming.textcommand.Explanation;
+import com.ikalagaming.textcommand.Language;
+import com.ikalagaming.textcommand.LanguageReader;
+import com.ikalagaming.textcommand.Parser;
+import com.ikalagaming.util.schema.Field;
+import com.ikalagaming.util.schema.Schema;
+
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.BiConsumer;
+
+/** One language, with the words of every pack that is loaded. It never changes. */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+public final class PackLanguage {
+
+    /** The folder with a folder for each language. */
+    public static final String FOLDER = "lang";
+
+    /** The language that has to be complete. */
+    public static final String SOURCE = "en";
+
+    /** The file with a language's grammar. The last pack that has one decides. */
+    public static final String LANGUAGE_FILE = "language.yml";
+
+    /** The file with ways to say each action. */
+    public static final String VERBS_FILE = "verbs.yml";
+
+    /** The file with words for states, materials and tags. */
+    public static final String WORDS_FILE = "words.yml";
+
+    /** The file with what things are called. */
+    public static final String NAMES_FILE = "names.yml";
+
+    /** In the names, the pack itself. */
+    public static final String KEY_PACK = "pack";
+
+    /** In the names, the pack's maps. */
+    public static final String KEY_MAPS = "maps";
+
+    /** In the names, the areas of each map. */
+    public static final String KEY_AREAS = "areas";
+
+    /** In the names, the kinds of things a pack has. */
+    public static final String KEY_THINGS = "things";
+
+    /** In the names, single things by the map they are on. */
+    public static final String KEY_ON_MAPS = "on_maps";
+
+    private static final String KEY_STATES = "states";
+    private static final String KEY_MATERIALS = "materials";
+    private static final String KEY_TAGS = "tags";
+    private static final String KEY_WORDS = "words";
+    private static final String KEY_CALLED = "called";
+
+    /** What goes before the ID of a kind of thing where words say what they are about. */
+    static final String KIND = "kind ";
+
+    /** What goes before the ID of a single thing. */
+    static final String THING = "thing ";
+
+    /** What goes before a state. */
+    static final String STATE = "state ";
+
+    /** What goes before a material. */
+    static final String MATERIAL = "material ";
+
+    /** What goes before a tag. */
+    static final String TAG = "tag ";
+
+    /** What names can say about themselves in this language. */
+    @Getter private final List<Field> nameFields;
+
+    /** The words. */
+    private final Language language;
+
+    /**
+     * The folder of a pack with a language.
+     *
+     * @param pack The pack.
+     * @param code The language, such as {@code en}.
+     * @return The folder, which may not exist.
+     */
+    public static Path folder(@NonNull PackManifest pack, @NonNull String code) {
+        return pack.folder().resolve(FOLDER).resolve(code);
+    }
+
+    /**
+     * Read a language.
+     *
+     * @param packs The packs.
+     * @param code The language, such as {@code en}.
+     * @param problems Told about whatever is wrong.
+     * @return What is good, or empty if no pack has the grammar.
+     */
+    public static Optional<PackLanguage> read(
+            @NonNull LoadedPacks packs, @NonNull String code, @NonNull Problems problems) {
+        PackFile grammar = null;
+        for (PackManifest pack : packs.packs().packs()) {
+            grammar = file(pack, code, LANGUAGE_FILE).orElse(grammar);
+        }
+        if (grammar == null) {
+            return Optional.empty();
+        }
+        final PackFile file = grammar;
+        return PackYaml.read(file, LanguageReader.GRAMMAR, problems)
+                .filter(values -> values.errors().isEmpty())
+                .map(values -> new Reading(packs, code, problems, file, values).read());
+    }
+
+    private static Optional<PackFile> file(
+            @NonNull PackManifest pack, @NonNull String code, @NonNull String name) {
+        final Path path = folder(pack, code).resolve(name);
+        return Files.isRegularFile(path) ? Optional.of(pack.file(path)) : Optional.empty();
+    }
+
+    /** Reads the words of every pack. */
+    private static final class Reading {
+        private final LoadedPacks packs;
+        private final String code;
+        private final Problems problems;
+        private final References references;
+        private final LanguageReader reader;
+
+        /** What each kind of thing is called, by its ID. */
+        private final Map<String, Map<String, Object>> names = new HashMap<>();
+
+        private Reading(
+                LoadedPacks packs,
+                String code,
+                Problems problems,
+                PackFile grammar,
+                Schema.Values values) {
+            this.packs = packs;
+            this.code = code;
+            this.problems = problems;
+            references = new References(packs.packs(), problems);
+            reader =
+                    new LanguageReader(
+                            values,
+                            (field, message) ->
+                                    problems.add(
+                                            grammar, field, ProblemKind.LANGUAGE_BAD, message));
+        }
+
+        private PackLanguage read() {
+            for (PackManifest pack : packs.packs().packs()) {
+                file(pack, code, VERBS_FILE).ifPresent(this::readVerbs);
+                file(pack, code, WORDS_FILE).ifPresent(this::readWords);
+                file(pack, code, NAMES_FILE).ifPresent(this::readNames);
+            }
+            nameTheRest();
+            return new PackLanguage(reader.nameFields(), reader.build());
+        }
+
+        /** Call kinds of things without a name of their own the same as what they build on. */
+        private void nameTheRest() {
+            final Map<String, Blueprint> kinds = packs.definitions().blueprints();
+            for (Blueprint kind : kinds.values()) {
+                Blueprint named = kind;
+                while (named != null && !names.containsKey(named.id())) {
+                    named = named.parent() == null ? null : kinds.get(named.parent());
+                }
+                if (named != null && named != kind) {
+                    reader.noun(KIND + kind.id(), KEY_THINGS, names.get(named.id()));
+                }
+            }
+        }
+
+        private void tellAbout(@NonNull PackFile file) {
+            reader.tellAbout(
+                    (field, message) ->
+                            problems.add(file, field, ProblemKind.LANGUAGE_BAD, message));
+        }
+
+        private void readVerbs(@NonNull PackFile file) {
+            tellAbout(file);
+            PackYaml.read(file, problems)
+                    .orElse(Map.of())
+                    .forEach(
+                            (key, ways) -> {
+                                final Map<String, ActionKind> actions = packs.rules().actions();
+                                final String id =
+                                        key.indexOf(':') < 0 ? file.pack() + ":" + key : key;
+                                if (!references.check(file, key, id, actions.keySet(), "actions")) {
+                                    return;
+                                }
+                                final Schema.Values values =
+                                        PackYaml.values(
+                                                file,
+                                                "",
+                                                Map.of(key, ways),
+                                                Schema.of("verbs", LanguageReader.verbsField(key)),
+                                                problems);
+                                if (values.errors().isEmpty()) {
+                                    reader.verbs(action(actions.get(id)), key, values.get(key));
+                                }
+                            });
+        }
+
+        private void readWords(@NonNull PackFile file) {
+            tellAbout(file);
+            final Schema words =
+                    Schema.of(
+                            "words",
+                            LanguageReader.ADJECTIVES,
+                            LanguageReader.nounsField(KEY_CALLED, reader.nameFields()));
+            final Schema all =
+                    Schema.of(
+                            "the words",
+                            section(KEY_STATES, words),
+                            section(KEY_MATERIALS, words),
+                            section(KEY_TAGS, words));
+            final Schema.Values values = PackYaml.read(file, all, problems).orElse(null);
+            if (values == null) {
+                return;
+            }
+            final Definitions definitions = packs.definitions();
+            final Set<String> states = new TreeSet<>();
+            for (StateGroup group : definitions.states().values()) {
+                for (String value : group.states()) {
+                    states.add(new State(group.name(), value).toString());
+                }
+            }
+            final Map<?, ?> given = values.given();
+            section(file, given, KEY_STATES, STATE, states);
+            section(file, given, KEY_MATERIALS, MATERIAL, definitions.materials().getNames());
+            section(file, given, KEY_TAGS, TAG, definitions.tags().getNames());
+        }
+
+        private static Field section(@NonNull String key, @NonNull Schema words) {
+            return Field.map(key, Field.object("entry", words, "Its words"), "Words for each");
+        }
+
+        /**
+         * Read the words for one kind of quality.
+         *
+         * @param file The file.
+         * @param all What is in it.
+         * @param section The kind.
+         * @param prefix What goes before it where words say what they are about.
+         * @param known Every one there is.
+         */
+        private void section(
+                @NonNull PackFile file,
+                @NonNull Map<?, ?> all,
+                @NonNull String section,
+                @NonNull String prefix,
+                @NonNull Collection<String> known) {
+            each(
+                    all.get(section),
+                    (name, words) -> {
+                        final String field = section + "." + name;
+                        if (known.contains(name)) {
+                            reader.adjective(prefix + name, words.get(KEY_WORDS));
+                            reader.nouns(prefix + name, field, words.get(KEY_CALLED));
+                            return;
+                        }
+                        switch (section) {
+                            case KEY_STATES ->
+                                    problems.add(
+                                            file,
+                                            field,
+                                            ProblemKind.STATE_UNKNOWN,
+                                            name,
+                                            String.join(", ", known));
+                            case KEY_MATERIALS ->
+                                    problems.add(
+                                            file,
+                                            field,
+                                            ProblemKind.MATERIAL_UNKNOWN,
+                                            name,
+                                            References.suggestion(name, known));
+                            default ->
+                                    problems.add(
+                                            file,
+                                            field,
+                                            ProblemKind.TAG_UNKNOWN,
+                                            name,
+                                            References.suggestion(name, known));
+                        }
+                    });
+        }
+
+        /**
+         * Read what things are called. That all of them exist is up to the pack check.
+         *
+         * @param file The file.
+         */
+        private void readNames(@NonNull PackFile file) {
+            tellAbout(file);
+            final Map<String, Object> all =
+                    PackYaml.read(file, names(reader.nameFields()), problems)
+                            .map(Schema.Values::given)
+                            .orElse(Map.of());
+            final String own = file.pack() + ":";
+            each(
+                    all.get(KEY_THINGS),
+                    (id, name) -> {
+                        names.put(own + id, name);
+                        reader.noun(KIND + own + id, KEY_THINGS + "." + id, name);
+                    });
+            each(
+                    all.get(KEY_ON_MAPS),
+                    (map, things) ->
+                            each(
+                                    things,
+                                    (id, name) ->
+                                            reader.noun(
+                                                    THING + new ThingId(own + map, id),
+                                                    KEY_ON_MAPS + "." + map + "." + id,
+                                                    name)));
+        }
+
+        @SuppressWarnings("unchecked")
+        private static void each(Object given, BiConsumer<String, Map<String, Object>> action) {
+            if (given instanceof Map<?, ?> all) {
+                all.forEach(
+                        (key, value) -> action.accept((String) key, (Map<String, Object>) value));
+            }
+        }
+
+        /**
+         * An action the way it is said.
+         *
+         * @param action The action.
+         * @return Its roles that can be said.
+         */
+        private static Action action(@NonNull ActionKind action) {
+            final List<Action.Role> roles = new ArrayList<>();
+            action.said()
+                    .forEach(
+                            (role, part) ->
+                                    roles.add(
+                                            new Action.Role(
+                                                    role,
+                                                    part,
+                                                    Rules.PATIENT.equals(role)
+                                                            || action.instrument() != null)));
+            return new Action(action.id(), roles);
+        }
+    }
+
+    /**
+     * What a file with names can hold.
+     *
+     * @param more What the language has names say about themselves.
+     * @return The schema.
+     */
+    public static Schema names(@NonNull List<Field> more) {
+        final List<Field> all = new ArrayList<>(more);
+        all.add(Field.text("proper_name", null, "What those who know them call them"));
+        all.add(Field.text("pronouns", null, "Which pronouns they use"));
+        final Schema name = LanguageReader.nameSchema(all);
+        final Field entry = Field.object("entry", name, "What it is called");
+        return Schema.of(
+                "the names",
+                Field.object(KEY_PACK, name, "The pack"),
+                Field.map(KEY_MAPS, entry, "The maps"),
+                Field.map(KEY_AREAS, Field.map("map", entry, "Its areas"), "The areas of each map"),
+                Field.map(KEY_THINGS, entry, "The kinds of things"),
+                Field.map(
+                        KEY_ON_MAPS,
+                        Field.map("map", entry, "Its things"),
+                        "Things on each map with other names"));
+    }
+
+    /**
+     * Whether there is a way to say an action.
+     *
+     * @param action Its ID.
+     * @return True if there is.
+     */
+    public boolean canSay(@NonNull String action) {
+        return language.canSay(action);
+    }
+
+    /**
+     * Understand what someone typed.
+     *
+     * @param text The text.
+     * @param world What they know.
+     * @param mentioned What "it" could mean, from the last answer that was understood.
+     * @return What they want done, which {@link KnownWorld#steps} turns into steps.
+     */
+    public Answer<ThingId> understand(
+            @NonNull String text,
+            @NonNull KnownWorld world,
+            @NonNull List<List<ThingId>> mentioned) {
+        return new Parser(language).understand(text, world, mentioned);
+    }
+
+    /**
+     * Understand what someone typed, and tell how.
+     *
+     * @param text The text.
+     * @param world What they know.
+     * @return How it was understood.
+     */
+    public Explanation<ThingId> explain(@NonNull String text, @NonNull KnownWorld world) {
+        return new Parser(language).explain(text, world, List.of());
+    }
+}

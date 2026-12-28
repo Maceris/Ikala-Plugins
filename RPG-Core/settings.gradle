@@ -3,5 +3,7 @@ include ':Ikala-Core'
 project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
 include ':Ikala-Content'
 project(':Ikala-Content').projectDir = new File('../Ikala-Content')
+include ':Text-Command'
+project(':Text-Command').projectDir = new File('../Text-Command')
 include ':EntityComponentSystem'
 project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')

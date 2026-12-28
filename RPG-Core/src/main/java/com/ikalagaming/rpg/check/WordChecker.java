@@ -5,6 +5,7 @@ import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.StateGroup;
+import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapThing;
 import com.ikalagaming.rpg.pack.PackFile;
@@ -40,15 +41,6 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 final class WordChecker {
 
-    /** The folder with a folder for each language. */
-    private static final String LANG_FOLDER = "lang";
-
-    /** The language that has to be complete. */
-    private static final String SOURCE_LANGUAGE = "en";
-
-    /** The file with what things are called. */
-    private static final String NAMES_FILE = "names.yml";
-
     /** The file with what looking at something says. */
     private static final String DESCRIPTIONS_FILE = "descriptions.yml";
 
@@ -58,11 +50,6 @@ final class WordChecker {
     /** The file with what rules say. */
     private static final String MESSAGES_FILE = "messages.yml";
 
-    private static final String KEY_PACK = "pack";
-    private static final String KEY_MAPS = "maps";
-    private static final String KEY_AREAS = "areas";
-    private static final String KEY_THINGS = "things";
-    private static final String KEY_ON_MAPS = "on_maps";
     private static final String KEY_NOTE = "note";
     private static final String KEY_LINES = "lines";
     private static final String KEY_WHEN = "when";
@@ -87,28 +74,6 @@ final class WordChecker {
     /** Facts about what a creature has on it, alone or with a tag after a colon. */
     private static final Set<String> HAVING_FACTS = Set.of("wears", "holds");
 
-    /** What something is called. */
-    private static final Schema NAME =
-            Schema.of(
-                    "a name",
-                    Field.text("name", null, "What a stranger calls it").asRequired(),
-                    Field.textList("also", null, "Other words for it"),
-                    Field.text("plural", null, "Several of them, if that isn't regular"),
-                    Field.flag("plural_only", false, "Whether it is always several, like scissors"),
-                    Field.flag("uncountable", false, "Whether it can't be counted, like ash"),
-                    Field.text("proper_name", null, "What those who know them call them"),
-                    Field.text("pronouns", null, "Which pronouns they use"));
-
-    /** The names in a language. */
-    private static final Schema NAMES =
-            Schema.of(
-                    "the names",
-                    Field.object(KEY_PACK, NAME, "The pack"),
-                    names(KEY_MAPS),
-                    Field.map(KEY_AREAS, names("map"), "The areas of each map"),
-                    names(KEY_THINGS),
-                    Field.map(KEY_ON_MAPS, names("map"), "Things on each map with other names"));
-
     /** What to say about a state. */
     private static final Schema REMARK =
             Schema.of(
@@ -130,24 +95,20 @@ final class WordChecker {
     /** Told about whatever is wrong. */
     private final Problems problems;
 
-    /**
-     * Names by ID.
-     *
-     * @param key The field.
-     * @return The field.
-     */
-    private static Field names(@NonNull String key) {
-        return Field.map(key, Field.object("entry", NAME, "What it is called"), "Names by ID");
-    }
+    /** Every language packs have words in, or null for one without a grammar. */
+    private final Map<String, PackLanguage> read = new TreeMap<>();
 
     /** Check every pack. */
     void check() {
+        readLanguage(PackLanguage.SOURCE);
         final Set<String> remarked = new TreeSet<>();
         final Set<String> written = new TreeSet<>();
         for (PackManifest pack : packs.packs().packs()) {
             boolean hasSource = false;
             for (Path language : languages(pack)) {
-                final boolean isSource = SOURCE_LANGUAGE.equals(language.getFileName().toString());
+                final String code = language.getFileName().toString();
+                readLanguage(code);
+                final boolean isSource = PackLanguage.SOURCE.equals(code);
                 hasSource |= isSource;
                 checkNames(pack, language, isSource);
                 checkDescriptions(pack, language);
@@ -169,6 +130,44 @@ final class WordChecker {
         for (Rule rule : packs.rules().rules()) {
             if (rule.outcome().say() != null) {
                 checkSaid(rule.file(), rule.outcome().say(), written);
+            }
+        }
+    }
+
+    /**
+     * Read a language the first time it comes up, and check that English can say every action.
+     *
+     * @param code The language.
+     */
+    private void readLanguage(@NonNull String code) {
+        if (read.containsKey(code)) {
+            return;
+        }
+        final int before = problems.errors().size();
+        final PackLanguage language = PackLanguage.read(packs, code, problems).orElse(null);
+        read.put(code, language);
+        if (problems.errors().size() > before) {
+            // What is missing may well be in what couldn't be read
+            return;
+        }
+        final PackManifest first = packs.packs().packs().iterator().next();
+        if (language == null) {
+            problems.add(
+                    first.file(
+                            PackLanguage.folder(first, code).resolve(PackLanguage.LANGUAGE_FILE)),
+                    "",
+                    ProblemKind.LANGUAGE_MISSING,
+                    PackLanguage.LANGUAGE_FILE);
+        } else if (PackLanguage.SOURCE.equals(code)) {
+            for (ActionKind action : packs.rules().actions().values()) {
+                if (!language.canSay(action.id())) {
+                    problems.add(
+                            action.file(),
+                            "",
+                            ProblemKind.VERB_MISSING,
+                            action.id(),
+                            PackLanguage.VERBS_FILE);
+                }
             }
         }
     }
@@ -233,7 +232,7 @@ final class WordChecker {
      * @return The folder, which may not exist.
      */
     private static Path sourceLanguage(@NonNull PackManifest pack) {
-        return pack.folder().resolve(LANG_FOLDER).resolve(SOURCE_LANGUAGE);
+        return PackLanguage.folder(pack, PackLanguage.SOURCE);
     }
 
     /**
@@ -243,7 +242,7 @@ final class WordChecker {
      * @return Their folders, sorted by name.
      */
     private List<Path> languages(@NonNull PackManifest pack) {
-        final Path folder = pack.folder().resolve(LANG_FOLDER);
+        final Path folder = pack.folder().resolve(PackLanguage.FOLDER);
         if (!Files.isDirectory(folder)) {
             return List.of();
         }
@@ -281,26 +280,37 @@ final class WordChecker {
      * @param complete Whether everything has to have a name.
      */
     private void checkNames(@NonNull PackManifest pack, @NonNull Path language, boolean complete) {
-        final Path path = language.resolve(NAMES_FILE);
+        final Path path = language.resolve(PackLanguage.NAMES_FILE);
         final PackFile file = pack.file(path);
+        final PackLanguage words = read.get(language.getFileName().toString());
+        if (words == null) {
+            // Nobody knows what a name can say
+            return;
+        }
         final Map<String, Object> given =
                 Files.isRegularFile(path)
-                        ? PackYaml.read(file, NAMES, problems)
+                        ? PackYaml.read(file, PackLanguage.names(words.getNameFields()), problems)
                                 .map(Schema.Values::given)
                                 .orElse(null)
                         : Map.of();
         if (given == null) {
             return;
         }
-        if (complete && !given.containsKey(KEY_PACK)) {
-            missing(pack, file, KEY_PACK, "", pack.id());
+        if (complete && !given.containsKey(PackLanguage.KEY_PACK)) {
+            missing(pack, file, PackLanguage.KEY_PACK, "", pack.id());
         }
-        compare(pack, file, KEY_MAPS, given, own(pack, packs.maps().keySet()), complete);
+        compare(
+                pack,
+                file,
+                PackLanguage.KEY_MAPS,
+                given,
+                own(pack, packs.maps().keySet()),
+                complete);
         final Map<String, Blueprint> blueprints = packs.definitions().blueprints();
         compare(
                 pack,
                 file,
-                KEY_THINGS,
+                PackLanguage.KEY_THINGS,
                 given,
                 own(
                         pack,
@@ -309,25 +319,29 @@ final class WordChecker {
                                 .map(Blueprint::id)
                                 .toList()),
                 complete);
-        final Map<?, ?> areas = part(given, KEY_AREAS);
+        final Map<?, ?> areas = part(given, PackLanguage.KEY_AREAS);
         for (String map : own(pack, packs.maps().keySet())) {
             compare(
                     pack,
                     file,
                     map,
-                    KEY_AREAS + ".",
+                    PackLanguage.KEY_AREAS + ".",
                     areas,
                     packs.maps().get(pack.id() + ":" + map).areas().keySet(),
                     complete);
         }
-        unused(file, KEY_AREAS, areas, own(pack, packs.maps().keySet()));
-        final Map<?, ?> onMaps = part(given, KEY_ON_MAPS);
-        unused(file, KEY_ON_MAPS, onMaps, own(pack, packs.maps().keySet()));
+        unused(file, PackLanguage.KEY_AREAS, areas, own(pack, packs.maps().keySet()));
+        final Map<?, ?> onMaps = part(given, PackLanguage.KEY_ON_MAPS);
+        unused(file, PackLanguage.KEY_ON_MAPS, onMaps, own(pack, packs.maps().keySet()));
         onMaps.forEach(
                 (map, names) -> {
                     final GameMap found = packs.maps().get(pack.id() + ":" + map);
                     if (found != null && names instanceof Map<?, ?> things) {
-                        unused(file, KEY_ON_MAPS + "." + map, things, found.things().keySet());
+                        unused(
+                                file,
+                                PackLanguage.KEY_ON_MAPS + "." + map,
+                                things,
+                                found.things().keySet());
                     }
                 });
     }

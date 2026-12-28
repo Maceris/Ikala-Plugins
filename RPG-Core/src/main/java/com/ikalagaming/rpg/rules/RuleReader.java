@@ -17,6 +17,7 @@ import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -107,6 +108,7 @@ public final class RuleReader {
     private static final String KEY_SELF = "self";
     private static final String KEY_TAKES = "takes";
     private static final String KEY_ROUNDS = "rounds";
+    private static final String KEY_SAID = "said";
 
     /** The only patient of an action is whoever does it. */
     private static final String SELF_ONLY = "only";
@@ -224,6 +226,10 @@ public final class RuleReader {
                     "an action",
                     Field.object(Rules.PATIENT, SELECTOR, "What it can be done to").asRequired(),
                     Field.object(Rules.INSTRUMENT, SELECTOR, "What it takes to do it"),
+                    Field.map(
+                            KEY_SAID,
+                            Field.text("part", null, "The part of a sentence"),
+                            "What both are when someone says it"),
                     Field.list(
                             KEY_NEEDS,
                             Field.object(
@@ -834,6 +840,7 @@ public final class RuleReader {
             @NonNull SortedMap<String, Check> checks) {
         final int before = problems.errors().size();
         final Selector patient = selector(file, Rules.PATIENT, values.get(Rules.PATIENT));
+        final ActionKind.Self self = self(file, values.text(KEY_SELF));
         final Selector instrument =
                 values.given().containsKey(Rules.INSTRUMENT)
                         ? selector(file, Rules.INSTRUMENT, values.get(Rules.INSTRUMENT))
@@ -865,7 +872,6 @@ public final class RuleReader {
                     cost,
                     definitions.turns().actions());
         }
-        final ActionKind.Self self = self(file, values.text(KEY_SELF));
         final ActionKind.Takes takes = takes(file, fields(values.get(KEY_TAKES)));
         final int move = (int) Math.rint(values.number(KEY_MOVE) * Units.THOUSAND);
         final String until = values.text(KEY_UNTIL);
@@ -904,10 +910,13 @@ public final class RuleReader {
                 && outcomes.values().stream().anyMatch(RuleReader::movesInstrument)) {
             problems.add(file, KEY_MOVE, ProblemKind.MOVE_NO_INSTRUMENT);
         }
+        final SortedMap<String, String> said =
+                said(file, fields(values.get(KEY_SAID)), self, instrument);
         return problems.errors().size() == before
                 ? new ActionKind(
                         id,
                         file,
+                        said,
                         patient,
                         self,
                         instrument,
@@ -919,6 +928,44 @@ public final class RuleReader {
                         check,
                         outcomes)
                 : null;
+    }
+
+    /**
+     * Read what the patient and the instrument are in a sentence. What characters do to themselves
+     * has no patient unless the file says so, and what bare hands can do has no instrument.
+     *
+     * @param file The action's file.
+     * @param given What it says about it.
+     * @param self Whether characters can do it to themselves.
+     * @param instrument What it takes, or null.
+     * @return The part of each.
+     */
+    private SortedMap<String, String> said(
+            @NonNull PackFile file,
+            @NonNull Map<String, Object> given,
+            @NonNull ActionKind.Self self,
+            Selector instrument) {
+        final SortedMap<String, String> out = new TreeMap<>();
+        if (self != ActionKind.Self.ONLY) {
+            out.put(Rules.PATIENT, Language.OBJECT);
+        }
+        if (instrument != null) {
+            out.put(Rules.INSTRUMENT, Language.TOOL);
+        }
+        given.forEach((role, part) -> out.put(role, String.valueOf(part)));
+        final boolean isGood =
+                Set.of(Rules.PATIENT, Rules.INSTRUMENT).containsAll(out.keySet())
+                        && ActionKind.PARTS.containsAll(out.values())
+                        && Set.copyOf(out.values()).size() == out.size();
+        if (!isGood) {
+            problems.add(
+                    file,
+                    KEY_SAID,
+                    ProblemKind.ACTION_SAID,
+                    out,
+                    String.join(", ", new TreeSet<>(ActionKind.PARTS)));
+        }
+        return out;
     }
 
     private ActionKind.Self self(@NonNull PackFile file, String given) {

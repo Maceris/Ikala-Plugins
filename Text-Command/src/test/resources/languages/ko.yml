@@ -1,0 +1,56 @@
+# Spaces between groups of words, but the word that tells the part is attached: 탁자를 = 탁자 + 를
+grammar:
+  spaces: optional
+  skip: [좀, 제발]
+  then: [그리고, 그다음, ",", "."]
+  ends: [".", "!"]
+  between: [와, 과, 하고]
+  addressing: ["{name} ,"]
+  may_omit: [object]
+  sentences: ["{all} {verb}"]
+  parts:
+    object: ["… 을", "… 를", { mark: "…", worse: 2 }]
+    count: "…"
+    tool: ["… 으로", "… 로"]
+    in: ["… 안에", "… 에"]
+    on: ["… 위에", "… 에"]
+    from: ["… 에서", "… 안에서", "… 위에서", "… 으로", "… 로"]
+    receiver: ["… 에게", "… 한테"]
+  names:
+    - "{number}? {adjective}* {noun}"
+    - "{adjective}* {noun} {number}"          # 잔 두 개, mugs two
+  places:
+    on: ["{place} 위의 {name}", "{place} 위에 있는 {name}"]
+    in: ["{place} 안의 {name}", "{place} 안에 있는 {name}"]
+  all: [모든]
+  number: { 두: 2, 두 개: 2 }
+  it: [그것]
+  me: [나 자신]
+  verb_forms: { and: {} }
+  joins: [and]                                # 열고, open and then
+verbs:
+  break: [부숴, 부숴라, 부수기, 깨]
+  light: [태워, 태우기, { say: [불을 붙여, 불을 붙이기, 불 붙여], parts: { object: "… 에" } }]
+  douse: [꺼, 끄기]
+  take: [{ say: [집어, 집어라, 집기], forms: { and: 집고 } }, 꺼내, 가져가]
+  open: [{ say: [열어, 열어라, 열기], forms: { and: 열고 } }]
+  put_in: [넣어, 넣기]
+  put_on: [놓아, 놔, 올려놔]
+  give: [줘, 주기]
+  fill: [채워, 채우기]
+  lie_down: [엎드려, 누워]
+adjectives: { burning: [불타는, 타는], wooden: [나무] }
+nouns:
+  scraps: { name: 나무 조각, also: [나무조각] }
+  tinderbox: { name: 부싯깃 통 }
+  torch: { name: 횃불 }
+  table: { name: 탁자, also: [테이블] }
+  bar: { name: 카운터 }
+  chair: { name: 의자 }
+  mug: { name: 잔, also: [컵] }
+  chest: { name: 상자, also: [궤짝] }
+  bucket: { name: 양동이 }
+  water_barrel: { name: 물통 }
+  barkeep: { name: 바텐더 }
+  door: { name: 문 }
+  mira: { name: 미라 }

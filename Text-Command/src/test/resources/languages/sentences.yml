@@ -1,0 +1,173 @@
+# What each line has to mean, whatever the language: actions with what they are done to, and with
+# what. A ? is after what was filled in. Mug 1 and the tinderbox are on the table, mug 2 on the bar.
+# The torch burns and is in hand, with the bucket and mug 3
+"light(scraps, torch?)":
+  en: [light the scraps, burn scraps, set fire to the wood scraps, please light the scraps]
+  zh: [点燃木屑, 把木屑点燃, 点木屑, 請把木屑點著, 把木屑点燃吧]
+  ja: [木くずに火をつけて, 木くずを燃やす, 木屑燃やして, 木くずに火をつけてください]
+  ko: [나무 조각에 불을 붙여, 나무조각을 태워, 나무 조각 태워]
+  de: [zünde die Holzreste an, zuende die holzreste an, verbrenne die Holzreste]
+"light(table, torch?)":
+  en: [light the table on fire]
+douse(torch):
+  en: [put the torch out]
+light(scraps, torch):
+  en: [light the scraps with the torch, set the scraps on fire using the torch, "using the torch, light the scraps"]
+  zh: [用火把点燃木屑, 用火把把木屑点燃]
+  ja: [松明で木くずに火をつけて, 木くずにたいまつで火をつけろ, 木くずを松明で燃やす]
+  ko: [횃불로 나무 조각에 불을 붙여, 나무 조각을 횃불로 태워]
+  de: [zünde die Holzreste mit der Fackel an, zünde mit der Fackel die Holzreste an]
+take(mug1):
+  en: [take the mug on the table, pick up the mug on the table, pick the mug on the table up, take the mug from the table]
+  zh: [拿桌子上的杯子, 拿起桌子上的杯子, 把桌子上的杯子拿起, 从桌子上拿杯子]
+  ja: [テーブルの上のマグを取って, 机の上のカップを取る, テーブルからマグを取って]
+  ko: [탁자 위의 잔을 집어, 탁자 위에 있는 컵을 집어라, 탁자에서 잔을 집어]
+  de: [nimm den Becher auf dem Tisch, nimm den Becher vom Tisch]
+put_in(chest, mug3):
+  en: [put the mug in the chest, put the mug into the chest]
+  zh: [把杯子放进箱子里, 把杯子放到箱子里, 把杯子放在箱子里]
+  ja: [マグを箱に入れて, 箱にマグを入れる, 箱の中にマグを入れて]
+  ko: [잔을 상자에 넣어, 상자 안에 잔을 넣어]
+  de: [lege den Becher in die Truhe, leg den Becher in die Kiste, den Becher in die Truhe legen]
+put_on(table, mug3):
+  en: [put the mug on the table]
+  zh: [把杯子放在桌子上]
+  ja: [マグをテーブルの上に置いて, テーブルにマグを置く]
+  ko: [잔을 탁자 위에 놓아, 탁자에 잔을 놔]
+  de: [stell den Becher auf den Tisch, lege den Becher auf den Tisch]
+give(barkeep, mug3):
+  en: [give the mug to the barkeep, give the barkeep the mug, hand the barkeep the mug]
+  zh: [给酒保杯子, 把杯子给酒保, 把杯子交给酒保, 给酒保一个杯子]
+  ja: [バーテンにマグを渡して, マグをバーテンに渡す]
+  ko: [바텐더에게 잔을 줘, 잔을 바텐더에게 줘]
+  de: [gib dem Wirt den Becher, gib den Becher dem Wirt]
+break(table):
+  en: [smash the table, break the wooden table]
+  zh: [砸桌子, 把桌子砸碎, 打破木桌, 砸碎木头桌子]
+  ja: [テーブルを壊す, 木のテーブルを壊せ]
+  ko: [탁자를 부숴, 나무 탁자를 부숴라]
+  de: [zerschlage den Tisch, schlage den Tisch kaputt]
+fill(water_barrel, bucket):
+  en: [fill the bucket from the barrel]
+  zh: [从大水桶里装水桶, 把水桶从水缸里装满]
+  ja: [樽からバケツに水をくんで, バケツを樽で満たす]
+  ko: [물통에서 양동이를 채워]
+  de: [fülle den Eimer aus dem Fass]
+lie_down():
+  en: [lie down]
+  zh: [躺下]
+  ja: [伏せて]
+  ko: [엎드려]
+  de: [leg dich hin]
+open(door) > take(scraps):
+  en: [open the door then take the scraps, open the door and take the scraps]
+  zh: [打开门然后拿木屑]
+  ja: [ドアを開けて、木くずを取って]
+  ko: [문을 열어 그리고 나무 조각을 집어]
+  de: [öffne die Tür und nimm die Holzreste, oeffne die tuer und nimm die holzreste]
+"take(scraps) > light(scraps, torch?)":               # "It", or nothing at all
+  en: [take the scraps then light it]
+  zh: [拿木屑然后点燃它, 拿木屑然后点燃]
+  ja: [木くずを取って、燃やして, 木くずを取って、それを燃やす]
+  ko: [나무 조각을 집어 그리고 태워]
+  de: [nimm die Holzreste und zünde sie an]
+"mira: open(door)":
+  en: ["mira, open the door"]
+  zh: [米拉，打开门]
+  ja: [ミラ、ドアを開けて]
+  ko: ["미라, 문을 열어"]
+  de: ["Mira, öffne die Tür"]
+"break(table) > break(chair)":                 # Several things at once
+  en: [smash the table and the chair, smash the table and chair]
+  zh: [砸桌子和椅子]
+  ja: [テーブルと椅子を壊して]
+  ko: [탁자와 의자를 부숴]
+  de: [zerschlage den Tisch und den Stuhl]
+"take(mug1) > take(mug2)":                     # Two or all of them, however that is said
+  en: [take all mugs, take all the mugs, take both mugs, take two of the mugs, take mugs, grab 2 cups]
+  zh: [拿所有的杯子, 把所有杯子拿起, 拿两个杯子]
+  ja: [全部のマグを取って, 二つのカップを取って, マグを二つ取って]
+  ko: [모든 잔을 집어, 잔 두 개를 집어, 두 잔을 집어]
+  de: [nimm alle Becher, nimm zwei Becher, nimm die Becher, die Becher nehmen, nimm die Tassen]
+"open(chest) > put_in(chest?, mug3)":          # What isn't said has to be clear
+  ja: [箱を開けてマグを入れて]
+"open(chest) > put_in(chest, mug3)":           # A form of the verb can be all there is between
+  en: ["open the chest, then put the mug in it"]
+  zh: [打开箱子然后把杯子放进箱子]
+  ja: [箱を開けて、マグを箱に入れて]
+  ko: [상자를 열고 잔을 상자에 넣어]
+  de: [öffne die Truhe und leg den Becher in die Truhe]
+"take(mug1) > put_in(chest, mug1)":
+  en: [take the mug on the table and put it in the chest, take the mug and put it in the chest]
+  zh: [拿桌子上的杯子然后放进箱子]
+  ja: [机の上のマグを取って箱に入れて]
+  ko: [탁자 위의 잔을 집고 상자에 넣어]
+  de: [nimm den Becher auf dem Tisch und leg ihn in die Truhe]
+put_in(chest, mug1):
+  en: [put the mug on the table in the chest, put the cup from the table into the chest]
+  zh: [把桌子上的杯子放进箱子]
+  ja: [机の上のマグを箱に入れる]
+  ko: [탁자 위의 잔을 상자에 넣어]
+  de: [lege den Becher auf dem Tisch in die Truhe, den Becher auf dem Tisch in die Truhe legen]
+take(mug2):
+  en: [grab the cup from the bar]
+  zh: [从吧台上拿杯子]
+  ja: [カウンターのうえのカップを取れ]
+  ko: [카운터에서 컵을 집어]
+  de: [nimm den Becher von der Theke, nimm die Tasse von der Theke]
+douse(torch, bucket):
+  en: [douse the torch with the bucket, put the torch out with the bucket]
+  zh: [用水桶浇灭火把]
+  ja: [バケツでたいまつを消して]
+  ko: [양동이로 횃불을 꺼]
+  de: [lösche die Fackel mit dem Eimer]
+light(table, torch):
+  en: [light the table on fire with the torch, "using the torch, light the table"]
+  zh: [用火把烧桌子]
+  ja: [たいまつでテーブルを燃やして]
+  ko: [횃불로 탁자를 태워]
+  de: [den Tisch mit der Fackel anzünden]
+open(chest):
+  en: [OPEN THE CHEST!, "Open the chest."]
+  zh: [把箱子打开]
+  ja: [箱を開けて。]
+  ko: [상자를 열어., 상자를 열어]
+  de: [mach die Truhe auf]
+break(torch):                                  # By how it is, and by whose it is
+  en: [break my torch, break the burning one, break the lit torch]
+  zh: [砸燃烧的火把]
+  ja: [燃えている松明を壊せ]
+  ko: [불타는 횃불을 깨]
+  de: [zerbrich die brennende Fackel]
+"MISSING break patient":                       # What to ask
+  en: [break, smash please]
+  zh: [砸]
+  ja: [壊して]
+  ko: [부숴]
+  de: [zerbrich]
+"NOTHING_MENTIONED break patient":
+  en: [break it]
+  zh: [把它砸碎]
+  ja: [それを壊して]
+  ko: [그것을 부숴]
+  de: [zerbrich ihn]
+"WHICH take patient":                          # A seat or a table would matter
+  en: [take the wooden one]
+"SENSELESS":
+  en: [the table, table break the]
+  zh: [桌子]
+  ja: [テーブル]
+  ko: [탁자]
+  de: [der Tisch]
+"UNKNOWN juggle":                              # The word nobody taught it is named, and nothing happens
+  en: [juggle the table]
+"UNKNOWN wobbly":
+  en: [take the wobbly mug]
+"UNKNOWN 摇":
+  zh: [摇桌子]
+"UNKNOWN 揺する":
+  ja: [テーブルを揺する]
+"UNKNOWN 흔들어":
+  ko: [탁자를 흔들어]
+"UNKNOWN schüttle":
+  de: [schüttle den Tisch]

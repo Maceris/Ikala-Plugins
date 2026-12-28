@@ -1,0 +1,65 @@
+# Position tells the object, small words in front tell the rest
+grammar:
+  spaces: required
+  skip: [please, just]
+  then: [then, and, ",", ";", "."]
+  ends: [".", "!"]
+  between: [and, ","]
+  addressing: ["{name} ,", "tell {name} to"]
+  sentences:
+    - "{verb} {object} {end} {others}"
+    - "{verb} {end} {object} {others}"
+    - "{others} , {verb} {object} {end}"      # using the torch, light the scraps
+    - "{verb} {receiver} {object}"            # give the barkeep the mug
+  parts:
+    object: "…"
+    tool: ["with …", "using …"]
+    in: ["in …", "into …"]
+    on: ["on …", "onto …"]
+    from: ["from …", "out of …", "off …"]
+    receiver: ["to …", { mark: "…", only_in: receiver }]
+  names:
+    - "{article}? {number}? {adjective}* {noun}"
+    - "{number} of {article} {adjective}* {noun}"
+  places:
+    on: ["{name} on {place}"]
+    in: ["{name} in {place}"]
+    held_by: ["{number}? my {name}"]
+  article: [the, a, an]
+  all: [all the, all, every]
+  number: { one: 1, two: 2, both: 2 }
+  it: [it, them]
+  me: [me, myself]
+  anything: [one]
+  everything: [everything]
+  name_fields: { plural: text, plural_only: { only: many }, uncountable: { only: one } }
+  name_forms:
+    one: {}
+    many: { field: plural, endings: { "": s, s: ses, x: xes, ch: ches } }
+  several: [many]
+verbs:
+  break: [break, smash]
+  light: [light, burn, "set fire to {object} {others}", "set {object} on fire {others}", "light {object} on fire {others}"]
+  douse: [douse, "put … out"]
+  take: [take, "pick … up", grab]
+  open: [open]
+  put_in: [put]
+  put_on: [put]
+  give: [give, hand]
+  fill: [fill]
+  lie_down: [lie down, drop to the floor]
+adjectives: { burning: [burning, lit], wooden: [wooden] }
+nouns:
+  scraps: { name: wood scraps, plural_only: true, also: [scraps] }
+  tinderbox: { name: tinderbox }
+  torch: { name: torch }
+  table: { name: table }
+  bar: { name: bar, also: [counter] }
+  chair: { name: chair, also: [seat] }
+  mug: { name: mug, also: [cup, { word: glass, plural: glasses }] }
+  chest: { name: chest }
+  bucket: { name: bucket }
+  water_barrel: { name: water barrel, also: [barrel] }
+  barkeep: { name: barkeep }
+  door: { name: door }
+  mira: { name: mira }
