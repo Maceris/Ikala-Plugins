@@ -37,6 +37,7 @@ class ConsoleTest {
     void badArgumentsExplainThemselves() {
         assertEquals(Console.USAGE, run("--nonsense", "x"));
         assertEquals(Console.USAGE, run("--as"));
+        assertEquals(Console.USAGE, run("--packs", "no\0path"));
         assertEquals(Console.USAGE, run("one", "two"));
         assertEquals(Console.USAGE, run("one", "--load", "two"));
         assertSays("--load <name>");

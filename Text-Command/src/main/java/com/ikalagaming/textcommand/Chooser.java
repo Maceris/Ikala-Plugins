@@ -465,7 +465,7 @@ final class Chooser<T> {
     private List<T> pick(
             @NonNull String role, @NonNull Phrase name, @NonNull List<T> options, int count) {
         if (name.kind() == Phrase.Kind.LAST) {
-            return pickMentioned(role, count);
+            return pickMentioned(role, options, count);
         }
         final Map<T, Integer> against = against(role, options);
         final List<T> sorted = List.copyOf(against.keySet());
@@ -577,14 +577,19 @@ final class Chooser<T> {
      * more sense.
      *
      * @param role The role it has.
+     * @param options What was mentioned and isn't ruled out, as by where it is taken from.
      * @param count How many are meant.
      * @return The things.
      */
-    private List<T> pickMentioned(@NonNull String role, int count) {
+    private List<T> pickMentioned(@NonNull String role, @NonNull List<T> options, int count) {
         why = Why.LAST;
         List<T> out = List.of();
         int least = Integer.MAX_VALUE;
-        for (List<T> group : before.mentioned()) {
+        for (List<T> all : before.mentioned()) {
+            final List<T> group = all.stream().filter(options::contains).toList();
+            if (group.isEmpty()) {
+                continue;
+            }
             final int against = against(role, group.getFirst());
             if (against < least) {
                 least = against;
@@ -606,8 +611,9 @@ final class Chooser<T> {
             return;
         }
         if (language.mayOmit.contains(part) && !before.mentioned().isEmpty()) {
-            final List<T> last = pickMentioned(role, clause.count());
-            note(role, null, last, before.mentioned().stream().flatMap(List::stream).toList(), 1);
+            final List<T> mentioned = before.mentioned().stream().flatMap(List::stream).toList();
+            final List<T> last = pickMentioned(role, mentioned, clause.count());
+            note(role, null, last, mentioned, 1);
             set(role, last);
             ++cost;
             return;

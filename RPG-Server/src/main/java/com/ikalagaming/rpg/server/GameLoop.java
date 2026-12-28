@@ -55,8 +55,9 @@ public final class GameLoop implements AutoCloseable {
     private void tick() {
         try {
             game.tick();
-        } catch (RuntimeException e) {
-            // Time would stand still for good if this got out, and nobody would know why
+        } catch (RuntimeException | Error e) {
+            // Time would stand still for good if this got out, and nobody would know why. That goes
+            // for errors too, like running out of stack over one player's request
             log.error("A step of time went wrong", e);
         }
     }

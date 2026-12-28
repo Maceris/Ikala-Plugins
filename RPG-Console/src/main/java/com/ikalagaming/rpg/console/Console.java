@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.io.Reader;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -154,7 +155,13 @@ final class Console {
             case "--load" -> load = value;
             case "--as" -> blueprint = value;
             case "--with" -> with.add(value);
-            case "--packs" -> folders.add(Path.of(value));
+            case "--packs" -> {
+                try {
+                    folders.add(Path.of(value));
+                } catch (InvalidPathException e) {
+                    return false;
+                }
+            }
             case "--language" -> language = value;
             default -> {
                 return false;

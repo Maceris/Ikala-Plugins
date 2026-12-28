@@ -145,6 +145,11 @@ class ParserTest {
         final List<List<String>> both = List.of(List.of("mug2"), List.of("chest"));
         assertEquals("break(mug2)", text(parser("en").understand("break it", Room.usual(), both)));
         assertEquals("open(chest)", text(parser("en").understand("open it", Room.usual(), both)));
+        // Where it is taken from rules out what was mentioned last
+        final List<List<String>> mugs = List.of(List.of("mug1"), List.of("mug2"));
+        assertEquals(
+                "take(mug2)",
+                text(parser("en").understand("take it from the bar", Room.usual(), mugs)));
         assertEquals(
                 "take(mug2) > put_in(chest, mug2)",
                 text(

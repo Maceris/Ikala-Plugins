@@ -57,4 +57,31 @@ class GameLoopTest {
         assertTrue(last.isDone(), "Closing waits for what was submitted");
         assertEquals("done", last.get());
     }
+
+    /** One step that goes badly wrong doesn't stop time. */
+    @Test
+    void timeSurvivesErrors() throws Exception {
+        final Game game = Game.start(new TestPacks(folder.resolve("packs")).load(), "ann");
+        game.enter("rules:person", "ann");
+        final CompletableFuture<Integer> thrown = new CompletableFuture<>();
+        final CompletableFuture<Integer> checked = new CompletableFuture<>();
+        game.join(
+                "ann",
+                bytes -> {
+                    if (RecordTrees.fromBytes(ToClient.class, bytes)
+                            instanceof ToClient.Checked(int number)) {
+                        if (thrown.complete(number)) {
+                            throw new StackOverflowError("On purpose");
+                        }
+                        checked.complete(number);
+                    }
+                });
+        try (GameLoop loop = new GameLoop(game)) {
+            loop.start();
+            game.receive("ann", RecordTrees.toBytes(ToServer.class, new ToServer.Check(3)));
+            assertEquals(3, thrown.get(10, TimeUnit.SECONDS));
+            game.receive("ann", RecordTrees.toBytes(ToServer.class, new ToServer.Check(4)));
+            assertEquals(4, checked.get(10, TimeUnit.SECONDS));
+        }
+    }
 }

@@ -573,7 +573,10 @@ public final class SaveFile {
         if (found.isEmpty() || !state.canHold(relation, found.getAsLong())) {
             notes.add(name, "", ProblemKind.SAVE_HOLDER_GONE, node.get(KEY_THING), holder);
             final Position at = state.get(GameState.POSITION, entity);
-            state.move(entity, new Position(at.map(), at.at(), 0, at.turn()));
+            if (at != null) {
+                state.move(entity, new Position(at.map(), at.at(), 0, at.turn()));
+            }
+            // Otherwise the map that was on is gone too, so it stays on what it starts on
             return;
         }
         state.put(

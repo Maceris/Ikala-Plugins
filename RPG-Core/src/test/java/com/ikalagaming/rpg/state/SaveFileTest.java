@@ -222,6 +222,25 @@ class SaveFileTest {
         assertEquals(new Point(6350, 1205), state.whereIs(find("goose")).at());
     }
 
+    /** What starts on something goes back there if what it was on is gone, along with its map. */
+    @Test
+    void lostPlacesDoNotLoseTheSave() throws IOException, PackException {
+        final Position start = state.whereIs(find("mug"));
+        final long other =
+                state.make("rules:table", new Position(TestPacks.LANE, Point.ZERO, 0, 0));
+        state.put(find("mug"), new Held(Relation.ON, other, Point.ZERO, 0));
+        SaveFile.save(state, file);
+        packs.write("road/links.yml", "");
+        Files.delete(folder.resolve("packs/road/maps/lane.yml"));
+        assertEquals(
+                List.of(
+                        ProblemKind.SAVE_MAP_GONE,
+                        ProblemKind.SAVE_THING_GONE,
+                        ProblemKind.SAVE_HOLDER_GONE),
+                notesAfterLoading());
+        assertEquals(start, state.whereIs(find("mug")));
+    }
+
     /** A save says which packs are missing or too different. */
     @Test
     void packsHaveToFit() throws IOException, PackException {
