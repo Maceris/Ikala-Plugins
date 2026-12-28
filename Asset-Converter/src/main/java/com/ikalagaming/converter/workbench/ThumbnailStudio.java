@@ -11,8 +11,8 @@ import com.ikalagaming.converter.scene.ImportedScene;
 import com.ikalagaming.converter.scene.PreviewShapes;
 import com.ikalagaming.converter.scene.SceneImporter;
 import com.ikalagaming.converter.scene.ScenePlacement;
-import com.ikalagaming.converter.texgraph.Srgb;
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.MeshSection;
 import com.ikalagaming.graphics.graph.Material;
@@ -356,9 +356,9 @@ public final class ThumbnailStudio implements AutoCloseable {
                 if ((argb >>> 24) < CUTOUT) {
                     continue;
                 }
-                red += Srgb.decode(argb >> 16 & 0xFF);
-                green += Srgb.decode(argb >> 8 & 0xFF);
-                blue += Srgb.decode(argb & 0xFF);
+                red += Srgb.decodeByte(argb >> 16 & 0xFF);
+                green += Srgb.decodeByte(argb >> 8 & 0xFF);
+                blue += Srgb.decodeByte(argb & 0xFF);
                 ++count;
             }
         }
@@ -367,9 +367,9 @@ public final class ThumbnailStudio implements AutoCloseable {
         }
         // Averaged in linear light, then given as a base color is: sRGB, which lighting decodes
         return new Vector4f(
-                Srgb.encode((float) (red / count)) / (float) Srgb.MAX_BYTE,
-                Srgb.encode((float) (green / count)) / (float) Srgb.MAX_BYTE,
-                Srgb.encode((float) (blue / count)) / (float) Srgb.MAX_BYTE,
+                Srgb.encodeByte((float) (red / count)) / (float) Srgb.MAX_BYTE,
+                Srgb.encodeByte((float) (green / count)) / (float) Srgb.MAX_BYTE,
+                Srgb.encodeByte((float) (blue / count)) / (float) Srgb.MAX_BYTE,
                 1);
     }
 

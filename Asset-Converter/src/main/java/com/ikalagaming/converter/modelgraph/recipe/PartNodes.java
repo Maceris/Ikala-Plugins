@@ -5,6 +5,7 @@ import com.ikalagaming.converter.modelgraph.field.MeshField;
 import com.ikalagaming.converter.modelgraph.field.Operations;
 import com.ikalagaming.converter.modelgraph.field.Sdf;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.NonNull;
@@ -450,24 +451,13 @@ public final class PartNodes {
             final int rgb = Integer.parseInt(hex.substring(1), 16);
             out.add(
                     new float[] {
-                        linear(rgb >> 16 & 0xff),
-                        linear(rgb >> 8 & 0xff),
-                        linear(rgb & 0xff),
+                        Srgb.decodeByte(rgb >> 16 & 0xff),
+                        Srgb.decodeByte(rgb >> 8 & 0xff),
+                        Srgb.decodeByte(rgb & 0xff),
                         OPAQUE
                     });
         }
         return out;
-    }
-
-    /**
-     * An sRGB channel as linear.
-     *
-     * @param channel The channel, 0 to 255.
-     * @return Its linear value, 0 to 1.
-     */
-    private static float linear(int channel) {
-        final double c = channel / 255.0;
-        return (float) (c <= 0.040_45 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
     }
 
     /**

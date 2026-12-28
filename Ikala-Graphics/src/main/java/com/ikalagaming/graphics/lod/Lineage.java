@@ -120,10 +120,6 @@ public final class Lineage {
             double @NonNull [] b,
             double @NonNull [] c) {
         final int base = triangle * TRIANGLE_VALUES;
-        for (int axis = 0; axis < AXES; ++axis) {
-            a[axis] = cluster.corners()[base + axis];
-            b[axis] = cluster.corners()[base + AXES + axis];
-            c[axis] = cluster.corners()[base + 2 * AXES + axis];
-        }
+        Geometry.corners(cluster.corners(), base, a, b, c);
     }
 }

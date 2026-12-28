@@ -1,6 +1,8 @@
 package com.ikalagaming.graphics.gui.component;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.util.Alignment;
 
@@ -67,5 +69,60 @@ class ComponentTest {
 
         assertEquals(0.50f, child.getActualWidth(), DELTA);
         assertEquals(0.50f, child.getActualHeight(), DELTA);
+    }
+
+    /** A child moved to a new parent leaves the old one, whichever way it is moved. */
+    @Test
+    void testMovingToANewParent() {
+        var first = new Component();
+        var second = new Component();
+        var child = new Component();
+
+        first.addChild(child);
+        assertTrue(first.hasChild(child));
+
+        child.setParent(second);
+        assertFalse(first.hasChild(child));
+        assertTrue(second.hasChild(child));
+
+        first.addChild(child);
+        assertTrue(first.hasChild(child));
+        assertFalse(second.hasChild(child));
+        assertEquals(1, first.getChildCount());
+
+        // Adding it again doesn't list it twice
+        first.addChild(child);
+        assertEquals(1, first.getChildCount());
+
+        child.setParent(null);
+        assertEquals(0, first.getChildCount());
+    }
+
+    /** A removed child has no parent any more: its size is its own and it is a root. */
+    @Test
+    void testRemovingAChild() {
+        var parent = new Component();
+        parent.setScale(0.50f, 0.50f);
+        var child = new Component();
+        child.setScale(0.50f, 0.50f);
+        var grandchild = new Component();
+        child.addChild(grandchild);
+        parent.addChild(child);
+        assertEquals(0.25f, child.getActualWidth(), DELTA);
+        assertEquals(2, grandchild.getHeight());
+
+        // Not its own child, so nothing changes
+        parent.removeChild(grandchild);
+        assertTrue(child.hasChild(grandchild));
+
+        parent.removeChild(child);
+        assertFalse(parent.hasChild(child));
+        assertEquals(0.50f, child.getActualWidth(), DELTA);
+        assertEquals(0, child.getHeight());
+        assertEquals(1, grandchild.getHeight());
+
+        // Hiding the old parent no longer hides it
+        parent.setVisible(false);
+        assertTrue(child.isVisible());
     }
 }

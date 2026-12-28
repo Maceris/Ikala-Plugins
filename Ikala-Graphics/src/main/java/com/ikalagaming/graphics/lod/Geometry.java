@@ -60,6 +60,28 @@ final class Geometry {
     }
 
     /**
+     * Read a triangle's corners from an array of 9 values a triangle.
+     *
+     * @param corners The array.
+     * @param at Where the triangle starts in it.
+     * @param a The first corner, written.
+     * @param b The second corner, written.
+     * @param c The third corner, written.
+     */
+    static void corners(
+            float @NonNull [] corners,
+            int at,
+            double @NonNull [] a,
+            double @NonNull [] b,
+            double @NonNull [] c) {
+        for (int axis = 0; axis < AXES; ++axis) {
+            a[axis] = corners[at + axis];
+            b[axis] = corners[at + AXES + axis];
+            c[axis] = corners[at + 2 * AXES + axis];
+        }
+    }
+
+    /**
      * The area of a triangle.
      *
      * @param a The first corner.
@@ -95,6 +117,42 @@ final class Geometry {
         out[0] = uy * vz - uz * vy;
         out[1] = uz * vx - ux * vz;
         out[2] = ux * vy - uy * vx;
+    }
+
+    /**
+     * The unnormalized normal of a triangle in an array of 9 floats a triangle, from its sides
+     * rounded to floats, which gives other last bits than {@link #normal} does.
+     *
+     * @param corners The array.
+     * @param at Where the triangle starts in it.
+     * @param out The normal, written.
+     */
+    static void floatNormal(float @NonNull [] corners, int at, double @NonNull [] out) {
+        final double ux = corners[at + 3] - corners[at];
+        final double uy = corners[at + 4] - corners[at + 1];
+        final double uz = corners[at + 5] - corners[at + 2];
+        final double vx = corners[at + 6] - corners[at];
+        final double vy = corners[at + 7] - corners[at + 1];
+        final double vz = corners[at + 8] - corners[at + 2];
+        out[0] = uy * vz - uz * vy;
+        out[1] = uz * vx - ux * vz;
+        out[2] = ux * vy - uy * vx;
+    }
+
+    /**
+     * Scale a vector to unit length, unless it is zero.
+     *
+     * @param v The vector, scaled in place.
+     * @return The length it had.
+     */
+    static double normalize(double @NonNull [] v) {
+        final double length = Math.sqrt(dot(v, v));
+        if (length > 0) {
+            v[0] /= length;
+            v[1] /= length;
+            v[2] /= length;
+        }
+        return length;
     }
 
     /**

@@ -12,7 +12,6 @@ import com.ikalagaming.graphics.CameraManager;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshHandle;
-import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.SectionHandle;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.WindowManager;
@@ -20,16 +19,13 @@ import com.ikalagaming.graphics.gui.component.GuiWindow;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
-import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.Scene;
-import com.ikalagaming.graphics.scene.lights.AmbientLight;
-import com.ikalagaming.graphics.scene.lights.DirectionalLight;
+import com.ikalagaming.graphics.scene.StagedScene;
 import com.ikalagaming.plugins.PluginThreads;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
-import org.joml.Vector3f;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,18 +71,6 @@ final class LabPreview implements AutoCloseable {
 
     /** How high the camera stands above the box's middle, as a multiple of its size. */
     private static final double CAMERA_HEIGHT = 0.6;
-
-    /** The sun's color while looking. */
-    private static final Vector3f SUN_COLOR = new Vector3f(1, 0.97f, 0.9f);
-
-    /** The sun's direction while looking. */
-    private static final Vector3f SUN_DIRECTION = new Vector3f(0.4f, -0.8f, 0.45f);
-
-    /** The sun's intensity while looking. */
-    private static final float SUN_INTENSITY = LightUnits.physical(3);
-
-    /** The ambient light's intensity while looking. */
-    private static final float AMBIENT_INTENSITY = LightUnits.physical(0.3f);
 
     /** How far the look window starts from the left edge, in pixels. */
     private static final float LOOK_MARGIN = 16;
@@ -165,14 +149,8 @@ final class LabPreview implements AutoCloseable {
      */
     private volatile boolean looking;
 
-    /** The pipeline before looking. Render thread. */
-    private RenderConfig previousPipeline;
-
-    /** The sun before looking. Render thread. */
-    private DirectionalLight previousSun;
-
-    /** The ambient light before looking. Render thread. */
-    private AmbientLight previousAmbient;
+    /** The scene from before looking, to put back. Render thread. */
+    private StagedScene stage;
 
     /**
      * Set up the preview; nothing is built until asked.
@@ -267,7 +245,8 @@ final class LabPreview implements AutoCloseable {
                 .exceptionally(
                         e -> {
                             log.warn("The Worldgen Lab preview could not build", e);
-                            post(() -> status = "Could not build: " + e.getMessage());
+                            graphics.postIfOpen(
+                                    () -> status = "Could not build: " + e.getMessage());
                             return null;
                         });
     }
@@ -338,7 +317,7 @@ final class LabPreview implements AutoCloseable {
         }
         blocks.remove(World.AIR_NAME);
         final long generateMillis = (System.nanoTime() - start) / NANOS_PER_MILLI;
-        post(
+        graphics.postIfOpen(
                 () -> {
                     if (generation.get() != mine) {
                         return;
@@ -359,7 +338,11 @@ final class LabPreview implements AutoCloseable {
                             .exceptionally(
                                     e -> {
                                         log.warn("The Worldgen Lab preview could not compose", e);
-                                        post(() -> status = "Could not compose: " + e.getMessage());
+                                        graphics.postIfOpen(
+                                                () ->
+                                                        status =
+                                                                "Could not compose: "
+                                                                        + e.getMessage());
                                         return null;
                                     });
                 });
@@ -430,7 +413,7 @@ final class LabPreview implements AutoCloseable {
         }
         final long composeMillis = (System.nanoTime() - start) / NANOS_PER_MILLI;
         final int blocks = placed;
-        post(
+        graphics.postIfOpen(
                 () -> {
                     if (generation.get() != mine) {
                         made.forEach(graphics.sections()::remove);
@@ -455,23 +438,17 @@ final class LabPreview implements AutoCloseable {
         if (scene == null || boxCorner == null) {
             return;
         }
+        stage = new StagedScene(scene);
         looking = true;
-        previousPipeline = GraphicsManager.getPipelineConfig();
-        GraphicsManager.swapPipeline(previousPipeline.withWorld(true).withGui(true));
-        previousSun = scene.getSceneLights().getDirLight();
-        previousAmbient = scene.getSceneLights().getAmbientLight();
-        scene.getSceneLights()
-                .setDirLight(new DirectionalLight(SUN_COLOR, SUN_DIRECTION, SUN_INTENSITY));
-        scene.getSceneLights()
-                .setAmbientLight(new AmbientLight(new Vector3f(1, 1, 1), AMBIENT_INTENSITY));
+        stage.show(stage.getPreviousPipeline().withWorld(true).withGui(true));
         // Stand south of the box and above it, facing north (-z) and down at its middle
         final double half = boxBlocks / 2.0;
-        final double back = boxBlocks * CAMERA_DISTANCE;
-        final double up = boxBlocks * CAMERA_HEIGHT;
-        scene.getCamera()
-                .setPosition(
-                        boxCorner.x + half, boxCorner.y + half + up, boxCorner.z + half + back);
-        scene.getCamera().setRotation((float) Math.atan2(up, back), 0);
+        stage.stand(
+                boxCorner.x + half,
+                boxCorner.y + half,
+                boxCorner.z + half,
+                boxBlocks * CAMERA_DISTANCE,
+                boxBlocks * CAMERA_HEIGHT);
 
         // Every surface goes, the editor's menu and its backdrop too; the way back is a window
         GraphicsManager.getUiManager().setSurfacesHidden(true);
@@ -513,27 +490,10 @@ final class LabPreview implements AutoCloseable {
             return;
         }
         looking = false;
-        restoreScene(previousSun, previousAmbient, previousPipeline);
+        stage.restore();
         GraphicsManager.getWindowManager().removeWindow(LOOK_WINDOW);
         GraphicsManager.getUiManager().setSurfacesHidden(false);
         graphics.ui().setVisible(WorldgenLab.SURFACE_ID, true);
-    }
-
-    /**
-     * Put back the lights and pipeline from before looking. Render thread.
-     *
-     * @param sun The sun.
-     * @param ambient The ambient light.
-     * @param pipeline The pipeline configuration.
-     */
-    private static void restoreScene(
-            DirectionalLight sun, AmbientLight ambient, RenderConfig pipeline) {
-        final Scene scene = GraphicsManager.getScene();
-        if (scene != null && sun != null) {
-            scene.getSceneLights().setDirLight(sun);
-            scene.getSceneLights().setAmbientLight(ambient);
-            GraphicsManager.swapPipeline(pipeline);
-        }
     }
 
     /** Remove the sections and stop any build. */
@@ -564,7 +524,8 @@ final class LabPreview implements AutoCloseable {
                 .exceptionally(
                         e -> {
                             log.warn("The Worldgen Lab preview could not compose", e);
-                            post(() -> status = "Could not compose: " + e.getMessage());
+                            graphics.postIfOpen(
+                                    () -> status = "Could not compose: " + e.getMessage());
                             return null;
                         });
     }
@@ -696,24 +657,6 @@ final class LabPreview implements AutoCloseable {
     }
 
     /**
-     * Run something on the render thread.
-     *
-     * @param change What to run.
-     */
-    private void post(@NonNull Runnable change) {
-        if (!graphics.isClosed()) {
-            // Dropped if the plugin unloads first; graphics releases what the context owns
-            graphics.ui()
-                    .post(
-                            () -> {
-                                if (!graphics.isClosed()) {
-                                    change.run();
-                                }
-                            });
-        }
-    }
-
-    /**
      * Undo everything outside what the plugin's graphics context owns, and stop building. Safe from
      * any thread, so it works while the plugin is disabled, when work posted through the context
      * may never run: surfaces show again and materials go at once, and the scene is put back
@@ -726,10 +669,8 @@ final class LabPreview implements AutoCloseable {
         if (looking) {
             looking = false;
             GraphicsManager.getUiManager().setSurfacesHidden(false);
-            final DirectionalLight sun = previousSun;
-            final AmbientLight ambient = previousAmbient;
-            final RenderConfig pipeline = previousPipeline;
-            GraphicsManager.getUiManager().post(() -> restoreScene(sun, ambient, pipeline));
+            final StagedScene staged = stage;
+            GraphicsManager.getUiManager().post(staged::restore);
         }
         blockMeshes.removeMaterials();
     }

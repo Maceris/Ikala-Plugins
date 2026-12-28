@@ -305,6 +305,16 @@ public final class GraphicsContext {
     }
 
     /**
+     * Run a change on the render thread, unless the plugin has unloaded by then, see {@link
+     * UI#postIfOpen}. It is here too, as {@link #ui()} can't be asked for once the plugin unloaded.
+     *
+     * @param change The change.
+     */
+    public void postIfOpen(@NonNull Runnable change) {
+        ui.postIfOpen(change);
+    }
+
+    /**
      * Hand every debug shape this context wants drawn in a view this frame to a consumer. Render
      * thread only.
      *

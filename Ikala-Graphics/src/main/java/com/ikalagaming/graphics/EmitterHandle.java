@@ -11,4 +11,4 @@ package com.ikalagaming.graphics;
  *     handle has an older generation than the emitter currently in the slot.
  * @see Particles
  */
-public record EmitterHandle(int slot, int generation) {}
+public record EmitterHandle(int slot, int generation) implements SlotHandle {}

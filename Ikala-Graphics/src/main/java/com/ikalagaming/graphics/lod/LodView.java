@@ -415,7 +415,7 @@ public final class LodView implements AutoCloseable {
                                     : graphics.lods().add(dag, preview);
                     // Hidden until a build in the materials coloring shows it
                     graphics.lods().setVisible(added, false);
-                    post(
+                    graphics.postIfOpen(
                             () -> {
                                 if (closed) {
                                     graphics.lods().remove(added);
@@ -494,10 +494,10 @@ public final class LodView implements AutoCloseable {
                         built = build(mine, view, settings, textured);
                     } catch (RuntimeException e) {
                         log.warn("The LOD view {} could not build", name, e);
-                        post(() -> building = false);
+                        graphics.postIfOpen(() -> building = false);
                         return;
                     }
-                    post(() -> show(built));
+                    graphics.postIfOpen(() -> show(built));
                 });
     }
 
@@ -744,11 +744,7 @@ public final class LodView implements AutoCloseable {
         final double[] n = new double[AXES];
         for (int t = 0; t < triangles.size(); ++t) {
             final float[] corners = triangles.get(t);
-            for (int axis = 0; axis < AXES; ++axis) {
-                a[axis] = corners[axis];
-                b[axis] = corners[AXES + axis];
-                c[axis] = corners[2 * AXES + axis];
-            }
+            Geometry.corners(corners, 0, a, b, c);
             Geometry.normal(a, b, c, n);
             final double length = Math.sqrt(Geometry.dot(n, n));
             final float nx = length == 0 ? 0 : (float) (n[0] / length);
@@ -999,23 +995,6 @@ public final class LodView implements AutoCloseable {
      */
     public boolean[] drawn() {
         return drawn.clone();
-    }
-
-    /**
-     * Run something on the render thread, unless the plugin unloads first.
-     *
-     * @param change What to run.
-     */
-    private void post(@NonNull Runnable change) {
-        if (!graphics.isClosed()) {
-            graphics.ui()
-                    .post(
-                            () -> {
-                                if (!graphics.isClosed()) {
-                                    change.run();
-                                }
-                            });
-        }
     }
 
     /**

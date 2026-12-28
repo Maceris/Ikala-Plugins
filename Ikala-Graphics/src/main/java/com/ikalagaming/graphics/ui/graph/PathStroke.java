@@ -163,14 +163,43 @@ public record PathStroke(
     }
 
     /**
-     * Draw a path.
+     * Everything there is to draw of a path, worked out once so that a path that stays the same can
+     * be drawn every frame without working it out again.
      *
-     * @param drawList Where to draw.
-     * @param points The polyline, at least two points.
+     * @param stroke How it is drawn.
+     * @param lines The pieces of its lines.
+     * @param arrows Its arrowheads: for each, a point it points away from, then its tip.
      */
-    public void draw(@NonNull DrawList drawList, @NonNull List<Vector2f> points) {
+    public record Shape(
+            @NonNull PathStroke stroke,
+            @NonNull List<Segment> lines,
+            @NonNull List<Vector2f> arrows) {
+        /**
+         * Draw it. This allocates nothing.
+         *
+         * @param drawList Where to draw.
+         */
+        public void draw(@NonNull DrawList drawList) {
+            for (int i = 0; i < lines.size(); ++i) {
+                final Segment line = lines.get(i);
+                drawList.addLine(
+                        line.x1(), line.y1(), line.x2(), line.y2(), stroke.color, stroke.width);
+            }
+            for (int i = 0; i < arrows.size(); i += 2) {
+                stroke.drawArrow(drawList, arrows.get(i), arrows.get(i + 1), stroke.arrowLength());
+            }
+        }
+    }
+
+    /**
+     * Work out what to draw for a path.
+     *
+     * @param points The polyline, at least two points.
+     * @return What to draw, nothing for fewer points.
+     */
+    public Shape shape(@NonNull List<Vector2f> points) {
         if (points.size() < 2) {
-            return;
+            return new Shape(this, List.of(), List.of());
         }
         List<Vector2f> path = cornered(points, corner);
         boolean startArrow = arrow == Arrow.START || arrow == Arrow.BOTH;
@@ -178,22 +207,23 @@ public record PathStroke(
         float trim = arrowTrim();
         List<Vector2f> lines = trimmed(path, startArrow ? trim : 0, endArrow ? trim : 0);
         int count = Math.max(1, strokes);
+        List<Segment> pieces = new ArrayList<>();
         for (int k = 0; k < count && lines.size() >= 2; ++k) {
             float distance = (k - (count - 1) / 2.0f) * (width + strokeGap);
             List<Vector2f> line = distance == 0 ? lines : offset(lines, distance);
-            for (Segment segment : segments(line, dash)) {
-                drawList.addLine(
-                        segment.x1(), segment.y1(), segment.x2(), segment.y2(), color, width);
-            }
+            pieces.addAll(segments(line, dash));
         }
         // The arrowheads point along the untrimmed ends, with their tips on the path's ends
-        float length = arrowLength();
+        List<Vector2f> arrows = new ArrayList<>();
         if (endArrow) {
-            drawArrow(drawList, path.get(path.size() - 2), path.getLast(), length);
+            arrows.add(path.get(path.size() - 2));
+            arrows.add(path.getLast());
         }
         if (startArrow) {
-            drawArrow(drawList, path.get(1), path.getFirst(), length);
+            arrows.add(path.get(1));
+            arrows.add(path.getFirst());
         }
+        return new Shape(this, pieces, arrows);
     }
 
     /**
@@ -237,21 +267,21 @@ public record PathStroke(
     }
 
     /**
-     * Draw a cubic bezier curve, flattened so it can be dashed and stroked like any path.
+     * Work out what to draw for a cubic bezier curve, flattened so it can be dashed and stroked
+     * like any path.
      *
-     * @param drawList Where to draw.
      * @param start The start.
      * @param control1 The first control point.
      * @param control2 The second control point.
      * @param end The end.
+     * @return What to draw.
      */
-    public void drawCurve(
-            @NonNull DrawList drawList,
+    public Shape curve(
             @NonNull Vector2f start,
             @NonNull Vector2f control1,
             @NonNull Vector2f control2,
             @NonNull Vector2f end) {
-        draw(drawList, flattenCubic(start, control1, control2, end, CURVE_STEPS * 3));
+        return shape(flattenCubic(start, control1, control2, end, CURVE_STEPS * 3));
     }
 
     /**

@@ -138,10 +138,10 @@ public class Comparison {
                         (saved, error) -> {
                             if (error != null) {
                                 deleteQuietly(file);
-                                post(() -> status = CANT_PIN + error.getMessage());
+                                ui.postIfOpen(() -> status = CANT_PIN + error.getMessage());
                                 return;
                             }
-                            post(() -> loadPinned(pin, file));
+                            ui.postIfOpen(() -> loadPinned(pin, file));
                         });
     }
 
@@ -169,19 +169,6 @@ public class Comparison {
             status = CANT_PIN + e.getMessage();
         } finally {
             deleteQuietly(file);
-        }
-    }
-
-    /**
-     * Run something on the render thread, unless the plugin unloaded.
-     *
-     * @param change What to run.
-     */
-    private void post(Runnable change) {
-        try {
-            ui.post(change);
-        } catch (IllegalStateException unloaded) {
-            // Nothing to show it in any more
         }
     }
 

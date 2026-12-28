@@ -1,5 +1,7 @@
 package com.ikalagaming.graphics.asset;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 
 import java.nio.ByteBuffer;
@@ -262,7 +264,7 @@ public final class TextureSection {
         if (kind == Kind.NORMAL) {
             return unit * 2 - 1;
         }
-        return kind.srgb ? toLinear(unit) : unit;
+        return kind.srgb ? Srgb.toLinear(unit) : unit;
     }
 
     /**
@@ -279,30 +281,10 @@ public final class TextureSection {
             if (kind == Kind.NORMAL) {
                 unit = value * 0.5 + 0.5;
             } else if (kind.srgb) {
-                unit = fromLinear(value);
+                unit = Srgb.fromLinear(value);
             }
         }
         return (int) Math.round(Math.clamp(unit, 0, 1) * 255);
-    }
-
-    /**
-     * An sRGB value as linear light.
-     *
-     * @param encoded The value, 0 to 1.
-     * @return Linear.
-     */
-    private static double toLinear(double encoded) {
-        return encoded <= 0.040_45 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4);
-    }
-
-    /**
-     * Linear light as an sRGB value.
-     *
-     * @param linear The value, 0 to 1.
-     * @return Encoded.
-     */
-    private static double fromLinear(double linear) {
-        return linear <= 0.003_130_8 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
     }
 
     /**

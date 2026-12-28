@@ -18,6 +18,7 @@ import com.ikalagaming.graphics.gizmo.TransformGizmo;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Viewport;
 import com.ikalagaming.graphics.gui.util.Color;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 import com.ikalagaming.graphics.scene.debug.DebugLine;
 import com.ikalagaming.graphics.scene.debug.DebugSphere;
 

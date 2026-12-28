@@ -1,5 +1,7 @@
 package com.ikalagaming.graphics.vulkan;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 import org.joml.Vector3f;
 
@@ -22,8 +24,7 @@ public final class ToneMapMath {
      * @return The linear value.
      */
     public static float decode(float value) {
-        final float c = Math.clamp(value, 0.0f, 1.0f);
-        return c <= 0.040_45f ? c / 12.92f : (float) Math.pow((c + 0.055) / 1.055, 2.4);
+        return Srgb.decode(value);
     }
 
     /**
@@ -33,8 +34,7 @@ public final class ToneMapMath {
      * @return The sRGB value.
      */
     public static float encode(float value) {
-        final float c = Math.clamp(value, 0.0f, 1.0f);
-        return c <= 0.003_130_8f ? c * 12.92f : (float) (1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+        return Srgb.encode(value);
     }
 
     /**

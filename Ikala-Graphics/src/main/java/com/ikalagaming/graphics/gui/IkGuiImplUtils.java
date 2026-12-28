@@ -1358,20 +1358,7 @@ class IkGuiImplUtils {
     }
 
     public static float getStyleVarFloat(@NonNull StyleVariable variable) {
-        if (variable.getDimensions() != 1) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, trying to fetch 1 float",
-                    variable,
-                    variable.getDimensions());
-            return 0;
-        }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} is a {} value, trying to fetch as float",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
+        if (!StyleVariables.holds(variable, 1, Float.class, "trying to fetch 1 float")) {
             return 0;
         }
         return getStyleVarRaw(variable, 0);
@@ -1379,20 +1366,7 @@ class IkGuiImplUtils {
 
     public static void getStyleVarFloat2(
             @NonNull StyleVariable variable, @NonNull Vector2f target) {
-        if (variable.getDimensions() != 2) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, trying to fetch 2 floats",
-                    variable,
-                    variable.getDimensions());
-            return;
-        }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} is a {} value, trying to fetch as 2 floats",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
+        if (!StyleVariables.holds(variable, 2, Float.class, "trying to fetch 2 floats")) {
             return;
         }
         target.set(getStyleVarRaw(variable, 0), getStyleVarRaw(variable, 1));
@@ -1400,20 +1374,7 @@ class IkGuiImplUtils {
 
     public static void getStyleVarFloat4(
             @NonNull StyleVariable variable, @NonNull Vector4f target) {
-        if (variable.getDimensions() != 4) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, trying to fetch 4 floats",
-                    variable,
-                    variable.getDimensions());
-            return;
-        }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} is a {} value, trying to fetch as 4 floats",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
+        if (!StyleVariables.holds(variable, 4, Float.class, "trying to fetch 4 floats")) {
             return;
         }
         target.set(
@@ -1424,20 +1385,7 @@ class IkGuiImplUtils {
     }
 
     public static int getStyleVarInt(@NonNull StyleVariable variable) {
-        if (variable.getDimensions() != 1) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, trying to fetch 1 int",
-                    variable,
-                    variable.getDimensions());
-            return 0;
-        }
-        if (variable.getExpectedType() != Integer.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} is a {} value, trying to fetch as int",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
+        if (!StyleVariables.holds(variable, 1, Integer.class, "trying to fetch 1 int")) {
             return 0;
         }
         return (int) getStyleVarRaw(variable, 0);
@@ -2325,106 +2273,32 @@ class IkGuiImplUtils {
     }
 
     public static void pushStyleVarFloat(@NonNull StyleVariable variable, float value) {
-        if (variable.getDimensions() != 1) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 1 float provided",
-                    variable,
-                    variable.getDimensions());
+        if (!StyleVariables.holds(variable, 1, Float.class, "1 float provided")) {
             return;
         }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} expects a {} value, Float provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} outside the expected float range ({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        StyleVariables.warnIfOutOfRange(variable, value, "value");
         pushStyleVarRaw(variable, value, 0);
     }
 
     public static void pushStyleVarFloat2(@NonNull StyleVariable variable, float x, float y) {
-        if (variable.getDimensions() != 2) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 2 floats provided",
-                    variable,
-                    variable.getDimensions());
+        if (!StyleVariables.holds(variable, 2, Float.class, "2 floats provided")) {
             return;
         }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} expects {} values, Floats provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (x < variable.getMinValue() || x > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} x value outside the expected float range({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
-        if (y < variable.getMinValue() || y > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} y value outside the expected float range({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        StyleVariables.warnIfOutOfRange(variable, x, "x value");
+        StyleVariables.warnIfOutOfRange(variable, y, "y value");
         pushStyleVarRaw(variable, x, y);
     }
 
     public static void pushStyleVarFloat4(
             @NonNull StyleVariable variable, float x, float y, float z, float w) {
-        if (variable.getDimensions() != 4) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 4 floats provided",
-                    variable,
-                    variable.getDimensions());
+        if (!StyleVariables.holds(variable, 4, Float.class, "4 floats provided")) {
             return;
         }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} expects {} values, Floats provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        // Each checked in turn, without an array of them
-        warnIfOutOfRange(variable, x);
-        warnIfOutOfRange(variable, y);
-        warnIfOutOfRange(variable, z);
-        warnIfOutOfRange(variable, w);
+        StyleVariables.warnIfOutOfRange(variable, x, "x value");
+        StyleVariables.warnIfOutOfRange(variable, y, "y value");
+        StyleVariables.warnIfOutOfRange(variable, z, "z value");
+        StyleVariables.warnIfOutOfRange(variable, w, "w value");
         pushStyleVarRaw(variable, x, y, z, w);
-    }
-
-    /**
-     * Warn if a value is outside a style variable's range.
-     *
-     * @param variable The variable.
-     * @param value The value.
-     */
-    private static void warnIfOutOfRange(@NonNull StyleVariable variable, float value) {
-        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} value outside the expected float range({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
     }
 
     /**
@@ -2443,14 +2317,7 @@ class IkGuiImplUtils {
                     variable);
             return;
         }
-        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} {} value outside the expected float range({}, {})",
-                    variable,
-                    component == 0 ? "x" : "y",
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        StyleVariables.warnIfOutOfRange(variable, value, component == 0 ? "x value" : "y value");
         final float x = component == 0 ? value : getStyleVarRaw(variable, 0);
         final float y = component == 1 ? value : getStyleVarRaw(variable, 1);
         pushStyleVarRaw(variable, x, y);
@@ -2477,63 +2344,19 @@ class IkGuiImplUtils {
     }
 
     public static void pushStyleVarInt(@NonNull StyleVariable variable, int value) {
-        if (variable.getDimensions() != 1) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 1 int provided",
-                    variable,
-                    variable.getDimensions());
+        if (!StyleVariables.holds(variable, 1, Integer.class, "1 int provided")) {
             return;
         }
-        if (variable.getExpectedType() != Integer.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} expects a {} value, Integer provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} outside the expected int range ({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        StyleVariables.warnIfOutOfRange(variable, value, "value");
         pushStyleVarRaw(variable, value, 0);
     }
 
     public static void pushStyleVarInt2(@NonNull StyleVariable variable, int x, int y) {
-        if (variable.getDimensions() != 2) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 2 integers provided",
-                    variable,
-                    variable.getDimensions());
+        if (!StyleVariables.holds(variable, 2, Integer.class, "2 integers provided")) {
             return;
         }
-        if (variable.getExpectedType() != Integer.class) {
-            IkGuiImplDebugTools.reportError(
-                    log,
-                    "Style variable {} expects {} values, Integers provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (x < variable.getMinValue() || x > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} x value outside of the expected int range ({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
-        if (y < variable.getMinValue() || y > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} y value outside of the expected int range ({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        StyleVariables.warnIfOutOfRange(variable, x, "x value");
+        StyleVariables.warnIfOutOfRange(variable, y, "y value");
         pushStyleVarRaw(variable, x, y);
     }
 

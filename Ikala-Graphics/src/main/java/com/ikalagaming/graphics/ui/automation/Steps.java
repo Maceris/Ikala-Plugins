@@ -17,7 +17,6 @@ import org.joml.Vector2f;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -1266,13 +1265,17 @@ public final class Steps {
         }
     }
 
-    /** Moves the mouse onto a node and clicks it some number of times. */
-    private static final class Click implements Step {
+    /**
+     * Moves the mouse onto something and clicks it some number of times.
+     *
+     * @param <T> What is clicked.
+     */
+    private abstract static class MouseClick<T> implements Step {
         /** Where the click is in its sequence. */
         private enum Phase {
-            /** Waiting for the node to be on screen. */
+            /** Waiting for the target to be on screen. */
             FIND,
-            /** The mouse has moved; waiting for the node to be hovered. */
+            /** The mouse has moved; waiting for the target to be hovered. */
             HOVER,
             /** The button is down. */
             DOWN,
@@ -1282,352 +1285,11 @@ public final class Steps {
             SETTLE
         }
 
-        /** Picks out the node. */
-        private final Selector selector;
-
-        /** How long to wait for the node, in milliseconds. */
-        private final long timeout;
-
         /** The number of clicks, or 0 to only hover. */
-        private final int clicks;
-
-        /** Where the click is. */
-        private Phase phase = Phase.FIND;
-
-        /** The node being clicked, once found. */
-        private Node<?> node;
-
-        /** Where the mouse was sent, in screen pixels. */
-        private float mouseX;
-
-        /** Where the mouse was sent, in screen pixels. */
-        private float mouseY;
-
-        /** Frames the mouse has been over the node without it being hovered. */
-        private int hoverFrames;
-
-        /** Clicks finished so far. */
-        private int done;
-
-        /**
-         * Create the step.
-         *
-         * @param selector Picks out the node.
-         * @param timeout How long to wait for the node, in milliseconds.
-         * @param clicks The number of clicks, or 0 to only hover.
-         */
-        Click(Selector selector, long timeout, int clicks) {
-            this.selector = selector;
-            this.timeout = timeout;
-            this.clicks = clicks;
-        }
-
-        /**
-         * The node clicked, once found.
-         *
-         * @return The node, or null.
-         */
-        Node<?> node() {
-            return node;
-        }
-
-        @Override
-        public boolean advance(Run run) {
-            switch (phase) {
-                case FIND -> {
-                    node = waitShown(run, selector, timeout);
-                    if (node == null) {
-                        return false;
-                    }
-                    if (node.getItemID() == 0) {
-                        throw new UiAutomationException(
-                                "'"
-                                        + run.pathOf(node)
-                                        + "' is a "
-                                        + node.getClass().getSimpleName()
-                                        + ", which can't be clicked");
-                    }
-                    moveTo(run, node);
-                    phase = Phase.HOVER;
-                    hoverFrames = 0;
-                    return false;
-                }
-                case HOVER -> {
-                    Node<?> current = run.find(selector).shown();
-                    if (current == null) {
-                        // It went away or moved out of view; look again until the timeout
-                        phase = Phase.FIND;
-                        return false;
-                    }
-                    node = current;
-                    if (run.gui().hoveredID == node.getItemID() && node.getItemID() != 0) {
-                        if (clicks == 0) {
-                            return true;
-                        }
-                        run.io().addMouseButtonEvent(MouseButton.LEFT, true);
-                        phase = Phase.DOWN;
-                        return false;
-                    }
-                    RectFloat rect = node.getRect();
-                    if (rect.getCenterX() != mouseX || rect.getCenterY() != mouseY) {
-                        // It moved, like a canvas panning to it
-                        moveTo(run, node);
-                    }
-                    if (++hoverFrames > HOVER_FRAMES) {
-                        throw new UiAutomationException(covered(run, node));
-                    }
-                    return false;
-                }
-                case DOWN -> {
-                    run.io().addMouseButtonEvent(MouseButton.LEFT, false);
-                    ++done;
-                    phase = done < clicks ? Phase.UP : Phase.SETTLE;
-                    return false;
-                }
-                case UP -> {
-                    run.io().addMouseButtonEvent(MouseButton.LEFT, true);
-                    phase = Phase.DOWN;
-                    return false;
-                }
-                default -> {
-                    return true;
-                }
-            }
-        }
-
-        /**
-         * Send the mouse to the middle of a node.
-         *
-         * @param run The run.
-         * @param target The node.
-         */
-        private void moveTo(Run run, Node<?> target) {
-            RectFloat rect = target.getRect();
-            mouseX = rect.getCenterX();
-            mouseY = rect.getCenterY();
-            run.io().addMousePosEvent(mouseX, mouseY);
-        }
-
-        /**
-         * Explain why a node isn't hovered with the mouse over it.
-         *
-         * @param run The run.
-         * @param target The node.
-         * @return The explanation.
-         */
-        private String covered(Run run, Node<?> target) {
-            Window hovered = run.gui().windowHovered;
-            String over = hovered == null ? "no window" : "window '" + hovered.name + "'";
-            return String.format(
-                    Locale.ROOT,
-                    "the mouse at (%.0f, %.0f) is over %s, but '%s' isn't hovered%s",
-                    mouseX,
-                    mouseY,
-                    over,
-                    run.pathOf(target),
-                    run.gui().hoveredID != 0 ? " (another item is)" : "");
-        }
-
-        @Override
-        public String describe() {
-            return switch (clicks) {
-                case 0 -> "hover(" + selector + ")";
-                case 1 -> "click(" + selector + ")";
-                default -> "doubleClick(" + selector + ")";
-            };
-        }
-    }
-
-    /** Clicks a text field and replaces its text. */
-    private static final class Type implements Step {
-        /** Where typing is in its sequence. */
-        private enum Phase {
-            /** Clicking the field. */
-            CLICK,
-            /** Waiting for the field to take the keyboard. */
-            ACTIVE,
-            /** Select all is held down. */
-            SELECTED,
-            /** The text has been sent; waiting for the field to show it. */
-            TYPED,
-            /** Enter is down. */
-            ENTER,
-            /** Everything has been sent; waiting a frame for it to be seen. */
-            SETTLE
-        }
-
-        /** Clicks the field first. */
-        private final Click click;
-
-        /** How long to wait, in milliseconds. */
-        private final long timeout;
-
-        /** The text to type. */
-        private final String text;
-
-        /** Whether to press Enter afterwards. */
-        private final boolean enter;
-
-        /** Where typing is. */
-        private Phase phase = Phase.CLICK;
-
-        /** The modifier for select all on this platform. */
-        private Key shortcut;
-
-        /**
-         * Create the step.
-         *
-         * @param selector Picks out the field.
-         * @param timeout How long to wait, in milliseconds.
-         * @param text The text to type.
-         * @param enter Whether to press Enter afterwards.
-         */
-        Type(Selector selector, long timeout, String text, boolean enter) {
-            click = new Click(selector, timeout, 1);
-            this.timeout = timeout;
-            this.text = text;
-            this.enter = enter;
-        }
-
-        @Override
-        public boolean advance(Run run) {
-            switch (phase) {
-                case CLICK -> {
-                    if (click.advance(run)) {
-                        phase = Phase.ACTIVE;
-                    }
-                    return false;
-                }
-                case ACTIVE -> {
-                    Node<?> field = click.node();
-                    if (run.gui().activeID != field.getItemID()) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(
-                                    "'" + run.pathOf(field) + "' didn't take the keyboard");
-                        }
-                        return false;
-                    }
-                    shortcut = run.io().configMacOSXBehaviors ? Key.MOD_SUPER : Key.MOD_CTRL;
-                    run.io().addKeyEvent(shortcut, true);
-                    run.io().addKeyEvent(Key.A, true);
-                    phase = Phase.SELECTED;
-                    return false;
-                }
-                case SELECTED -> {
-                    run.io().addKeyEvent(Key.A, false);
-                    run.io().addKeyEvent(shortcut, false);
-                    if (text.isEmpty()) {
-                        run.io().addKeyEvent(Key.DELETE, true);
-                        run.io().addKeyEvent(Key.DELETE, false);
-                    } else {
-                        // Typing over the selection replaces it
-                        run.io().addInputCharacters(text);
-                    }
-                    phase = Phase.TYPED;
-                    return false;
-                }
-                case TYPED -> {
-                    Node<?> field = click.node();
-                    String shown = field.getText();
-                    if (!Objects.equals(text, shown)) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(
-                                    "'"
-                                            + run.pathOf(field)
-                                            + "' shows '"
-                                            + shown
-                                            + "' after typing '"
-                                            + text
-                                            + "'");
-                        }
-                        return false;
-                    }
-                    if (enter) {
-                        run.io().addKeyEvent(Key.ENTER, true);
-                        phase = Phase.ENTER;
-                    } else {
-                        return true;
-                    }
-                    return false;
-                }
-                case ENTER -> {
-                    run.io().addKeyEvent(Key.ENTER, false);
-                    phase = Phase.SETTLE;
-                    return false;
-                }
-                default -> {
-                    return true;
-                }
-            }
-        }
-
-        @Override
-        public String describe() {
-            return "type(" + click.selector + ", " + text + (enter ? ", enter" : "") + ")";
-        }
-    }
-
-    /** Does one thing a frame, then waits a frame for the last of it to be seen. */
-    private static final class Sequence implements Step {
-        /** What it does. */
-        private final String description;
-
-        /** What is left to do, one a frame. */
-        private final List<Consumer<Run>> actions;
-
-        /**
-         * Create the step.
-         *
-         * @param description What it does.
-         * @param actions What to do, one a frame.
-         */
-        Sequence(String description, List<Consumer<Run>> actions) {
-            this.description = description;
-            this.actions = new ArrayList<>(actions);
-        }
-
-        @Override
-        public boolean advance(Run run) {
-            if (actions.isEmpty()) {
-                return true;
-            }
-            actions.removeFirst().accept(run);
-            return false;
-        }
-
-        @Override
-        public String describe() {
-            return description;
-        }
-    }
-
-    /** Moves the mouse onto an immediate mode item and clicks it some number of times. */
-    private static final class ItemClick implements Step {
-        /** Where the click is in its sequence. */
-        private enum Phase {
-            /** Waiting for the item to be on screen. */
-            FIND,
-            /** The mouse has moved; waiting for the item to be hovered. */
-            HOVER,
-            /** The button is down. */
-            DOWN,
-            /** The button is up between clicks. */
-            UP,
-            /** The last release was sent; waiting a frame for it to be seen. */
-            SETTLE
-        }
-
-        /** Picks out the item. */
-        private final ItemTarget target;
-
-        /** How long to wait for the item, in milliseconds. */
-        private final long timeout;
-
-        /** The number of clicks, or 0 to only hover. */
-        private final int clicks;
+        final int clicks;
 
         /** The button to click with. */
-        private final MouseButton button;
+        final MouseButton button;
 
         /** Whether to hold Ctrl while clicking. */
         private final boolean ctrl;
@@ -1635,8 +1297,8 @@ public final class Steps {
         /** Where the click is. */
         private Phase phase = Phase.FIND;
 
-        /** The item being clicked, once found. */
-        private ItemRecorder.Item item;
+        /** What is being clicked, once found. */
+        private T target;
 
         /** Where the mouse was sent, in screen pixels. */
         private float mouseX;
@@ -1644,7 +1306,7 @@ public final class Steps {
         /** Where the mouse was sent, in screen pixels. */
         private float mouseY;
 
-        /** Frames the mouse has been over the item without it being hovered. */
+        /** Frames the mouse has been over the target without it being hovered. */
         private int hoverFrames;
 
         /** Clicks finished so far. */
@@ -1653,56 +1315,91 @@ public final class Steps {
         /**
          * Create the step.
          *
-         * @param target Picks out the item.
-         * @param timeout How long to wait for the item, in milliseconds.
          * @param clicks The number of clicks, or 0 to only hover.
          * @param button The button to click with.
          * @param ctrl Whether to hold Ctrl while clicking.
          */
-        ItemClick(ItemTarget target, long timeout, int clicks, MouseButton button, boolean ctrl) {
-            this.target = target;
-            this.timeout = timeout;
+        MouseClick(int clicks, MouseButton button, boolean ctrl) {
             this.clicks = clicks;
             this.button = button;
             this.ctrl = ctrl;
         }
 
         /**
-         * The item clicked, once found.
+         * Look for the target, until the step's timeout.
          *
-         * @return The item, or null.
+         * @param run The run.
+         * @return The target, or null to keep waiting.
+         * @throws UiAutomationException If the wait timed out, or it can't be clicked.
          */
-        ItemRecorder.Item item() {
-            return item;
+        abstract T find(Run run);
+
+        /**
+         * Look for the target again once it was found.
+         *
+         * @param run The run.
+         * @param found The target as it was last frame.
+         * @return The target as it is now, or null if it is no longer on screen.
+         */
+        abstract T findAgain(Run run, T found);
+
+        /**
+         * Whether the target is hovered.
+         *
+         * @param run The run.
+         * @param found The target.
+         * @return True if it is.
+         */
+        abstract boolean isHovered(Run run, T found);
+
+        /**
+         * Where the target is, whose middle is clicked.
+         *
+         * @param found The target.
+         * @return Its rectangle on the screen.
+         */
+        abstract RectFloat area(T found);
+
+        /**
+         * What to call the target in a failure.
+         *
+         * @param run The run.
+         * @param found The target.
+         * @return Its name.
+         */
+        abstract String name(Run run, T found);
+
+        /**
+         * What is clicked, once found.
+         *
+         * @return The target, or null.
+         */
+        T target() {
+            return target;
         }
 
         @Override
         public boolean advance(Run run) {
             switch (phase) {
                 case FIND -> {
-                    ItemTarget.Lookup lookup = target.find(run);
-                    if (lookup.item() == null) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(timedOut(timeout, lookup.problem()));
-                        }
+                    target = find(run);
+                    if (target == null) {
                         return false;
                     }
-                    item = lookup.item();
                     moveTo(run);
                     phase = Phase.HOVER;
                     hoverFrames = 0;
                     return false;
                 }
                 case HOVER -> {
-                    ItemRecorder.Item current = run.items().get(item.id);
-                    if (current == null || !current.isVisible()) {
-                        // It went away or out of view; look again until the timeout
+                    T current = findAgain(run, target);
+                    if (current == null) {
+                        // It went away or moved out of view; look again until the timeout
                         phase = Phase.FIND;
                         return false;
                     }
-                    item = current;
-                    if (run.gui().hoveredID == item.id
-                            || run.gui().hoveredIDPreviousFrame == item.id) {
+                    target = current;
+                    if (isHovered(run, target)) {
                         if (clicks == 0) {
                             return true;
                         }
@@ -1710,9 +1407,9 @@ public final class Steps {
                         phase = Phase.DOWN;
                         return false;
                     }
-                    if (item.visible.getCenterX() != mouseX
-                            || item.visible.getCenterY() != mouseY) {
-                        // It moved, like a window being laid out
+                    RectFloat area = area(target);
+                    if (area.getCenterX() != mouseX || area.getCenterY() != mouseY) {
+                        // It moved, like a canvas panning to it or a window being laid out
                         moveTo(run);
                     }
                     if (++hoverFrames > HOVER_FRAMES) {
@@ -1753,18 +1450,19 @@ public final class Steps {
         }
 
         /**
-         * Send the mouse to the middle of the visible part of the item.
+         * Send the mouse to the middle of the target.
          *
          * @param run The run.
          */
         private void moveTo(Run run) {
-            mouseX = item.visible.getCenterX();
-            mouseY = item.visible.getCenterY();
+            RectFloat area = area(target);
+            mouseX = area.getCenterX();
+            mouseY = area.getCenterY();
             run.io().addMousePosEvent(mouseX, mouseY);
         }
 
         /**
-         * Explain why the item isn't hovered with the mouse over it.
+         * Explain why the target isn't hovered with the mouse over it.
          *
          * @param run The run.
          * @return The explanation.
@@ -1778,8 +1476,392 @@ public final class Steps {
                     mouseX,
                     mouseY,
                     over,
-                    ItemTarget.describe(item),
+                    name(run, target),
                     run.gui().hoveredID != 0 ? " (another item is)" : "");
+        }
+    }
+
+    /** Moves the mouse onto a node and clicks it some number of times. */
+    private static final class Click extends MouseClick<Node<?>> {
+        /** Picks out the node. */
+        private final Selector selector;
+
+        /** How long to wait for the node, in milliseconds. */
+        private final long timeout;
+
+        /**
+         * Create the step.
+         *
+         * @param selector Picks out the node.
+         * @param timeout How long to wait for the node, in milliseconds.
+         * @param clicks The number of clicks, or 0 to only hover.
+         */
+        Click(Selector selector, long timeout, int clicks) {
+            super(clicks, MouseButton.LEFT, false);
+            this.selector = selector;
+            this.timeout = timeout;
+        }
+
+        @Override
+        Node<?> find(Run run) {
+            Node<?> node = waitShown(run, selector, timeout);
+            if (node != null && node.getItemID() == 0) {
+                throw new UiAutomationException(
+                        name(run, node)
+                                + " is a "
+                                + node.getClass().getSimpleName()
+                                + ", which can't be clicked");
+            }
+            return node;
+        }
+
+        @Override
+        Node<?> findAgain(Run run, Node<?> found) {
+            return run.find(selector).shown();
+        }
+
+        @Override
+        boolean isHovered(Run run, Node<?> found) {
+            return run.gui().hoveredID == found.getItemID() && found.getItemID() != 0;
+        }
+
+        @Override
+        RectFloat area(Node<?> found) {
+            return found.getRect();
+        }
+
+        @Override
+        String name(Run run, Node<?> found) {
+            return "'" + run.pathOf(found) + "'";
+        }
+
+        @Override
+        public String describe() {
+            return switch (clicks) {
+                case 0 -> "hover(" + selector + ")";
+                case 1 -> "click(" + selector + ")";
+                default -> "doubleClick(" + selector + ")";
+            };
+        }
+    }
+
+    /**
+     * Clicks something that text can be typed in and replaces its text.
+     *
+     * @param <T> What is typed in.
+     */
+    private abstract static class Typing<T> implements Step {
+        /** Where typing is in its sequence. */
+        private enum Phase {
+            /** Clicking the target. */
+            CLICK,
+            /** Waiting for the target to take the keyboard. */
+            ACTIVE,
+            /** Select all is held down. */
+            SELECTED,
+            /** The text has been sent; waiting for the target to show it. */
+            TYPED,
+            /** Enter is down. */
+            ENTER,
+            /** Everything has been sent; waiting a frame for it to be seen. */
+            SETTLE
+        }
+
+        /** Clicks the target first. */
+        private final MouseClick<T> click;
+
+        /** How long to wait, in milliseconds. */
+        private final long timeout;
+
+        /** The text to type. */
+        private final String text;
+
+        /** Whether to press Enter afterwards. */
+        private final boolean enter;
+
+        /** Where typing is. */
+        private Phase phase = Phase.CLICK;
+
+        /** The modifier for select all on this platform. */
+        private Key shortcut;
+
+        /**
+         * Create the step.
+         *
+         * @param click Clicks the target first.
+         * @param timeout How long to wait, in milliseconds.
+         * @param text The text to type.
+         * @param enter Whether to press Enter afterwards.
+         */
+        Typing(MouseClick<T> click, long timeout, String text, boolean enter) {
+            this.click = click;
+            this.timeout = timeout;
+            this.text = text;
+            this.enter = enter;
+        }
+
+        /**
+         * Whether the target takes what is typed.
+         *
+         * @param run The run.
+         * @param target The target.
+         * @return True if it does.
+         */
+        abstract boolean isActive(Run run, T target);
+
+        /**
+         * What to say of a target that never became active, after its name.
+         *
+         * @return The problem.
+         */
+        abstract String notActive();
+
+        /**
+         * The text the target shows.
+         *
+         * @param run The run.
+         * @param target The target.
+         * @return The text, or null if it has none.
+         */
+        abstract String shown(Run run, T target);
+
+        /**
+         * What to say of a target that shows another text, after its name.
+         *
+         * @param shown The text it shows, or null if it has none.
+         * @return The problem.
+         */
+        String wrongText(String shown) {
+            return " shows '" + shown + "'";
+        }
+
+        @Override
+        public boolean advance(Run run) {
+            switch (phase) {
+                case CLICK -> {
+                    if (click.advance(run)) {
+                        phase = Phase.ACTIVE;
+                    }
+                    return false;
+                }
+                case ACTIVE -> {
+                    if (!isActive(run, click.target())) {
+                        if (run.elapsed() >= timeout) {
+                            throw new UiAutomationException(
+                                    click.name(run, click.target()) + notActive());
+                        }
+                        return false;
+                    }
+                    shortcut = run.io().configMacOSXBehaviors ? Key.MOD_SUPER : Key.MOD_CTRL;
+                    run.io().addKeyEvent(shortcut, true);
+                    run.io().addKeyEvent(Key.A, true);
+                    phase = Phase.SELECTED;
+                    return false;
+                }
+                case SELECTED -> {
+                    run.io().addKeyEvent(Key.A, false);
+                    run.io().addKeyEvent(shortcut, false);
+                    if (text.isEmpty()) {
+                        run.io().addKeyEvent(Key.DELETE, true);
+                        run.io().addKeyEvent(Key.DELETE, false);
+                    } else {
+                        // Typing over the selection replaces it
+                        run.io().addInputCharacters(text);
+                    }
+                    phase = Phase.TYPED;
+                    return false;
+                }
+                case TYPED -> {
+                    String shown = shown(run, click.target());
+                    if (!text.equals(shown)) {
+                        if (run.elapsed() >= timeout) {
+                            throw new UiAutomationException(
+                                    click.name(run, click.target())
+                                            + wrongText(shown)
+                                            + " after typing '"
+                                            + text
+                                            + "'");
+                        }
+                        return false;
+                    }
+                    if (!enter) {
+                        return true;
+                    }
+                    run.io().addKeyEvent(Key.ENTER, true);
+                    phase = Phase.ENTER;
+                    return false;
+                }
+                case ENTER -> {
+                    run.io().addKeyEvent(Key.ENTER, false);
+                    phase = Phase.SETTLE;
+                    return false;
+                }
+                default -> {
+                    return true;
+                }
+            }
+        }
+
+        /**
+         * The step, for people.
+         *
+         * @param name The step's name.
+         * @param target What picks out the target.
+         * @return The description.
+         */
+        String describe(String name, Object target) {
+            return name + "(" + target + ", " + text + (enter ? ", enter" : "") + ")";
+        }
+    }
+
+    /** Clicks a text field and replaces its text. */
+    private static final class Type extends Typing<Node<?>> {
+        /** Picks out the field. */
+        private final Selector selector;
+
+        /**
+         * Create the step.
+         *
+         * @param selector Picks out the field.
+         * @param timeout How long to wait, in milliseconds.
+         * @param text The text to type.
+         * @param enter Whether to press Enter afterwards.
+         */
+        Type(Selector selector, long timeout, String text, boolean enter) {
+            super(new Click(selector, timeout, 1), timeout, text, enter);
+            this.selector = selector;
+        }
+
+        @Override
+        boolean isActive(Run run, Node<?> field) {
+            return run.gui().activeID == field.getItemID();
+        }
+
+        @Override
+        String notActive() {
+            return " didn't take the keyboard";
+        }
+
+        @Override
+        String shown(Run run, Node<?> field) {
+            return field.getText();
+        }
+
+        @Override
+        public String describe() {
+            return describe("type", selector);
+        }
+    }
+
+    /** Does one thing a frame, then waits a frame for the last of it to be seen. */
+    private static final class Sequence implements Step {
+        /** What it does. */
+        private final String description;
+
+        /** What is left to do, one a frame. */
+        private final List<Consumer<Run>> actions;
+
+        /**
+         * Create the step.
+         *
+         * @param description What it does.
+         * @param actions What to do, one a frame.
+         */
+        Sequence(String description, List<Consumer<Run>> actions) {
+            this.description = description;
+            this.actions = new ArrayList<>(actions);
+        }
+
+        @Override
+        public boolean advance(Run run) {
+            if (actions.isEmpty()) {
+                return true;
+            }
+            actions.removeFirst().accept(run);
+            return false;
+        }
+
+        @Override
+        public String describe() {
+            return description;
+        }
+    }
+
+    /**
+     * Find the visible item a target picks out.
+     *
+     * @param run The run.
+     * @param target Picks out the item.
+     * @param timeout How long to wait, in milliseconds.
+     * @return The item, or null to keep waiting.
+     * @throws UiAutomationException If the wait timed out.
+     */
+    private static ItemRecorder.Item waitItem(Run run, ItemTarget target, long timeout) {
+        ItemTarget.Lookup lookup = target.find(run);
+        if (lookup.item() == null && run.elapsed() >= timeout) {
+            throw new UiAutomationException(timedOut(timeout, lookup.problem()));
+        }
+        return lookup.item();
+    }
+
+    /**
+     * Whether an item is hovered, or was last frame.
+     *
+     * @param run The run.
+     * @param item The item.
+     * @return True if so.
+     */
+    private static boolean isItemHovered(Run run, ItemRecorder.Item item) {
+        return run.gui().hoveredID == item.id || run.gui().hoveredIDPreviousFrame == item.id;
+    }
+
+    /** Moves the mouse onto an immediate mode item and clicks it some number of times. */
+    private static final class ItemClick extends MouseClick<ItemRecorder.Item> {
+        /** Picks out the item. */
+        private final ItemTarget target;
+
+        /** How long to wait for the item, in milliseconds. */
+        private final long timeout;
+
+        /**
+         * Create the step.
+         *
+         * @param target Picks out the item.
+         * @param timeout How long to wait for the item, in milliseconds.
+         * @param clicks The number of clicks, or 0 to only hover.
+         * @param button The button to click with.
+         * @param ctrl Whether to hold Ctrl while clicking.
+         */
+        ItemClick(ItemTarget target, long timeout, int clicks, MouseButton button, boolean ctrl) {
+            super(clicks, button, ctrl);
+            this.target = target;
+            this.timeout = timeout;
+        }
+
+        @Override
+        ItemRecorder.Item find(Run run) {
+            return waitItem(run, target, timeout);
+        }
+
+        @Override
+        ItemRecorder.Item findAgain(Run run, ItemRecorder.Item found) {
+            ItemRecorder.Item current = run.items().get(found.id);
+            return current != null && current.isVisible() ? current : null;
+        }
+
+        @Override
+        boolean isHovered(Run run, ItemRecorder.Item found) {
+            return isItemHovered(run, found);
+        }
+
+        @Override
+        RectFloat area(ItemRecorder.Item found) {
+            return found.visible;
+        }
+
+        @Override
+        String name(Run run, ItemRecorder.Item found) {
+            return ItemTarget.describe(found);
         }
 
         @Override
@@ -1849,14 +1931,10 @@ public final class Steps {
         public boolean advance(Run run) {
             switch (phase) {
                 case FIND -> {
-                    ItemTarget.Lookup lookup = target.find(run);
-                    if (lookup.item() == null) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(timedOut(timeout, lookup.problem()));
-                        }
+                    item = waitItem(run, target, timeout);
+                    if (item == null) {
                         return false;
                     }
-                    item = lookup.item();
                     for (int i = 0; i < 4; i += 2) {
                         screen[i] = item.visible.getLeft() + item.visible.getWidth() * points[i];
                         screen[i + 1] =
@@ -1868,8 +1946,7 @@ public final class Steps {
                     return false;
                 }
                 case HOVER -> {
-                    if (run.gui().hoveredID == item.id
-                            || run.gui().hoveredIDPreviousFrame == item.id) {
+                    if (isItemHovered(run, item)) {
                         run.io().addMouseButtonEvent(MouseButton.LEFT, true);
                         phase = Phase.MOVING;
                         return false;
@@ -1915,46 +1992,9 @@ public final class Steps {
     }
 
     /** Starts editing an immediate mode item's text and replaces it. */
-    private static final class ItemType implements Step {
-        /** Where typing is in its sequence. */
-        private enum Phase {
-            /** Clicking the item. */
-            CLICK,
-            /** Waiting for the item to start editing text. */
-            EDITING,
-            /** Select all is held down. */
-            SELECTED,
-            /** The text has been sent; waiting a frame for it to be seen. */
-            TYPED,
-            /** Enter is down. */
-            ENTER,
-            /** Everything has been sent; waiting a frame for it to be seen. */
-            SETTLE
-        }
-
+    private static final class ItemType extends Typing<ItemRecorder.Item> {
         /** Picks out the item. */
         private final ItemTarget target;
-
-        /** How long to wait, in milliseconds. */
-        private final long timeout;
-
-        /** The text to type. */
-        private final String text;
-
-        /** Whether to press Enter afterwards. */
-        private final boolean enter;
-
-        /**
-         * Ctrl clicks the item. Sliders and drags only turn into text fields when Ctrl clicked, and
-         * a text field selects all its text.
-         */
-        private final ItemClick click;
-
-        /** Where typing is. */
-        private Phase phase = Phase.CLICK;
-
-        /** The modifier for select all on this platform. */
-        private Key shortcut;
 
         /**
          * Create the step.
@@ -1965,95 +2005,37 @@ public final class Steps {
          * @param enter Whether to press Enter afterwards.
          */
         ItemType(ItemTarget target, long timeout, String text, boolean enter) {
+            // Sliders and drags only turn into text fields when Ctrl clicked, and a text field
+            // selects all its text
+            super(new ItemClick(target, timeout, 1, MouseButton.LEFT, true), timeout, text, enter);
             this.target = target;
-            this.timeout = timeout;
-            this.text = text;
-            this.enter = enter;
-            click = new ItemClick(target, timeout, 1, MouseButton.LEFT, true);
         }
 
         @Override
-        public boolean advance(Run run) {
-            switch (phase) {
-                case CLICK -> {
-                    if (click.advance(run)) {
-                        phase = Phase.EDITING;
-                    }
-                    return false;
-                }
-                case EDITING -> {
-                    int id = click.item().id;
-                    boolean editing =
-                            run.gui().activeID == id
-                                    && run.gui().inputTextState != null
-                                    && run.gui().inputTextState.id == id;
-                    if (!editing) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(
-                                    ItemTarget.describe(click.item())
-                                            + " didn't start editing text");
-                        }
-                        return false;
-                    }
-                    shortcut = run.io().configMacOSXBehaviors ? Key.MOD_SUPER : Key.MOD_CTRL;
-                    run.io().addKeyEvent(shortcut, true);
-                    run.io().addKeyEvent(Key.A, true);
-                    phase = Phase.SELECTED;
-                    return false;
-                }
-                case SELECTED -> {
-                    run.io().addKeyEvent(Key.A, false);
-                    run.io().addKeyEvent(shortcut, false);
-                    if (text.isEmpty()) {
-                        run.io().addKeyEvent(Key.DELETE, true);
-                        run.io().addKeyEvent(Key.DELETE, false);
-                    } else {
-                        // Typing over the selection replaces it
-                        run.io().addInputCharacters(text);
-                    }
-                    phase = Phase.TYPED;
-                    return false;
-                }
-                case TYPED -> {
-                    InputTextState state = run.gui().inputTextState;
-                    String shown =
-                            state != null && state.id == click.item().id
-                                    ? state.text.toString()
-                                    : null;
-                    if (!text.equals(shown)) {
-                        if (run.elapsed() >= timeout) {
-                            throw new UiAutomationException(
-                                    ItemTarget.describe(click.item())
-                                            + (shown == null
-                                                    ? " stopped editing text"
-                                                    : " shows '" + shown + "'")
-                                            + " after typing '"
-                                            + text
-                                            + "'");
-                        }
-                        return false;
-                    }
-                    if (!enter) {
-                        return true;
-                    }
-                    run.io().addKeyEvent(Key.ENTER, true);
-                    phase = Phase.ENTER;
-                    return false;
-                }
-                case ENTER -> {
-                    run.io().addKeyEvent(Key.ENTER, false);
-                    phase = Phase.SETTLE;
-                    return false;
-                }
-                default -> {
-                    return true;
-                }
-            }
+        boolean isActive(Run run, ItemRecorder.Item item) {
+            InputTextState state = run.gui().inputTextState;
+            return run.gui().activeID == item.id && state != null && state.id == item.id;
+        }
+
+        @Override
+        String notActive() {
+            return " didn't start editing text";
+        }
+
+        @Override
+        String shown(Run run, ItemRecorder.Item item) {
+            InputTextState state = run.gui().inputTextState;
+            return state != null && state.id == item.id ? state.text.toString() : null;
+        }
+
+        @Override
+        String wrongText(String shown) {
+            return shown == null ? " stopped editing text" : super.wrongText(shown);
         }
 
         @Override
         public String describe() {
-            return "typeItem(" + target + ", " + text + (enter ? ", enter" : "") + ")";
+            return describe("typeItem", target);
         }
     }
 }

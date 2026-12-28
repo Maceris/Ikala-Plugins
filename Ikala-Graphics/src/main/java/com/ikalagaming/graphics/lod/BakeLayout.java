@@ -212,13 +212,9 @@ public final class BakeLayout {
             final double[] c = corner(corners, t, 2);
             final double[] n = new double[AXES];
             Geometry.normal(a, b, c, n);
-            final double length = Math.sqrt(Geometry.dot(n, n));
+            final double length = Geometry.normalize(n);
             areas[t] = length / 2;
-            if (length > 0) {
-                n[0] /= length;
-                n[1] /= length;
-                n[2] /= length;
-            } else {
+            if (length <= 0) {
                 n[1] = 1;
             }
             normals[t] = n;
@@ -469,7 +465,7 @@ public final class BakeLayout {
                     Math.abs(normal[0]) < 0.9 ? new double[] {1, 0, 0} : new double[] {0, 1, 0};
             final double[] a = new double[AXES];
             cross(normal, axis, a);
-            normalize(a);
+            Geometry.normalize(a);
             System.arraycopy(a, 0, across, 0, AXES);
             cross(normal, across, up);
         }
@@ -666,19 +662,5 @@ public final class BakeLayout {
         out[0] = a[1] * b[2] - a[2] * b[1];
         out[1] = a[2] * b[0] - a[0] * b[2];
         out[2] = a[0] * b[1] - a[1] * b[0];
-    }
-
-    /**
-     * Scale a vector to unit length, unless it is zero.
-     *
-     * @param v The vector.
-     */
-    private static void normalize(double @NonNull [] v) {
-        final double length = Math.sqrt(Geometry.dot(v, v));
-        if (length > 0) {
-            v[0] /= length;
-            v[1] /= length;
-            v[2] /= length;
-        }
     }
 }

@@ -143,7 +143,7 @@ public final class SkinnedSimplifier {
         for (int e = 0; e < edges.size(); e += 2) {
             final int a = edges.getInt(e);
             final int b = edges.getInt(e + 1);
-            if (edgeUses.get(LongIntMap.pair(Math.min(a, b), Math.max(a, b))) != MANIFOLD_USES) {
+            if (edgeUses.get(LodMesh.edgeKey(a, b)) != MANIFOLD_USES) {
                 builder.lock(a);
                 builder.lock(b);
             }
@@ -183,7 +183,7 @@ public final class SkinnedSimplifier {
      * @param b The other.
      */
     private static void countEdge(LongIntMap uses, IntArrayList edges, int a, int b) {
-        final long key = LongIntMap.pair(Math.min(a, b), Math.max(a, b));
+        final long key = LodMesh.edgeKey(a, b);
         final int count = uses.get(key);
         if (count == LongIntMap.MISSING) {
             uses.put(key, 1);

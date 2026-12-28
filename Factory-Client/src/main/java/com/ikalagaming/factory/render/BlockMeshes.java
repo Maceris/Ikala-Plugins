@@ -11,6 +11,7 @@ import com.ikalagaming.factory.world.gen.debug.Colormaps;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.MeshHandle;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.TextureWrap;
 import com.ikalagaming.graphics.asset.MaterialText;
@@ -668,24 +669,9 @@ public final class BlockMeshes implements AutoCloseable {
      */
     static int srgb(float red, float green, float blue) {
         return 0xFF00_0000
-                | srgbChannel(red) << RED_SHIFT
-                | srgbChannel(green) << GREEN_SHIFT
-                | srgbChannel(blue);
-    }
-
-    /**
-     * One channel encoded as sRGB.
-     *
-     * @param linear The linear value, 0 to 1.
-     * @return The byte value, 0 to 255.
-     */
-    private static int srgbChannel(float linear) {
-        final double clamped = Math.clamp(linear, 0.0, 1.0);
-        final double encoded =
-                clamped <= 0.003_130_8
-                        ? clamped * 12.92
-                        : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
-        return (int) Math.round(encoded * CHANNEL_MAX);
+                | Srgb.encodeByte(red) << RED_SHIFT
+                | Srgb.encodeByte(green) << GREEN_SHIFT
+                | Srgb.encodeByte(blue);
     }
 
     /**

@@ -762,11 +762,7 @@ public final class CoverageVoxelizer {
         final double[] c = new double[AXES];
         final double[] point = new double[AXES];
         for (int t = 0; t < triangles.length / TRIANGLE_VALUES; ++t) {
-            for (int axis = 0; axis < AXES; ++axis) {
-                a[axis] = triangles[t * TRIANGLE_VALUES + axis];
-                b[axis] = triangles[t * TRIANGLE_VALUES + AXES + axis];
-                c[axis] = triangles[t * TRIANGLE_VALUES + 2 * AXES + axis];
-            }
+            Geometry.corners(triangles, t * TRIANGLE_VALUES, a, b, c);
             Hausdorff.sample(
                     a,
                     b,
@@ -894,25 +890,11 @@ public final class CoverageVoxelizer {
      * @param out Receives the normal, up if it has no area.
      */
     private static void faceNormal(float @NonNull [] triangles, int t, double @NonNull [] out) {
-        final int base = t * TRIANGLE_VALUES;
-        final double ux = triangles[base + 3] - triangles[base];
-        final double uy = triangles[base + 4] - triangles[base + 1];
-        final double uz = triangles[base + 5] - triangles[base + 2];
-        final double vx = triangles[base + 6] - triangles[base];
-        final double vy = triangles[base + 7] - triangles[base + 1];
-        final double vz = triangles[base + 8] - triangles[base + 2];
-        out[0] = uy * vz - uz * vy;
-        out[1] = uz * vx - ux * vz;
-        out[2] = ux * vy - uy * vx;
-        final double length = Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-        if (length <= 0) {
+        Geometry.floatNormal(triangles, t * TRIANGLE_VALUES, out);
+        if (Geometry.normalize(out) <= 0) {
             out[0] = 0;
             out[1] = 1;
             out[2] = 0;
-            return;
-        }
-        for (int axis = 0; axis < AXES; ++axis) {
-            out[axis] /= length;
         }
     }
 

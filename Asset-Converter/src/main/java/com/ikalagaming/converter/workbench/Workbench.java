@@ -470,7 +470,7 @@ public class Workbench {
                                 graphics.ui(),
                                 (file, colorSpace, loaded) ->
                                         loadTexture(file, colorSpace, loaded, false)),
-                        this::post));
+                        ui::postIfOpen));
         sceneView.getParticles().setFolder(browser::getDirectory);
         sceneView.getParticles().setSaved(saved -> refresh());
         path = new TextInput("path", "").onSubmit(this::openPath).width(Sizing.grow());
@@ -1520,11 +1520,7 @@ public class Workbench {
      * @param change The change.
      */
     void post(Runnable change) {
-        try {
-            ui.post(change);
-        } catch (IllegalStateException unloaded) {
-            // The plugin unloaded while loading, so there is nothing to tell
-        }
+        ui.postIfOpen(change);
     }
 
     /**
@@ -1580,7 +1576,7 @@ public class Workbench {
                                                                 colorSpace,
                                                                 TextureWrap.REPEAT,
                                                                 filterFor(file));
-                        post(
+                        ui.postIfOpen(
                                 () -> {
                                     loaded.accept(texture);
                                     if (report) {
@@ -1590,7 +1586,7 @@ public class Workbench {
                     } catch (IOException | RuntimeException e) {
                         log.warn("Could not load texture {}", file, e);
                         if (report) {
-                            post(() -> status.text("Can't load " + file.getFileName()));
+                            ui.postIfOpen(() -> status.text("Can't load " + file.getFileName()));
                         }
                     }
                 });
@@ -1640,7 +1636,7 @@ public class Workbench {
         }
         try {
             final ContainerFile container = ContainerFile.read(file);
-            post(
+            ui.postIfOpen(
                     () -> {
                         if (request != requests.get()) {
                             return;
@@ -1651,7 +1647,7 @@ public class Workbench {
         } catch (IOException | RuntimeException e) {
             log.warn(COULD_NOT_OPEN, file, e);
             final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
-            post(() -> failed(request, message));
+            ui.postIfOpen(() -> failed(request, message));
         }
     }
 
@@ -1736,11 +1732,11 @@ public class Workbench {
                                             image.width(),
                                             image.height());
             final long millis = (System.nanoTime() - start) / 1_000_000;
-            post(() -> loaded(request, image, texture, colorSpace, millis));
+            ui.postIfOpen(() -> loaded(request, image, texture, colorSpace, millis));
         } catch (IOException | RuntimeException e) {
             log.warn(COULD_NOT_OPEN, file, e);
             final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
-            post(() -> failed(request, message));
+            ui.postIfOpen(() -> failed(request, message));
         }
     }
 

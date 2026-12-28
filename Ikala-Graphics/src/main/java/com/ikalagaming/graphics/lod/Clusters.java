@@ -84,8 +84,7 @@ public final class Clusters {
                 y += mesh.position(v, 1);
                 z += mesh.position(v, 2);
                 final int w = mesh.corner(t, (corner + 1) % CORNERS);
-                final int other =
-                        firstUse.putIfAbsent(LongIntMap.pair(Math.min(v, w), Math.max(v, w)), i);
+                final int other = firstUse.putIfAbsent(LodMesh.edgeKey(v, w), i);
                 if (other != LongIntMap.MISSING) {
                     builder.edge(i, other, 1);
                 }
@@ -167,11 +166,7 @@ public final class Clusters {
         final double[] c = new double[3];
         double total = 0;
         for (int at = 0; at + TRIANGLE_VALUES <= corners.length; at += TRIANGLE_VALUES) {
-            for (int axis = 0; axis < 3; ++axis) {
-                a[axis] = corners[at + axis];
-                b[axis] = corners[at + 3 + axis];
-                c[axis] = corners[at + 6 + axis];
-            }
+            Geometry.corners(corners, at, a, b, c);
             total += Geometry.area(a, b, c);
         }
         return total;

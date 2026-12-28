@@ -398,7 +398,7 @@ public final class BakeTexels {
             }
             Geometry.corners(merged, f, a, b, c);
             Geometry.normal(a, b, c, inputNormal);
-            if (!unit(inputNormal)) {
+            if (Geometry.normalize(inputNormal) <= 0) {
                 continue;
             }
             final float[] childCorners = dag.clusters().get(child[0]).corners();
@@ -422,7 +422,7 @@ public final class BakeTexels {
                         read(tileCorners, local, 1, ob);
                         read(tileCorners, local, 2, oc);
                         Geometry.normal(oa, ob, oc, outputNormal);
-                        if (!unit(outputNormal)) {
+                        if (Geometry.normalize(outputNormal) <= 0) {
                             return;
                         }
                         final double facing = Geometry.dot(inputNormal, outputNormal);
@@ -511,23 +511,6 @@ public final class BakeTexels {
      */
     private static long pair(int cluster, int triangle) {
         return (long) cluster << Integer.SIZE | (triangle & 0xFFFFFFFFL);
-    }
-
-    /**
-     * Scale a direction to unit length.
-     *
-     * @param direction The direction, scaled in place.
-     * @return False if it has no length.
-     */
-    private static boolean unit(double @NonNull [] direction) {
-        final double length = Math.sqrt(Geometry.dot(direction, direction));
-        if (length <= 0) {
-            return false;
-        }
-        for (int axis = 0; axis < AXES; ++axis) {
-            direction[axis] /= length;
-        }
-        return true;
     }
 
     /**

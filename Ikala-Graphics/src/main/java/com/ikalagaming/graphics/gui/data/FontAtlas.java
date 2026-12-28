@@ -101,15 +101,6 @@ public class FontAtlas {
     }
 
     /**
-     * The font that will be used to display a character, and the character to display, which is the
-     * fallback character if no font supports the requested one.
-     *
-     * @param font The font.
-     * @param value The character to display.
-     */
-    private record ResolvedChar(Font font, char value) {}
-
-    /**
      * How many spaces wide a tab is. Fonts generally don't have a tab glyph, so like Dear ImGui we
      * draw tabs as a wide space.
      */
@@ -192,6 +183,15 @@ public class FontAtlas {
 
     /** The oldest part of the LRU list. Sentinel value, not an actual element. */
     private final CacheElement cacheTail;
+
+    /**
+     * The font that displays the character {@link #resolveFont(char)} was last asked about. Kept in
+     * fields, as text asks about every character it draws each frame.
+     */
+    private Font resolvedFont;
+
+    /** The character it displays: the one asked about, or the fallback if no font supports it. */
+    private char resolvedChar;
 
     /** Used for calculating kerning. */
     private FT_Vector kerningSize;
@@ -625,11 +625,10 @@ public class FontAtlas {
      */
     @Synchronized
     public Optional<CharInfo> getFontMapInfo(char c, int fontSize) {
-        final ResolvedChar resolved = resolveFont(c);
-        if (resolved == null) {
+        if (!resolveFont(c)) {
             return Optional.empty();
         }
-        final CacheElement element = cacheFind(resolved.font(), resolved.value(), fontSize);
+        final CacheElement element = cacheFind(resolvedFont, resolvedChar, fontSize);
         if (element == null) {
             return Optional.empty();
         }
@@ -648,18 +647,17 @@ public class FontAtlas {
      */
     @Synchronized
     public CharInfo charInfo(char c, int fontSize) {
-        final ResolvedChar resolved = resolveFont(c);
-        if (resolved == null) {
+        if (!resolveFont(c)) {
             IkGuiInternal.reportError(log, "No fonts are loaded to display the character '{}'", c);
             return null;
         }
-        if (resolved.value() != c) {
+        if (resolvedChar != c) {
             IkGuiInternal.reportError(log, "No loaded font supports the character '{}'", c);
         }
-        CacheElement element = cacheFind(resolved.font(), resolved.value(), fontSize);
+        CacheElement element = cacheFind(resolvedFont, resolvedChar, fontSize);
         if (element == null) {
-            cacheAdd(resolved.font(), resolved.value(), fontSize);
-            element = cacheFind(resolved.font(), resolved.value(), fontSize);
+            cacheAdd(resolvedFont, resolvedChar, fontSize);
+            element = cacheFind(resolvedFont, resolvedChar, fontSize);
             if (element == null) {
                 return null;
             }
@@ -671,31 +669,36 @@ public class FontAtlas {
     /**
      * Figure out which font displays a character. We start looking at the current font, then font
      * fallbacks in order if not supported. If no font supports it, we use the fallback character in
-     * the last fallback font, or the current font if there are no fallbacks.
+     * the last fallback font, or the current font if there are no fallbacks. The answer goes in
+     * {@link #resolvedFont} and {@link #resolvedChar}. Hold the lock.
      *
      * @param c The character.
-     * @return The font and character to display, or null if there are no fonts.
+     * @return False if there are no fonts.
      */
-    private ResolvedChar resolveFont(char c) {
+    private boolean resolveFont(char c) {
         if (isSpecialWhitespace(c)) {
             // Drawn as spaces, so use whichever font has a space
-            final ResolvedChar space = resolveFont(' ');
-            return space == null ? null : new ResolvedChar(space.font(), c);
+            final boolean found = resolveFont(' ');
+            resolvedChar = c;
+            return found;
         }
+        resolvedChar = c;
         final Context context = IkGui.getContext();
         final Font primary = context.font;
         if (primary != null && primary.supports(c)) {
-            return new ResolvedChar(primary, c);
+            resolvedFont = primary;
+            return true;
         }
         for (Font potential : context.fontFallbacks) {
             if (potential.supports(c)) {
-                return new ResolvedChar(potential, c);
+                resolvedFont = potential;
+                return true;
             }
         }
         // Nothing supports it
-        final Font last =
-                context.fontFallbacks.isEmpty() ? primary : context.fontFallbacks.getLast();
-        return last == null ? null : new ResolvedChar(last, context.fontFallbackChar);
+        resolvedFont = context.fontFallbacks.isEmpty() ? primary : context.fontFallbacks.getLast();
+        resolvedChar = context.fontFallbackChar;
+        return resolvedFont != null;
     }
 
     /**
@@ -730,24 +733,23 @@ public class FontAtlas {
 
     @Synchronized
     public float getKerning(char first, char second, int fontSize) {
-        final ResolvedChar resolvedFirst = resolveFont(first);
-        final ResolvedChar resolvedSecond = resolveFont(second);
-        if (resolvedFirst == null
-                || resolvedSecond == null
-                || resolvedFirst.font() != resolvedSecond.font()
-                || !resolvedFirst.font().supportsKerning) {
+        if (!resolveFont(first)) {
+            return 0.0f;
+        }
+        final Font font = resolvedFont;
+        final char shownFirst = resolvedChar;
+        if (!font.supportsKerning || !resolveFont(second) || resolvedFont != font) {
             // Kerning only applies to pairs of characters from the same font
             return 0.0f;
         }
-        final Font font = resolvedFirst.font();
         font.lock.lock();
         try {
             if (font.isDestroyed()) {
                 return 0.0f;
             }
             font.setSize(fontSize);
-            final int firstIndex = FT_Get_Char_Index(font.face, resolvedFirst.value());
-            final int secondIndex = FT_Get_Char_Index(font.face, resolvedSecond.value());
+            final int firstIndex = FT_Get_Char_Index(font.face, shownFirst);
+            final int secondIndex = FT_Get_Char_Index(font.face, resolvedChar);
 
             // Scaled to the current size and grid-fitted to whole pixels
             final int error =
@@ -1033,15 +1035,14 @@ public class FontAtlas {
      */
     @Synchronized
     public void registerCharacter(char c, int fontSize) {
-        final ResolvedChar resolved = resolveFont(c);
-        if (resolved == null) {
+        if (!resolveFont(c)) {
             IkGuiInternal.reportError(log, "No fonts are loaded to display the character '{}'", c);
             return;
         }
-        if (resolved.value() != c) {
+        if (resolvedChar != c) {
             IkGuiInternal.reportError(log, "No loaded font supports the character '{}'", c);
         }
-        cacheAdd(resolved.font(), resolved.value(), fontSize);
+        cacheAdd(resolvedFont, resolvedChar, fontSize);
     }
 
     /**
@@ -1148,6 +1149,9 @@ public class FontAtlas {
         }
         context.fontFallbacks.removeIf(currentFont -> currentFont.name.equals(fontPath));
 
+        if (resolvedFont == font) {
+            resolvedFont = null;
+        }
         fonts.remove(fontPath);
         font.destroy();
     }

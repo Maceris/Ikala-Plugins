@@ -8,6 +8,7 @@ import static com.ikalagaming.converter.texgraph.TexturePins.MASK;
 import static com.ikalagaming.converter.texgraph.TexturePins.SCALAR;
 import static com.ikalagaming.converter.texgraph.TexturePins.TEXTURE;
 
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.NonNull;
@@ -225,9 +226,9 @@ public final class ParameterNodes {
             for (int y = 0; y < image.getHeight(); ++y) {
                 for (int x = 0; x < image.getWidth(); ++x) {
                     final int argb = image.getRGB(x, y);
-                    texture.set(x, y, 0, Srgb.decode(argb >> 16 & 0xFF));
-                    texture.set(x, y, 1, Srgb.decode(argb >> 8 & 0xFF));
-                    texture.set(x, y, 2, Srgb.decode(argb & 0xFF));
+                    texture.set(x, y, 0, Srgb.decodeByte(argb >> 16 & 0xFF));
+                    texture.set(x, y, 1, Srgb.decodeByte(argb >> 8 & 0xFF));
+                    texture.set(x, y, 2, Srgb.decodeByte(argb & 0xFF));
                     texture.set(x, y, 3, (argb >>> 24) / (float) Srgb.MAX_BYTE);
                 }
             }

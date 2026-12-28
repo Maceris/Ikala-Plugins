@@ -21,28 +21,8 @@ public class MediumRegistry {
     /** Guards everything here. */
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** A volume and the owner that placed it; the volume is replaced in place on update. */
-    private static final class Entry {
-        /** The owning context's key. */
-        private final String owner;
-
-        /** The volume. */
-        private MediumVolume volume;
-
-        /**
-         * Make an entry.
-         *
-         * @param owner The owning context's key.
-         * @param volume The volume.
-         */
-        private Entry(@NonNull String owner, @NonNull MediumVolume volume) {
-            this.owner = owner;
-            this.volume = volume;
-        }
-    }
-
     /** The volumes by slot. */
-    private final SlotMap<Entry> entries = new SlotMap<>();
+    private final OwnedSlots<MediumVolume> volumes = new OwnedSlots<>();
 
     /**
      * Add a volume.
@@ -54,11 +34,11 @@ public class MediumRegistry {
     public @Nullable MediumHandle add(@NonNull String owner, @NonNull MediumVolume volume) {
         lock.lock();
         try {
-            if (entries.size() >= MAX_VOLUMES) {
+            if (volumes.size() >= MAX_VOLUMES) {
                 return null;
             }
-            final int slot = entries.add(new Entry(owner, volume));
-            return new MediumHandle(slot, entries.generation(slot));
+            final int slot = volumes.add(owner, volume);
+            return new MediumHandle(slot, volumes.generation(slot));
         } finally {
             lock.unlock();
         }
@@ -76,11 +56,7 @@ public class MediumRegistry {
             @NonNull String owner, @Nullable MediumHandle handle, @NonNull MediumVolume volume) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
-                return false;
-            }
-            entries.get(handle.slot()).volume = volume;
-            return true;
+            return volumes.replace(owner, handle, volume);
         } finally {
             lock.unlock();
         }
@@ -96,11 +72,7 @@ public class MediumRegistry {
     public boolean remove(@NonNull String owner, @Nullable MediumHandle handle) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
-                return false;
-            }
-            entries.free(handle.slot());
-            return true;
+            return volumes.remove(owner, handle) != null;
         } finally {
             lock.unlock();
         }
@@ -115,15 +87,7 @@ public class MediumRegistry {
     public int removeAllOwnedBy(@NonNull String owner) {
         lock.lock();
         try {
-            int removed = 0;
-            for (int slot = 0; slot < entries.slots(); ++slot) {
-                final Entry entry = entries.get(slot);
-                if (entry != null && owner.equals(entry.owner)) {
-                    entries.free(slot);
-                    ++removed;
-                }
-            }
-            return removed;
+            return volumes.removeAllOwnedBy(owner);
         } finally {
             lock.unlock();
         }
@@ -138,7 +102,7 @@ public class MediumRegistry {
     public boolean isValid(@Nullable MediumHandle handle) {
         lock.lock();
         try {
-            return live(handle) != null;
+            return volumes.get(handle) != null;
         } finally {
             lock.unlock();
         }
@@ -153,8 +117,7 @@ public class MediumRegistry {
     public @Nullable String ownerOf(@Nullable MediumHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
-            return entry == null ? null : entry.owner;
+            return volumes.ownerOf(handle);
         } finally {
             lock.unlock();
         }
@@ -169,10 +132,10 @@ public class MediumRegistry {
         into.clear();
         lock.lock();
         try {
-            for (int slot = 0; slot < entries.slots(); ++slot) {
-                final Entry entry = entries.get(slot);
-                if (entry != null) {
-                    into.add(entry.volume);
+            for (int slot = 0; slot < volumes.slots(); ++slot) {
+                final MediumVolume volume = volumes.get(slot);
+                if (volume != null) {
+                    into.add(volume);
                 }
             }
         } finally {
@@ -188,31 +151,9 @@ public class MediumRegistry {
     public int getCount() {
         lock.lock();
         try {
-            return entries.size();
+            return volumes.size();
         } finally {
             lock.unlock();
         }
-    }
-
-    /**
-     * The entry a handle refers to now. Hold the lock.
-     *
-     * @param handle The handle.
-     * @return The entry, or null if the handle is null or stale.
-     */
-    private @Nullable Entry live(@Nullable MediumHandle handle) {
-        return handle == null ? null : entries.get(handle.slot(), handle.generation());
-    }
-
-    /**
-     * Whether an owner's handle refers to its volume now. Hold the lock.
-     *
-     * @param owner The owner's key.
-     * @param handle The handle.
-     * @return True if so.
-     */
-    private boolean owns(@NonNull String owner, @Nullable MediumHandle handle) {
-        final Entry entry = live(handle);
-        return entry != null && owner.equals(entry.owner);
     }
 }

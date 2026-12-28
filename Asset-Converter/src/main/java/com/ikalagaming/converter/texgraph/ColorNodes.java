@@ -7,6 +7,8 @@ import static com.ikalagaming.converter.texgraph.TexturePins.COLOR;
 import static com.ikalagaming.converter.texgraph.TexturePins.PALETTE;
 import static com.ikalagaming.converter.texgraph.TexturePins.SCALAR;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 
 import java.util.ArrayList;

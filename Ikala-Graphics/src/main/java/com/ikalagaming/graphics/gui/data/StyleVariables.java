@@ -550,30 +550,65 @@ public class StyleVariables {
         hoverFlagsForTooltipNav = other.hoverFlagsForTooltipNav;
     }
 
-    public void setStyleVarFloat(@NonNull StyleVariable variable, float value) {
-        if (variable.getDimensions() != 1) {
+    /**
+     * Whether a style variable holds what someone reads or sets it as, reporting an error if not.
+     *
+     * @param variable The variable.
+     * @param dimensions How many values it is used as.
+     * @param type The type of values it is used as.
+     * @param use What it is used as, for the error, like "1 float provided".
+     * @return True if it can be used like that.
+     */
+    public static boolean holds(
+            @NonNull StyleVariable variable,
+            int dimensions,
+            @NonNull Class<?> type,
+            @NonNull String use) {
+        if (variable.getDimensions() != dimensions) {
             IkGuiInternal.reportError(
                     log,
-                    "Style variable {} has {} dimensions, 1 float provided",
+                    "Style variable {} has {} dimensions, {}",
                     variable,
-                    variable.getDimensions());
-            return;
+                    variable.getDimensions(),
+                    use);
+            return false;
         }
-        if (variable.getExpectedType() != Float.class) {
+        if (variable.getExpectedType() != type) {
             IkGuiInternal.reportError(
                     log,
-                    "Style variable {} expects a {} value, Float provided",
+                    "Style variable {} is of type {}, {}",
                     variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
+                    variable.getExpectedType().getSimpleName(),
+                    use);
+            return false;
         }
+        return true;
+    }
+
+    /**
+     * Warn if a value is outside a style variable's range.
+     *
+     * @param variable The variable.
+     * @param value The value.
+     * @param name What to call the value in the warning, like "x value".
+     */
+    public static void warnIfOutOfRange(
+            @NonNull StyleVariable variable, float value, @NonNull String name) {
         if (value < variable.getMinValue() || value > variable.getMaxValue()) {
             log.warn(
-                    "Variable {} outside the expected float range ({}, {})",
+                    "Variable {} {} outside the expected range ({}, {})",
                     variable,
+                    name,
                     variable.getMinValue(),
                     variable.getMaxValue());
         }
+    }
+
+    public void setStyleVarFloat(@NonNull StyleVariable variable, float value) {
+        if (!holds(variable, 1, Float.class, "1 float provided")) {
+            return;
+        }
+        warnIfOutOfRange(variable, value, "value");
 
         switch (variable) {
             case ALPHA -> alpha = value;
@@ -620,29 +655,10 @@ public class StyleVariables {
     }
 
     public void setStyleVarInt(@NonNull StyleVariable variable, int value) {
-        if (variable.getDimensions() != 1) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 1 int provided",
-                    variable,
-                    variable.getDimensions());
+        if (!holds(variable, 1, Integer.class, "1 int provided")) {
             return;
         }
-        if (variable.getExpectedType() != Integer.class) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} expects a {} value, Integer provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} outside the expected int range ({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        warnIfOutOfRange(variable, value, "value");
 
         switch (variable) {
             case COLOR_BUTTON_POSITION -> {
@@ -670,36 +686,11 @@ public class StyleVariables {
     }
 
     public void setStyleVarFloat2(@NonNull StyleVariable variable, float x, float y) {
-        if (variable.getDimensions() != 2) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 2 floats provided",
-                    variable,
-                    variable.getDimensions());
+        if (!holds(variable, 2, Float.class, "2 floats provided")) {
             return;
         }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} expects {} values, Floats provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        if (x < variable.getMinValue() || x > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} x value outside the expected float range({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
-        if (y < variable.getMinValue() || y > variable.getMaxValue()) {
-            log.warn(
-                    "Variable {} y value outside the expected float range({}, {})",
-                    variable,
-                    variable.getMinValue(),
-                    variable.getMaxValue());
-        }
+        warnIfOutOfRange(variable, x, "x value");
+        warnIfOutOfRange(variable, y, "y value");
 
         switch (variable) {
             case BUTTON_TEXT_ALIGN -> buttonTextAlign.set(x, y);
@@ -725,31 +716,13 @@ public class StyleVariables {
 
     public void setStyleVarFloat4(
             @NonNull StyleVariable variable, float x, float y, float z, float w) {
-        if (variable.getDimensions() != 4) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} has {} dimensions, 4 floats provided",
-                    variable,
-                    variable.getDimensions());
+        if (!holds(variable, 4, Float.class, "4 floats provided")) {
             return;
         }
-        if (variable.getExpectedType() != Float.class) {
-            IkGuiInternal.reportError(
-                    log,
-                    "Style variable {} expects {} values, Floats provided",
-                    variable,
-                    variable.getExpectedType().getSimpleName());
-            return;
-        }
-        for (float value : new float[] {x, y, z, w}) {
-            if (value < variable.getMinValue() || value > variable.getMaxValue()) {
-                log.warn(
-                        "Variable {} value outside the expected float range({}, {})",
-                        variable,
-                        variable.getMinValue(),
-                        variable.getMaxValue());
-            }
-        }
+        warnIfOutOfRange(variable, x, "x value");
+        warnIfOutOfRange(variable, y, "y value");
+        warnIfOutOfRange(variable, z, "z value");
+        warnIfOutOfRange(variable, w, "w value");
 
         switch (variable) {
             case WINDOW_EDGE_FADE -> windowEdgeFade.set(x, y, z, w);

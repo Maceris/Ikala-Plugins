@@ -13,6 +13,7 @@ import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.graphics.EffectHandle;
 import com.ikalagaming.graphics.EmitterHandle;
 import com.ikalagaming.graphics.Particles;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.scene.ParticleEffect;
 
 import lombok.NonNull;
@@ -522,21 +523,9 @@ public final class CharacterFx implements AutoCloseable {
      */
     static Vector3f linear(@NonNull Color color) {
         return new Vector3f(
-                decode(color.red() / 255f),
-                decode(color.green() / 255f),
-                decode(color.blue() / 255f));
-    }
-
-    /**
-     * Decode a value from the sRGB curve.
-     *
-     * @param encoded The encoded value, 0 to 1.
-     * @return The linear value.
-     */
-    private static float decode(float encoded) {
-        return encoded <= 0.040_45f
-                ? encoded / 12.92f
-                : (float) Math.pow((encoded + 0.055) / 1.055, 2.4);
+                Srgb.decode(color.red() / 255f),
+                Srgb.decode(color.green() / 255f),
+                Srgb.decode(color.blue() / 255f));
     }
 
     /** Stop every emitter. Particles already spawned live out their lives. */

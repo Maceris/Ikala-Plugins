@@ -224,73 +224,38 @@ final class GateOptions {
             settings.lodResidentBytes = (long) (Long.parseLong(lodBudgetMb.trim()) * BYTES_PER_MIB);
         }
         // Whether far level of detail blends its materials' looks, for comparisons
-        final String average = System.getProperty(prefix + "average");
-        if (average != null) {
-            settings.lodAverageMaterials = Boolean.parseBoolean(average.trim());
-        }
+        settings.lodAverageMaterials = toggle("average", settings.lodAverageMaterials);
         // On, far parts finer than their group's resolution become coverage volumes; before
         // starting, which makes the live world
-        final String lodVolumes = System.getProperty(prefix + "volumes");
-        if (lodVolumes != null) {
-            settings.lodVolumes = Boolean.parseBoolean(lodVolumes);
-        }
+        settings.lodVolumes = toggle("volumes", settings.lodVolumes);
         // Off, every cascade is drawn whole every frame, for comparing against the cache
-        final String sunCache = System.getProperty(prefix + "sunCache");
-        if (sunCache != null) {
-            settings.sunShadowCache = Boolean.parseBoolean(sunCache);
-        }
+        settings.sunShadowCache = toggle("sunCache", settings.sunShadowCache);
         // Off, far leaves whose meshes are off the GPU cast no sun shadow
-        final String coarseBricks = System.getProperty(prefix + "coarseBricks");
-        if (coarseBricks != null) {
-            settings.coarseBricks = Boolean.parseBoolean(coarseBricks);
-        }
+        settings.coarseBricks = toggle("coarseBricks", settings.coarseBricks);
         // Off, bright light doesn't glow; or how much of the blur is blended in
-        final String bloom = System.getProperty(prefix + "bloom");
-        if (bloom != null) {
-            settings.bloom = Boolean.parseBoolean(bloom.trim());
-        }
+        settings.bloom = toggle("bloom", settings.bloom);
         final String bloomStrength = System.getProperty(prefix + "bloomStrength");
         if (bloomStrength != null) {
             settings.bloomStrength = Float.parseFloat(bloomStrength.trim());
         }
-        final String translucentShadows = System.getProperty(prefix + "translucentShadows");
-        if (translucentShadows != null) {
-            settings.translucentShadows = Boolean.parseBoolean(translucentShadows);
-        }
-        final String volumeShadows = System.getProperty(prefix + "volumeShadows");
-        if (volumeShadows != null) {
-            settings.volumeShadows = Boolean.parseBoolean(volumeShadows);
-        }
+        settings.translucentShadows = toggle("translucentShadows", settings.translucentShadows);
+        settings.volumeShadows = toggle("volumeShadows", settings.volumeShadows);
         // Off, ambient light isn't dimmed under cover; the view shows sky light in gray
-        final String sky = System.getProperty(prefix + "sky");
-        if (sky != null) {
-            settings.skyOcclusion = Boolean.parseBoolean(sky);
-        }
+        settings.skyOcclusion = toggle("sky", settings.skyOcclusion);
         if (Boolean.getBoolean(prefix + "occupancyView")) {
             debug.setOccupancyView(true);
         }
         // Off, the occupancy volume isn't kept, so nothing reads it
-        final String occupancy = System.getProperty(prefix + "occupancy");
-        if (occupancy != null) {
-            settings.occupancy = Boolean.parseBoolean(occupancy);
-        }
+        settings.occupancy = toggle("occupancy", settings.occupancy);
         // Off, ambient light isn't dimmed by the occupancy volume; the view shows it in gray
-        final String environmentOcclusion = System.getProperty(prefix + "environmentOcclusion");
-        if (environmentOcclusion != null) {
-            settings.environmentOcclusion = Boolean.parseBoolean(environmentOcclusion);
-        }
-        final String ao = System.getProperty(prefix + "ao");
-        if (ao != null) {
-            settings.occupancyAo = Boolean.parseBoolean(ao);
-        }
+        settings.environmentOcclusion =
+                toggle("environmentOcclusion", settings.environmentOcclusion);
+        settings.occupancyAo = toggle("ao", settings.occupancyAo);
         if (Boolean.getBoolean(prefix + "aoView")) {
             debug.setOccupancyAoView(true);
         }
         // Off, no contact ambient occlusion; the view shows it in gray
-        final String contactAo = System.getProperty(prefix + "contactAo");
-        if (contactAo != null) {
-            settings.contactAo = Boolean.parseBoolean(contactAo);
-        }
+        settings.contactAo = toggle("contactAo", settings.contactAo);
         if (Boolean.getBoolean(prefix + "contactAoView")) {
             debug.setContactAoView(true);
         }
@@ -301,33 +266,18 @@ final class GateOptions {
         if (Boolean.getBoolean(prefix + "diffuseView")) {
             debug.setUltraDiffuseView(true);
         }
-        final String ultraDiffuse = System.getProperty(prefix + "ultraDiffuse");
-        if (ultraDiffuse != null) {
-            settings.ultraDiffuse = Boolean.parseBoolean(ultraDiffuse);
-        }
+        settings.ultraDiffuse = toggle("ultraDiffuse", settings.ultraDiffuse);
         // With ultra, the traced reflections alone, or none traced
         if (Boolean.getBoolean(prefix + "specularView")) {
             debug.setUltraSpecularView(true);
         }
-        final String ultraReflections = System.getProperty(prefix + "ultraReflections");
-        if (ultraReflections != null) {
-            settings.ultraReflections = Boolean.parseBoolean(ultraReflections);
-        }
+        settings.ultraReflections = toggle("ultraReflections", settings.ultraReflections);
         // With ultra, light bounced once only, without the radiance cache
-        final String ultraRadianceCache = System.getProperty(prefix + "ultraRadianceCache");
-        if (ultraRadianceCache != null) {
-            settings.ultraRadianceCache = Boolean.parseBoolean(ultraRadianceCache);
-        }
+        settings.ultraRadianceCache = toggle("ultraRadianceCache", settings.ultraRadianceCache);
         // Off, the strongest lights march rays and the rest shine through
-        final String visibilitySampling = System.getProperty(prefix + "visibilitySampling");
-        if (visibilitySampling != null) {
-            settings.visibilitySampling = Boolean.parseBoolean(visibilitySampling);
-        }
+        settings.visibilitySampling = toggle("visibilitySampling", settings.visibilitySampling);
         // Off, every light is tested against every cluster
-        final String lightCuts = System.getProperty(prefix + "lightCuts");
-        if (lightCuts != null) {
-            settings.lightCuts = Boolean.parseBoolean(lightCuts);
-        }
+        settings.lightCuts = toggle("lightCuts", settings.lightCuts);
         final String lightCutError = System.getProperty(prefix + "lightCutError");
         if (lightCutError != null) {
             settings.lightCutError = Float.parseFloat(lightCutError);
@@ -336,23 +286,14 @@ final class GateOptions {
             debug.setVisibilityHistoryView(true);
         }
         // Off, the sampled lights' share is left noisy
-        final String visibilityFilter = System.getProperty(prefix + "visibilityFilter");
-        if (visibilityFilter != null) {
-            settings.visibilityFilter = Boolean.parseBoolean(visibilityFilter);
-        }
+        settings.visibilityFilter = toggle("visibilityFilter", settings.visibilityFilter);
         // Off, no temporal anti-aliasing; the view shows each pixel's history
-        final String taa = System.getProperty(prefix + "taa");
-        if (taa != null) {
-            settings.taa = Boolean.parseBoolean(taa);
-        }
+        settings.taa = toggle("taa", settings.taa);
         if (Boolean.getBoolean(prefix + "taaView")) {
             debug.setTaaView(true);
         }
         // Off, anti-aliasing and the visibility filter follow the camera alone
-        final String motionVectors = System.getProperty(prefix + "motionVectors");
-        if (motionVectors != null) {
-            settings.motionVectors = Boolean.parseBoolean(motionVectors);
-        }
+        settings.motionVectors = toggle("motionVectors", settings.motionVectors);
         // 0 draws every section's own cut out and translucent blocks, with no volumes
         final String volumeDistance = System.getProperty(prefix + "volumeDistance");
         if (volumeDistance != null) {
@@ -365,15 +306,24 @@ final class GateOptions {
                     DebugVisualizers.LodColors.valueOf(lodColors.trim().toUpperCase(Locale.ROOT)));
         }
         // Off, lights without a shadow map shine through walls
-        final String rays = System.getProperty(prefix + "lightRays");
-        if (rays != null) {
-            settings.occupancyLightRays = Boolean.parseBoolean(rays);
-        }
+        settings.occupancyLightRays = toggle("lightRays", settings.occupancyLightRays);
         settings.occupancyRaysPerPixel =
                 Integer.getInteger(prefix + "raysPerPixel", settings.occupancyRaysPerPixel);
         if (Boolean.getBoolean(prefix + "skyView")) {
             debug.setSkyOcclusionView(true);
         }
+    }
+
+    /**
+     * A setting turned on or off by a startup property.
+     *
+     * @param key The option's name.
+     * @param current What the setting is.
+     * @return What the property says, or the setting as it is if it isn't set.
+     */
+    private static boolean toggle(String key, boolean current) {
+        final String value = System.getProperty(GateBenchmark.PROPERTY + "." + key);
+        return value == null ? current : Boolean.parseBoolean(value.trim());
     }
 
     /**

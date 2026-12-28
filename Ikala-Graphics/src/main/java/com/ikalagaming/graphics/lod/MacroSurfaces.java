@@ -448,7 +448,7 @@ public final class MacroSurfaces {
                 for (int c = 0; c < CORNERS; ++c) {
                     final int a = mesh.corner(t, c);
                     final int b = mesh.corner(t, (c + 1) % CORNERS);
-                    final long key = LongIntMap.pair(Math.min(a, b), Math.max(a, b));
+                    final long key = LodMesh.edgeKey(a, b);
                     final int slot = t * CORNERS + c;
                     final int other = firstUse.putIfAbsent(key, slot);
                     if (other == LongIntMap.MISSING) {

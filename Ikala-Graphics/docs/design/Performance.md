@@ -87,7 +87,7 @@ lists from counts known up front. A DAG build of 4 x 4 TERRAIN sections went fro
 ## Measuring
 
 - Time CPU with `-Dikala.vulkan.validation=false`: the validation layer inflates CPU work (20 ms brick copies).
-- Hitch counts on the same build ranged from 24 to 122 a minute on 2026-11-21, partly while another build ran on
+- Hitch counts on the same build ranged from 24 to 122 a minute, partly while another build ran on
   the machine. Make sure nothing else is compiling, and compare several runs.
 - JFR samples only a few threads per period, so with the LOD workers busy it rarely catches the render thread.
   To find a render-thread spike, time its phases with `System.nanoTime()` and log only frames over 20 ms.

@@ -873,7 +873,8 @@ public final class TJunctions {
         final LongIntMap uses = KeptMaps.take(WELD_USES, triangles * CORNERS);
         for (int t = 0; t < triangles; ++t) {
             for (int c = 0; c < CORNERS; ++c) {
-                final long key = edgeKey(mesh.corner(t, c), mesh.corner(t, (c + 1) % CORNERS));
+                final long key =
+                        LodMesh.edgeKey(mesh.corner(t, c), mesh.corner(t, (c + 1) % CORNERS));
                 final int count = uses.get(key);
                 uses.put(key, count == LongIntMap.MISSING ? 1 : count + 1);
             }
@@ -883,7 +884,7 @@ public final class TJunctions {
             for (int c = 0; c < CORNERS; ++c) {
                 final int v = mesh.corner(t, c);
                 final int w = mesh.corner(t, (c + 1) % CORNERS);
-                if (uses.get(edgeKey(v, w)) == 1) {
+                if (uses.get(LodMesh.edgeKey(v, w)) == 1) {
                     index.add(position(mesh, v), position(mesh, w), 0, v, w);
                 }
             }
@@ -912,7 +913,7 @@ public final class TJunctions {
                     final int v = piece[c];
                     final int w = piece[(c + 1) % CORNERS];
                     final int across = piece[(c + 2) % CORNERS];
-                    if (uses.get(edgeKey(v, w)) != 1) {
+                    if (uses.get(LodMesh.edgeKey(v, w)) != 1) {
                         continue;
                     }
                     final int[] between =
@@ -983,17 +984,6 @@ public final class TJunctions {
                 locked,
                 null,
                 mesh.getLeafError());
-    }
-
-    /**
-     * An undirected edge's key.
-     *
-     * @param v One end.
-     * @param w The other.
-     * @return The key.
-     */
-    private static long edgeKey(int v, int w) {
-        return LongIntMap.pair(Math.min(v, w), Math.max(v, w));
     }
 
     /**

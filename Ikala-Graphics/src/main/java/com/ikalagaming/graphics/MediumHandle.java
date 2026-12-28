@@ -10,4 +10,4 @@ package com.ikalagaming.graphics;
  *     has an older generation than the volume currently in the slot.
  * @see Media
  */
-public record MediumHandle(int slot, int generation) {}
+public record MediumHandle(int slot, int generation) implements SlotHandle {}

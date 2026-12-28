@@ -3,6 +3,7 @@ package com.ikalagaming.converter.workbench;
 import com.ikalagaming.converter.texgraph.GraphParameter;
 import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.TextureGraph;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.ui.UiFrame;
@@ -827,7 +828,7 @@ public class ParameterPanel {
          * @return The encoded value, 0 to 1.
          */
         static float encode(float linear) {
-            return com.ikalagaming.converter.texgraph.Srgb.encode(linear) / 255f;
+            return Srgb.encodeByte(linear) / 255f;
         }
     }
 }

@@ -59,28 +59,8 @@ public class WaterRegistry {
     /** Guards everything below. */
     private final ReentrantLock lock = new ReentrantLock();
 
-    /** A tile and who owns it; the tile is replaced in place on update. */
-    private static final class Entry {
-        /** Who owns the tile. */
-        private final String owner;
-
-        /** The tile. */
-        private WaterTile tile;
-
-        /**
-         * Make an entry.
-         *
-         * @param owner Who owns the tile.
-         * @param tile The tile.
-         */
-        private Entry(@NonNull String owner, @NonNull WaterTile tile) {
-            this.owner = owner;
-            this.tile = tile;
-        }
-    }
-
     /** The tiles by slot. */
-    private final SlotMap<Entry> tiles = new SlotMap<>();
+    private final OwnedSlots<WaterTile> tiles = new OwnedSlots<>();
 
     /** The particles the water throws up, and who set them, null for the water's own. */
     private WaterEffects effects = WaterEffects.DEFAULT;
@@ -103,7 +83,7 @@ public class WaterRegistry {
             if (tiles.size() >= MAX_TILES) {
                 return null;
             }
-            final int slot = tiles.add(new Entry(owner, tile));
+            final int slot = tiles.add(owner, tile);
             ++version;
             return new WaterHandle(slot, tiles.generation(slot));
         } finally {
@@ -123,10 +103,9 @@ public class WaterRegistry {
             @NonNull String owner, @Nullable WaterHandle handle, @NonNull WaterTile tile) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            if (!tiles.replace(owner, handle, tile)) {
                 return false;
             }
-            tiles.get(handle.slot()).tile = tile;
             ++version;
             return true;
         } finally {
@@ -144,10 +123,10 @@ public class WaterRegistry {
     public boolean remove(@NonNull String owner, @Nullable WaterHandle handle) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            if (tiles.remove(owner, handle) == null) {
                 return false;
             }
-            free(handle.slot());
+            ++version;
             return true;
         } finally {
             lock.unlock();
@@ -167,14 +146,8 @@ public class WaterRegistry {
                 effects = WaterEffects.DEFAULT;
                 effectsOwner = null;
             }
-            int removed = 0;
-            for (int slot = 0; slot < tiles.slots(); ++slot) {
-                final Entry entry = tiles.get(slot);
-                if (entry != null && owner.equals(entry.owner)) {
-                    free(slot);
-                    ++removed;
-                }
-            }
+            final int removed = tiles.removeAllOwnedBy(owner);
+            version += removed;
             return removed;
         } finally {
             lock.unlock();
@@ -190,7 +163,7 @@ public class WaterRegistry {
     public boolean isValid(@Nullable WaterHandle handle) {
         lock.lock();
         try {
-            return live(handle) != null;
+            return tiles.get(handle) != null;
         } finally {
             lock.unlock();
         }
@@ -205,8 +178,7 @@ public class WaterRegistry {
     public @Nullable String ownerOf(@Nullable WaterHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
-            return entry == null ? null : entry.owner;
+            return tiles.ownerOf(handle);
         } finally {
             lock.unlock();
         }
@@ -227,9 +199,9 @@ public class WaterRegistry {
             }
             into.clear();
             for (int slot = 0; slot < tiles.slots(); ++slot) {
-                final Entry entry = tiles.get(slot);
-                if (entry != null) {
-                    into.add(entry.tile);
+                final WaterTile tile = tiles.get(slot);
+                if (tile != null) {
+                    into.add(tile);
                 }
             }
             return version;
@@ -353,37 +325,5 @@ public class WaterRegistry {
         } finally {
             lock.unlock();
         }
-    }
-
-    /**
-     * The entry a handle refers to now. Call with the lock held.
-     *
-     * @param handle The handle.
-     * @return The entry, or null if the handle is null or stale.
-     */
-    private @Nullable Entry live(@Nullable WaterHandle handle) {
-        return handle == null ? null : tiles.get(handle.slot(), handle.generation());
-    }
-
-    /**
-     * Whether an owner owns a live handle's tile. Call with the lock held.
-     *
-     * @param owner The owner.
-     * @param handle The handle.
-     * @return Whether it does.
-     */
-    private boolean owns(@NonNull String owner, @Nullable WaterHandle handle) {
-        final Entry entry = live(handle);
-        return entry != null && owner.equals(entry.owner);
-    }
-
-    /**
-     * Free a slot. Call with the lock held.
-     *
-     * @param slot The slot.
-     */
-    private void free(int slot) {
-        tiles.free(slot);
-        ++version;
     }
 }

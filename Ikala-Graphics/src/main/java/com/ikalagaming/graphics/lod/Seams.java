@@ -153,7 +153,7 @@ final class Seams {
                 if (a == b) {
                     continue;
                 }
-                final long key = LongIntMap.pair(Math.min(a, b), Math.max(a, b));
+                final long key = LodMesh.edgeKey(a, b);
                 int e = index.putIfAbsent(key, edgeCount);
                 if (e == LongIntMap.MISSING) {
                     e = edgeCount++;

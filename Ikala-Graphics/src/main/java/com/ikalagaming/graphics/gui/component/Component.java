@@ -109,19 +109,14 @@ public class Component implements Drawable {
     }
 
     /**
-     * Adds a child to the component, sets the child to have this as a parent, and then dirties this
-     * component (and thus children).
+     * Adds a child to the component, sets the child to have this as a parent, and then dirties the
+     * child. A child of another component is taken out of that one first; one that is here already
+     * stays where it is.
      *
      * @param item The child to add to the component.
      */
     public void addChild(@NonNull Component item) {
-        children.add(item);
-        if (item.parent != this) {
-            item.setParent(this);
-        }
-
-        item.updateHeights();
-        dirty();
+        item.setParent(this);
     }
 
     /**
@@ -349,12 +344,15 @@ public class Component implements Drawable {
     }
 
     /**
-     * Removes the given child from this component.
+     * Removes the given child from this component, which leaves it without a parent. Does nothing
+     * if it is not a child of this component.
      *
      * @param item The item to remove.
      */
     public void removeChild(@NonNull Component item) {
-        children.remove(item);
+        if (item.parent == this) {
+            item.setParent(null);
+        }
     }
 
     /**
@@ -436,14 +434,21 @@ public class Component implements Drawable {
     }
 
     /**
-     * Sets the new parent of this component and adds this to the new parent's children.
+     * Sets the new parent of this component, moving this from the old parent's children to the new
+     * one's.
      *
-     * @param newParent The new parent of this component.
+     * @param newParent The new parent of this component, or null for none.
      */
     public void setParent(final Component newParent) {
-        parent = newParent;
-        if (parent != null && !parent.hasChild(this)) {
-            parent.addChild(this);
+        if (parent != newParent) {
+            if (parent != null) {
+                parent.children.remove(this);
+            }
+            parent = newParent;
+            if (parent != null) {
+                parent.children.add(this);
+            }
+            updateHeights();
         }
         dirty();
     }

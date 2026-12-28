@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.converter.texgraph.OutputNodes.Side;
 import com.ikalagaming.converter.texture.TextureConvert;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.TextureSection;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
@@ -40,7 +41,7 @@ class TextureGraphTest {
     @Test
     void srgbBytesSurviveTheTripThroughLinear() {
         for (int value = 0; value <= 255; ++value) {
-            assertEquals(value, Srgb.encode(Srgb.decode(value)));
+            assertEquals(value, Srgb.encodeByte(Srgb.decodeByte(value)));
         }
     }
 

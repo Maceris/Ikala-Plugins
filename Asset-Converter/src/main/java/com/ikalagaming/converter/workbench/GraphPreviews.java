@@ -5,12 +5,12 @@ import com.ikalagaming.converter.texgraph.Evaluator;
 import com.ikalagaming.converter.texgraph.OutputNodes;
 import com.ikalagaming.converter.texgraph.Plane;
 import com.ikalagaming.converter.texgraph.PlaneViews;
-import com.ikalagaming.converter.texgraph.Srgb;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.converter.texgraph.TextureLibrary;
 import com.ikalagaming.converter.texgraph.TexturePins;
 import com.ikalagaming.graphics.Format;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.TextureFilter;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.TextureWrap;
@@ -583,7 +583,7 @@ public class GraphPreviews {
                 final int argb = image.getRGB(x, y);
                 for (int c = 0; c < 3; ++c) {
                     final int value = argb >> (16 - 8 * c) & 0xFF;
-                    out[at + c] = srgb ? Srgb.decode(value) : value / 255f;
+                    out[at + c] = srgb ? Srgb.decodeByte(value) : value / 255f;
                 }
                 out[at + 3] = (argb >>> 24) / 255f;
             }

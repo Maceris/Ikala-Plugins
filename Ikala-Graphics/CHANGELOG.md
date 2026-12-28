@@ -11,11 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shaders
 - Loading meshes from OBJ files
 - Camera
+- `Srgb`, the sRGB transfer function for colors and bytes
+- `OrbitCamera`, a camera that turns, pans and zooms around a point
+- `StagedScene`, which lights a scene plainly to show one thing and puts it back after
+- `postIfOpen` on `GraphicsContext` and `UI`, which runs something on the render thread unless the plugin unloads first
+- `SlotHandle`, what the effect, emitter, medium, water and light handles have in common
 
 ### Changed
 - Localization
+- `EmitterRegistry.collect` reuses its `Spawn`s: read them before the next call
+- `PathStroke` makes a `Shape` to keep and draw, in place of drawing right away
+- Startup options that turn something on or off ignore spaces around their value
+- Options and key bindings are written in one step, so a crash can't leave half a file
+
+### Removed
+- `MeshException`, `LodMesh.fromMeshData` and `CubeRotations.turnFaces`, which nothing used
 
 ### Fixed
+- Moving a GUI component to another parent, or removing it, left it in the old parent's list or pointing at it
 - Clearcoat was too dark
 - Distant volumes and their shadows lost voxels along rays parallel to an axis
 - Splatted glass and particles read the water's depth at the wrong pixels

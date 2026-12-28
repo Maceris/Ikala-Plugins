@@ -17,15 +17,12 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.lod.LodMesh;
 import com.ikalagaming.graphics.lod.LodPanel;
-import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.Scene;
-import com.ikalagaming.graphics.scene.lights.AmbientLight;
-import com.ikalagaming.graphics.scene.lights.DirectionalLight;
+import com.ikalagaming.graphics.scene.StagedScene;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3f;
-import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
@@ -80,18 +77,6 @@ public final class LodPrototype {
     /** A color channel at least this bright counts as white. */
     private static final float WHITE = 0.95f;
 
-    /** The sun's color. */
-    private static final Vector3fc SUN_COLOR = new Vector3f(1, 0.97f, 0.9f);
-
-    /** The sun's direction. */
-    private static final Vector3fc SUN_DIRECTION = new Vector3f(0.4f, -0.8f, 0.45f);
-
-    /** The sun's intensity. */
-    private static final float SUN_INTENSITY = LightUnits.physical(3);
-
-    /** The ambient light's intensity. */
-    private static final float AMBIENT_INTENSITY = LightUnits.physical(0.3f);
-
     /** How rough the model's materials are. */
     private static final float ROUGHNESS = 0.5f;
 
@@ -122,14 +107,8 @@ public final class LodPrototype {
     /** Whether the tool is open. Set on the render thread, read from any. */
     private volatile boolean open;
 
-    /** The pipeline before opening. */
-    private RenderConfig previousPipeline;
-
-    /** The sun before opening. */
-    private DirectionalLight previousSun;
-
-    /** The ambient light before opening. */
-    private AmbientLight previousAmbient;
+    /** The scene from before opening, to put back. */
+    private StagedScene stage;
 
     /**
      * Set up the tool; nothing is loaded until it is opened.
@@ -183,26 +162,12 @@ public final class LodPrototype {
         }
         scene.getMaterialCache().setDirty(true);
         open = true;
-        previousPipeline = GraphicsManager.getPipelineConfig();
-        previousSun = scene.getSceneLights().getDirLight();
-        previousAmbient = scene.getSceneLights().getAmbientLight();
+        stage = new StagedScene(scene);
         // The debug stage draws the panel's bounds and locked edge overlays
-        GraphicsManager.swapPipeline(RenderConfig.WORLD.withDebug(true));
-        scene.getSceneLights()
-                .setDirLight(
-                        new DirectionalLight(
-                                // Copies, since the lighting panel edits the light's in place
-                                new Vector3f(SUN_COLOR),
-                                new Vector3f(SUN_DIRECTION),
-                                SUN_INTENSITY));
-        scene.getSceneLights()
-                .setAmbientLight(new AmbientLight(new Vector3f(1, 1, 1), AMBIENT_INTENSITY));
+        stage.show(RenderConfig.WORLD.withDebug(true));
         final double scale = SIZE / longestSide(meshes);
         // Stand in front of the model, above it and to its left, facing -z and down
-        final double back = SIZE * CAMERA_DISTANCE;
-        final double up = SIZE * CAMERA_HEIGHT;
-        scene.getCamera().setPosition(-SIZE * CAMERA_LEFT, up, back);
-        scene.getCamera().setRotation((float) Math.atan2(up, back), 0);
+        stage.stand(-SIZE * CAMERA_LEFT, 0, 0, SIZE * CAMERA_DISTANCE, SIZE * CAMERA_HEIGHT);
         panel =
                 new LodPanel(
                         graphics,
@@ -335,7 +300,7 @@ public final class LodPrototype {
             panel = null;
         }
         removeMaterials();
-        restoreScene(previousSun, previousAmbient, previousPipeline);
+        stage.restore();
         GraphicsManager.getWindowManager().removeWindow(WINDOW);
         GraphicsManager.getUiManager().setSurfacesHidden(false);
     }
@@ -348,23 +313,6 @@ public final class LodPrototype {
             scene.getMaterialCache().setDirty(true);
         }
         materials.clear();
-    }
-
-    /**
-     * Put back the lights and pipeline from before opening. Render thread.
-     *
-     * @param sun The sun.
-     * @param ambient The ambient light.
-     * @param pipeline The pipeline configuration.
-     */
-    private static void restoreScene(
-            DirectionalLight sun, AmbientLight ambient, RenderConfig pipeline) {
-        final Scene scene = GraphicsManager.getScene();
-        if (scene != null && sun != null) {
-            scene.getSceneLights().setDirLight(sun);
-            scene.getSceneLights().setAmbientLight(ambient);
-            GraphicsManager.swapPipeline(pipeline);
-        }
     }
 
     /**
@@ -382,16 +330,14 @@ public final class LodPrototype {
         removeMaterials();
         final LodPanel closing = panel;
         panel = null;
-        final DirectionalLight sun = previousSun;
-        final AmbientLight ambient = previousAmbient;
-        final RenderConfig pipeline = previousPipeline;
+        final StagedScene staged = stage;
         GraphicsManager.getUiManager()
                 .post(
                         () -> {
                             if (closing != null) {
                                 closing.close();
                             }
-                            restoreScene(sun, ambient, pipeline);
+                            staged.restore();
                         });
     }
 }

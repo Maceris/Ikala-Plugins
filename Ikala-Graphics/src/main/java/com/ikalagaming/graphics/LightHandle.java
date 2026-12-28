@@ -10,4 +10,4 @@ package com.ikalagaming.graphics;
  *     has an older generation than the light currently in the slot.
  * @see Lights
  */
-public record LightHandle(int slot, int generation) {}
+public record LightHandle(int slot, int generation) implements SlotHandle {}

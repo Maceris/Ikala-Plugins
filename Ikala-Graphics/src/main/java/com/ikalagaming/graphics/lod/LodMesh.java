@@ -2,7 +2,7 @@ package com.ikalagaming.graphics.lod;
 
 import com.ikalagaming.graphics.bake.BakedVertex;
 import com.ikalagaming.graphics.bake.SectionBaker;
-import com.ikalagaming.graphics.graph.MeshData;
+import com.ikalagaming.util.LongIntMap;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -242,27 +242,14 @@ public final class LodMesh {
     }
 
     /**
-     * Read a mesh's positions and triangles, all one material.
+     * The key of the edge between two vertices, the same from either end.
      *
-     * @param mesh The mesh.
-     * @param material The material every triangle gets.
-     * @return The welded mesh, with its origin at the world's.
+     * @param v One vertex.
+     * @param w The other.
+     * @return The key, packed by {@link LongIntMap#pair}, lower vertex first.
      */
-    public static LodMesh fromMeshData(@NonNull MeshData mesh, int material) {
-        Builder builder = builder(new double[AXES]);
-        final float[] data = mesh.getVertexData();
-        final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
-        int[] welded = new int[mesh.getVertexCount()];
-        for (int v = 0; v < welded.length; ++v) {
-            welded[v] =
-                    builder.vertex(data[v * stride], data[v * stride + 1], data[v * stride + 2]);
-        }
-        final int[] indices = mesh.getIndices();
-        for (int i = 0; i + 2 < indices.length; i += CORNERS) {
-            builder.triangle(
-                    welded[indices[i]], welded[indices[i + 1]], welded[indices[i + 2]], material);
-        }
-        return builder.build();
+    static long edgeKey(int v, int w) {
+        return LongIntMap.pair(Math.min(v, w), Math.max(v, w));
     }
 
     /**

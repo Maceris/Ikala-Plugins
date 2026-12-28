@@ -1,6 +1,6 @@
 package com.ikalagaming.converter.workbench;
 
-import com.ikalagaming.converter.texgraph.Srgb;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.asset.SlotSection;
 import com.ikalagaming.graphics.graph.MeshData;
 
@@ -114,9 +114,9 @@ public final class ModelSketch {
                                                 v[a + 3] * LIGHT[0]
                                                         + v[a + 4] * LIGHT[1]
                                                         + v[a + 5] * LIGHT[2]);
-                final float r = Srgb.decode(Math.round(srgb[0] * 255)) * light;
-                final float g = Srgb.decode(Math.round(srgb[1] * 255)) * light;
-                final float b = Srgb.decode(Math.round(srgb[2] * 255)) * light;
+                final float r = Srgb.decodeByte(Math.round(srgb[0] * 255)) * light;
+                final float g = Srgb.decodeByte(Math.round(srgb[1] * 255)) * light;
+                final float b = Srgb.decodeByte(Math.round(srgb[2] * 255)) * light;
                 for (int i = 0; i < 3; ++i) {
                     final int at = indices[t * 3 + i] * stride;
                     final float[] p = project(v[at], v[at + 1], v[at + 2]);

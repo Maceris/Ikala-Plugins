@@ -34,6 +34,7 @@ import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.scene.Camera;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.UiFrame;
@@ -234,7 +235,7 @@ public final class CharacterEditor {
     private final CharacterCrowd crowd;
 
     /** Turns the camera. */
-    private final OrbitCamera orbit = new OrbitCamera();
+    private final OrbitCamera orbit = new OrbitCamera(0.3, 40, 4);
 
     /** The character's name. */
     private final Observable<String> characterName = Observable.of("");
@@ -379,6 +380,7 @@ public final class CharacterEditor {
         builds = PluginThreads.fixedPool(plugin, BUILDS_NAME, BUILD_THREADS);
         this.registry = registry;
         this.settings = settings;
+        orbit.setFrameMargin(1.15);
         stage = new CharacterStage(graphics);
         crowd = new CharacterCrowd(plugin, graphics, registry);
         sync = new ShownSync(registry, motion);
@@ -1379,7 +1381,7 @@ public final class CharacterEditor {
                 center,
                 pitch,
                 yaw,
-                OrbitCamera.frameDistance(radius));
+                orbit.frameDistance(radius));
         return true;
     }
 

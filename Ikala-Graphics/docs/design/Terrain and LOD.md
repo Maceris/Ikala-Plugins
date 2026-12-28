@@ -101,14 +101,15 @@ workbench, LOD models) use the same builder and format.
 - **Simplifier** (Liu, Zhang and Yuksel 2025): virtual edges merge a section's disconnected blocks; materials go
   up the levels by correspondence rather than UVs; collapse costs are weighted by visibility from hemisphere rays.
   Far groups bake texture pages where texels stay under their error and blend materials per vertex otherwise.
-- **Grouping by graph partition, not a staggered spatial grid:** both were built in phase 3, and the grid's groups
+- **Grouping by graph partition, not a staggered spatial grid:** with both built and compared, the grid's groups
   ranged from 1 to 187 clusters and locked five times as many corners.
 - **Measured, saturated errors:** the simplifier's quadric estimate under-bounded groups by 2 to 8 times, so it only
   orders collapses. The measured, saturated error is what lets each cluster pick its cut alone.
 - **Region cells (LodStore):** one DAG over the loaded area would need a near-global rebuild on every load. Cells
   lock their boundary planes, so the planes' polylines stay at full detail until a parent spans both sides: a
-  floor on far cuts. Three attempts to lower it are parked as patches, and simplifying the planes was dropped
-  (2026-10-25). Coarse far data can come from a plugin as leaves that carry their own error.
+  floor on far cuts. The floor is how much content lies on the planes. Staggering the parents or splitting along
+  offset planes made some worlds' cuts 20 to 70% larger, so neither is done, and the planes aren't simplified.
+  Coarse far data can come from a plugin as leaves that carry their own error.
 - **Drawing:** 16-byte vertices on one int32 grid of 1/1024 steps from the world's origin, so a vertex two clusters
   share encodes the same in both (no cracks from encoding); flat normals from screen-space derivatives; textures
   projected along each triangle's main axis. The GPU picks the cut per cluster with Nanite's parallel rule
@@ -123,9 +124,15 @@ workbench, LOD models) use the same builder and format.
   back to back.
 - **Judge LOD looks at about 4 to 10 px of error;** 32 px is too coarse.
 
-Tried and set aside (2026-10-13): free section borders, error-budgeted halving and cut-out leaves in a second live
-world. Lossy per-section levels were disproved, since they crack. A 2 to 4 px threshold is nearly free if memory
-ever needs it. The graphics-side coarse rings were shelved (2026-10-15).
+Tried and left out:
+
+- Free section borders and error-budgeted halving: fewer triangles, but no less GPU time.
+- Cut-out leaves in a second live world: 10% fewer triangles, but slower frames and about 700 MiB more memory.
+- Lossy levels per section: they crack.
+- Coarse stand-ins for far regions, made here: moving rebaked whole regions, about 20 ms of CPU a frame against 4,
+  and what stands in for blocks is for the plugin that has them to say.
+
+A 2 to 4 px threshold is nearly free if memory ever needs it.
 
 ## Transparency, cutout and sparse geometry become volumes far away
 

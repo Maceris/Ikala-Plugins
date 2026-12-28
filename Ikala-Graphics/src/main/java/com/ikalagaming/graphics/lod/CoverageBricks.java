@@ -1,5 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 
 import java.nio.ByteBuffer;
@@ -254,9 +256,9 @@ public final class CoverageBricks {
                 named
                         ? (Math.max(0, volume.material(v)) & MATERIAL_MASK)
                                 | unorm(volume.shade(v)) << Short.SIZE
-                        : unorm(encodeSrgb(volume.color(v, 0)))
-                                | unorm(encodeSrgb(volume.color(v, 1))) << Byte.SIZE
-                                | unorm(encodeSrgb(volume.color(v, 2))) << Short.SIZE);
+                        : unorm(Srgb.fromLinear(volume.color(v, 0)))
+                                | unorm(Srgb.fromLinear(volume.color(v, 1))) << Byte.SIZE
+                                | unorm(Srgb.fromLinear(volume.color(v, 2))) << Short.SIZE);
         out.putInt(
                 at + 2 * Integer.BYTES,
                 unorm(sigma[0])
@@ -284,16 +286,6 @@ public final class CoverageBricks {
      */
     private static int snorm(double value) {
         return (int) Math.round((Math.clamp(value, -1, 1) + 1) / 2 * BYTE_MAX);
-    }
-
-    /**
-     * Encode a linear value as sRGB.
-     *
-     * @param linear The value.
-     * @return The encoded value.
-     */
-    private static double encodeSrgb(double linear) {
-        return linear <= 0.003_130_8 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
     }
 
     /**

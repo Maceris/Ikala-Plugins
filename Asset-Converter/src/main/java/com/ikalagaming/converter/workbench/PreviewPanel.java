@@ -6,6 +6,7 @@ import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.PreviewView;
 import com.ikalagaming.graphics.scene.LightUnits;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.lights.AmbientLight;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
@@ -49,7 +50,7 @@ public class PreviewPanel {
     private final GraphicsContext graphics;
 
     /** Turns the cameras around their shapes. */
-    private final OrbitCamera orbit = new OrbitCamera();
+    private final OrbitCamera orbit = new OrbitCamera(0.01, Double.POSITIVE_INFINITY, 10);
 
     /** The open previews, in the order of {@link #SHAPES}. Render thread. */
     private final List<PreviewView> previews = new ArrayList<>();

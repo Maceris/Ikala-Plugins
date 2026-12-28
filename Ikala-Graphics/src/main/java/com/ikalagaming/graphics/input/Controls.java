@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.input;
 
 import com.ikalagaming.graphics.gui.enums.Key;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -9,11 +10,9 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -438,13 +437,10 @@ public final class Controls {
         final DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                writer.write("# Key bindings that differ from the defaults, by action ID\n");
-                new Yaml(options).dump(Map.of(BINDINGS_KEY, saved), writer);
-            }
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            SafeFiles.write(
+                    file,
+                    "# Key bindings that differ from the defaults, by action ID\n"
+                            + new Yaml(options).dump(Map.of(BINDINGS_KEY, saved)));
         } catch (IOException e) {
             log.warn("Could not save the key bindings to {}", file, e);
         }

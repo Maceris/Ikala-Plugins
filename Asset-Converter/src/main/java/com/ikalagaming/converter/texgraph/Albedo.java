@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -79,9 +81,9 @@ public final class Albedo {
                 if (image.getColorModel().hasAlpha() && argb >>> 24 < MIN_ALPHA) {
                     continue;
                 }
-                sums[0] += Srgb.decode((argb >> 16) & Srgb.MAX_BYTE);
-                sums[1] += Srgb.decode((argb >> 8) & Srgb.MAX_BYTE);
-                sums[2] += Srgb.decode(argb & Srgb.MAX_BYTE);
+                sums[0] += Srgb.decodeByte((argb >> 16) & Srgb.MAX_BYTE);
+                sums[1] += Srgb.decodeByte((argb >> 8) & Srgb.MAX_BYTE);
+                sums[2] += Srgb.decodeByte(argb & Srgb.MAX_BYTE);
                 ++counted;
             }
         }

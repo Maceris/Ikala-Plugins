@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 
 /**

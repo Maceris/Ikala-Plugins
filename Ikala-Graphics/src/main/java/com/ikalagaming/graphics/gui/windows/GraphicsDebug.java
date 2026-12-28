@@ -37,6 +37,7 @@ import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.MediumRegistry;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
+import com.ikalagaming.graphics.scene.StagedScene;
 import com.ikalagaming.graphics.scene.debug.DebugVisualizers;
 import com.ikalagaming.graphics.scene.lights.AmbientLight;
 import com.ikalagaming.graphics.scene.lights.DirectionalLight;
@@ -294,13 +295,7 @@ public class GraphicsDebug extends GuiWindow {
     private final List<TextureHandle> lodTextures = new ArrayList<>();
 
     /** The pipeline before the level of detail world, to put back. */
-    private RenderConfig lodPreviousPipeline;
-
-    /** The sun before the level of detail world, to put back. */
-    private DirectionalLight lodPreviousSun;
-
-    /** The ambient light before the level of detail world, to put back. */
-    private AmbientLight lodPreviousAmbient;
+    private StagedScene lodStage;
 
     /** Whether the filter view selection changed this frame. */
     private boolean filterViewChanged;
@@ -923,42 +918,47 @@ public class GraphicsDebug extends GuiWindow {
                                 stats.overflowing()));
             }
         }
-        if (IkGui.checkbox("Lightcuts", settings.lightCuts)) {
+        if (toggled(
+                "Lightcuts",
+                settings.lightCuts,
+                "List far groups of lights as one merged light, splitting the groups that matter"
+                        + " most to each cluster.")) {
             settings.lightCuts = !settings.lightCuts;
         }
-        IkGui.setItemTooltip(
-                "List far groups of lights as one merged light, splitting the groups that matter"
-                        + " most to each cluster.");
         final DebugVisualizers visualizers = scene.getDebugVisualizers();
-        if (IkGui.checkbox("Cluster heat map", visualizers.isClusterHeatMap())) {
-            visualizers.setClusterHeatMap(!visualizers.isClusterHeatMap());
-        }
-        IkGui.setItemTooltip(
+        if (toggled(
+                "Cluster heat map",
+                visualizers.isClusterHeatMap(),
                 "Tint each pixel by how many lights its cluster lists, from blue for one to red for"
                         + " "
                         + DebugVisualizers.HEAT_MAP_FULL
-                        + " or more.");
+                        + " or more.")) {
+            visualizers.setClusterHeatMap(!visualizers.isClusterHeatMap());
+        }
 
         // Sky light under cover, from the sky occlusion map
-        if (IkGui.checkbox("Light from the sky", settings.environmentLighting)) {
-            settings.environmentLighting = !settings.environmentLighting;
-        }
-        IkGui.setItemTooltip(
+        if (toggled(
+                "Light from the sky",
+                settings.environmentLighting,
                 "Take ambient light from the skybox: reflections by roughness and diffuse light by"
                         + " direction, averaging the ambient light. Off, it is the same from every"
-                        + " direction.");
-        if (IkGui.checkbox("Shadows through glass", settings.translucentShadows)) {
+                        + " direction.")) {
+            settings.environmentLighting = !settings.environmentLighting;
+        }
+        if (toggled(
+                "Shadows through glass",
+                settings.translucentShadows,
+                "See-through surfaces dim and tint the sun behind them, as the camera sees a white"
+                        + " light through them.")) {
             settings.translucentShadows = !settings.translucentShadows;
         }
-        IkGui.setItemTooltip(
-                "See-through surfaces dim and tint the sun behind them, as the camera sees a white"
-                        + " light through them.");
-        if (IkGui.checkbox("Sky light around cover", settings.environmentOcclusion)) {
+        if (toggled(
+                "Sky light around cover",
+                settings.environmentOcclusion,
+                "Bend the sky's diffuse light toward where the occupancy volume finds the sky, and"
+                        + " hide its reflections where a ray along them meets something.")) {
             settings.environmentOcclusion = !settings.environmentOcclusion;
         }
-        IkGui.setItemTooltip(
-                "Bend the sky's diffuse light toward where the occupancy volume finds the sky, and"
-                        + " hide its reflections where a ray along them meets something.");
         IkGui.sameLine();
         final Scene skyScene = GraphicsManager.getScene();
         if (skyScene != null && IkGui.checkbox("Physical sky", skyScene.getPhysicalSky() != null)) {
@@ -977,121 +977,145 @@ public class GraphicsDebug extends GuiWindow {
         IkGui.setItemTooltip(
                 "Adapt the exposure to the scene as an eye does, the scene's exposure compensating"
                         + " it, within 4 stops down and 6 up.");
-        if (IkGui.checkbox("Sky occlusion", settings.skyOcclusion)) {
-            settings.skyOcclusion = !settings.skyOcclusion;
-        }
-        IkGui.setItemTooltip(
+        if (toggled(
+                "Sky occlusion",
+                settings.skyOcclusion,
                 "Dim ambient light where something stands above a point, from a map of what"
                         + " doesn't move drawn from straight above, so caves and rooms aren't lit"
-                        + " like open ground.");
+                        + " like open ground.")) {
+            settings.skyOcclusion = !settings.skyOcclusion;
+        }
         IkGui.sameLine();
-        if (IkGui.checkbox("Sky occlusion view", visualizers.isSkyOcclusionView())) {
+        if (toggled(
+                "Sky occlusion view",
+                visualizers.isSkyOcclusionView(),
+                "Show how much sky light reaches each pixel, in gray.")) {
             visualizers.setSkyOcclusionView(!visualizers.isSkyOcclusionView());
         }
-        IkGui.setItemTooltip("Show how much sky light reaches each pixel, in gray.");
         SKY_LIGHT_FLOOR[0] = (float) settings.skyLightFloor;
         if (IkGui.sliderFloat("Sky light under cover", SKY_LIGHT_FLOOR, 0, 1)) {
             settings.skyLightFloor = SKY_LIGHT_FLOOR[0];
         }
         IkGui.setItemTooltip("The least ambient light a point well under cover gets.");
         // The occupancy volume
-        if (IkGui.checkbox("Occupancy volume", settings.occupancy)) {
+        if (toggled(
+                "Occupancy volume",
+                settings.occupancy,
+                "Keep a voxel volume of what doesn't move around the camera, for ambient occlusion"
+                        + " and light visibility.")) {
             settings.occupancy = !settings.occupancy;
         }
-        IkGui.setItemTooltip(
-                "Keep a voxel volume of what doesn't move around the camera, for ambient occlusion"
-                        + " and light visibility.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Occupancy view", visualizers.isOccupancyView())) {
+        if (toggled(
+                "Occupancy view",
+                visualizers.isOccupancyView(),
+                "Gray for how much is around each surface in the volume, red where a surface's own"
+                        + " voxel is empty.")) {
             visualizers.setOccupancyView(!visualizers.isOccupancyView());
         }
-        IkGui.setItemTooltip(
-                "Gray for how much is around each surface in the volume, red where a surface's own"
-                        + " voxel is empty.");
-        if (IkGui.checkbox("Large-scale AO", settings.occupancyAo)) {
+        if (toggled(
+                "Large-scale AO",
+                settings.occupancyAo,
+                "Dim ambient light where the occupancy volume has something in the way nearby.")) {
             settings.occupancyAo = !settings.occupancyAo;
         }
-        IkGui.setItemTooltip(
-                "Dim ambient light where the occupancy volume has something in the way nearby.");
         IkGui.sameLine();
-        if (IkGui.checkbox("AO view", visualizers.isOccupancyAoView())) {
+        if (toggled(
+                "AO view",
+                visualizers.isOccupancyAoView(),
+                "Show how much ambient light the volume lets through, in gray.")) {
             visualizers.setOccupancyAoView(!visualizers.isOccupancyAoView());
         }
-        IkGui.setItemTooltip("Show how much ambient light the volume lets through, in gray.");
-        if (IkGui.checkbox("Contact AO", settings.contactAo)) {
+        if (toggled(
+                "Contact AO",
+                settings.contactAo,
+                "Dim light from all around in creases, from the depth buffer within about a"
+                        + " meter.")) {
             settings.contactAo = !settings.contactAo;
         }
-        IkGui.setItemTooltip(
-                "Dim light from all around in creases, from the depth buffer within about a"
-                        + " meter.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Contact AO view", visualizers.isContactAoView())) {
+        if (toggled(
+                "Contact AO view",
+                visualizers.isContactAoView(),
+                "Show how much light from all around the contact AO lets through.")) {
             visualizers.setContactAoView(!visualizers.isContactAoView());
         }
-        IkGui.setItemTooltip("Show how much light from all around the contact AO lets through.");
         AO_REACH[0] = (float) settings.occupancyAoReach;
         if (IkGui.sliderFloat("AO reach", AO_REACH, MIN_AO_REACH, MAX_AO_REACH)) {
             settings.occupancyAoReach = AO_REACH[0];
         }
         IkGui.setItemTooltip("How far, in meters, to look for something in the way.");
-        if (IkGui.checkbox("Light rays", settings.occupancyLightRays)) {
+        if (toggled(
+                "Light rays",
+                settings.occupancyLightRays,
+                "Keep lights without a shadow map from shining through what the volume holds.")) {
             settings.occupancyLightRays = !settings.occupancyLightRays;
         }
-        IkGui.setItemTooltip(
-                "Keep lights without a shadow map from shining through what the volume holds.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Rays view", visualizers.isOccupancyRayView())) {
+        if (toggled(
+                "Rays view",
+                visualizers.isOccupancyRayView(),
+                "Gray for how much of the rayed lights' light gets through, blue where none"
+                        + " reaches.")) {
             visualizers.setOccupancyRayView(!visualizers.isOccupancyRayView());
         }
-        IkGui.setItemTooltip(
-                "Gray for how much of the rayed lights' light gets through, blue where none"
-                        + " reaches.");
-        if (IkGui.checkbox("Ultra diffuse", settings.ultraDiffuse)) {
+        if (toggled(
+                "Ultra diffuse",
+                settings.ultraDiffuse,
+                "With Ultra, trace the light surfaces get from everything around them, not just"
+                        + " the sky.")) {
             settings.ultraDiffuse = !settings.ultraDiffuse;
         }
-        IkGui.setItemTooltip(
-                "With Ultra, trace the light surfaces get from everything around them, not just"
-                        + " the sky.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Diffuse view", visualizers.isUltraDiffuseView())) {
+        if (toggled(
+                "Diffuse view",
+                visualizers.isUltraDiffuseView(),
+                "With Ultra, show the traced diffuse light alone, on white.")) {
             visualizers.setUltraDiffuseView(!visualizers.isUltraDiffuseView());
         }
-        IkGui.setItemTooltip("With Ultra, show the traced diffuse light alone, on white.");
-        if (IkGui.checkbox("Radiance cache", settings.ultraRadianceCache)) {
+        if (toggled(
+                "Radiance cache",
+                settings.ultraRadianceCache,
+                "With Ultra, keep the light surfaces give off in world space cells, so traced"
+                        + " light bounces more than once and is steadier.")) {
             settings.ultraRadianceCache = !settings.ultraRadianceCache;
         }
-        IkGui.setItemTooltip(
-                "With Ultra, keep the light surfaces give off in world space cells, so traced"
-                        + " light bounces more than once and is steadier.");
-        if (IkGui.checkbox("Ultra reflections", settings.ultraReflections)) {
+        if (toggled(
+                "Ultra reflections",
+                settings.ultraReflections,
+                "With Ultra, trace what smooth surfaces reflect, not just the sky map.")) {
             settings.ultraReflections = !settings.ultraReflections;
         }
-        IkGui.setItemTooltip(
-                "With Ultra, trace what smooth surfaces reflect, not just the sky map.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Reflections view", visualizers.isUltraSpecularView())) {
+        if (toggled(
+                "Reflections view",
+                visualizers.isUltraSpecularView(),
+                "With Ultra, show the traced reflections alone, as a mirror would.")) {
             visualizers.setUltraSpecularView(!visualizers.isUltraSpecularView());
         }
-        IkGui.setItemTooltip("With Ultra, show the traced reflections alone, as a mirror would.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Sampling", settings.visibilitySampling)) {
+        if (toggled(
+                "Sampling",
+                settings.visibilitySampling,
+                "Pick which lights march rays at random, in proportion to their light, so every"
+                        + " light is stopped by walls on average.")) {
             settings.visibilitySampling = !settings.visibilitySampling;
         }
-        IkGui.setItemTooltip(
-                "Pick which lights march rays at random, in proportion to their light, so every"
-                        + " light is stopped by walls on average.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Filter", settings.visibilityFilter)) {
+        if (toggled(
+                "Filter",
+                settings.visibilityFilter,
+                "Smooth the sampled rays over frames and across the screen.")) {
             settings.visibilityFilter = !settings.visibilityFilter;
         }
-        IkGui.setItemTooltip("Smooth the sampled rays over frames and across the screen.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Filter history", visualizers.isVisibilityHistoryView())) {
+        if (toggled(
+                "Filter history",
+                visualizers.isVisibilityHistoryView(),
+                "Gray for how many frames the filter holds; where it started over, yellow for no"
+                        + " history, red for the light changing, green for surfaces changing.")) {
             visualizers.setVisibilityHistoryView(!visualizers.isVisibilityHistoryView());
         }
-        IkGui.setItemTooltip(
-                "Gray for how many frames the filter holds; where it started over, yellow for no"
-                        + " history, red for the light changing, green for surfaces changing.");
         RAYS_PER_PIXEL[0] = settings.occupancyRaysPerPixel;
         if (IkGui.sliderInt(
                 "Rays a pixel", RAYS_PER_PIXEL, 0, ShaderBindings.Light.MAX_OCCUPANCY_RAYS)) {
@@ -1111,24 +1135,27 @@ public class GraphicsDebug extends GuiWindow {
         }
 
         // Temporal anti-aliasing
-        if (IkGui.checkbox("Temporal AA", settings.taa)) {
+        if (toggled(
+                "Temporal AA",
+                settings.taa,
+                "Sample each frame's pixels a little apart and blend them into the frames before.")) {
             settings.taa = !settings.taa;
         }
-        IkGui.setItemTooltip(
-                "Sample each frame's pixels a little apart and blend them into the frames before.");
         IkGui.sameLine();
-        if (IkGui.checkbox("History view", visualizers.isTaaView())) {
+        if (toggled(
+                "History view",
+                visualizers.isTaaView(),
+                "Gray for how many frames each pixel's history holds, red where it started over.")) {
             visualizers.setTaaView(!visualizers.isTaaView());
         }
-        IkGui.setItemTooltip(
-                "Gray for how many frames each pixel's history holds, red where it started over.");
         IkGui.sameLine();
-        if (IkGui.checkbox("Motion vectors", settings.motionVectors)) {
+        if (toggled(
+                "Motion vectors",
+                settings.motionVectors,
+                "Follow moving instances and skinned meshes into the history; off, follow the"
+                        + " camera alone.")) {
             settings.motionVectors = !settings.motionVectors;
         }
-        IkGui.setItemTooltip(
-                "Follow moving instances and skinned meshes into the history; off, follow the"
-                        + " camera alone.");
 
         // Point light shadows: the budget and what it reached
         POINT_SHADOW_BUDGET[0] = settings.pointShadowBudget;
@@ -1161,6 +1188,20 @@ public class GraphicsDebug extends GuiWindow {
     }
 
     /**
+     * Draw a checkbox with a tooltip.
+     *
+     * @param label The label.
+     * @param on Whether it is checked.
+     * @param tooltip What it does.
+     * @return True if it was just clicked, for the caller to flip what it shows.
+     */
+    private static boolean toggled(@NonNull String label, boolean on, @NonNull String tooltip) {
+        final boolean clicked = IkGui.checkbox(label, on);
+        IkGui.setItemTooltip(tooltip);
+        return clicked;
+    }
+
+    /**
      * Pick how translucent surfaces are weighted, and look inside the transparency volume.
      *
      * @param scene The scene.
@@ -1179,20 +1220,22 @@ public class GraphicsDebug extends GuiWindow {
         IkGui.setItemTooltip(
                 "Draw distant leaves, glass and water as volume bricks. Off, every section draws"
                         + " its own cut out and translucent meshes at any distance.");
-        if (IkGui.checkbox("Color by source", visualizers.isVolumeSources())) {
+        if (toggled(
+                "Color by source",
+                visualizers.isVolumeSources(),
+                "Draw sections' cut out meshes cyan and volume bricks magenta, still lit, to see"
+                        + " where each draws and whether they line up in the hand over.")) {
             visualizers.setVolumeSources(!visualizers.isVolumeSources());
         }
-        IkGui.setItemTooltip(
-                "Draw sections' cut out meshes cyan and volume bricks magenta, still lit, to see"
-                        + " where each draws and whether they line up in the hand over.");
-        if (IkGui.checkbox("Voxel-based weights", visualizers.isVoxelTransparency())) {
-            visualizers.setVoxelTransparency(!visualizers.isVoxelTransparency());
-        }
-        IkGui.setItemTooltip(
+        if (toggled(
+                "Voxel-based weights",
+                visualizers.isVoxelTransparency(),
                 "Weight each translucent surface by how much light gets through to it, from a"
                         + " low resolution volume of what is in front, which blends layers a few"
                         + " slices apart as if sorted. Off, surfaces are weighted by depth alone"
-                        + " (weighted blended transparency).");
+                        + " (weighted blended transparency).")) {
+            visualizers.setVoxelTransparency(!visualizers.isVoxelTransparency());
+        }
         IkGui.text(
                 String.format(
                         "Volume: %d px tiles, %d slices from %.1f m to %.0f m",
@@ -1267,19 +1310,15 @@ public class GraphicsDebug extends GuiWindow {
         final BakeSource[] sources = BlockMeshes.sources(meshes);
         final SyntheticTerrain.Recipe recipe = SyntheticTerrain.Recipe.values()[lodRecipe.get()];
         final int columns = lodColumns[0];
-        lodPreviousPipeline = GraphicsManager.getPipelineConfig();
+        lodStage = new StagedScene(scene);
         // The debug stage draws the bounds and locked edge overlays
-        GraphicsManager.swapPipeline(RenderConfig.WORLD.withDebug(true));
-        lodPreviousSun = scene.getSceneLights().getDirLight();
-        lodPreviousAmbient = scene.getSceneLights().getAmbientLight();
-        scene.getSceneLights()
-                .setDirLight(
-                        new DirectionalLight(
-                                new Vector3f(1, 0.95f, 0.85f),
-                                new Vector3f(0.4f, -0.8f, 0.45f),
-                                LOD_SUN_INTENSITY));
-        scene.getSceneLights()
-                .setAmbientLight(new AmbientLight(new Vector3f(1, 1, 1), LOD_AMBIENT_INTENSITY));
+        lodStage.show(
+                RenderConfig.WORLD.withDebug(true),
+                new DirectionalLight(
+                        new Vector3f(1, 0.95f, 0.85f),
+                        new Vector3f(0.4f, -0.8f, 0.45f),
+                        LOD_SUN_INTENSITY),
+                new AmbientLight(new Vector3f(1, 1, 1), LOD_AMBIENT_INTENSITY));
         final double middle = columns * SyntheticTerrain.SECTION / 2.0;
         scene.getCamera()
                 .setPosition(
@@ -1317,9 +1356,8 @@ public class GraphicsDebug extends GuiWindow {
         lodTextures.forEach(graphics.textures()::release);
         lodTextures.clear();
         scene.getMaterialCache().setDirty(true);
-        scene.getSceneLights().setDirLight(lodPreviousSun);
-        scene.getSceneLights().setAmbientLight(lodPreviousAmbient);
-        GraphicsManager.swapPipeline(lodPreviousPipeline);
+        lodStage.restore();
+        lodStage = null;
     }
 
     /**

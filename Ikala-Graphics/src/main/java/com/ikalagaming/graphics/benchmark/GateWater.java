@@ -257,15 +257,7 @@ public final class GateWater {
         }
         final String wind = options.get("wind");
         if (wind != null) {
-            final String[] parts = wind.split(",");
-            final float speed = Float.parseFloat(parts[0].trim());
-            final float direction =
-                    parts.length > 1
-                            ? (float) Math.toRadians(Double.parseDouble(parts[1].trim()))
-                            : 0;
-            final float fetch =
-                    parts.length > 2 ? Float.parseFloat(parts[2].trim()) : Float.POSITIVE_INFINITY;
-            body = body.withWind(speed, direction, fetch);
+            body = withWind(body, wind);
         }
         final String swell = options.get("swell");
         if (swell != null) {
@@ -281,10 +273,7 @@ public final class GateWater {
         if (current != null) {
             final String[] parts = current.split(",");
             currentSpeed = Float.parseFloat(parts[0].trim());
-            currentDirection =
-                    parts.length > 1
-                            ? (float) Math.toRadians(Double.parseDouble(parts[1].trim()))
-                            : 0;
+            currentDirection = radians(parts, 1, 0);
         }
         loopSpeed =
                 Float.parseFloat(
@@ -321,16 +310,7 @@ public final class GateWater {
                                 .withWind(body.windSpeed(), body.windDirection(), body.fetch())
                                 .withSwell(body.swell());
         if (mixed != null && mixedWindOption != null) {
-            final String[] parts = mixedWindOption.split(",");
-            mixed =
-                    mixed.withWind(
-                            Float.parseFloat(parts[0].trim()),
-                            parts.length > 1
-                                    ? (float) Math.toRadians(Double.parseDouble(parts[1].trim()))
-                                    : 0,
-                            parts.length > 2
-                                    ? Float.parseFloat(parts[2].trim())
-                                    : Float.POSITIVE_INFINITY);
+            mixed = withWind(mixed, mixedWindOption);
             ownWind = mixed;
         }
         for (int tileZ = 0; tileZ < tiles; ++tileZ) {
@@ -589,6 +569,36 @@ public final class GateWater {
     }
 
     /**
+     * An angle in an option's values, given in degrees.
+     *
+     * @param parts The values.
+     * @param index Which one.
+     * @param missing What it is when there are fewer, in radians.
+     * @return It, in radians.
+     */
+    private static float radians(String @NonNull [] parts, int index, float missing) {
+        return parts.length > index
+                ? (float) Math.toRadians(Double.parseDouble(parts[index].trim()))
+                : missing;
+    }
+
+    /**
+     * Water in the wind of an option: its speed in meters a second and, optionally, the way it
+     * blows in degrees and its fetch in meters.
+     *
+     * @param body The water.
+     * @param value The option.
+     * @return The water in that wind.
+     */
+    private static WaterBody withWind(@NonNull WaterBody body, @NonNull String value) {
+        final String[] parts = value.split(",");
+        return body.withWind(
+                Float.parseFloat(parts[0].trim()),
+                radians(parts, 1, 0),
+                parts.length > 2 ? Float.parseFloat(parts[2].trim()) : Float.POSITIVE_INFINITY);
+    }
+
+    /**
      * The {@code .swell} option: height in meters, period in seconds, the way it travels in degrees
      * and, optionally, its spread in degrees.
      *
@@ -599,12 +609,8 @@ public final class GateWater {
         final String[] parts = value.split(",");
         final float height = Float.parseFloat(parts[0].trim());
         final float period = parts.length > 1 ? Float.parseFloat(parts[1].trim()) : 12;
-        final float direction =
-                parts.length > 2 ? (float) Math.toRadians(Double.parseDouble(parts[2].trim())) : 0;
-        final float spread =
-                parts.length > 3
-                        ? (float) Math.toRadians(Double.parseDouble(parts[3].trim()))
-                        : WaterBody.Swell.NONE.spread();
+        final float direction = radians(parts, 2, 0);
+        final float spread = radians(parts, 3, WaterBody.Swell.NONE.spread());
         return new WaterBody.Swell(height, period, direction, spread);
     }
 

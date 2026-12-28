@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.Format;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.graph.Material;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;

@@ -270,9 +270,9 @@ public final class WorldgenLab implements AutoCloseable {
         worldTypeText = new IkString(settings.worldType(), 256);
         seedText = new IkString(Long.toString(settings.seed()), 32);
         settlementsIndex = new IkInt(settings.settlements().ordinal());
-        session = new LabSession(loaded -> post(() -> onLoaded(loaded)));
-        renderer = new LabRenderer(graphics, drawn -> post(() -> onFrame(drawn)));
-        nodeTree = new NodeTree(renderer, this::post, this::viewNode);
+        session = new LabSession(loaded -> graphics.postIfOpen(() -> onLoaded(loaded)));
+        renderer = new LabRenderer(graphics, drawn -> graphics.postIfOpen(() -> onFrame(drawn)));
+        nodeTree = new NodeTree(renderer, graphics::postIfOpen, this::viewNode);
         preview = new LabPreview(graphics, dataFolder);
         bookmarks = new Bookmarks(dataFolder.resolve("bookmarks.kvt"));
         // Owned by the plugin, so they stop when it unloads even if the Lab is never closed
@@ -283,24 +283,6 @@ public final class WorldgenLab implements AutoCloseable {
         watcher.scheduleWithFixedDelay(
                 this::checkForChanges, WATCH_MILLIS, WATCH_MILLIS, TimeUnit.MILLISECONDS);
         load(settings);
-    }
-
-    /**
-     * Run something on the render thread, at the start of the next frame.
-     *
-     * @param change What to run.
-     */
-    private void post(@NonNull Runnable change) {
-        if (!graphics.isClosed()) {
-            // Dropped if the plugin unloads first; graphics releases what the context owns
-            graphics.ui()
-                    .post(
-                            () -> {
-                                if (!graphics.isClosed()) {
-                                    change.run();
-                                }
-                            });
-        }
     }
 
     /**
@@ -898,7 +880,7 @@ public final class WorldgenLab implements AutoCloseable {
         inspector.execute(
                 () -> {
                     final List<String> lines = readout(debug, target, world, x, y, z);
-                    post(
+                    graphics.postIfOpen(
                             () -> {
                                 if (hoverKey.equals(key)) {
                                     readout = lines;
@@ -977,9 +959,9 @@ public final class WorldgenLab implements AutoCloseable {
                     try {
                         final WorldgenDebug.Trace traced =
                                 debug.trace(target, point[0], point[1], point[2]);
-                        post(() -> trace = traced);
+                        graphics.postIfOpen(() -> trace = traced);
                     } catch (RuntimeException e) {
-                        post(() -> trace = null);
+                        graphics.postIfOpen(() -> trace = null);
                     }
                 });
     }
@@ -1036,14 +1018,14 @@ public final class WorldgenLab implements AutoCloseable {
                 () -> {
                     try {
                         final WorldgenDebug.Bounds tree = debug.bounds(root, box);
-                        post(
+                        graphics.postIfOpen(
                                 () -> {
                                     if (treeKey.equals(key)) {
                                         nodeTree.show(debug, tree, thumbnails);
                                     }
                                 });
                     } catch (RuntimeException e) {
-                        post(() -> nodeTree.show(null, null, thumbnails));
+                        graphics.postIfOpen(() -> nodeTree.show(null, null, thumbnails));
                     }
                 });
     }
@@ -1275,7 +1257,7 @@ public final class WorldgenLab implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        post(
+        graphics.postIfOpen(
                 () -> {
                     graphics.ui().remove(SURFACE_ID);
                     if (frame != null) {

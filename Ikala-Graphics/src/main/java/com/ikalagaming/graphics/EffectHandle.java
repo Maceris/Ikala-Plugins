@@ -10,4 +10,4 @@ package com.ikalagaming.graphics;
  * @param generation How many times the slot had been freed when this effect took it.
  * @see Particles
  */
-public record EffectHandle(int slot, int generation) {}
+public record EffectHandle(int slot, int generation) implements SlotHandle {}

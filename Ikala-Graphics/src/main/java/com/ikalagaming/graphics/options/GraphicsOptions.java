@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.options;
 
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.GraphicsSettings;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -10,11 +11,9 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -393,19 +392,11 @@ public final class GraphicsOptions {
         if (file == null || (chosen.isEmpty() && !Files.exists(file))) {
             return;
         }
+        final DumperOptions options = new DumperOptions();
+        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                final DumperOptions options = new DumperOptions();
-                options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-                new Yaml(options).dump(Map.of(OPTIONS_KEY, new LinkedHashMap<>(chosen)), writer);
-            }
-            Files.move(
-                    temporary,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
+            SafeFiles.write(
+                    file, new Yaml(options).dump(Map.of(OPTIONS_KEY, new LinkedHashMap<>(chosen))));
         } catch (IOException e) {
             log.warn("Could not save the graphics options to {}", file, e);
         }

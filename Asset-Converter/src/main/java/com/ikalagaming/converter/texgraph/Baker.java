@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
 import com.ikalagaming.converter.texgraph.OutputNodes.Face;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.MeshSection;
 import com.ikalagaming.graphics.graph.MeshData;
@@ -462,9 +463,9 @@ public final class Baker {
                                             : Srgb.MAX_BYTE;
                             argb =
                                     a << 24
-                                            | Srgb.encode(plane.get(x, y, 0)) << 16
-                                            | Srgb.encode(plane.get(x, y, 1)) << 8
-                                            | Srgb.encode(plane.get(x, y, 2));
+                                            | Srgb.encodeByte(plane.get(x, y, 0)) << 16
+                                            | Srgb.encodeByte(plane.get(x, y, 1)) << 8
+                                            | Srgb.encodeByte(plane.get(x, y, 2));
                         }
                         out.setRGB(left + x, y, argb);
                     }

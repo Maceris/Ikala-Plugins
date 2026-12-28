@@ -387,4 +387,24 @@ public final class UI {
         context.checkOpen();
         manager.get().post(change);
     }
+
+    /**
+     * Run a change on the render thread, at the start of the next frame, unless the plugin has
+     * unloaded by then. Unlike {@link #post(Runnable)}, it may be called after the plugin unloaded,
+     * as by work that finishes in the background, and then does nothing.
+     *
+     * @param change The change.
+     */
+    public void postIfOpen(@NonNull Runnable change) {
+        if (context.isClosed()) {
+            return;
+        }
+        manager.get()
+                .post(
+                        () -> {
+                            if (!context.isClosed()) {
+                                change.run();
+                            }
+                        });
+    }
 }

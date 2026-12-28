@@ -227,7 +227,7 @@ public final class LodPanel implements AutoCloseable {
                                         name,
                                         Math.round(buildMillis),
                                         LodStats.report(name, dag, List.of()));
-                                post(
+                                graphics.postIfOpen(
                                         () -> {
                                             if (!closed) {
                                                 view = new LodView(graphics, name, dag, preview);
@@ -261,7 +261,7 @@ public final class LodPanel implements AutoCloseable {
                                         Math.round(
                                                 (System.nanoTime() - measuring) / NANOS_PER_MILLI),
                                         fidelity.report(materialName));
-                                post(
+                                graphics.postIfOpen(
                                         () -> {
                                             if (view != null) {
                                                 view.setFidelity(fidelity);
@@ -519,23 +519,6 @@ public final class LodPanel implements AutoCloseable {
                 && Arrays.equals(a.levelClusters(), b.levelClusters())
                 && Arrays.equals(a.levelTriangles(), b.levelTriangles())
                 && Arrays.equals(a.levelInView(), b.levelInView());
-    }
-
-    /**
-     * Run something on the render thread, unless the plugin unloads first.
-     *
-     * @param change What to run.
-     */
-    private void post(@NonNull Runnable change) {
-        if (!graphics.isClosed()) {
-            graphics.ui()
-                    .post(
-                            () -> {
-                                if (!graphics.isClosed()) {
-                                    change.run();
-                                }
-                            });
-        }
     }
 
     /** Remove the view and unfreeze the observer if this froze it. Render thread. */

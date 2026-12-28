@@ -1,9 +1,9 @@
 package com.ikalagaming.converter.scene;
 
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.lod.MaterialAverages;
-import com.ikalagaming.graphics.vulkan.ToneMapMath;
 
 import lombok.NonNull;
 
@@ -52,9 +52,9 @@ public final class LodLooks {
                     covered.put(entry.getValue(), texture[COLORS]);
                 }
             } else {
-                out[MaterialAverages.RED] = ToneMapMath.decode(material.getBaseColor().x);
-                out[MaterialAverages.RED + 1] = ToneMapMath.decode(material.getBaseColor().y);
-                out[MaterialAverages.RED + 2] = ToneMapMath.decode(material.getBaseColor().z);
+                out[MaterialAverages.RED] = Srgb.decode(material.getBaseColor().x);
+                out[MaterialAverages.RED + 1] = Srgb.decode(material.getBaseColor().y);
+                out[MaterialAverages.RED + 2] = Srgb.decode(material.getBaseColor().z);
             }
             out[MaterialAverages.ROUGHNESS] = material.getRoughness();
             out[MaterialAverages.METALLIC] = material.getMetallic();

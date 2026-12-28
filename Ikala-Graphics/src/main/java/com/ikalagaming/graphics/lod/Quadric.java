@@ -103,14 +103,11 @@ final class Quadric {
             double factor) {
         final double[] n = new double[3];
         Geometry.normal(a, b, c, n);
-        final double length = Math.sqrt(Geometry.dot(n, n));
+        final double length = Geometry.normalize(n);
         if (length == 0) {
             return;
         }
         final double weight = 0.5 * length * THIRD * factor;
-        n[0] /= length;
-        n[1] /= length;
-        n[2] /= length;
         final double d = -Geometry.dot(n, a);
         q[at + AXX] += weight * n[0] * n[0];
         q[at + AXY] += weight * n[0] * n[1];

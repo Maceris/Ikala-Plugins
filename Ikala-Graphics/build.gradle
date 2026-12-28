@@ -73,8 +73,10 @@ tasks.named('test') {
 }
 
 // Whole DAG builds, crack checks over many cuts, allocation budgets and big worlds take minutes. Run
-// these before committing LOD work
-testsTagged('slow', 'Runs the slow tests every build skips.')
+// these before committing LOD work. The biggest builds need most of Gradle's default 512 MiB alone
+testsTagged('slow', 'Runs the slow tests every build skips.') {
+	maxHeapSize = '2g'
+}
 
 // They get a small heap, because they may fill it to clear soft references
 testsTagged('leak', 'Runs the plugin unload leak checks, each in its own fork with a small heap.') {

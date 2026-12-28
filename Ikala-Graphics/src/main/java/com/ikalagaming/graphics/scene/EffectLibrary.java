@@ -39,9 +39,6 @@ public class EffectLibrary {
         /** When the file was last changed when last read, or -1 if it couldn't be read. */
         long stamp;
 
-        /** The owning context's key. */
-        String owner;
-
         /** Why the file's last edit didn't load, or null if it did. */
         String error;
     }
@@ -50,7 +47,7 @@ public class EffectLibrary {
     private final ReentrantLock lock = new ReentrantLock();
 
     /** The loaded files by slot. */
-    private final SlotMap<Entry> entries = new SlotMap<>();
+    private final OwnedSlots<Entry> entries = new OwnedSlots<>();
 
     /** Whether files are checked for changes. */
     private boolean hotReload;
@@ -77,8 +74,7 @@ public class EffectLibrary {
             entry.file = absolute;
             entry.source = new EffectSource(effect);
             entry.stamp = stamp;
-            entry.owner = owner;
-            final int slot = entries.add(entry);
+            final int slot = entries.add(owner, entry);
             return new EffectHandle(slot, entries.generation(slot));
         } finally {
             lock.unlock();
@@ -95,8 +91,8 @@ public class EffectLibrary {
     public @Nullable EffectSource sourceFor(@NonNull String owner, @Nullable EffectHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
-            return entry != null && owner.equals(entry.owner) ? entry.source : null;
+            final Entry entry = entries.owned(owner, handle);
+            return entry == null ? null : entry.source;
         } finally {
             lock.unlock();
         }
@@ -111,7 +107,7 @@ public class EffectLibrary {
     public @Nullable ParticleEffect effectOf(@Nullable EffectHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
+            final Entry entry = entries.get(handle);
             return entry == null ? null : entry.source.get();
         } finally {
             lock.unlock();
@@ -127,7 +123,7 @@ public class EffectLibrary {
     public @Nullable String errorOf(@Nullable EffectHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
+            final Entry entry = entries.get(handle);
             return entry == null ? null : entry.error;
         } finally {
             lock.unlock();
@@ -143,8 +139,7 @@ public class EffectLibrary {
     public @Nullable String ownerOf(@Nullable EffectHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
-            return entry == null ? null : entry.owner;
+            return entries.ownerOf(handle);
         } finally {
             lock.unlock();
         }
@@ -160,12 +155,7 @@ public class EffectLibrary {
     public boolean unload(@NonNull String owner, @Nullable EffectHandle handle) {
         lock.lock();
         try {
-            final Entry entry = live(handle);
-            if (entry == null || !owner.equals(entry.owner)) {
-                return false;
-            }
-            entries.free(handle.slot());
-            return true;
+            return entries.remove(owner, handle) != null;
         } finally {
             lock.unlock();
         }
@@ -180,15 +170,7 @@ public class EffectLibrary {
     public int removeAllOwnedBy(@NonNull String owner) {
         lock.lock();
         try {
-            int removed = 0;
-            for (int slot = 0; slot < entries.slots(); ++slot) {
-                final Entry entry = entries.get(slot);
-                if (entry != null && owner.equals(entry.owner)) {
-                    entries.free(slot);
-                    ++removed;
-                }
-            }
-            return removed;
+            return entries.removeAllOwnedBy(owner);
         } finally {
             lock.unlock();
         }
@@ -300,15 +282,5 @@ public class EffectLibrary {
         } catch (IOException e) {
             return -1;
         }
-    }
-
-    /**
-     * The entry a handle names now. Hold the lock.
-     *
-     * @param handle The handle.
-     * @return The entry, or null if the handle is null or stale.
-     */
-    private @Nullable Entry live(@Nullable EffectHandle handle) {
-        return handle == null ? null : entries.get(handle.slot(), handle.generation());
     }
 }

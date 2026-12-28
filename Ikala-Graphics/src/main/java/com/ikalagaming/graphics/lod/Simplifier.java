@@ -3,7 +3,9 @@ package com.ikalagaming.graphics.lod;
 import com.ikalagaming.util.IntArrayList;
 import com.ikalagaming.util.LongIntMap;
 
+import lombok.AccessLevel;
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.Arrays;
 import java.util.function.BiPredicate;
@@ -85,13 +87,13 @@ public final class Simplifier {
             double virtualEdgeRadius,
             double maxError,
             boolean recordHistory,
-            long @NonNull [] keepOpen,
-            long @NonNull [] seams,
-            int @NonNull [] planes,
-            double @NonNull [] cell,
-            long @NonNull [] borders,
-            int @NonNull [][] sharers,
-            @NonNull BiPredicate<double[], double[]> othersAlong) {
+            @With(AccessLevel.PRIVATE) long @NonNull [] keepOpen,
+            @With(AccessLevel.PRIVATE) long @NonNull [] seams,
+            @With(AccessLevel.PRIVATE) int @NonNull [] planes,
+            @With(AccessLevel.PRIVATE) double @NonNull [] cell,
+            @With(AccessLevel.PRIVATE) long @NonNull [] borders,
+            @With(AccessLevel.PRIVATE) int @NonNull [][] sharers,
+            @With @NonNull BiPredicate<double[], double[]> othersAlong) {
 
         /**
          * Simplify to a triangle count with no error limit, recording history.
@@ -124,18 +126,7 @@ public final class Simplifier {
         public Options keepingOpen(long @NonNull [] edges) {
             final long[] sorted = edges.clone();
             Arrays.sort(sorted);
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    sorted,
-                    seams,
-                    planes,
-                    cell,
-                    borders,
-                    sharers,
-                    othersAlong);
+            return withKeepOpen(sorted);
         }
 
         /**
@@ -145,18 +136,7 @@ public final class Simplifier {
          * @return The options.
          */
         public Options followingSeams(long @NonNull [] edges) {
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    keepOpen,
-                    edges,
-                    planes,
-                    cell,
-                    borders,
-                    sharers,
-                    othersAlong);
+            return withSeams(edges);
         }
 
         /**
@@ -168,18 +148,7 @@ public final class Simplifier {
         public Options meetingAt(long @NonNull [] edges) {
             final long[] sorted = edges.clone();
             Arrays.sort(sorted);
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    keepOpen,
-                    seams,
-                    planes,
-                    cell,
-                    sorted,
-                    sharers,
-                    othersAlong);
+            return withBorders(sorted);
         }
 
         /**
@@ -189,39 +158,7 @@ public final class Simplifier {
          * @return The options.
          */
         public Options sharedWith(int @NonNull [][] vertexSharers) {
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    keepOpen,
-                    seams,
-                    planes,
-                    cell,
-                    borders,
-                    vertexSharers,
-                    othersAlong);
-        }
-
-        /**
-         * The same options, knowing where other groups' edges run.
-         *
-         * @param along Whether a segment runs along another group's edge.
-         * @return The options.
-         */
-        public Options withOthersAlong(@NonNull BiPredicate<double[], double[]> along) {
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    keepOpen,
-                    seams,
-                    planes,
-                    cell,
-                    borders,
-                    sharers,
-                    along);
+            return withSharers(vertexSharers);
         }
 
         /**
@@ -236,18 +173,7 @@ public final class Simplifier {
          * @return The options.
          */
         public Options withinCell(int @NonNull [] vertexPlanes, double @NonNull [] box) {
-            return new Options(
-                    targetTriangles,
-                    virtualEdgeRadius,
-                    maxError,
-                    recordHistory,
-                    keepOpen,
-                    seams,
-                    vertexPlanes,
-                    box,
-                    borders,
-                    sharers,
-                    othersAlong);
+            return withPlanes(vertexPlanes).withCell(box);
         }
     }
 
@@ -822,9 +748,7 @@ public final class Simplifier {
         if (planes.length > 0 && (planes[a] & planes[b]) != 0) {
             return true;
         }
-        return Arrays.binarySearch(
-                        options.borders(), LongIntMap.pair(Math.min(a, b), Math.max(a, b)))
-                >= 0;
+        return Arrays.binarySearch(options.borders(), LodMesh.edgeKey(a, b)) >= 0;
     }
 
     /**
@@ -1122,10 +1046,7 @@ public final class Simplifier {
         final IntArrayList around = neighbors[remove];
         for (int k = 0; k < around.size(); ++k) {
             final int u = around.getInt(k);
-            if (u != keep
-                    && Arrays.binarySearch(
-                                    keepOpen, LongIntMap.pair(Math.min(keep, u), Math.max(keep, u)))
-                            >= 0) {
+            if (u != keep && Arrays.binarySearch(keepOpen, LodMesh.edgeKey(keep, u)) >= 0) {
                 return true;
             }
         }

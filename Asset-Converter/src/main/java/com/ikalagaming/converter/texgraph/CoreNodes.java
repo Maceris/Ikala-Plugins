@@ -10,6 +10,7 @@ import static com.ikalagaming.converter.texgraph.TexturePins.VECTOR;
 
 import com.ikalagaming.converter.noise.Hash;
 import com.ikalagaming.converter.noise.Noise.Kind;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 
 import lombok.NonNull;
@@ -231,9 +232,9 @@ public final class CoreNodes {
                             Plane.filled(
                                     context.getWidth(),
                                     context.getHeight(),
-                                    Srgb.decode((rgb >> 16) & 0xFF),
-                                    Srgb.decode((rgb >> 8) & 0xFF),
-                                    Srgb.decode(rgb & 0xFF),
+                                    Srgb.decodeByte((rgb >> 16) & 0xFF),
+                                    Srgb.decodeByte((rgb >> 8) & 0xFF),
+                                    Srgb.decodeByte(rgb & 0xFF),
                                     context.number(ALPHA_PIN)));
                 });
         library.register(
@@ -375,9 +376,9 @@ public final class CoreNodes {
                             image.getRGB(
                                     Math.floorMod(left + x, width), Math.floorMod(top + y, height));
                     final int a = argb >>> 24;
-                    color.set(x, y, 0, Srgb.decode((argb >> 16) & 0xFF));
-                    color.set(x, y, 1, Srgb.decode((argb >> 8) & 0xFF));
-                    color.set(x, y, 2, Srgb.decode(argb & 0xFF));
+                    color.set(x, y, 0, Srgb.decodeByte((argb >> 16) & 0xFF));
+                    color.set(x, y, 1, Srgb.decodeByte((argb >> 8) & 0xFF));
+                    color.set(x, y, 2, Srgb.decodeByte(argb & 0xFF));
                     color.set(x, y, 3, a / (float) Srgb.MAX_BYTE);
                     brightness.set(x, y, 0, storedBrightness(argb));
                     alpha.set(x, y, 0, a / (float) Srgb.MAX_BYTE);
@@ -387,9 +388,9 @@ public final class CoreNodes {
             for (int y = 0; y < height; ++y) {
                 for (int x = 0; x < width; ++x) {
                     final int argb = image.getRGB(x, y);
-                    texture.set(x, y, 0, Srgb.decode((argb >> 16) & 0xFF));
-                    texture.set(x, y, 1, Srgb.decode((argb >> 8) & 0xFF));
-                    texture.set(x, y, 2, Srgb.decode(argb & 0xFF));
+                    texture.set(x, y, 0, Srgb.decodeByte((argb >> 16) & 0xFF));
+                    texture.set(x, y, 1, Srgb.decodeByte((argb >> 8) & 0xFF));
+                    texture.set(x, y, 2, Srgb.decodeByte(argb & 0xFF));
                     texture.set(x, y, 3, (argb >>> 24) / (float) Srgb.MAX_BYTE);
                 }
             }

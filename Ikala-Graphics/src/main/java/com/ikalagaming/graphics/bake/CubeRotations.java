@@ -212,23 +212,6 @@ public final class CubeRotations {
     }
 
     /**
-     * Turn a face mask: each face's bit moves to the face it turns into.
-     *
-     * @param faces The face mask, one bit per {@link Face#bit()}.
-     * @param rotation The rotation.
-     * @return The turned face mask.
-     */
-    public static int turnFaces(int faces, int rotation) {
-        int turned = 0;
-        for (Face face : Face.ALL) {
-            if ((faces & face.bit()) != 0) {
-                turned |= turn(rotation, face).bit();
-            }
-        }
-        return turned;
-    }
-
-    /**
      * The rotation that turns by {@code second} after {@code first}.
      *
      * @param first The rotation applied first.

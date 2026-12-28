@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.vulkan.ToneMapMath;
+import com.ikalagaming.graphics.Srgb;
 
 import org.junit.jupiter.api.Test;
 
@@ -163,11 +163,7 @@ class AveragedMaterialsTest {
         Attributes.averageOf(out, 0, back);
         // The color as sRGB, as textures hold it, so precision is finest in the darks
         for (int c = 0; c < 3; ++c) {
-            assertEquals(
-                    ToneMapMath.encode(look[c]),
-                    ToneMapMath.encode(back[c]),
-                    BYTE_STEP,
-                    "Channel " + c);
+            assertEquals(Srgb.encode(look[c]), Srgb.encode(back[c]), BYTE_STEP, "Channel " + c);
         }
         for (int k = 3; k < look.length; ++k) {
             assertEquals(look[k], back[k], BYTE_STEP, "Value " + k);

@@ -686,6 +686,34 @@ final class GateWorld {
     }
 
     /**
+     * The clear hut nearest the column an option names, warning if there is none.
+     *
+     * @param terrain The world.
+     * @param where {@code true} for the origin, or the column as {@code x,z}.
+     * @param what What the hut is for, for the warnings.
+     * @return The hut, or null if there is none or the option isn't valid.
+     */
+    private static @Nullable int[] hutAt(
+            @NonNull SyntheticTerrain terrain, @NonNull String where, @NonNull String what) {
+        int x = 0;
+        int z = 0;
+        if (!Boolean.parseBoolean(where)) {
+            final String[] parts = where.split(",");
+            if (parts.length != 2) {
+                log.warn("The benchmark {} must be true or x,z, not {}", what, where);
+                return null;
+            }
+            x = Integer.parseInt(parts[0].trim());
+            z = Integer.parseInt(parts[1].trim());
+        }
+        final int[] hut = terrain.hutNear(x, z, HUT_SEARCH_CELLS);
+        if (hut == null) {
+            log.warn("Gate benchmark found no hut for the {}", what);
+        }
+        return hut;
+    }
+
+    /**
      * Put a torch in the middle of the clear hut nearest a column, to see whether light gets
      * through its walls. On the builder.
      *
@@ -693,20 +721,8 @@ final class GateWorld {
      * @param where {@code true} for the origin, or the column as {@code x,z}.
      */
     private void placeHutTorch(@NonNull SyntheticTerrain terrain, @NonNull String where) {
-        int x = 0;
-        int z = 0;
-        if (!Boolean.parseBoolean(where)) {
-            final String[] parts = where.split(",");
-            if (parts.length != 2) {
-                log.warn("The benchmark hut torch must be true or x,z, not {}", where);
-                return;
-            }
-            x = Integer.parseInt(parts[0].trim());
-            z = Integer.parseInt(parts[1].trim());
-        }
-        final int[] hut = terrain.hutNear(x, z, HUT_SEARCH_CELLS);
+        final int[] hut = hutAt(terrain, where, "hut torch");
         if (hut == null) {
-            log.warn("Gate benchmark found no hut for the hut torch");
             return;
         }
         final Vector3d at = new Vector3d(hut[0] + 0.5, hut[1] + TORCH_HEIGHT, hut[2] + 0.5);
@@ -796,20 +812,8 @@ final class GateWorld {
      * @param where {@code true} for the origin, or the column as {@code x,z}.
      */
     private void placeHutWall(@NonNull SyntheticTerrain terrain, @NonNull String where) {
-        int x = 0;
-        int z = 0;
-        if (!Boolean.parseBoolean(where)) {
-            final String[] parts = where.split(",");
-            if (parts.length != 2) {
-                log.warn("The benchmark hut wall must be true or x,z, not {}", where);
-                return;
-            }
-            x = Integer.parseInt(parts[0].trim());
-            z = Integer.parseInt(parts[1].trim());
-        }
-        final int[] hut = terrain.hutNear(x, z, HUT_SEARCH_CELLS);
+        final int[] hut = hutAt(terrain, where, "hut wall");
         if (hut == null) {
-            log.warn("Gate benchmark found no hut for the hut wall");
             return;
         }
         final double y = hut[1] + TORCH_HEIGHT;

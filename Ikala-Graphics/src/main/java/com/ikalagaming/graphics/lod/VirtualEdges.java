@@ -318,7 +318,7 @@ final class VirtualEdges {
                 }
             }
         }
-        return LongIntMap.pair(Math.min(bestA, bestB), Math.max(bestA, bestB));
+        return LodMesh.edgeKey(bestA, bestB);
     }
 
     /** Static helpers only. */

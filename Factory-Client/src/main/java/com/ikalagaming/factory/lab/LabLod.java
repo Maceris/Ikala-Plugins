@@ -8,7 +8,6 @@ import com.ikalagaming.factory.world.World;
 import com.ikalagaming.graphics.CameraManager;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
-import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.bake.BakeSource;
 import com.ikalagaming.graphics.bake.SectionBaker;
 import com.ikalagaming.graphics.graph.Material;
@@ -20,13 +19,10 @@ import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.lod.LodMesh;
 import com.ikalagaming.graphics.lod.LodPanel;
-import com.ikalagaming.graphics.scene.LightUnits;
 import com.ikalagaming.graphics.scene.Scene;
-import com.ikalagaming.graphics.scene.lights.AmbientLight;
-import com.ikalagaming.graphics.scene.lights.DirectionalLight;
+import com.ikalagaming.graphics.scene.StagedScene;
 
 import lombok.NonNull;
-import org.joml.Vector3f;
 
 import java.util.*;
 
@@ -50,18 +46,6 @@ final class LabLod implements AutoCloseable {
     /** How high the camera stands above the chunks' middle, as a multiple of their size. */
     private static final double CAMERA_HEIGHT = 0.6;
 
-    /** The sun's color. */
-    private static final Vector3f SUN_COLOR = new Vector3f(1, 0.97f, 0.9f);
-
-    /** The sun's direction. */
-    private static final Vector3f SUN_DIRECTION = new Vector3f(0.4f, -0.8f, 0.45f);
-
-    /** The sun's intensity. */
-    private static final float SUN_INTENSITY = LightUnits.physical(3);
-
-    /** The ambient light's intensity. */
-    private static final float AMBIENT_INTENSITY = LightUnits.physical(0.3f);
-
     /** How far the window starts from the left edge, in pixels. */
     private static final float MARGIN = 16;
 
@@ -83,14 +67,8 @@ final class LabLod implements AutoCloseable {
     /** Whether the LOD is showing. Set on the render thread, read from any. */
     private volatile boolean showing;
 
-    /** The pipeline before showing. */
-    private RenderConfig previousPipeline;
-
-    /** The sun before showing. */
-    private DirectionalLight previousSun;
-
-    /** The ambient light before showing. */
-    private AmbientLight previousAmbient;
+    /** The scene from before showing, to put back. */
+    private StagedScene stage;
 
     /**
      * Set up; nothing is built until {@link #show}.
@@ -133,19 +111,12 @@ final class LabLod implements AutoCloseable {
         if (showing) {
             closePanel();
         } else {
+            stage = new StagedScene(scene);
             showing = true;
-            previousPipeline = GraphicsManager.getPipelineConfig();
-            previousSun = scene.getSceneLights().getDirLight();
-            previousAmbient = scene.getSceneLights().getAmbientLight();
         }
         // The debug stage draws the panel's bounds and locked edge overlays
-        GraphicsManager.swapPipeline(
-                previousPipeline.withWorld(true).withGui(true).withDebug(true));
-        scene.getSceneLights()
-                .setDirLight(new DirectionalLight(SUN_COLOR, SUN_DIRECTION, SUN_INTENSITY));
-        scene.getSceneLights()
-                .setAmbientLight(new AmbientLight(new Vector3f(1, 1, 1), AMBIENT_INTENSITY));
-        lookAt(scene, chunks.keySet());
+        stage.show(stage.getPreviousPipeline().withWorld(true).withGui(true).withDebug(true));
+        lookAt(chunks.keySet());
         // Material indices are read here, on the render thread, for the build thread to use
         final MaterialCache cache = scene.getMaterialCache();
         final Map<String, int[]> materials = new HashMap<>();
@@ -179,10 +150,9 @@ final class LabLod implements AutoCloseable {
     /**
      * Stand south of the chunks and above them, facing north (-z) and down at their middle.
      *
-     * @param scene The scene.
      * @param positions The chunks' positions.
      */
-    private static void lookAt(@NonNull Scene scene, @NonNull Collection<ChunkPos> positions) {
+    private void lookAt(@NonNull Collection<ChunkPos> positions) {
         final long[] min = {Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE};
         final long[] max = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
         for (ChunkPos pos : positions) {
@@ -196,14 +166,12 @@ final class LabLod implements AutoCloseable {
         for (int axis = 0; axis < AXES; ++axis) {
             size = Math.max(size, max[axis] - min[axis]);
         }
-        final double back = size * CAMERA_DISTANCE;
-        final double up = size * CAMERA_HEIGHT;
-        scene.getCamera()
-                .setPosition(
-                        (min[0] + max[0]) / 2.0,
-                        (min[1] + max[1]) / 2.0 + up,
-                        (min[2] + max[2]) / 2.0 + back);
-        scene.getCamera().setRotation((float) Math.atan2(up, back), 0);
+        stage.stand(
+                (min[0] + max[0]) / 2.0,
+                (min[1] + max[1]) / 2.0,
+                (min[2] + max[2]) / 2.0,
+                size * CAMERA_DISTANCE,
+                size * CAMERA_HEIGHT);
     }
 
     /**
@@ -295,7 +263,7 @@ final class LabLod implements AutoCloseable {
         }
         showing = false;
         closePanel();
-        restoreScene(previousSun, previousAmbient, previousPipeline);
+        stage.restore();
         GraphicsManager.getWindowManager().removeWindow(WINDOW);
         GraphicsManager.getUiManager().setSurfacesHidden(false);
         graphics.ui().setVisible(WorldgenLab.SURFACE_ID, true);
@@ -307,23 +275,6 @@ final class LabLod implements AutoCloseable {
         if (panel != null) {
             panel.close();
             panel = null;
-        }
-    }
-
-    /**
-     * Put back the lights and pipeline from before showing. Render thread.
-     *
-     * @param sun The sun.
-     * @param ambient The ambient light.
-     * @param pipeline The pipeline configuration.
-     */
-    private static void restoreScene(
-            DirectionalLight sun, AmbientLight ambient, RenderConfig pipeline) {
-        final Scene scene = GraphicsManager.getScene();
-        if (scene != null && sun != null) {
-            scene.getSceneLights().setDirLight(sun);
-            scene.getSceneLights().setAmbientLight(ambient);
-            GraphicsManager.swapPipeline(pipeline);
         }
     }
 
@@ -341,16 +292,14 @@ final class LabLod implements AutoCloseable {
         GraphicsManager.getUiManager().setSurfacesHidden(false);
         final LodPanel closing = panel;
         panel = null;
-        final DirectionalLight sun = previousSun;
-        final AmbientLight ambient = previousAmbient;
-        final RenderConfig pipeline = previousPipeline;
+        final StagedScene staged = stage;
         GraphicsManager.getUiManager()
                 .post(
                         () -> {
                             if (closing != null) {
                                 closing.close();
                             }
-                            restoreScene(sun, ambient, pipeline);
+                            staged.restore();
                         });
     }
 

@@ -111,6 +111,9 @@ public class Canvas extends Container<Canvas> {
     /** The links between children, in drawing order. */
     final List<Edge> edges = new ArrayList<>();
 
+    /** Draws the links. */
+    private final CanvasEdges edgeDrawing = new CanvasEdges();
+
     /** Which links light up while the mouse is over a child. */
     Highlight highlight = Highlight.EDGES;
 
@@ -568,7 +571,7 @@ public class Canvas extends Container<Canvas> {
 
             DrawList drawList = IkGui.getWindowDrawList();
             drawGrid(drawList, frame);
-            CanvasEdges.draw(this, drawList, context);
+            edgeDrawing.draw(this, drawList, context);
             if (underlay != null) {
                 underlay.accept(frame);
             }

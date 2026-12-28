@@ -1,9 +1,8 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.ikalagaming.graphics.Allocations;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Condition;
@@ -20,45 +19,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-import java.lang.management.ManagementFactory;
-import java.util.List;
-
 /**
  * How much IkGui allocates per frame for each widget family, once warmed up, held to a budget so
  * allocations don't creep back. Each family draws a steady scene with fixed labels, so only IkGui
  * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing.
  *
- * <p>The counts come from HotSpot's per-thread allocation counter and depend on the JIT's escape
- * analysis, so this is a slow test, and it is skipped where the counts would mean nothing: on a JVM
- * without the counter, in the interpreter, or with a coverage or debug agent attached.
+ * @see Allocations
  */
 @Tag("slow")
 class IkGuiAllocationTest extends IkGuiHeadless {
-    /**
-     * Frames drawn before measuring, so pools and caches reach their size and the JIT has compiled
-     * the family's code: before that, objects it would keep off the heap still count.
-     */
-    private static final int WARMUP = 1000;
-
-    /** Frames in each measurement. */
-    private static final int MEASURED = 60;
-
-    /** Measurements per family; the lowest counts, as the JIT settles. */
-    private static final int RUNS = 5;
-
-    /** Counts the bytes this thread allocates, or null on a JVM without the counter. */
-    private static final com.sun.management.ThreadMXBean THREADS =
-            ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean bean
-                    ? bean
-                    : null;
-
-    /**
-     * JVM arguments that change what gets allocated: coverage and debug agents, which instrument or
-     * deoptimize code, and running without the JIT.
-     */
-    private static final List<String> DISTORTING_ARGUMENTS =
-            List.of("jacoco", "-agentlib:jdwp", "-Xdebug", "-Xrunjdwp", "-Xint");
-
     /**
      * The widget families, with their budgets in bytes per frame: zero for every one, so a change
      * that makes a family allocate fails.
@@ -114,19 +83,7 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     /** Skip where the allocation counts would mean nothing. */
     @BeforeAll
     static void requireMeaningfulCounts() {
-        assumeTrue(
-                THREADS != null
-                        && THREADS.isThreadAllocatedMemorySupported()
-                        && THREADS.isThreadAllocatedMemoryEnabled(),
-                "This JVM doesn't count allocated bytes per thread");
-        final List<String> arguments = ManagementFactory.getRuntimeMXBean().getInputArguments();
-        for (String argument : arguments) {
-            for (String distorting : DISTORTING_ARGUMENTS) {
-                assumeFalse(
-                        argument.contains(distorting),
-                        "Allocation counts are distorted by the JVM argument " + argument);
-            }
-        }
+        Allocations.requireMeaningfulCounts();
     }
 
     @BeforeEach
@@ -140,17 +97,7 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     @EnumSource(Family.class)
     void eachFamilyStaysWithinItsBudget(Family family) {
         final Runnable ui = () -> scene(family);
-        for (int i = 0; i < WARMUP; ++i) {
-            frame(ui);
-        }
-        long best = Long.MAX_VALUE;
-        for (int run = 0; run < RUNS; ++run) {
-            final long before = THREADS.getCurrentThreadAllocatedBytes();
-            for (int i = 0; i < MEASURED; ++i) {
-                frame(ui);
-            }
-            best = Math.min(best, (THREADS.getCurrentThreadAllocatedBytes() - before) / MEASURED);
-        }
+        final long best = Allocations.perRun(() -> frame(ui));
         System.out.printf(
                 "Allocation %s: %d bytes per frame (budget %d)%n", family, best, family.budget);
         assertTrue(

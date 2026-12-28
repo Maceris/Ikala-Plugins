@@ -18,7 +18,7 @@ flag, plus a ring of the neighbors' tops for side faces across section borders. 
 - **Stamps are client-only and sent every frame.** Graphics doesn't save prints; prints that leave the window are
   lost, which is accepted.
 
-## Deformation is near-only (user decision)
+## Deformation is near-only
 
 Prints show only within about 32 m of the camera. Everywhere else a surface counts as undisturbed at its full height:
 flat tops past the patches, far LOD, cached shadow cascades, point shadows, the sky occlusion map and the occupancy
@@ -77,7 +77,7 @@ snow is darker, a little blue and smoother. Glints are part of the sun's highlig
 pixel wide draws a count of facets facing the half vector from the material's facet density, divided by the count
 expected, so they average to the smooth highlight and stay energy conserving.
 
-- **Wrapped diffuse is left out (user decision)** to keep lighting energy conserving; the print walls it would light
+- **Wrapped diffuse is left out** to keep lighting energy conserving; the print walls it would light
   are mostly in the sun's shadow, and the material's subsurface value softens the diffuse light already.
 - Glints come from the sun only, for now; other lights shade the highlight smoothly.
 - **Light under the surface:** a material's scatter distance spreads sunlight under it by Burley's profile. Only

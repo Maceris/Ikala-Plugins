@@ -1,7 +1,7 @@
 package com.ikalagaming.graphics.lod;
 
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.bake.BakedVertex;
-import com.ikalagaming.graphics.vulkan.ToneMapMath;
 
 import lombok.NonNull;
 
@@ -181,9 +181,7 @@ public final class Attributes {
         out[at + NORMAL] = encodeDirection(normal);
         int color = 0;
         for (int c = 0; c < AXES; ++c) {
-            color |=
-                    toByte(ToneMapMath.encode(average[MaterialAverages.RED + c]))
-                            << (c * BYTE_BITS);
+            color |= toByte(Srgb.encode(average[MaterialAverages.RED + c])) << (c * BYTE_BITS);
         }
         out[at + TANGENT] =
                 color | toByte(average[MaterialAverages.ROUGHNESS]) << (AXES * BYTE_BITS);
@@ -411,7 +409,7 @@ public final class Attributes {
     public static void averageOf(int @NonNull [] attributes, int at, float @NonNull [] out) {
         final int color = attributes[at + TANGENT];
         for (int c = 0; c < AXES; ++c) {
-            out[MaterialAverages.RED + c] = ToneMapMath.decode(fromByte(color >>> (c * BYTE_BITS)));
+            out[MaterialAverages.RED + c] = Srgb.decode(fromByte(color >>> (c * BYTE_BITS)));
         }
         out[MaterialAverages.ROUGHNESS] = fromByte(color >>> (AXES * BYTE_BITS));
         out[MaterialAverages.METALLIC] = fromByte(attributes[at + UV] >>> SHORT_BITS);

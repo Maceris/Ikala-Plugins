@@ -3,6 +3,7 @@ package com.ikalagaming.characters.view;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.graphics.SkinnedPart;
 import com.ikalagaming.graphics.Skins;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.scene.LightUnits;
@@ -31,7 +32,8 @@ final class PartMaterials {
         Material material = new Material();
         float[] color = data.baseColor();
         // Materials hold sRGB colors, glTF's factors are linear
-        material.getBaseColor().set(encode(color[0]), encode(color[1]), encode(color[2]), color[3]);
+        material.getBaseColor()
+                .set(Srgb.encode(color[0]), Srgb.encode(color[1]), Srgb.encode(color[2]), color[3]);
         material.setMetallic(data.metallic());
         material.setRoughness(data.roughness());
         material.setSubsurface(data.shading().subsurface());
@@ -91,18 +93,5 @@ final class PartMaterials {
      */
     private static int slot(int channel) {
         return channel < Skins.TINT_SLOTS ? channel : -1;
-    }
-
-    /**
-     * Encode a linear value with the sRGB curve.
-     *
-     * @param linear The linear value, 0 to 1.
-     * @return The encoded value.
-     */
-    private static float encode(float linear) {
-        float value = Math.clamp(linear, 0, 1);
-        return value <= 0.003_130_8f
-                ? value * 12.92f
-                : (float) (1.055 * Math.pow(value, 1 / 2.4) - 0.055);
     }
 }

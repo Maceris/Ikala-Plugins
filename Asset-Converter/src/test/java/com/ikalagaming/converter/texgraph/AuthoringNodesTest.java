@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.noise.Noise;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
@@ -215,9 +216,9 @@ class AuthoringNodesTest {
         image.setRGB(1, 0, 0x00FFFFFF);
         final Albedo.Average average = Albedo.of(image);
         assertNotNull(average);
-        assertEquals(Srgb.decode(0x7F), average.rgb()[0], EPSILON);
+        assertEquals(Srgb.decodeByte(0x7F), average.rgb()[0], EPSILON);
         assertEquals(0.5f, average.coverage(), EPSILON);
-        final float gray = Srgb.decode(0x7F);
+        final float gray = Srgb.decodeByte(0x7F);
         assertNull(Albedo.check(average, new float[] {gray, gray * 1.1f, gray}, null));
         final String off = Albedo.check(average, new float[] {gray * 2, gray, gray}, 0.1f);
         assertNotNull(off);

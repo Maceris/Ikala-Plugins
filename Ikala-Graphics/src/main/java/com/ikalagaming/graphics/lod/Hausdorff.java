@@ -378,11 +378,7 @@ final class Hausdorff {
                 continue;
             }
             final int base = t * TRIANGLE_VALUES;
-            for (int axis = 0; axis < AXES; ++axis) {
-                a[axis] = triangles[base + axis];
-                b[axis] = triangles[base + AXES + axis];
-                c[axis] = triangles[base + 2 * AXES + axis];
-            }
+            Geometry.corners(triangles, base, a, b, c);
             sample(a, b, c, spacing, true, point, visitor);
         }
     }

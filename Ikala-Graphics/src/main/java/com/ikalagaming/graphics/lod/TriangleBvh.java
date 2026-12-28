@@ -463,11 +463,7 @@ final class TriangleBvh {
                 if (triangleBoxDistanceSquared(base, point) >= best) {
                     continue;
                 }
-                for (int axis = 0; axis < AXES; ++axis) {
-                    scratch.a[axis] = corners[base + axis];
-                    scratch.b[axis] = corners[base + AXES + axis];
-                    scratch.c[axis] = corners[base + 2 * AXES + axis];
-                }
+                Geometry.corners(corners, base, scratch.a, scratch.b, scratch.c);
                 Geometry.closestOnTriangle(point, scratch.a, scratch.b, scratch.c, scratch.closest);
                 final double distance = Geometry.distanceSquared(point, scratch.closest);
                 if (distance < best) {
@@ -492,11 +488,7 @@ final class TriangleBvh {
      */
     double distanceSquared(double @NonNull [] point, int triangle, @NonNull Scratch scratch) {
         final int base = placed[triangle] * TRIANGLE_VALUES;
-        for (int axis = 0; axis < AXES; ++axis) {
-            scratch.a[axis] = corners[base + axis];
-            scratch.b[axis] = corners[base + AXES + axis];
-            scratch.c[axis] = corners[base + 2 * AXES + axis];
-        }
+        Geometry.corners(corners, base, scratch.a, scratch.b, scratch.c);
         Geometry.closestOnTriangle(point, scratch.a, scratch.b, scratch.c, scratch.closest);
         return Geometry.distanceSquared(point, scratch.closest);
     }

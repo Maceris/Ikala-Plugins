@@ -10,4 +10,4 @@ package com.ikalagaming.graphics;
  *     has an older generation than the tile currently in the slot.
  * @see Water
  */
-public record WaterHandle(int slot, int generation) {}
+public record WaterHandle(int slot, int generation) implements SlotHandle {}

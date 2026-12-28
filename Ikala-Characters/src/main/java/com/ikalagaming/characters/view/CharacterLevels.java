@@ -2,6 +2,7 @@ package com.ikalagaming.characters.view;
 
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.graphics.SkinnedPart;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.lod.SkinnedSimplifier;
 
 import lombok.NonNull;
@@ -260,7 +261,7 @@ public final class CharacterLevels {
 
             averageLook(character.parts().get(p), p, look, average);
             for (int c = 0; c < 3; ++c) {
-                colors.put((byte) Math.round(encode(average[c]) * BYTE_MAX));
+                colors.put((byte) Math.round(Srgb.encode(average[c]) * BYTE_MAX));
             }
             colors.put((byte) BYTE_MAX);
             looks.put((byte) BYTE_MAX);
@@ -332,9 +333,9 @@ public final class CharacterLevels {
             if (image != null) {
                 // A texture stands in for the base color factor, as the scene shader draws it
                 sample(image, u, w, texel);
-                r = decode(texel[0]);
-                g = decode(texel[1]);
-                bl = decode(texel[2]);
+                r = Srgb.decode(texel[0]);
+                g = Srgb.decode(texel[1]);
+                bl = Srgb.decode(texel[2]);
             } else {
                 r = base[0];
                 g = base[1];
@@ -463,13 +464,14 @@ public final class CharacterLevels {
             }
             if (slot * 3 + 2 < look.tints().length && !Float.isNaN(look.tints()[slot * 3])) {
                 for (int k = 0; k < 3; ++k) {
-                    colors[c * 3 + k] = decode(look.tints()[slot * 3 + k]);
+                    colors[c * 3 + k] = Srgb.decode(look.tints()[slot * 3 + k]);
                 }
             } else {
                 final int packed = fallbacks == null ? SkinnedPart.WHITE : fallbacks[c];
                 for (int k = 0; k < 3; ++k) {
                     colors[c * 3 + k] =
-                            decode(((packed >>> (BYTE_BITS * k)) & BYTE_MAX) / (float) BYTE_MAX);
+                            Srgb.decode(
+                                    ((packed >>> (BYTE_BITS * k)) & BYTE_MAX) / (float) BYTE_MAX);
                 }
             }
         }
@@ -514,31 +516,6 @@ public final class CharacterLevels {
         final double y = ez * fx - ex * fz;
         final double z = ex * fy - ey * fx;
         return 0.5 * Math.sqrt(x * x + y * y + z * z);
-    }
-
-    /**
-     * Decode an sRGB value to linear.
-     *
-     * @param encoded The value, 0 to 1.
-     * @return The linear value.
-     */
-    private static float decode(float encoded) {
-        return encoded <= 0.040_45f
-                ? encoded / 12.92f
-                : (float) Math.pow((encoded + 0.055) / 1.055, 2.4);
-    }
-
-    /**
-     * Encode a linear value with the sRGB curve.
-     *
-     * @param linear The value, 0 to 1.
-     * @return The encoded value, clamped to 0 to 1.
-     */
-    private static float encode(float linear) {
-        final float clamped = Math.clamp(linear, 0, 1);
-        return clamped <= 0.003_130_8f
-                ? clamped * 12.92f
-                : (float) (1.055 * Math.pow(clamped, 1 / 2.4) - 0.055);
     }
 
     /**

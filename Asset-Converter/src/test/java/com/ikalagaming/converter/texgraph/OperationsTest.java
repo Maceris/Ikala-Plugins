@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.noise.Noise.Kind;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
@@ -361,7 +362,7 @@ class OperationsTest {
      * @return The linear value.
      */
     private static float toLinear(int value) {
-        return Srgb.decode(value);
+        return Srgb.decodeByte(value);
     }
 
     // ---- noise and patterns

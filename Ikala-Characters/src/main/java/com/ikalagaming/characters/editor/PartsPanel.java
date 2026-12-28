@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.gui.data.Viewport;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.SelectableFlags;
 import com.ikalagaming.graphics.scene.Camera;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.ui.UiFrame;
 
@@ -483,7 +484,7 @@ final class PartsPanel {
                         .add(CharacterStage.origin());
         double radius =
                 Math.max(CharacterEditor.MIN_FRAME_RADIUS, new Vector3f(max).sub(min).length() / 2);
-        orbit.glideTo(center, radius);
+        orbit.glideTo(center, orbit.frameDistance(radius));
     }
 
     /** Draw a ruler in meters beside the character, with a line at its height, over the stage. */

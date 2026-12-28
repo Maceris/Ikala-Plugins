@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
+import com.ikalagaming.graphics.Srgb;
+
 import lombok.NonNull;
 
 import java.util.ArrayList;
@@ -178,9 +180,9 @@ public record GraphParameter(
                 final boolean alpha = trimmed.length() == 9;
                 final int rgb = (int) (alpha ? packed >> 8 : packed);
                 return new float[] {
-                    Srgb.decode(rgb >> 16 & 0xFF),
-                    Srgb.decode(rgb >> 8 & 0xFF),
-                    Srgb.decode(rgb & 0xFF),
+                    Srgb.decodeByte(rgb >> 16 & 0xFF),
+                    Srgb.decodeByte(rgb >> 8 & 0xFF),
+                    Srgb.decodeByte(rgb & 0xFF),
                     alpha ? (packed & 0xFF) / (float) Srgb.MAX_BYTE : 1
                 };
             } catch (NumberFormatException e) {

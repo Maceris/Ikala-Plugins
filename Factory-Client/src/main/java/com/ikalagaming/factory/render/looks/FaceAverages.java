@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render.looks;
 
 import com.ikalagaming.factory.sim.Orientation;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.graph.MeshData;
 
 import lombok.NonNull;
@@ -96,7 +97,6 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
         final int[] indices = mesh.getIndices();
         final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
         final double[][] sums = new double[3][4];
-        final float[] linear = linearTable();
         final int start = firstTriangle * 3;
         final int end = Math.min(indices.length, (firstTriangle + triangleCount) * 3);
         for (int t = start; t + 2 < end; t += 3) {
@@ -137,9 +137,9 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
                     if ((argb >>> ALPHA_SHIFT) < HOLE_ALPHA) {
                         continue;
                     }
-                    sum[0] += weight * linear[(argb >> RED_SHIFT) & CHANNEL_MAX];
-                    sum[1] += weight * linear[(argb >> GREEN_SHIFT) & CHANNEL_MAX];
-                    sum[2] += weight * linear[argb & CHANNEL_MAX];
+                    sum[0] += weight * Srgb.decodeByte((argb >> RED_SHIFT) & CHANNEL_MAX);
+                    sum[1] += weight * Srgb.decodeByte((argb >> GREEN_SHIFT) & CHANNEL_MAX);
+                    sum[2] += weight * Srgb.decodeByte(argb & CHANNEL_MAX);
                     sum[3] += weight;
                 }
             }
@@ -221,19 +221,5 @@ public record FaceAverages(Vector3f up, Vector3f down, Vector3f side) {
         }
         return new Vector3f(
                 (float) (sum[0] / sum[3]), (float) (sum[1] / sum[3]), (float) (sum[2] / sum[3]));
-    }
-
-    /**
-     * Each 8 bit sRGB value in linear light.
-     *
-     * @return The table.
-     */
-    private static float[] linearTable() {
-        final float[] out = new float[CHANNEL_MAX + 1];
-        for (int i = 0; i <= CHANNEL_MAX; ++i) {
-            final double s = (double) i / CHANNEL_MAX;
-            out[i] = (float) (s <= 0.040_45 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
-        }
-        return out;
     }
 }

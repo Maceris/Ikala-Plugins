@@ -155,7 +155,7 @@ A top-down sky occlusion map of what doesn't move dims sky light under cover, do
 `GraphicsSettings.skyLightFloor`, and stands in for the sun's shadow past the cascades. The sky (a skybox, an HDR map
 or the physical sky) lights the scene through a prefiltered cube and spherical harmonics, with occupancy AO along
 bent normals and short reflection rays. The physical sky's strength is separate from ambient. Caves whose ceiling
-is beyond the view distance get daylight; see the open question on a sky-occlusion input.
+is beyond the view distance get daylight, as the ceiling is not in the map.
 
 ## Occupancy volume
 

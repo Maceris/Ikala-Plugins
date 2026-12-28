@@ -42,11 +42,10 @@ import java.util.concurrent.locks.ReentrantLock;
 import javax.annotation.Nullable;
 
 /**
- * The phase 2 gate: whether view distance 12 runs without LOD. It builds a {@link SyntheticTerrain}
- * world out to a radius, bakes every section with something in it, waits for it all to be on the
- * GPU, then turns the camera once around while recording how long each frame takes on the GPU and
- * CPU. The gate passes if the GPU's 95th percentile frame is within {@link
- * GateReport#GPU_BUDGET_MS}.
+ * The gate: whether view distance 12 runs without LOD. It builds a {@link SyntheticTerrain} world
+ * out to a radius, bakes every section with something in it, waits for it all to be on the GPU,
+ * then turns the camera once around while recording how long each frame takes on the GPU and CPU.
+ * The gate passes if the GPU's 95th percentile frame is within {@link GateReport#GPU_BUDGET_MS}.
  *
  * <p>Run it from the Graphics Debug window, or at startup with {@code -Dikala.benchmark=TERRAIN}
  * (and {@code -Dikala.benchmark.radius=12}, and {@code -Dikala.benchmark.lights=1000} to scatter

@@ -128,19 +128,11 @@ final class Visibility {
         final int[] stack = new int[TriangleBvh.STACK_SIZE];
         for (int t = from; t < to; ++t) {
             final int base = t * TRIANGLE_VALUES;
-            for (int axis = 0; axis < AXES; ++axis) {
-                a[axis] = triangles[base + axis];
-                b[axis] = triangles[base + AXES + axis];
-                c[axis] = triangles[base + 2 * AXES + axis];
-            }
+            Geometry.corners(triangles, base, a, b, c);
             Geometry.normal(a, b, c, n);
-            final double length = Math.sqrt(Geometry.dot(n, n));
-            if (length == 0) {
+            if (Geometry.normalize(n) == 0) {
                 out[t] = 1;
                 continue;
-            }
-            for (int axis = 0; axis < AXES; ++axis) {
-                n[axis] /= length;
             }
             frame(n, tangent, bitangent);
             for (int axis = 0; axis < AXES; ++axis) {

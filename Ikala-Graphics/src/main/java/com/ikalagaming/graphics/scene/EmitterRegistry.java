@@ -3,7 +3,9 @@ package com.ikalagaming.graphics.scene;
 import com.ikalagaming.graphics.EmitterHandle;
 import com.ikalagaming.graphics.vulkan.ParticleMath;
 
+import lombok.Getter;
 import lombok.NonNull;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
@@ -35,28 +37,82 @@ public class EmitterRegistry {
      * One frame's spawns from an emitter. Its spawns spread over the frame along the way it moved,
      * from where it was to where it is, and along its line if it has one.
      *
-     * @param effect What it spawns.
-     * @param position Where it is, in the world; for an effect around the camera, its offset.
-     * @param count How many it spawns this frame, perhaps 0 for a linked emitter.
-     * @param link Its link, or 0 for none, see ParticleEffect#needsLink.
-     * @param end The far end of its line, in the world, or its position for a point.
-     * @param from Where it was last frame, or its position after a jump or on its first frame.
-     * @param fromEnd Where its line's far end was last frame, likewise.
-     * @param rotation How it is turned, which its spawn box and direction turn by.
-     * @param velocity How fast it moves, in meters a second, 0 after a jump.
-     * @param moved How far it moved since last frame, which particles that follow it move by.
+     * <p>Each emitter has one, which every {@link #collect} fills again so that it allocates
+     * nothing: read it before the next one, and don't change it.
      */
-    public record Spawn(
-            @NonNull ParticleEffect effect,
-            @NonNull Vector3dc position,
-            int count,
-            int link,
-            @NonNull Vector3dc end,
-            @NonNull Vector3dc from,
-            @NonNull Vector3dc fromEnd,
-            @NonNull Quaternionfc rotation,
-            @NonNull Vector3dc velocity,
-            @NonNull Vector3dc moved) {}
+    @Getter
+    @Accessors(fluent = true)
+    public static final class Spawn {
+        /**
+         * What it spawns.
+         *
+         * @return The effect.
+         */
+        private ParticleEffect effect;
+
+        /**
+         * Where it is, in the world; for an effect around the camera, its offset.
+         *
+         * @return The position.
+         */
+        private final Vector3d position = new Vector3d();
+
+        /**
+         * How many it spawns this frame, perhaps 0 for a linked emitter.
+         *
+         * @return The count.
+         */
+        private int count;
+
+        /**
+         * Its link, or 0 for none, see ParticleEffect#needsLink.
+         *
+         * @return The link.
+         */
+        private int link;
+
+        /**
+         * The far end of its line, in the world, or its position for a point.
+         *
+         * @return The end.
+         */
+        private final Vector3d end = new Vector3d();
+
+        /**
+         * Where it was last frame, or its position after a jump or on its first frame.
+         *
+         * @return The position.
+         */
+        private final Vector3d from = new Vector3d();
+
+        /**
+         * Where its line's far end was last frame, likewise.
+         *
+         * @return The end.
+         */
+        private final Vector3d fromEnd = new Vector3d();
+
+        /**
+         * How it is turned, which its spawn box and direction turn by.
+         *
+         * @return The rotation.
+         */
+        private final Quaternionf rotation = new Quaternionf();
+
+        /**
+         * How fast it moves, in meters a second, 0 after a jump.
+         *
+         * @return The velocity.
+         */
+        private final Vector3d velocity = new Vector3d();
+
+        /**
+         * How far it moved since last frame, which particles that follow it move by.
+         *
+         * @return The way it moved.
+         */
+        private final Vector3d moved = new Vector3d();
+    }
 
     /** An emitter in a slot. */
     private static final class Emitter {
@@ -92,15 +148,15 @@ public class EmitterRegistry {
         /** Its link, 1 to ParticleMath.MAX_LINKS, while its effect needs one; 0 for none. */
         int link;
 
-        /** The owning context's key. */
-        String owner;
+        /** Its spawns this frame. */
+        final Spawn spawn = new Spawn();
     }
 
     /** Guards everything here. */
     private final ReentrantLock lock = new ReentrantLock();
 
     /** The emitters by slot. */
-    private final SlotMap<Emitter> emitters = new SlotMap<>();
+    private final OwnedSlots<Emitter> emitters = new OwnedSlots<>();
 
     /** Which links emitters hold, by link; link 0 is none and never held. */
     private final boolean[] linksHeld = new boolean[ParticleMath.MAX_LINKS + 1];
@@ -142,8 +198,7 @@ public class EmitterRegistry {
             emitter.position.set(position);
             emitter.end.set(position);
             emitter.pendingBurst = Math.max(0, source.get().getBurst());
-            emitter.owner = owner;
-            final int slot = emitters.add(emitter);
+            final int slot = emitters.add(owner, emitter);
             return new EmitterHandle(slot, emitters.generation(slot));
         } finally {
             lock.unlock();
@@ -182,10 +237,10 @@ public class EmitterRegistry {
             @NonNull Vector3dc to) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.owned(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            final Emitter emitter = emitters.get(handle.slot());
             emitter.position.set(from);
             emitter.end.set(to);
             return true;
@@ -207,10 +262,10 @@ public class EmitterRegistry {
             @NonNull String owner, @Nullable EmitterHandle handle, @NonNull Vector3dc position) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.owned(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            final Emitter emitter = emitters.get(handle.slot());
             emitter.position.set(position);
             emitter.end.set(position);
             emitter.jumped = true;
@@ -233,10 +288,11 @@ public class EmitterRegistry {
             @NonNull String owner, @Nullable EmitterHandle handle, @NonNull Quaternionfc rotation) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.owned(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            emitters.get(handle.slot()).rotation.set(rotation).normalize();
+            emitter.rotation.set(rotation).normalize();
             return true;
         } finally {
             lock.unlock();
@@ -255,10 +311,11 @@ public class EmitterRegistry {
             @NonNull String owner, @Nullable EmitterHandle handle, @NonNull ParticleEffect effect) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.owned(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            emitters.get(handle.slot()).source = new EffectSource(effect);
+            emitter.source = new EffectSource(effect);
             return true;
         } finally {
             lock.unlock();
@@ -276,10 +333,10 @@ public class EmitterRegistry {
     public boolean burst(@NonNull String owner, @Nullable EmitterHandle handle, int particles) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.owned(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            final Emitter emitter = emitters.get(handle.slot());
             emitter.pendingBurst =
                     (int) Math.min(Integer.MAX_VALUE, (long) emitter.pendingBurst + particles);
             return true;
@@ -298,10 +355,11 @@ public class EmitterRegistry {
     public boolean remove(@NonNull String owner, @Nullable EmitterHandle handle) {
         lock.lock();
         try {
-            if (!owns(owner, handle)) {
+            final Emitter emitter = emitters.remove(owner, handle);
+            if (emitter == null) {
                 return false;
             }
-            free(handle.slot());
+            releaseLink(emitter);
             return true;
         } finally {
             lock.unlock();
@@ -317,15 +375,7 @@ public class EmitterRegistry {
     public int removeAllOwnedBy(@NonNull String owner) {
         lock.lock();
         try {
-            int removed = 0;
-            for (int slot = 0; slot < emitters.slots(); ++slot) {
-                final Emitter emitter = emitters.get(slot);
-                if (emitter != null && owner.equals(emitter.owner)) {
-                    free(slot);
-                    ++removed;
-                }
-            }
-            return removed;
+            return emitters.removeAllOwnedBy(owner, this::releaseLink);
         } finally {
             lock.unlock();
         }
@@ -340,7 +390,7 @@ public class EmitterRegistry {
     public boolean isValid(@Nullable EmitterHandle handle) {
         lock.lock();
         try {
-            return live(handle);
+            return emitters.get(handle) != null;
         } finally {
             lock.unlock();
         }
@@ -355,7 +405,7 @@ public class EmitterRegistry {
     public @Nullable String ownerOf(@Nullable EmitterHandle handle) {
         lock.lock();
         try {
-            return live(handle) ? emitters.get(handle.slot()).owner : null;
+            return emitters.ownerOf(handle);
         } finally {
             lock.unlock();
         }
@@ -368,7 +418,7 @@ public class EmitterRegistry {
      * nothing, and the way builds up until one does.
      *
      * @param seconds How long the frame was, in the particles' own time.
-     * @param into Receives the spawns, cleared first.
+     * @param into Receives the spawns, cleared first. They are filled again by the next call.
      */
     public void collect(double seconds, @NonNull List<Spawn> into) {
         into.clear();
@@ -385,12 +435,13 @@ public class EmitterRegistry {
                         (long) ParticleMath.spawns(effect.getRate(), seconds, emitter.carry)
                                 + emitter.pendingBurst;
                 emitter.pendingBurst = 0;
-                final Vector3d position = new Vector3d(emitter.position);
-                final Vector3d end = new Vector3d(emitter.end);
-                final Vector3d from = new Vector3d(position);
-                final Vector3d fromEnd = new Vector3d(end);
-                final Vector3d velocity = new Vector3d();
-                final Vector3d moved = new Vector3d();
+                final Spawn spawn = emitter.spawn;
+                final Vector3d position = spawn.position.set(emitter.position);
+                final Vector3d end = spawn.end.set(emitter.end);
+                spawn.from.set(position);
+                spawn.fromEnd.set(end);
+                spawn.velocity.zero();
+                final Vector3d moved = spawn.moved.zero();
                 final boolean around = effect.isAroundCamera();
                 if (emitter.placed && !around && seconds > 0) {
                     moved.set(position).sub(emitter.previous);
@@ -399,9 +450,9 @@ public class EmitterRegistry {
                                     && moved.length() <= TELEPORT_DISTANCE
                                     && end.distance(emitter.previousEnd) <= TELEPORT_DISTANCE;
                     if (spread) {
-                        from.set(emitter.previous);
-                        fromEnd.set(emitter.previousEnd);
-                        velocity.set(moved).div(seconds);
+                        spawn.from.set(emitter.previous);
+                        spawn.fromEnd.set(emitter.previousEnd);
+                        spawn.velocity.set(moved).div(seconds);
                     }
                 }
                 if (!emitter.placed || seconds > 0) {
@@ -413,18 +464,15 @@ public class EmitterRegistry {
                 // A linked emitter is listed even when it spawns nothing, so its link stays current
                 // for the particles it spawned before
                 if (spawns > 0 || emitter.link != 0) {
-                    into.add(
-                            new Spawn(
-                                    effect,
-                                    position,
-                                    (int) Math.min(Integer.MAX_VALUE, spawns),
-                                    emitter.link,
-                                    end,
-                                    from,
-                                    fromEnd,
-                                    around ? new Quaternionf() : new Quaternionf(emitter.rotation),
-                                    velocity,
-                                    moved));
+                    spawn.effect = effect;
+                    spawn.count = (int) Math.min(Integer.MAX_VALUE, spawns);
+                    spawn.link = emitter.link;
+                    if (around) {
+                        spawn.rotation.identity();
+                    } else {
+                        spawn.rotation.set(emitter.rotation);
+                    }
+                    into.add(spawn);
                 }
             }
         } finally {
@@ -444,27 +492,6 @@ public class EmitterRegistry {
         } finally {
             lock.unlock();
         }
-    }
-
-    /**
-     * Whether a handle refers to an emitter now. Hold the lock.
-     *
-     * @param handle The handle.
-     * @return True if so.
-     */
-    private boolean live(@Nullable EmitterHandle handle) {
-        return handle != null && emitters.isLive(handle.slot(), handle.generation());
-    }
-
-    /**
-     * Whether an owner's handle refers to its emitter now. Hold the lock.
-     *
-     * @param owner The owner's key.
-     * @param handle The handle.
-     * @return True if so.
-     */
-    private boolean owns(@NonNull String owner, @Nullable EmitterHandle handle) {
-        return live(handle) && owner.equals(emitters.get(handle.slot()).owner);
     }
 
     /**
@@ -507,14 +534,5 @@ public class EmitterRegistry {
             linksHeld[emitter.link] = false;
             emitter.link = 0;
         }
-    }
-
-    /**
-     * Free a slot, making handles to it stale. Hold the lock.
-     *
-     * @param slot The slot.
-     */
-    private void free(int slot) {
-        releaseLink(emitters.free(slot));
     }
 }

@@ -1,7 +1,7 @@
 package com.ikalagaming.graphics.scene.lights;
 
 import com.ikalagaming.graphics.LightHandle;
-import com.ikalagaming.graphics.scene.SlotMap;
+import com.ikalagaming.graphics.scene.OwnedSlots;
 
 import lombok.NonNull;
 import org.joml.Vector3d;
@@ -136,9 +136,6 @@ public class LightRegistry {
         private float cosOuter;
         private int slot;
 
-        /** The key of the plugin that owns the light. */
-        private String owner;
-
         private boolean castsShadows;
 
         @Override
@@ -201,7 +198,7 @@ public class LightRegistry {
     private final ReentrantLock lock = new ReentrantLock();
 
     /** The lights by slot. */
-    private final SlotMap<Entry> entries = new SlotMap<>();
+    private final OwnedSlots<Entry> entries = new OwnedSlots<>();
 
     /**
      * Add a point light.
@@ -222,19 +219,11 @@ public class LightRegistry {
             float range) {
         lock.lock();
         try {
-            final int slot = takeSlot();
-            Entry entry = entries.get(slot);
-            entry.type = LightType.POINT;
-            entry.slot = slot;
-            entry.castsShadows = false;
-            entry.position.set(position);
-            entry.color.set(color);
-            entry.intensity = intensity;
-            entry.explicitRange = range;
+            final Entry entry =
+                    addLocked(owner, LightType.POINT, position, color, intensity, range);
             entry.cosInner = 1;
             entry.cosOuter = -1;
-            entry.owner = owner;
-            return new LightHandle(slot, entries.generation(slot));
+            return new LightHandle(entry.slot, entries.generation(entry.slot));
         } finally {
             lock.unlock();
         }
@@ -268,19 +257,10 @@ public class LightRegistry {
         checkCone(innerAngle, outerAngle);
         lock.lock();
         try {
-            final int slot = takeSlot();
-            Entry entry = entries.get(slot);
-            entry.type = LightType.SPOT;
-            entry.slot = slot;
-            entry.castsShadows = false;
-            entry.position.set(position);
+            final Entry entry = addLocked(owner, LightType.SPOT, position, color, intensity, range);
             entry.direction.set(direction).normalize();
-            entry.color.set(color);
-            entry.intensity = intensity;
-            entry.explicitRange = range;
             setConeLocked(entry, innerAngle, outerAngle);
-            entry.owner = owner;
-            return new LightHandle(slot, entries.generation(slot));
+            return new LightHandle(entry.slot, entries.generation(entry.slot));
         } finally {
             lock.unlock();
         }
@@ -298,7 +278,7 @@ public class LightRegistry {
             @NonNull String owner, @Nullable LightHandle handle, @NonNull Vector3dc position) {
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -323,7 +303,7 @@ public class LightRegistry {
         checkDirection(direction);
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -346,7 +326,7 @@ public class LightRegistry {
             @NonNull String owner, @Nullable LightHandle handle, @NonNull Vector3fc color) {
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -370,7 +350,7 @@ public class LightRegistry {
             @NonNull String owner, @Nullable LightHandle handle, float intensity) {
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -393,7 +373,7 @@ public class LightRegistry {
             @NonNull String owner, @Nullable LightHandle handle, boolean castsShadows) {
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -415,7 +395,7 @@ public class LightRegistry {
     public boolean setRange(@NonNull String owner, @Nullable LightHandle handle, float range) {
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null) {
                 return false;
             }
@@ -444,7 +424,7 @@ public class LightRegistry {
         checkCone(innerAngle, outerAngle);
         lock.lock();
         try {
-            Entry entry = ownedLocked(owner, handle);
+            Entry entry = entries.owned(owner, handle);
             if (entry == null || entry.type != LightType.SPOT) {
                 return entry != null;
             }
@@ -465,7 +445,7 @@ public class LightRegistry {
     public boolean getPosition(@Nullable LightHandle handle, @NonNull Vector3d dest) {
         lock.lock();
         try {
-            Entry entry = validLocked(handle);
+            Entry entry = entries.get(handle);
             if (entry == null) {
                 return false;
             }
@@ -485,7 +465,7 @@ public class LightRegistry {
     public float getRange(@Nullable LightHandle handle) {
         lock.lock();
         try {
-            Entry entry = validLocked(handle);
+            Entry entry = entries.get(handle);
             return entry == null ? Float.NaN : entry.range();
         } finally {
             lock.unlock();
@@ -501,7 +481,7 @@ public class LightRegistry {
     public boolean isValid(@Nullable LightHandle handle) {
         lock.lock();
         try {
-            return validLocked(handle) != null;
+            return entries.get(handle) != null;
         } finally {
             lock.unlock();
         }
@@ -516,8 +496,7 @@ public class LightRegistry {
     public String ownerOf(@Nullable LightHandle handle) {
         lock.lock();
         try {
-            final Entry entry = validLocked(handle);
-            return entry == null ? null : entry.owner;
+            return entries.ownerOf(handle);
         } finally {
             lock.unlock();
         }
@@ -533,11 +512,7 @@ public class LightRegistry {
     public boolean remove(@NonNull String owner, @Nullable LightHandle handle) {
         lock.lock();
         try {
-            if (ownedLocked(owner, handle) == null) {
-                return false;
-            }
-            entries.free(handle.slot());
-            return true;
+            return entries.remove(owner, handle) != null;
         } finally {
             lock.unlock();
         }
@@ -552,15 +527,7 @@ public class LightRegistry {
     public int removeAllOwnedBy(@NonNull String owner) {
         lock.lock();
         try {
-            int removed = 0;
-            for (int slot = 0; slot < entries.slots(); ++slot) {
-                final Entry entry = entries.get(slot);
-                if (entry != null && owner.equals(entry.owner)) {
-                    entries.free(slot);
-                    removed += 1;
-                }
-            }
-            return removed;
+            return entries.removeAllOwnedBy(owner);
         } finally {
             lock.unlock();
         }
@@ -604,41 +571,35 @@ public class LightRegistry {
     }
 
     /**
-     * Take a free slot, adding one if there is none. The lock must be held.
+     * Add a light with what both kinds have. The lock must be held.
      *
-     * @return The slot, holding a cleared entry.
+     * @param owner The key of the plugin that owns it.
+     * @param type What kind of light it is.
+     * @param position The world position.
+     * @param color The color.
+     * @param intensity The intensity.
+     * @param range How far it reaches in meters, or NaN to follow the intensity.
+     * @return The light, its cone still to be set.
      * @throws IllegalStateException If the registry is full.
      */
-    private int takeSlot() {
+    private Entry addLocked(
+            String owner,
+            LightType type,
+            Vector3dc position,
+            Vector3fc color,
+            float intensity,
+            float range) {
         if (entries.size() >= MAX_LIGHTS) {
             throw new IllegalStateException("A scene can hold at most " + MAX_LIGHTS + " lights");
         }
-        return entries.add(new Entry());
-    }
-
-    /**
-     * The entry a handle refers to. The lock must be held.
-     *
-     * @param handle The handle.
-     * @return The entry, or null if the handle is null or stale.
-     */
-    private Entry validLocked(@Nullable LightHandle handle) {
-        if (handle == null) {
-            return null;
-        }
-        return entries.get(handle.slot(), handle.generation());
-    }
-
-    /**
-     * The entry a handle refers to, if a plugin owns it. The lock must be held.
-     *
-     * @param owner The plugin's key.
-     * @param handle The handle.
-     * @return The entry, or null if the handle is stale or owned by another plugin.
-     */
-    private Entry ownedLocked(@NonNull String owner, @Nullable LightHandle handle) {
-        Entry entry = validLocked(handle);
-        return entry != null && owner.equals(entry.owner) ? entry : null;
+        final Entry entry = new Entry();
+        entry.type = type;
+        entry.position.set(position);
+        entry.color.set(color);
+        entry.intensity = intensity;
+        entry.explicitRange = range;
+        entry.slot = entries.add(owner, entry);
+        return entry;
     }
 
     /**

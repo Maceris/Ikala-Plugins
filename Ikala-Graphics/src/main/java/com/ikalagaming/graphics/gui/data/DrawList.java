@@ -442,12 +442,20 @@ public class DrawList {
                 Math.max(Math.max(y1, y2), Math.max(y3, y4)) + padding);
     }
 
-    private boolean addBoundingQuad(float padding, float... coordinates) {
+    /**
+     * Add the quad around some points.
+     *
+     * @param padding How far past them it reaches.
+     * @param coordinates The points, as x, y pairs.
+     * @param pointCount How many points to use from the array.
+     * @return Whether any of it is in the clip rectangle.
+     */
+    private boolean addBoundingQuad(float padding, @NonNull float[] coordinates, int pointCount) {
         float minX = Float.MAX_VALUE;
         float minY = Float.MAX_VALUE;
         float maxX = -Float.MAX_VALUE;
         float maxY = -Float.MAX_VALUE;
-        for (int i = 0; i + 1 < coordinates.length; i += 2) {
+        for (int i = 0; i < pointCount * 2; i += 2) {
             minX = Math.min(minX, coordinates[i]);
             maxX = Math.max(maxX, coordinates[i]);
             minY = Math.min(minY, coordinates[i + 1]);
@@ -2536,7 +2544,7 @@ public class DrawList {
         }
         final float padding =
                 (style == ElementStyle.BORDER ? thickness / 2 : 0.0f) + ANTI_ALIAS_PADDING;
-        if (!addBoundingQuad(padding, Arrays.copyOf(coordinates, pointCount * 2))) {
+        if (!addBoundingQuad(padding, coordinates, pointCount)) {
             return;
         }
 

@@ -476,27 +476,12 @@ final class AverageTransfer {
      * A triangle's unit normal and area.
      *
      * @param triangle Its corners.
-     * @param out Receives the unit normal, if it has area.
+     * @param out Receives the unit normal, or zero if it has no area.
      * @return The area, 0 if it has none.
      */
     private static double normalOf(float @NonNull [] triangle, double @NonNull [] out) {
-        final double ux = triangle[3] - triangle[0];
-        final double uy = triangle[4] - triangle[1];
-        final double uz = triangle[5] - triangle[2];
-        final double vx = triangle[6] - triangle[0];
-        final double vy = triangle[7] - triangle[1];
-        final double vz = triangle[8] - triangle[2];
-        final double nx = uy * vz - uz * vy;
-        final double ny = uz * vx - ux * vz;
-        final double nz = ux * vy - uy * vx;
-        final double length = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (length <= 0) {
-            return 0;
-        }
-        out[0] = nx / length;
-        out[1] = ny / length;
-        out[2] = nz / length;
-        return length / 2;
+        Geometry.floatNormal(triangle, 0, out);
+        return Geometry.normalize(out) / 2;
     }
 
     /**

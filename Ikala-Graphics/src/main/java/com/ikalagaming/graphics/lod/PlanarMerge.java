@@ -410,7 +410,6 @@ public final class PlanarMerge {
      */
     private boolean normal(int t, int from, int to, double @NonNull [] out) {
         final double[][] p = cornerScratch;
-        double longest = 0;
         for (int c = 0; c < CORNERS; ++c) {
             int vertex = corners[t * CORNERS + c];
             if (vertex == from) {
@@ -418,18 +417,7 @@ public final class PlanarMerge {
             }
             System.arraycopy(positions, vertex * AXES, p[c], 0, AXES);
         }
-        for (int c = 0; c < CORNERS; ++c) {
-            longest = Math.max(longest, Geometry.distanceSquared(p[c], p[(c + 1) % CORNERS]));
-        }
-        Geometry.normal(p[0], p[1], p[2], out);
-        final double length = Math.sqrt(Geometry.dot(out, out));
-        if (length <= MIN_AREA * longest || length == 0) {
-            return false;
-        }
-        for (int axis = 0; axis < AXES; ++axis) {
-            out[axis] /= length;
-        }
-        return true;
+        return unitNormal(p[0], p[1], p[2], out);
     }
 
     /**
@@ -727,24 +715,30 @@ public final class PlanarMerge {
      * @return False if they are degenerate.
      */
     private boolean normalOf(int a, int b, int c, double @NonNull [] out) {
-        final double[] pa = slice(positions, a);
-        final double[] pb = slice(positions, b);
-        final double[] pc = slice(positions, c);
+        return unitNormal(slice(positions, a), slice(positions, b), slice(positions, c), out);
+    }
+
+    /**
+     * The unit normal of a triangle.
+     *
+     * @param a The first corner.
+     * @param b The second corner.
+     * @param c The third corner.
+     * @param out Receives the normal.
+     * @return False if the triangle is degenerate.
+     */
+    private static boolean unitNormal(
+            double @NonNull [] a,
+            double @NonNull [] b,
+            double @NonNull [] c,
+            double @NonNull [] out) {
         final double longest =
                 Math.max(
-                        Geometry.distanceSquared(pa, pb),
-                        Math.max(
-                                Geometry.distanceSquared(pb, pc),
-                                Geometry.distanceSquared(pc, pa)));
-        Geometry.normal(pa, pb, pc, out);
-        final double length = Math.sqrt(Geometry.dot(out, out));
-        if (length <= MIN_AREA * longest || length == 0) {
-            return false;
-        }
-        for (int axis = 0; axis < AXES; ++axis) {
-            out[axis] /= length;
-        }
-        return true;
+                        Geometry.distanceSquared(a, b),
+                        Math.max(Geometry.distanceSquared(b, c), Geometry.distanceSquared(c, a)));
+        Geometry.normal(a, b, c, out);
+        final double length = Geometry.normalize(out);
+        return length > MIN_AREA * longest;
     }
 
     /**

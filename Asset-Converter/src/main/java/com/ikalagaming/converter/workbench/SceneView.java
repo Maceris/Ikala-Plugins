@@ -12,6 +12,7 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.LightHandle;
 import com.ikalagaming.graphics.Lights;
 import com.ikalagaming.graphics.PreviewView;
+import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MeshData;
@@ -28,6 +29,7 @@ import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.scene.LightUnits;
+import com.ikalagaming.graphics.scene.OrbitCamera;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.SkyboxLayout;
@@ -388,7 +390,7 @@ public class SceneView implements Viewer {
     private final List<DebugShapeHandle> highlights = new ArrayList<>();
 
     /** Turns the camera around the scene. */
-    private final OrbitCamera orbit = new OrbitCamera();
+    private final OrbitCamera orbit = new OrbitCamera(0.01, Double.POSITIVE_INFINITY, 10);
 
     /** Whether a left drag is turning the camera. */
     private boolean turning;
@@ -1751,27 +1753,13 @@ public class SceneView implements Viewer {
         }
         final AmbientLight ambient = scene.getSceneLights().getAmbientLight();
         final float scale = ambient.getIntensity() * scene.getPreExposure();
-        // The sky shader decodes the color as sRGB
+        // The sky shader decodes the color as sRGB, and a sky can be brighter than white
         scene.getSkyboxDiffuse()
                 .set(
-                        encodeSrgb(ambient.getColor().x * scale),
-                        encodeSrgb(ambient.getColor().y * scale),
-                        encodeSrgb(ambient.getColor().z * scale),
+                        Srgb.encodeBright(ambient.getColor().x * scale),
+                        Srgb.encodeBright(ambient.getColor().y * scale),
+                        Srgb.encodeBright(ambient.getColor().z * scale),
                         1);
-    }
-
-    /**
-     * Encode a linear value as sRGB, beyond 1 too, unlike {@link TextureViewer#toSrgb}, since a sky
-     * can be brighter than white before the exposure.
-     *
-     * @param linear The linear value.
-     * @return The sRGB value.
-     */
-    static float encodeSrgb(float linear) {
-        if (linear <= 0.003_130_8f) {
-            return Math.max(0, linear * 12.92f);
-        }
-        return (float) (1.055 * Math.pow(linear, 1 / 2.4) - 0.055);
     }
 
     /**

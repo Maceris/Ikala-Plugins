@@ -1067,11 +1067,11 @@ public final class LodStore implements AutoCloseable {
             if (atLevel.size() <= 1 && !lacking) {
                 // This is the root, or there is nothing: no cell above it is needed any more
                 final int root = atLevel.isEmpty() ? -1 : level;
-                final Iterator<CellKey> it = cells.keySet().iterator();
+                final Iterator<CellKey> it = cells.tailMap(firstAt(root + 1)).keySet().iterator();
                 while (it.hasNext()) {
                     final CellKey key = it.next();
                     // A held cell above only waits for the cells under it to come
-                    if (key.level() > root && !held.contains(key)) {
+                    if (!held.contains(key)) {
                         it.remove();
                         keys.remove(key);
                         pages.remove(key);
@@ -1276,7 +1276,7 @@ public final class LodStore implements AutoCloseable {
             }
         }
         if (!gone.isEmpty()) {
-            for (Map.Entry<CellKey, Cell> entry : cells.entrySet()) {
+            for (Map.Entry<CellKey, Cell> entry : cells.headMap(firstAt(highest)).entrySet()) {
                 if (built.contains(entry.getKey()) || !isUnder(entry.getKey(), gone, highest)) {
                     continue;
                 }
@@ -1722,22 +1722,18 @@ public final class LodStore implements AutoCloseable {
         final List<CoverageVolume> volumes = new ArrayList<>();
         final List<Input> inputs = new ArrayList<>();
         double edges = 0;
-        int children = 0;
-        for (Map.Entry<CellKey, Cell> entry : cells.entrySet()) {
-            final CellKey child = entry.getKey();
-            if (child.level() != key.level() - 1 || !child.parent().equals(key)) {
-                continue;
-            }
-            final Cell cell = entry.getValue();
+        final List<CellKey> children = childrenOf(key);
+        for (CellKey child : children) {
+            final Cell cell = cells.get(child);
             for (int id : cell.tops()) {
                 tops.add(cell.dag().clusters().get(id));
                 volumes.add(cell.dag().volumeOf(id));
                 inputs.add(new Input(child, id));
             }
             edges += cell.leafEdge();
-            ++children;
         }
-        return new ParentJob(key, tops, volumes, inputs, edges / children, cacheKey, box(key));
+        return new ParentJob(
+                key, tops, volumes, inputs, edges / children.size(), cacheKey, box(key));
     }
 
     /**
@@ -1941,10 +1937,7 @@ public final class LodStore implements AutoCloseable {
      */
     private String parentKey(@NonNull CellKey key) {
         final KeyHash hash = startKey(key);
-        for (CellKey child : cells.keySet()) {
-            if (child.level() != key.level() - 1 || !child.parent().equals(key)) {
-                continue;
-            }
+        for (CellKey child : childrenOf(key)) {
             final String childKey = keys.get(child);
             if (childKey == null) {
                 return null;
@@ -2080,10 +2073,36 @@ public final class LodStore implements AutoCloseable {
      * @return Their keys, in order.
      */
     private List<CellKey> keysAt(int level) {
+        return new ArrayList<>(cells.subMap(firstAt(level), firstAt(level + 1)).keySet());
+    }
+
+    /**
+     * A key before every cell of a level and after those of the levels below, to find a level's
+     * cells by, as cells are sorted by level first.
+     *
+     * @param level The level.
+     * @return The key.
+     */
+    private static CellKey firstAt(int level) {
+        return new CellKey(level, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+    }
+
+    /**
+     * The built cells just under a cell.
+     *
+     * @param key The cell.
+     * @return Their keys, in order.
+     */
+    private List<CellKey> childrenOf(@NonNull CellKey key) {
         final List<CellKey> out = new ArrayList<>();
-        for (CellKey key : cells.keySet()) {
-            if (key.level() == level) {
-                out.add(key);
+        for (int x = 0; x < BRANCHING; ++x) {
+            for (int y = 0; y < BRANCHING; ++y) {
+                final int childX = key.x() * BRANCHING + x;
+                final int childY = key.y() * BRANCHING + y;
+                final int childZ = key.z() * BRANCHING;
+                final CellKey from = new CellKey(key.level() - 1, childX, childY, childZ);
+                final CellKey to = new CellKey(key.level() - 1, childX, childY, childZ + BRANCHING);
+                out.addAll(cells.subMap(from, to).keySet());
             }
         }
         return out;
