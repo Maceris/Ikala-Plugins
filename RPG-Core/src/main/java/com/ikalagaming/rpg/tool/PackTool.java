@@ -11,6 +11,7 @@ import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
+import com.ikalagaming.rpg.language.Places;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.pack.PackException;
@@ -110,6 +111,10 @@ public final class PackTool {
      */
     public static void main(String[] args) {
         System.setProperty("java.awt.headless", "true");
+        // Before anything logs, or the files end up wherever this is run
+        if (System.getProperty(AppPaths.LOG_DIR_PROPERTY) == null) {
+            System.setProperty(AppPaths.LOG_DIR_PROPERTY, AppPaths.logs().toString());
+        }
         System.exit(run(List.of(args), System.out, System.err));
     }
 
@@ -292,7 +297,9 @@ public final class PackTool {
             }
             explain(
                     found.explain(
-                            words.get(2), KnownWorld.ofMap(packs, id, Point.ZERO), List.of()));
+                            words.get(2),
+                            KnownWorld.ofMap(packs, id, Point.ZERO).with(Places.all(packs, id)),
+                            List.of()));
             return GOOD;
         } catch (PackException e) {
             report(e.getProblems());

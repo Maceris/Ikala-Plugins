@@ -146,6 +146,99 @@ public final class MessageIds {
     /** The value for words that were typed. */
     public static final String WORDS = "words";
 
+    /** A word that is close to one typed that nobody knows. */
+    public static final String TYPED_SUGGESTION = "typed.suggestion";
+
+    /** The value for the word that is close. */
+    public static final String OTHER = "other";
+
+    /** Someone was told what to do who isn't the player's. */
+    public static final String TYPED_NOT_THEIRS = "typed.not_theirs";
+
+    /** "It" was typed, and nothing was mentioned yet. */
+    public static final String TYPED_NO_IT = "typed.no_it";
+
+    /** It could be one of several, which come after this. */
+    public static final String ASK_WHICH = "ask.which";
+
+    /** What goes before a part of a sentence that something has to be said for. */
+    public static final String ASK = "ask.";
+
+    /** Someone wants to leave, and there is no way out they know of. */
+    public static final String ASK_NO_WAY_OUT = "ask.no_way_out";
+
+    /** One of the things it could be. */
+    public static final String OPTION = "option.plain";
+
+    /** One of the things it could be, by how far away it is, if nothing else tells them apart. */
+    public static final String OPTION_AWAY = "option.away";
+
+    /** One of the things it could be, on top of another. */
+    public static final String OPTION_ON = "option.on";
+
+    /** One of the things it could be, in another. */
+    public static final String OPTION_IN = "option.in";
+
+    /** One of the things it could be, which someone has. */
+    public static final String OPTION_CARRIED = "option.carried";
+
+    /** The value for what something is on or in, or who has it. */
+    public static final String PLACE = "place";
+
+    /** What is on something, after what it looks like. */
+    public static final String LOOK_ON = "look.on";
+
+    /** What is in something. */
+    public static final String LOOK_IN = "look.in";
+
+    /** Where on the map one can go to. */
+    public static final String LOOK_PLACES = "look.places";
+
+    /** Nothing is in something, as far as one can see. */
+    public static final String LOOK_EMPTY = "look.empty";
+
+    /** The character starts to walk to something. */
+    public static final String WALK_STARTED = "walk.started";
+
+    /** The character starts to follow someone. */
+    public static final String FOLLOW_STARTED = "follow.started";
+
+    /** What the character holds. */
+    public static final String CARRY_HELD = "carry.held";
+
+    /** What the character wears. */
+    public static final String CARRY_WORN = "carry.worn";
+
+    /** The character has nothing on them. */
+    public static final String CARRY_NOTHING = "carry.nothing";
+
+    /** Someone is in the party. */
+    public static final String PARTY_MEMBER = "party.member";
+
+    /** What is typed is for another character from now on. */
+    public static final String PARTY_SELECTED = "party.selected";
+
+    /** It is the character's turn. */
+    public static final String TURNS_NOW = "turns.now";
+
+    /** The value for which round it is. */
+    public static final String ROUND = "round";
+
+    /** The value for how many meters are left to walk. */
+    public static final String METERS = "meters";
+
+    /** The value for how many actions are left. */
+    public static final String ACTIONS = "actions";
+
+    /** What can be typed. */
+    public static final String HELP = "help";
+
+    /** The game was saved. */
+    public static final String SAVE_DONE = "save.done";
+
+    /** The game couldn't be saved. */
+    public static final String SAVE_FAILED = "save.failed";
+
     /** What the game itself says, whatever the packs, with the values each message has. */
     public static final Map<String, Set<String>> GAME = game();
 
@@ -188,6 +281,34 @@ public final class MessageIds {
                 List.of(HOST_ONLY, PAUSE_KEPT, PAUSE_SHARED, ACTION_UNKNOWN, TYPED_SENSELESS)) {
             out.put(id, Set.of());
         }
+        for (String part : List.of("object", "tool", "in", "on", "receiver")) {
+            out.put(ASK + part, Set.of());
+        }
+        for (String id : List.of(TYPED_NO_IT, ASK_WHICH, HELP, SAVE_DONE, SAVE_FAILED)) {
+            out.put(id, Set.of());
+        }
+        for (String id : List.of(ASK_NO_WAY_OUT, CARRY_NOTHING, PARTY_SELECTED)) {
+            out.put(id, Set.of(WHO));
+        }
+        for (String id : List.of(TYPED_NOT_THEIRS, LOOK_EMPTY, OPTION)) {
+            out.put(id, Set.of(THING));
+        }
+        for (String id : List.of(OPTION_ON, OPTION_IN, OPTION_CARRIED)) {
+            out.put(id, Set.of(THING, PLACE));
+        }
+        for (String id : List.of(LOOK_ON, LOOK_IN)) {
+            out.put(id, Set.of(THING, THINGS));
+        }
+        for (String id : List.of(CARRY_HELD, CARRY_WORN)) {
+            out.put(id, Set.of(WHO, THINGS));
+        }
+        out.put(OPTION_AWAY, Set.of(THING, METERS));
+        out.put(LOOK_PLACES, Set.of(THINGS));
+        out.put(TYPED_SUGGESTION, Set.of(OTHER));
+        out.put(WALK_STARTED, Set.of(WHO, THING));
+        out.put(FOLLOW_STARTED, Set.of(WHO, THING));
+        out.put(PARTY_MEMBER, Set.of(WHO, PLAYER));
+        out.put(TURNS_NOW, Set.of(WHO, ROUND, METERS, ACTIONS));
         out.put(ACTION_NOT_HELD, Set.of(WHO, INSTRUMENT));
         out.put(GIVEN, Set.of(WHO, PLAYER));
         out.put(LOOK_PLAIN, Set.of(THING));

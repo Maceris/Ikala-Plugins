@@ -20,6 +20,9 @@ game.receive("ann", RecordTrees.toBytes(ToServer.class, new ToServer.Pause(true)
 game.tick();
 ```
 
+`GameLoop` does the last part on a thread of its own. Anything else to be done with the game, such as saving, then goes through
+its `submit`.
+
 `receive` trusts that a request comes from the player it names, so whoever opens the connection has to make sure of that.
 
 ## Packages

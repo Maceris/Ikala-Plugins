@@ -26,6 +26,7 @@ class RecordTreesTest {
     static Stream<ToServer> toServer() {
         return Stream.of(
                 new ToServer.Order(GOOSE, new Step.WalkTo("inn:room", new Point(-5, 2350)), true),
+                new ToServer.Order(GOOSE, new Step.WalkInto("inn:room", "corner"), true),
                 new ToServer.Order(GOOSE, new Step.GoTo(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
@@ -36,7 +37,8 @@ class RecordTreesTest {
                 new ToServer.EndTurn(GOOSE),
                 new ToServer.Pause(false),
                 new ToServer.KeepPausing(true),
-                new ToServer.Give(GOOSE, "second"));
+                new ToServer.Give(GOOSE, "second"),
+                new ToServer.Check(7));
     }
 
     static Stream<ToClient> toClient() {
@@ -68,6 +70,7 @@ class RecordTreesTest {
                         GOOSE,
                         List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),
                         true),
+                new ToClient.Checked(7),
                 new ToClient.Told(
                         "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString())), 7));
     }

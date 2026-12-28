@@ -22,6 +22,10 @@ switch (parser.understand("open the chest", world, mentioned)) {
 }
 ```
 
+When something is unclear, the game asks. `parser.reply(typed, unclear, world)` understands the answer if it is a name that
+fits, and `understand` takes the replies so far along with the first text. Everything else is understood as something new.
+`parser.suggest(words, world)` finds a known word close to an unknown one.
+
 `World` is what the character knows: which things there are, what they are called, where they are, and what speaks against
 doing something with them. It never changes; `after` gives another one, as it would be after an order.
 

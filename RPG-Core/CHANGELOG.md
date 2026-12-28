@@ -26,3 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Checks for missing texts, messages and ways to say facts, and for holes in lines that nothing goes into
 - Packs can rename the things of packs they need, and say their messages in another way
 - What someone reads who comes to a map or looks around, texts for things nobody has moved, and `packs look` to show it
+- Ways to say what isn't an action of the rules: looking, walking, turns, pausing and saving
+- Areas and ways to other maps as something to talk about, and proper names for one's own party
+- Wording for questions about what was typed, and what is on or in a thing one looks at
+- Whom one plays in a campaign (`start.party`)

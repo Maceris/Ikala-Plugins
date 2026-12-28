@@ -59,7 +59,7 @@ public record Known(@NonNull Map<ThingId, ThingView> things, @NonNull Set<ThingI
      * @param relation How.
      * @return The things.
      */
-    List<ThingView> on(@NonNull ThingId holder, @NonNull Relation relation) {
+    public List<ThingView> on(@NonNull ThingId holder, @NonNull Relation relation) {
         return things.values().stream()
                 .filter(view -> holder.equals(view.holder()) && view.relation() == relation)
                 .toList();

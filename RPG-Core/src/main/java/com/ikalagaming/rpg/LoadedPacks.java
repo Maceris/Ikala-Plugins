@@ -3,6 +3,7 @@ package com.ikalagaming.rpg;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.Definitions;
+import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapReader;
 import com.ikalagaming.rpg.pack.PackException;
@@ -109,6 +110,17 @@ public record LoadedPacks(
                     ProblemKind.PACK_START_NOWHERE,
                     campaign.start().map(),
                     campaign.start().area());
+        }
+        for (String id : campaign.start().party()) {
+            final Blueprint kind = definitions.blueprints().get(id);
+            if (kind == null || !kind.canBeMade() || !kind.has(Relation.HELD_BY.getHolderTag())) {
+                problems.add(
+                        campaign.file(),
+                        "start.party",
+                        ProblemKind.PACK_START_NOBODY,
+                        id,
+                        Relation.HELD_BY.getHolderTag());
+            }
         }
     }
 

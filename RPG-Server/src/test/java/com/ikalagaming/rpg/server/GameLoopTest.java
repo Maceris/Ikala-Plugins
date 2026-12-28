@@ -1,0 +1,60 @@
+package com.ikalagaming.rpg.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ikalagaming.rpg.message.RecordTrees;
+import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.message.ToServer;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+/** Lets a game run by itself. */
+class GameLoopTest {
+
+    @TempDir Path folder;
+
+    @Test
+    void timePassesByItself() throws Exception {
+        final Game game = Game.start(new TestPacks(folder.resolve("packs")).load(), "ann");
+        game.enter("rules:person", "ann");
+        final CompletableFuture<Integer> checked = new CompletableFuture<>();
+        final Future<String> last;
+        try (GameLoop loop = new GameLoop(game)) {
+            loop.submit(
+                            () -> {
+                                game.join(
+                                        "ann",
+                                        bytes -> {
+                                            if (RecordTrees.fromBytes(ToClient.class, bytes)
+                                                    instanceof ToClient.Checked(int number)) {
+                                                checked.complete(number);
+                                            }
+                                        });
+                                return null;
+                            })
+                    .get(10, TimeUnit.SECONDS);
+            loop.start();
+            game.receive("ann", RecordTrees.toBytes(ToServer.class, new ToServer.Check(3)));
+            assertEquals(3, checked.get(10, TimeUnit.SECONDS));
+
+            final Future<Object> bad =
+                    loop.submit(
+                            () -> {
+                                throw new IllegalStateException("On purpose");
+                            });
+            assertThrows(ExecutionException.class, () -> bad.get(10, TimeUnit.SECONDS));
+            last = loop.submit(() -> "done");
+        }
+        assertTrue(last.isDone(), "Closing waits for what was submitted");
+        assertEquals("done", last.get());
+    }
+}

@@ -106,6 +106,14 @@ public sealed interface ToClient {
     }
 
     /**
+     * Everything the player asked before their {@link ToServer.Check} was looked at, and they were
+     * told what is new.
+     *
+     * @param number The number they sent.
+     */
+    record Checked(int number) implements ToClient {}
+
+    /**
      * Something about a message, such as who it is about.
      *
      * @param name What the message calls it.

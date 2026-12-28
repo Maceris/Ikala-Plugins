@@ -1,0 +1,7 @@
+---
+name: RPG-Console
+version: 0.0.1-alpha
+description: Plays the RPG in a plain console
+authors: [maceris]
+main-class: com.ikalagaming.rpg.console.RpgConsolePlugin
+dependencies: [RPG-Client, RPG-Server, RPG-Core, Text-Command, Ikala-Content, EntityComponentSystem]

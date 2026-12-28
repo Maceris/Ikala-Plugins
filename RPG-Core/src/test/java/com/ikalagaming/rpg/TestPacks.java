@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg;
 
+import com.ikalagaming.rpg.language.GameCommand;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
@@ -113,6 +114,14 @@ public final class TestPacks {
                                         .append(GAME.getOrDefault(id, "No."))
                                         .append("\"\n"));
         write(GAME_FILE, game.toString());
+        final StringBuilder commands = new StringBuilder();
+        for (GameCommand command : GameCommand.values()) {
+            commands.append(command.getId())
+                    .append(": [\"")
+                    .append(command.getId().replace('_', ' '))
+                    .append("\"]\n");
+        }
+        write(COMMANDS_FILE, commands.toString());
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
         write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
@@ -180,7 +189,7 @@ public final class TestPacks {
                 """
                 pack: { name: The Inn }
                 maps: { room: { name: the inn } }
-                areas: { room: { room: { name: the room }, corner: { name: the corner } } }
+                areas: { room: { room: { name: room }, corner: { name: corner } } }
                 things: { cook: { name: cook } }
                 on_maps: { room: { front: { name: front door } } }
                 """);
@@ -260,10 +269,14 @@ public final class TestPacks {
                     MessageIds.LOOK_PLAIN, "Just {a_thing}.",
                     MessageIds.LOOK_OTHERS, "Also {a_things}.",
                     MessageIds.CARD_TITLE, "{Name_thing}",
-                    MessageIds.TYPED_UNKNOWN, "No {words} here.");
+                    MessageIds.TYPED_UNKNOWN, "No {words} here.",
+                    MessageIds.OPTION_AWAY, "{A_thing}, {meters} m.");
 
     /** The file with {@link #LANGUAGE}. */
     public static final String LANGUAGE_FILE = "rules/lang/en/language.yml";
+
+    /** The file with ways to say what isn't an action, each of which is just its ID in words. */
+    public static final String COMMANDS_FILE = "rules/lang/en/commands.yml";
 
     /** The file with ways to say each action. */
     public static final String VERBS_FILE = "rules/lang/en/verbs.yml";

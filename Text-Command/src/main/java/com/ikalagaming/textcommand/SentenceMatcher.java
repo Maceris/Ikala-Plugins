@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -885,6 +886,29 @@ final class SentenceMatcher {
         if (!from.parts().containsKey(part)) {
             part(verb, part, slot, from.end()).forEach(found -> out.add(from.with(part, found)));
         }
+        return out;
+    }
+
+    /**
+     * Every way to read all of the text as names, marked like some part of a sentence or not at
+     * all.
+     *
+     * @return The names.
+     */
+    List<Match<List<Phrase>>> named() {
+        final Set<Mark> marks = new LinkedHashSet<>();
+        marks.add(new Mark("", "", null, 0, null));
+        language.parts.values().forEach(marks::addAll);
+        final List<Match<List<Phrase>>> out = new ArrayList<>();
+        for (int at : past(language.skip, 0)) {
+            for (Mark mark : marks) {
+                final int start = word(mark.before(), at);
+                if (start >= 0) {
+                    listed(mark, new Match<>(List.of(), start, mark.before().length()), out);
+                }
+            }
+        }
+        out.removeIf(names -> !isEnd(names.end()));
         return out;
     }
 

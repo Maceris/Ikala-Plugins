@@ -20,6 +20,7 @@ import com.ikalagaming.textcommand.Explanation;
 import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.textcommand.LanguageReader;
 import com.ikalagaming.textcommand.Parser;
+import com.ikalagaming.textcommand.Reply;
 import com.ikalagaming.textcommand.Wording;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
@@ -57,6 +58,9 @@ public final class PackLanguage {
     /** The file with ways to say each action. */
     public static final String VERBS_FILE = "verbs.yml";
 
+    /** The file with ways to say what isn't an action of the rules, see {@link GameCommand}. */
+    public static final String COMMANDS_FILE = "commands.yml";
+
     /** The file with words for states, materials and tags. */
     public static final String WORDS_FILE = "words.yml";
 
@@ -92,6 +96,15 @@ public final class PackLanguage {
 
     /** What goes before the ID of a single thing. */
     static final String THING = "thing ";
+
+    /** What goes before an area, written as {@link Places} does. */
+    static final String AREA = "area ";
+
+    /** What goes before the ID of a map. */
+    static final String MAP = "map ";
+
+    /** What goes before all that when it is what only those who know someone call them. */
+    static final String PROPER = "proper ";
 
     /** What goes before a state. */
     static final String STATE = "state ";
@@ -200,6 +213,7 @@ public final class PackLanguage {
         private PackLanguage read() {
             for (PackManifest pack : packs.packs().packs()) {
                 file(pack, code, VERBS_FILE).ifPresent(this::readVerbs);
+                file(pack, code, COMMANDS_FILE).ifPresent(this::readCommands);
                 file(pack, code, WORDS_FILE).ifPresent(this::readWords);
                 file(pack, code, NAMES_FILE).ifPresent(this::readNames);
             }
@@ -215,6 +229,12 @@ public final class PackLanguage {
         private void noun(@NonNull String key, @NonNull Named named) {
             tellAbout(named.file());
             reader.noun(key, named.field(), named.name());
+            if (named.name().get(KEY_PROPER_NAME) instanceof String proper) {
+                reader.noun(
+                        PROPER + key,
+                        named.field() + "." + KEY_PROPER_NAME,
+                        Map.of(LanguageReader.KEY_NAME, proper));
+            }
         }
 
         /** Call kinds of things without a name of their own the same as what they build on. */
@@ -249,17 +269,44 @@ public final class PackLanguage {
                                 if (!references.check(file, key, id, actions.keySet(), "actions")) {
                                     return;
                                 }
-                                final Schema.Values values =
-                                        PackYaml.values(
-                                                file,
-                                                "",
-                                                Map.of(key, ways),
-                                                Schema.of("verbs", LanguageReader.verbsField(key)),
-                                                problems);
-                                if (values.errors().isEmpty()) {
-                                    reader.verbs(action(actions.get(id)), key, values.get(key));
-                                }
+                                readWays(file, action(actions.get(id)), key, ways);
                             });
+        }
+
+        private void readWays(
+                @NonNull PackFile file, @NonNull Action action, @NonNull String key, Object ways) {
+            final Schema.Values values =
+                    PackYaml.values(
+                            file,
+                            "",
+                            Map.of(key, ways),
+                            Schema.of("verbs", LanguageReader.verbsField(key)),
+                            problems);
+            if (values.errors().isEmpty()) {
+                reader.verbs(action, key, values.get(key));
+            }
+        }
+
+        private void readCommands(@NonNull PackFile file) {
+            tellAbout(file);
+            PackYaml.read(file, problems)
+                    .orElse(Map.of())
+                    .forEach(
+                            (key, ways) ->
+                                    GameCommand.of(key)
+                                            .ifPresentOrElse(
+                                                    command ->
+                                                            readWays(
+                                                                    file,
+                                                                    command.action(),
+                                                                    key,
+                                                                    ways),
+                                                    () ->
+                                                            problems.add(
+                                                                    file,
+                                                                    key,
+                                                                    ProblemKind.FIELD_UNKNOWN,
+                                                                    GameCommand.ids())));
         }
 
         private void readWords(@NonNull PackFile file) {
@@ -371,6 +418,22 @@ public final class PackLanguage {
                                                                     KEY_THINGS + "." + id,
                                                                     name))));
             each(
+                    all.get(KEY_MAPS),
+                    (id, name) ->
+                            names.put(MAP + own + id, new Named(file, KEY_MAPS + "." + id, name)));
+            each(
+                    all.get(KEY_AREAS),
+                    (map, areas) ->
+                            each(
+                                    areas,
+                                    (id, name) ->
+                                            names.put(
+                                                    AREA + Places.area(own + map, id),
+                                                    new Named(
+                                                            file,
+                                                            KEY_AREAS + "." + map + "." + id,
+                                                            name))));
+            each(
                     all.get(KEY_ON_MAPS),
                     (map, things) ->
                             each(
@@ -458,7 +521,62 @@ public final class PackLanguage {
             @NonNull String text,
             @NonNull KnownWorld world,
             @NonNull List<List<ThingId>> mentioned) {
-        return new Parser(language).understand(text, world, mentioned);
+        return understand(text, world, mentioned, List.of());
+    }
+
+    /**
+     * Understand what someone typed again, after asking about what wasn't clear.
+     *
+     * @param text The text.
+     * @param world What they know.
+     * @param mentioned What "it" could mean, the same as before.
+     * @param replies What they said to each question so far.
+     * @return What they want done. There can be another question.
+     */
+    public Answer<ThingId> understand(
+            @NonNull String text,
+            @NonNull KnownWorld world,
+            @NonNull List<List<ThingId>> mentioned,
+            @NonNull List<Reply<ThingId>> replies) {
+        final Set<ThingId> known = Set.copyOf(world.known());
+        return new Parser(language)
+                .understand(
+                        text,
+                        world,
+                        // Some of it may be gone by now
+                        mentioned.stream()
+                                .map(things -> things.stream().filter(known::contains).toList())
+                                .filter(things -> !things.isEmpty())
+                                .toList(),
+                        replies.stream()
+                                .filter(reply -> known.containsAll(reply.things()))
+                                .toList());
+    }
+
+    /**
+     * Understand what someone typed as the reply to a question.
+     *
+     * @param text The text.
+     * @param question What was asked.
+     * @param world What they know.
+     * @return What they mean, or empty if it doesn't fit the question.
+     */
+    public Optional<Reply<ThingId>> reply(
+            @NonNull String text,
+            @NonNull Answer.Unclear<ThingId> question,
+            @NonNull KnownWorld world) {
+        return new Parser(language).reply(text, question, world);
+    }
+
+    /**
+     * What was likely meant by a word nobody knows.
+     *
+     * @param words What was typed, from {@link Answer.Unknown}.
+     * @param world What they know. No other thing is named.
+     * @return The word, or empty if none is close.
+     */
+    public Optional<String> suggest(@NonNull String words, @NonNull KnownWorld world) {
+        return new Parser(language).suggest(words, world);
     }
 
     /**

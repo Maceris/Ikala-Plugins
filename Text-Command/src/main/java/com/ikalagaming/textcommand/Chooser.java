@@ -50,14 +50,17 @@ final class Chooser<T> {
     /** The language, for what can be left out. */
     @NonNull private final Language language;
 
-    /** The clause being worked out. */
-    @NonNull private final Clause clause;
+    /** The clause being worked out, or null if it is only about names. */
+    private final Clause clause;
 
     /** What it comes after. */
     @NonNull private final Attempt<T> before;
 
     /** Whether to keep how it was found. */
     private final boolean isExplained;
+
+    /** What was said when it was asked before. */
+    @NonNull private final List<Reply<T>> replies;
 
     /** How each name was worked out, if that is wanted. */
     private final List<Explanation.Choice<T>> choices = new ArrayList<>();
@@ -225,6 +228,54 @@ final class Chooser<T> {
         cost += worse;
     }
 
+    /**
+     * What was said about a role when it was asked.
+     *
+     * @param role The role.
+     * @return The reply, or null if it wasn't asked.
+     */
+    private Reply<T> reply(@NonNull String role) {
+        return replies.stream()
+                .filter(reply -> reply.action().equals(action()) && reply.role().equals(role))
+                .reduce((one, later) -> later)
+                .orElse(null);
+    }
+
+    /**
+     * Use what was said about a role that has no name in the text.
+     *
+     * @param role The role.
+     * @return False if it wasn't asked.
+     */
+    private boolean isReplied(@NonNull String role) {
+        final Reply<T> reply = reply(role);
+        if (reply == null || reply.things().isEmpty()) {
+            return false;
+        }
+        final List<T> out;
+        if (reply.isAll()) {
+            out = reply.things();
+            why = Why.ALL;
+        } else {
+            out = List.of(sensible(role, "", reply.things()));
+        }
+        note(role, null, out, reply.things(), 0);
+        set(role, out);
+        return true;
+    }
+
+    /**
+     * Everything some names could mean.
+     *
+     * @param names The names.
+     * @return The things, whether or not they make sense.
+     */
+    List<T> meant(@NonNull List<Phrase> names) {
+        final Set<T> out = new LinkedHashSet<>();
+        names.forEach(name -> out.addAll(options(name, false)));
+        return List.copyOf(out);
+    }
+
     private void set(@NonNull String role, @NonNull List<T> things) {
         chosen.put(role, things);
         first.put(role, things.getFirst());
@@ -256,7 +307,13 @@ final class Chooser<T> {
                 note(role, name.at(), List.of(), List.of(), cost - cheaper);
                 continue;
             }
-            final List<T> picked = pick(role, name, options, count(part, name));
+            int count = count(part, name);
+            final Reply<T> reply = reply(role);
+            if (reply != null && options.stream().anyMatch(reply.things()::contains)) {
+                options = options.stream().filter(reply.things()::contains).toList();
+                count = reply.isAll() ? Phrase.ALL : count;
+            }
+            final List<T> picked = pick(role, name, options, count);
             note(role, name.at(), picked, options, cost - cheaper);
             out.addAll(picked);
         }
@@ -344,13 +401,19 @@ final class Chooser<T> {
         final World<T> world = before.world();
         final List<T> out =
                 switch (name.kind()) {
-                    case SELF -> world.self() == null ? List.of() : List.of(world.self());
+                    case SELF -> speaker();
                     case LAST -> before.mentioned().stream().flatMap(List::stream).toList();
                     case ANY, NAMED ->
                             keep(
                                     world.known().stream()
-                                            .filter(thing -> !thing.equals(world.self()))
-                                            .filter(thing -> isCalled(thing, name))
+                                            .filter(
+                                                    thing ->
+                                                            thing.equals(world.self())
+                                                                    ? name.nouns().stream()
+                                                                            .anyMatch(
+                                                                                    world
+                                                                                            ::isOwnName)
+                                                                    : isCalled(thing, name))
                                             .toList(),
                                     thing -> isLike(thing, name),
                                     // "The burning one" would rule out nearly everything
@@ -363,7 +426,7 @@ final class Chooser<T> {
         }
         final Collection<T> places;
         if (name.place() == null) {
-            places = world.self() == null ? List.of() : List.of(world.self());
+            places = speaker();
         } else {
             places = options(name.place(), false);
         }
@@ -373,6 +436,11 @@ final class Chooser<T> {
                         places.stream()
                                 .anyMatch(place -> world.isAt(thing, name.relation(), place)),
                 isNoted ? Miss.PLACE : null);
+    }
+
+    private List<T> speaker() {
+        final T out = before.world().speaker();
+        return out == null ? List.of() : List.of(out);
     }
 
     private boolean isCalled(@NonNull T thing, @NonNull Phrase name) {
@@ -399,11 +467,8 @@ final class Chooser<T> {
         if (name.kind() == Phrase.Kind.LAST) {
             return pickMentioned(role, count);
         }
-        final Map<T, Integer> against = new LinkedHashMap<>();
-        options.forEach(thing -> against.put(thing, against(role, thing)));
-        final Comparator<T> byDistance = Comparator.comparingLong(before.world()::distance);
-        final List<T> sorted = new ArrayList<>(options);
-        sorted.sort(Comparator.<T>comparingInt(against::get).thenComparing(byDistance));
+        final Map<T, Integer> against = against(role, options);
+        final List<T> sorted = List.copyOf(against.keySet());
         final int least = against.get(sorted.getFirst());
         if (count == Phrase.ALL) {
             why = Why.ALL;
@@ -416,17 +481,49 @@ final class Chooser<T> {
             why = Why.COUNTED;
             return List.copyOf(sorted.subList(0, Math.min(count, sorted.size())));
         }
-        final T out =
-                single(
-                        role,
-                        name.words(),
-                        sorted.stream().filter(thing -> against.get(thing) == least).toList());
+        final T out = sensible(role, name.words(), options);
         if (name.kind() == Phrase.Kind.SELF) {
             why = Why.SELF;
         } else if (why == Why.ONLY && options.size() > 1) {
             why = Why.SENSIBLE;
         }
         return List.of(out);
+    }
+
+    /**
+     * How much speaks against each of some things.
+     *
+     * @param role The role they would have.
+     * @param options The things.
+     * @return How much, the least first, and then the closest.
+     */
+    private Map<T, Integer> against(@NonNull String role, @NonNull List<T> options) {
+        final Map<T, Integer> found = new LinkedHashMap<>();
+        options.forEach(thing -> found.put(thing, against(role, thing)));
+        final List<T> sorted = new ArrayList<>(options);
+        sorted.sort(
+                Comparator.<T>comparingInt(found::get)
+                        .thenComparing(Comparator.comparingLong(before.world()::distance)));
+        final Map<T, Integer> out = new LinkedHashMap<>();
+        sorted.forEach(thing -> out.put(thing, found.get(thing)));
+        return out;
+    }
+
+    /**
+     * Choose the one of several things that makes the most sense, see {@link #single}.
+     *
+     * @param role The role it has.
+     * @param words How it was typed, or empty.
+     * @param options The things.
+     * @return The best one.
+     */
+    private T sensible(@NonNull String role, @NonNull String words, @NonNull List<T> options) {
+        final Map<T, Integer> against = against(role, options);
+        final int least = against.values().iterator().next();
+        return single(
+                role,
+                words,
+                against.keySet().stream().filter(thing -> against.get(thing) == least).toList());
     }
 
     /**
@@ -505,10 +602,22 @@ final class Chooser<T> {
      */
     private void omitted(@NonNull String role, @NonNull String part) {
         misses.clear();
+        if (isReplied(role)) {
+            return;
+        }
         if (language.mayOmit.contains(part) && !before.mentioned().isEmpty()) {
             final List<T> last = pickMentioned(role, clause.count());
             note(role, null, last, before.mentioned().stream().flatMap(List::stream).toList(), 1);
             set(role, last);
+            ++cost;
+            return;
+        }
+        final List<T> usual = before.world().usual(action(), role);
+        if (!usual.isEmpty()) {
+            final List<T> best = List.of(sensible(role, "", usual));
+            guessed.add(role);
+            note(role, null, best, usual, 1);
+            set(role, best);
             ++cost;
         } else {
             ask(Reason.MISSING, role, "", List.of(), MISSING);
@@ -524,6 +633,9 @@ final class Chooser<T> {
      * @param part Which part of the sentence it would be.
      */
     private void fillIn(@NonNull String role, @NonNull String part) {
+        if (isReplied(role)) {
+            return;
+        }
         final World<T> world = before.world();
         // What is wrong with the rest isn't its fault
         final int usual = against(first);

@@ -106,6 +106,7 @@ final class Actions {
         final Position from = state.whereIs(who);
         switch (orders.steps().getFirst()) {
             case Step.WalkTo walk -> walkTo(who, walk, time);
+            case Step.WalkInto walk -> walkInto(who, walk, time);
             case Step.GoTo go -> goTo(who, go.thing(), time);
             case Step.Follow follow -> follow(who, follow.whom(), time);
             case Step.Act act -> act(who, act, time);
@@ -183,6 +184,43 @@ final class Actions {
                 end -> true)) {
             finish(who);
         }
+    }
+
+    /**
+     * Go on walking into an area.
+     *
+     * @param who The character.
+     * @param step The area.
+     * @param time Which step of time it is.
+     */
+    private void walkInto(long who, @NonNull Step.WalkInto step, long time) {
+        final Position from = state.whereIs(who);
+        if (!from.map().equals(step.map())) {
+            fail(who, MessageIds.WALK_OTHER_MAP);
+            return;
+        }
+        final Shape area = surroundings.map(step.map()).areas().get(step.area());
+        if (area == null) {
+            fail(who, MessageIds.WALK_NO_WAY);
+        } else if (area.contains(from.at()) || walkInto(who, area, time)) {
+            finish(who);
+        }
+    }
+
+    /**
+     * Go on walking to the closest free place in an area.
+     *
+     * @param who The character.
+     * @param area The area.
+     * @param time Which step of time it is.
+     * @return True once the character is in there.
+     */
+    private boolean walkInto(long who, @NonNull Shape area, long time) {
+        return walk(
+                who,
+                time,
+                space -> space.freeIn(area, state.whereIs(who).at(), PLACES),
+                area::contains);
     }
 
     /**
@@ -538,12 +576,7 @@ final class Actions {
             return;
         }
         final Shape area = surroundings.map(from.map()).areas().get(link.area());
-        if (!area.contains(from.at())
-                && !walk(
-                        who,
-                        time,
-                        space -> space.freeIn(area, from.at(), PLACES),
-                        area::contains)) {
+        if (!area.contains(from.at()) && !walkInto(who, area, time)) {
             return;
         }
         if (!state.isOpen(from.map(), link)) {

@@ -49,6 +49,7 @@ public record PackManifest(
     private static final String KEY_START = "start";
     private static final String KEY_MAP = "map";
     private static final String KEY_AREA = "area";
+    private static final String KEY_PARTY = "party";
     private static final String KEY_SAVES_FROM = "saves-from";
     private static final String KEY_CREDITS = "credits";
     private static final String KEY_NEEDS_PLUGINS = "needs-plugins";
@@ -70,7 +71,11 @@ public record PackManifest(
                             Schema.of(
                                     "a start",
                                     Field.text(KEY_MAP, null, "The map").asRequired(),
-                                    Field.text(KEY_AREA, null, "An area on it").asRequired()),
+                                    Field.text(KEY_AREA, null, "An area on it").asRequired(),
+                                    Field.textList(
+                                            KEY_PARTY,
+                                            null,
+                                            "Who one plays, until characters can be made")),
                             "Where a campaign starts"),
                     Field.text(
                             KEY_SAVES_FROM,
@@ -84,8 +89,14 @@ public record PackManifest(
      *
      * @param map The map's ID.
      * @param area An area on it.
+     * @param party The IDs of the blueprints of whom one plays.
      */
-    public record Start(@NonNull String map, @NonNull String area) {}
+    public record Start(@NonNull String map, @NonNull String area, @NonNull List<String> party) {
+        /** Makes the list unchangeable. */
+        public Start {
+            party = List.copyOf(party);
+        }
+    }
 
     /** Makes the lists unchangeable. */
     public PackManifest {
@@ -181,7 +192,12 @@ public record PackManifest(
      */
     private static Start startOf(@NonNull Schema.Values values) {
         return values.get(KEY_START) instanceof Map<?, ?> start
-                ? new Start((String) start.get(KEY_MAP), (String) start.get(KEY_AREA))
+                ? new Start(
+                        (String) start.get(KEY_MAP),
+                        (String) start.get(KEY_AREA),
+                        start.get(KEY_PARTY) instanceof List<?> party
+                                ? party.stream().map(String::valueOf).toList()
+                                : List.of())
                 : null;
     }
 

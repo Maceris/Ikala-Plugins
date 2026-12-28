@@ -102,6 +102,10 @@ class BrokenPacksTest {
                 broken(ProblemKind.LANGUAGE_MISSING, "").remove(TestPacks.LANGUAGE_FILE),
                 broken(ProblemKind.LANGUAGE_MISSING, "")
                         .write("inn/lang/de/names.yml", "pack: { name: Das Gasthaus }"),
+                broken(ProblemKind.VERB_MISSING, "")
+                        .change(TestPacks.COMMANDS_FILE, "help: [\"help\"]", ""),
+                broken(ProblemKind.FIELD_UNKNOWN, "halp")
+                        .write("inn/lang/en/commands.yml", "halp: [halp]"),
                 broken(ProblemKind.VERB_MISSING, "").write(TestPacks.VERBS_FILE, "grab: [grab]"),
                 broken(ProblemKind.ID_UNKNOWN, "kik")
                         .write(TestPacks.VERBS_FILE, "{ kick: [kick], grab: [grab], kik: [kik] }"),
@@ -271,6 +275,8 @@ class BrokenPacksTest {
                         .change("rules/actions/kick.yml", "say: missed", "say: mised"),
                 broken(ProblemKind.PACK_START_NOWHERE, "start")
                         .change("inn/pack.yml", "area: corner", "area: attic"),
+                broken(ProblemKind.PACK_START_NOBODY, "start.party")
+                        .change("inn/pack.yml", "area: corner", "area: corner, party: [rules:mug]"),
                 broken(ProblemKind.PACK_RULESET_NEEDS, "needs")
                         .write(
                                 "more/pack.yml",
@@ -478,7 +484,7 @@ class BrokenPacksTest {
                 broken(ProblemKind.NAME_MISSING, "things.cook")
                         .change("inn/lang/en/names.yml", "things: { cook: { name: cook } }", ""),
                 broken(ProblemKind.NAME_MISSING, "areas.room.corner")
-                        .change("inn/lang/en/names.yml", ", corner: { name: the corner }", ""),
+                        .change("inn/lang/en/names.yml", ", corner: { name: corner }", ""),
                 broken(ProblemKind.NAME_MISSING, "pack")
                         .change("road/lang/en/names.yml", "pack: { name: The Road }", ""),
                 broken(ProblemKind.NAME_UNUSED, "things.cok")

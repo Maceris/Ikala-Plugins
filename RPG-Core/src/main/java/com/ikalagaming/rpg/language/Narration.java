@@ -4,14 +4,17 @@ import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
+import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.textcommand.LanguageReader;
 import com.ikalagaming.textcommand.Line;
 import com.ikalagaming.textcommand.Value;
@@ -19,10 +22,12 @@ import com.ikalagaming.textcommand.Value;
 import lombok.NonNull;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -114,6 +119,19 @@ public final class Narration {
 
     /** Goes up with each look, and decides between lines that are as good. */
     private int looks;
+
+    /**
+     * A question about what was typed.
+     *
+     * @param text The question.
+     * @param options What it could be, in the order of the options of the answer it came from.
+     */
+    public record Question(@NonNull String text, @NonNull List<String> options) {
+        /** Makes the list unchangeable. */
+        public Question {
+            options = List.copyOf(options);
+        }
+    }
 
     /**
      * Start telling things.
@@ -222,6 +240,167 @@ public final class Narration {
         final Subject subject =
                 new Subject(language -> values(language, told, known), Set.of(), new HashSet<>());
         return message(told.message(), subject, told.roll());
+    }
+
+    /**
+     * Put a message into words that didn't come from the server.
+     *
+     * @param id The ID of the message.
+     * @param known Whom it is for.
+     * @param values What it is about: things and places as their IDs, collections of those,
+     *     numbers, and anything else as it is written.
+     * @return The text, or the ID of the message if nobody wrote it.
+     */
+    public String say(@NonNull String id, @NonNull Known known, @NonNull Map<String, ?> values) {
+        return message(
+                id,
+                new Subject(
+                        language -> {
+                            final Map<String, Value> out = new HashMap<>();
+                            values.forEach(
+                                    (name, value) -> out.put(name, value(language, value, known)));
+                            return out;
+                        },
+                        Set.of(),
+                        new HashSet<>()),
+                ++looks);
+    }
+
+    private Value value(@NonNull Sayings language, Object value, @NonNull Known known) {
+        return switch (value) {
+            case ThingId place when Places.isPlace(place) ->
+                    new Value.Named(placeName(language, place), 1, Set.of());
+            case ThingId thing when known.things().containsKey(thing) ->
+                    name(language, known.things().get(thing), known, false);
+            case ThingId thing -> language.wording.getUnknown();
+            case Collection<?> places when places.stream()
+                            .anyMatch(place -> place instanceof ThingId id && Places.isPlace(id)) ->
+                    new Value.Several(
+                            places.stream().map(place -> value(language, place, known)).toList());
+            case Collection<?> things ->
+                    names(
+                            language,
+                            things.stream()
+                                    .map(known.things()::get)
+                                    .filter(Objects::nonNull)
+                                    .toList());
+            case BigDecimal number -> new Value.Number(number);
+            case Integer number -> new Value.Number(BigDecimal.valueOf(number));
+            case null, default -> new Value.Text(String.valueOf(value));
+        };
+    }
+
+    /**
+     * What an area is called, or for a way the area it starts in.
+     *
+     * @param language The language, or else the others are tried.
+     * @param place The place.
+     * @return What its name says about itself.
+     */
+    private Map<String, Object> placeName(@NonNull Sayings language, @NonNull ThingId place) {
+        final ThingId area = Places.areaOf(packs, place);
+        return Stream.concat(Stream.of(language), languages.stream())
+                .map(one -> one.name(List.of(PackLanguage.AREA + area)))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElseGet(() -> Map.of(LanguageReader.KEY_NAME, Places.name(area)));
+    }
+
+    /**
+     * Ask about something typed that isn't clear.
+     *
+     * @param unclear What isn't.
+     * @param known Whom it is for.
+     * @param who Whoever is to do it.
+     * @return The question. If there is nothing to say to it, {@link #answer} says what is wrong.
+     */
+    public Optional<Question> ask(
+            @NonNull Answer.Unclear<ThingId> unclear, @NonNull Known known, @NonNull ThingId who) {
+        if (unclear.reason() == Answer.Reason.WHICH) {
+            final List<String> options =
+                    unclear.options().stream().map(thing -> option(thing, known)).toList();
+            final List<String> out = new ArrayList<>();
+            for (int i = 0; i < options.size(); ++i) {
+                final String option = options.get(i);
+                out.add(
+                        Collections.frequency(options, option) > 1
+                                ? away(unclear.options().get(i), known, who).orElse(option)
+                                : option);
+            }
+            return Optional.of(new Question(say(MessageIds.ASK_WHICH, known, Map.of()), out));
+        }
+        if (unclear.reason() != Answer.Reason.MISSING) {
+            return Optional.empty();
+        }
+        if (GameCommand.LEAVE.getId().equals(unclear.action())) {
+            return Optional.of(
+                    new Question(
+                            say(MessageIds.ASK_NO_WAY_OUT, known, Map.of(MessageIds.WHO, who)),
+                            List.of()));
+        }
+        final ActionKind action = packs.rules().actions().get(unclear.action());
+        final String part =
+                action == null
+                        ? Language.OBJECT
+                        : action.said().getOrDefault(unclear.role(), Language.OBJECT);
+        return Optional.of(new Question(say(MessageIds.ASK + part, known, Map.of()), List.of()));
+    }
+
+    /**
+     * Tell one of several things from the others: by where it is, and by what is to be seen of it.
+     *
+     * @param thing The thing.
+     * @param known Whom it is for.
+     * @return The text.
+     */
+    private String option(@NonNull ThingId thing, @NonNull Known known) {
+        final ThingView view = known.things().get(thing);
+        if (view == null || view.holder() == null) {
+            final String out = say(MessageIds.OPTION, known, Map.of(MessageIds.THING, thing));
+            return view == null ? out : withRemarks(out, view, known);
+        }
+        final String id =
+                switch (view.relation()) {
+                    case ON -> MessageIds.OPTION_ON;
+                    case IN -> MessageIds.OPTION_IN;
+                    case HELD_BY, WORN_BY -> MessageIds.OPTION_CARRIED;
+                };
+        return withRemarks(
+                say(id, known, Map.of(MessageIds.THING, thing, MessageIds.PLACE, view.holder())),
+                view,
+                known);
+    }
+
+    private Optional<String> away(
+            @NonNull ThingId thing, @NonNull Known known, @NonNull ThingId who) {
+        final ThingView view = known.things().get(thing);
+        final ThingView from = known.things().get(who);
+        if (view == null || from == null || !view.at().map().equals(from.at().map())) {
+            return Optional.empty();
+        }
+        final BigDecimal meters =
+                BigDecimal.valueOf(from.at().at().distance(view.at().at()) / Units.THOUSAND)
+                        .setScale(1, RoundingMode.HALF_UP);
+        return Optional.of(
+                withRemarks(
+                        say(
+                                MessageIds.OPTION_AWAY,
+                                known,
+                                Map.of(MessageIds.THING, thing, MessageIds.METERS, meters)),
+                        view,
+                        known));
+    }
+
+    private String withRemarks(
+            @NonNull String text, @NonNull ThingView view, @NonNull Known known) {
+        return join(
+                text,
+                remarks(
+                        new Subject(
+                                language -> values(language, view, known),
+                                facts(view, known),
+                                new HashSet<>()),
+                        false));
     }
 
     private String message(@NonNull String id, @NonNull Subject subject, long roll) {
@@ -340,6 +519,11 @@ public final class Narration {
                 id = MessageIds.TYPED_UNKNOWN;
                 words = unclear.words();
             }
+            case Answer.Unclear<ThingId> unclear when unclear.reason()
+                    == Answer.Reason.NOTHING_MENTIONED -> {
+                id = MessageIds.TYPED_NO_IT;
+                words = "";
+            }
             default -> {
                 return Optional.empty();
             }
@@ -426,7 +610,48 @@ public final class Narration {
         final String main =
                 text(thing, view.blueprint(), kind, subject, true)
                         .orElseGet(() -> message(MessageIds.LOOK_PLAIN, subject, ++looks));
-        return join(main, remarks(subject, true));
+        final List<String> rest = remarks(subject, true);
+        having(thing, Relation.ON, MessageIds.LOOK_ON, known).ifPresent(rest::add);
+        having(thing, Relation.IN, MessageIds.LOOK_IN, known).ifPresent(rest::add);
+        return join(main, rest);
+    }
+
+    /**
+     * What a player sees when their character looks into something.
+     *
+     * @param thing The thing.
+     * @param known Whom it is for.
+     * @return What is in it, or that nothing is to be seen in there.
+     */
+    public String lookInto(@NonNull ThingId thing, @NonNull Known known) {
+        return having(thing, Relation.IN, MessageIds.LOOK_IN, known)
+                .orElseGet(
+                        () -> {
+                            final ThingView view = view(thing, known);
+                            // That it is closed or on fire says why
+                            return withRemarks(
+                                    say(
+                                            MessageIds.LOOK_EMPTY,
+                                            known,
+                                            Map.of(MessageIds.THING, thing)),
+                                    view,
+                                    known);
+                        });
+    }
+
+    private Optional<String> having(
+            @NonNull ThingId thing,
+            @NonNull Relation relation,
+            @NonNull String message,
+            @NonNull Known known) {
+        final List<ThingId> there = known.on(thing, relation).stream().map(ThingView::id).toList();
+        return there.isEmpty()
+                ? Optional.empty()
+                : Optional.of(
+                        say(
+                                message,
+                                known,
+                                Map.of(MessageIds.THING, thing, MessageIds.THINGS, there)));
     }
 
     /**

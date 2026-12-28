@@ -4,7 +4,10 @@ import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.map.GameMap;
+import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
@@ -30,6 +33,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,8 +49,22 @@ public final class KnownWorld implements World<ThingId> {
     /** How a language's places say that someone has something on them, held, worn or put away. */
     private static final String CARRIED = "carried";
 
+    /** How a language's places say that something is close to another. */
+    private static final String NEAR = "near";
+
+    /**
+     * The furthest something can be from the edge of what it is near, in thousandths of a meter.
+     */
+    private static final int NEAR_DISTANCE = 1000;
+
+    /** How much speaks against using a place like a thing. */
+    private static final int NOT_A_THING = 3;
+
     /** The packs. */
     private final LoadedPacks packs;
+
+    /** The character of whoever types, or null. */
+    private final ThingId speaker;
 
     /** Whoever acts, or null. */
     private final ThingId self;
@@ -56,6 +74,9 @@ public final class KnownWorld implements World<ThingId> {
 
     /** What the player knows about each thing. */
     private final Map<ThingId, ThingView> things;
+
+    /** The areas the player knows on the map of whoever acts, and the ways from there. */
+    private final Set<ThingId> places;
 
     /** How to get hold of something, or null if there is no way. */
     private final ActionKind take;
@@ -82,17 +103,39 @@ public final class KnownWorld implements World<ThingId> {
             ThingId self,
             @NonNull Collection<ThingId> party,
             @NonNull Collection<ThingView> things) {
-        this(packs, self, Set.copyOf(party), byId(things), taking(packs.rules()));
+        this(packs, self, self, Set.copyOf(party), byId(things), Set.of(), taking(packs.rules()));
+    }
+
+    /**
+     * This, with places to talk about.
+     *
+     * @param areas The areas the player knows, see {@link Places}. Those on other maps than whoever
+     *     acts are left out.
+     * @return What they know with them.
+     */
+    public KnownWorld with(@NonNull Collection<ThingId> areas) {
+        final ThingView own = self == null ? null : things.get(self);
+        final Set<ThingId> now = new LinkedHashSet<>();
+        areas.stream()
+                .filter(area -> own != null && area.map().equals(own.at().map()))
+                .sorted(Comparator.comparing(ThingId::id))
+                .forEach(now::add);
+        now.addAll(Places.ways(packs, List.copyOf(now)));
+        return new KnownWorld(packs, speaker, self, party, things, now, take);
     }
 
     private KnownWorld(
             LoadedPacks packs,
+            ThingId speaker,
             ThingId self,
             Set<ThingId> party,
             Map<ThingId, ThingView> things,
+            Set<ThingId> places,
             ActionKind take) {
         this.packs = packs;
+        this.speaker = speaker;
         this.self = self;
+        this.places = Collections.unmodifiableSet(places);
         this.party = party;
         this.things = Collections.unmodifiableMap(things);
         this.take = take;
@@ -192,8 +235,23 @@ public final class KnownWorld implements World<ThingId> {
     }
 
     @Override
+    public boolean isOwnName(@NonNull String noun) {
+        return noun.startsWith(PackLanguage.PROPER) && self != null && fits(self, noun);
+    }
+
+    @Override
+    public ThingId speaker() {
+        return speaker;
+    }
+
+    @Override
     public Collection<ThingId> known() {
-        return things.keySet();
+        if (places.isEmpty()) {
+            return things.keySet();
+        }
+        final Set<ThingId> out = new LinkedHashSet<>(things.keySet());
+        out.addAll(places);
+        return out;
     }
 
     private Blueprint kind(@NonNull ThingId thing) {
@@ -219,12 +277,28 @@ public final class KnownWorld implements World<ThingId> {
     private boolean fits(@NonNull ThingId thing, @NonNull String quality) {
         final int end = quality.indexOf(' ') + 1;
         final String what = quality.substring(end);
+        if (Places.isPlace(thing)) {
+            return switch (quality.substring(0, end)) {
+                case PackLanguage.AREA -> what.equals(Places.areaOf(packs, thing).toString());
+                case PackLanguage.MAP ->
+                        Places.isWay(thing)
+                                && what.equals(
+                                        packs.maps()
+                                                .get(thing.map())
+                                                .links()
+                                                .get(Places.name(thing))
+                                                .to());
+                default -> false;
+            };
+        }
         final Blueprint kind = kind(thing);
         return switch (quality.substring(0, end)) {
             case PackLanguage.KIND -> what.equals(kind.id());
             case PackLanguage.THING -> what.equals(thing.toString());
             case PackLanguage.MATERIAL -> what.equals(kind.material());
             case PackLanguage.TAG -> kind.has(what);
+                // Only those who know someone know what they are called
+            case PackLanguage.PROPER -> party.contains(thing) && fits(thing, what);
             default ->
                     things.get(thing).states().stream()
                             .anyMatch(state -> what.equals(state.toString()));
@@ -243,6 +317,16 @@ public final class KnownWorld implements World<ThingId> {
 
     @Override
     public boolean isAt(@NonNull ThingId thing, @NonNull String relation, @NonNull ThingId place) {
+        if (Places.isPlace(thing)) {
+            return false;
+        }
+        if (Places.isPlace(place)) {
+            return (Relation.IN.getKey().equals(relation) || NEAR.equals(relation))
+                    && isFrom(thing, place);
+        }
+        if (NEAR.equals(relation)) {
+            return isNear(thing, place);
+        }
         if (CARRIED.equals(relation)) {
             return kind(place).has(Relation.HELD_BY.getHolderTag()) && isFrom(thing, place);
         }
@@ -250,8 +334,28 @@ public final class KnownWorld implements World<ThingId> {
         return place.equals(view.holder()) && relation.equals(view.relation().getKey());
     }
 
+    private boolean isNear(@NonNull ThingId thing, @NonNull ThingId other) {
+        final Position here = things.get(thing).at();
+        final Position there = things.get(other).at();
+        final Size size = kind(other).size();
+        final int reach =
+                size == null
+                        ? 0
+                        : Math.max(size.radius(), Math.max(size.width(), size.depth()) / 2);
+        return !thing.equals(other)
+                && here.map().equals(there.map())
+                && here.at().distance(there.at()) <= (double) reach + NEAR_DISTANCE;
+    }
+
     @Override
     public boolean isFrom(@NonNull ThingId thing, @NonNull ThingId place) {
+        if (Places.isPlace(thing)) {
+            return false;
+        }
+        if (Places.isPlace(place)) {
+            final Position at = things.get(thing).at();
+            return at.map().equals(place.map()) && Places.shape(packs, place).contains(at.at());
+        }
         ThingView view = things.get(thing);
         // What is remembered can be out of date, even so that things are in each other
         for (int i = 0; i < things.size() && view != null && view.holder() != null; ++i) {
@@ -268,6 +372,11 @@ public final class KnownWorld implements World<ThingId> {
         if (one.equals(other)) {
             return true;
         }
+        if (Places.isPlace(one) || Places.isPlace(other)) {
+            return Places.isPlace(one)
+                    && Places.isPlace(other)
+                    && Places.areaOf(packs, one).equals(Places.areaOf(packs, other));
+        }
         final ThingView view = things.get(one);
         final ThingView second = things.get(other);
         return view.blueprint().equals(second.blueprint())
@@ -280,6 +389,9 @@ public final class KnownWorld implements World<ThingId> {
 
     @Override
     public boolean areOneKind(@NonNull ThingId one, @NonNull ThingId other) {
+        if (Places.isPlace(one) || Places.isPlace(other)) {
+            return one.equals(other);
+        }
         return kind(one).equals(kind(other));
     }
 
@@ -290,7 +402,10 @@ public final class KnownWorld implements World<ThingId> {
 
     private boolean isHeld(@NonNull ThingId thing) {
         final ThingView view = things.get(thing);
-        return self != null && self.equals(view.holder()) && view.relation() == Relation.HELD_BY;
+        return self != null
+                && view != null
+                && self.equals(view.holder())
+                && view.relation() == Relation.HELD_BY;
     }
 
     /**
@@ -311,6 +426,9 @@ public final class KnownWorld implements World<ThingId> {
             return 0;
         }
         final Position here = things.get(self).at();
+        if (Places.isPlace(thing)) {
+            return (long) here.at().distance(Places.middle(Places.shape(packs, thing)));
+        }
         final Position there = things.get(thing).at();
         return here.map().equals(there.map())
                 ? (long) here.at().distance(there.at())
@@ -358,6 +476,17 @@ public final class KnownWorld implements World<ThingId> {
             @NonNull String action,
             @NonNull Map<String, ThingId> involved,
             @NonNull Objections out) {
+        final GameCommand command = GameCommand.of(action).orElse(null);
+        if (command != null) {
+            judge(command, involved.get(Rules.PATIENT), out);
+            return;
+        }
+        for (ThingId thing : involved.values()) {
+            if (Places.isPlace(thing)) {
+                out.add(NOT_A_THING, "AGAINST_PLACE", Places.name(thing));
+                return;
+            }
+        }
         final ActionKind kind = packs.rules().actions().get(action);
         final Scene scene = new Scene(kind, involved);
         final ThingId patient = scene.patient;
@@ -387,6 +516,71 @@ public final class KnownWorld implements World<ThingId> {
             }
         }
         scene.judge(kind, out);
+    }
+
+    /**
+     * Find everything that speaks against doing something that isn't an action of the rules.
+     *
+     * @param command What.
+     * @param thing What it is about, or null.
+     * @param out Told about each thing.
+     */
+    private void judge(@NonNull GameCommand command, ThingId thing, @NonNull Objections out) {
+        if (thing == null) {
+            return;
+        }
+        final boolean isPlace = Places.isPlace(thing);
+        final boolean isGood =
+                switch (command) {
+                    case GO_TO -> isPlace || !isCarried(thing) && !thing.equals(self);
+                    case LEAVE -> link(thing) != null;
+                    case FOLLOW -> !isPlace && !thing.equals(self) && isCreature(thing);
+                    case PLAY_AS -> party.contains(thing);
+                    case LOOK_IN -> !isPlace && kind(thing).has(Relation.IN.getHolderTag());
+                    default -> !isPlace;
+                };
+        if (!isGood) {
+            out.add(isPlace ? NOT_A_THING : 1, "AGAINST_COMMAND", thing.id());
+        }
+        // Whoever acts can be anywhere, but only gets to what is on the same map
+        if (command != GameCommand.PLAY_AS
+                && !isPlace
+                && self != null
+                && !things.get(thing).at().map().equals(things.get(self).at().map())) {
+            out.add(1, "AGAINST_ELSEWHERE", thing.id());
+        }
+    }
+
+    private boolean isCreature(@NonNull ThingId thing) {
+        return kind(thing).has(Relation.HELD_BY.getHolderTag());
+    }
+
+    /**
+     * The way to another map that something is, or that goes through it.
+     *
+     * @param thing A way, an area or a door.
+     * @return The way, or null if there is none.
+     */
+    private MapLink link(@NonNull ThingId thing) {
+        final GameMap map = packs.maps().get(thing.map());
+        if (Places.isWay(thing)) {
+            return map.links().get(Places.name(thing));
+        }
+        return map.links().values().stream()
+                .filter(
+                        link ->
+                                Places.isArea(thing)
+                                        ? link.area().equals(Places.name(thing))
+                                        : thing.id().equals(link.through()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Override
+    public List<ThingId> usual(@NonNull String action, @NonNull String role) {
+        return GameCommand.LEAVE.getId().equals(action)
+                ? places.stream().filter(Places::isWay).toList()
+                : List.of();
     }
 
     /**
@@ -547,6 +741,10 @@ public final class KnownWorld implements World<ThingId> {
 
     @Override
     public KnownWorld after(@NonNull Order<ThingId> order) {
+        if (GameCommand.of(order.action()).isPresent()
+                || order.things().values().stream().anyMatch(Places::isPlace)) {
+            return this;
+        }
         final ActionKind kind = packs.rules().actions().get(order.action());
         final Scene scene = new Scene(kind, order.things());
         final Map<ThingId, ThingView> now = new LinkedHashMap<>(things);
@@ -557,7 +755,7 @@ public final class KnownWorld implements World<ThingId> {
         for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
             apply(now, scene, effect);
         }
-        return new KnownWorld(packs, self, party, now, take);
+        return new KnownWorld(packs, speaker, self, party, now, places, take);
     }
 
     /**
@@ -632,29 +830,118 @@ public final class KnownWorld implements World<ThingId> {
     @Override
     public Optional<World<ThingId>> as(@NonNull ThingId who) {
         return things.containsKey(who) && party.contains(who)
-                ? Optional.of(new KnownWorld(packs, who, party, things, take))
+                ? Optional.of(as(who, things))
                 : Optional.empty();
     }
 
+    private KnownWorld as(ThingId who, @NonNull Map<ThingId, ThingView> known) {
+        return new KnownWorld(packs, speaker, who, party, known, places, take);
+    }
+
     /**
-     * The steps that do what someone wants. What it takes and isn't in their hands yet is taken
-     * first.
+     * The steps that do what someone wants, without what the game itself does. See {@link #deeds}.
      *
      * @param wanted What they want, understood in this world.
      * @return The steps, for the character in {@link Answer.Understood#who()}.
      */
     public List<Step> steps(@NonNull Answer.Understood<ThingId> wanted) {
-        KnownWorld world = new KnownWorld(packs, wanted.who(), party, things, take);
-        final List<Step> out = new ArrayList<>();
+        return deeds(wanted).stream()
+                .filter(Deed.Do.class::isInstance)
+                .map(deed -> ((Deed.Do) deed).step())
+                .toList();
+    }
+
+    /**
+     * What there is to do for someone to get what they want. What it takes and isn't in their hands
+     * yet is taken first.
+     *
+     * @param wanted What they want, understood in this world.
+     * @return It, for the character in {@link Answer.Understood#who()}.
+     */
+    public List<Deed> deeds(@NonNull Answer.Understood<ThingId> wanted) {
+        KnownWorld world = as(wanted.who(), things);
+        final List<Deed> out = new ArrayList<>();
         for (Order<ThingId> order : wanted.orders()) {
+            final GameCommand command = GameCommand.of(order.action()).orElse(null);
+            if (command != null) {
+                out.addAll(world.deeds(command, order.things().get(Rules.PATIENT)));
+                continue;
+            }
             final ThingId instrument = order.things().get(Rules.INSTRUMENT);
             if (instrument != null && take != null && !world.isHeld(instrument)) {
-                out.add(new Step.Act(take.id(), instrument, null));
+                out.add(new Deed.Do(new Step.Act(take.id(), instrument, null)));
             }
             final ThingId patient = order.things().getOrDefault(Rules.PATIENT, wanted.who());
-            out.add(new Step.Act(order.action(), patient, instrument));
+            if (world.hasToBeFetched(order, patient)) {
+                out.add(new Deed.Do(new Step.Act(take.id(), patient, null)));
+            }
+            out.add(new Deed.Do(new Step.Act(order.action(), patient, instrument)));
             world = world.after(order);
         }
         return out;
+    }
+
+    /**
+     * Whether something can only be done to a thing in one's hands, and it isn't there yet.
+     *
+     * @param order What is to be done.
+     * @param patient The thing.
+     * @return True if taking it first would help. It is never so for letting go of something, since
+     *     nobody means to pick it up for that.
+     */
+    private boolean hasToBeFetched(@NonNull Order<ThingId> order, @NonNull ThingId patient) {
+        if (take == null
+                || patient.equals(self)
+                || Places.isPlace(patient)
+                || isCarried(patient)
+                || packs
+                        .rules()
+                        .actions()
+                        .get(order.action())
+                        .outcome(ActionKind.ALWAYS)
+                        .effects()
+                        .stream()
+                        .anyMatch(
+                                effect ->
+                                        effect instanceof Effect.Move move
+                                                && Rules.PATIENT.equals(move.what()))
+                || !canTake(patient)) {
+            return false;
+        }
+        final Map<ThingId, ThingView> now = new LinkedHashMap<>(things);
+        put(now, patient, Relation.HELD_BY, self);
+        return as(self, now).against(order.action(), order.things())
+                < against(order.action(), order.things());
+    }
+
+    private List<Deed> deeds(@NonNull GameCommand command, ThingId thing) {
+        return switch (command) {
+            case GO_TO -> {
+                if (Places.isArea(thing)) {
+                    yield List.of(new Deed.Do(new Step.WalkInto(thing.map(), Places.name(thing))));
+                }
+                yield List.of(
+                        new Deed.Do(
+                                Places.isWay(thing)
+                                        ? new Step.Leave(thing.map(), Places.name(thing))
+                                        : new Step.GoTo(thing)));
+            }
+            case LEAVE -> {
+                final MapLink link = link(thing);
+                // The server knows best what to say about what is no way out
+                yield List.of(
+                        new Deed.Do(
+                                new Step.Leave(
+                                        thing.map(), link == null ? thing.id() : link.id())));
+            }
+            case FOLLOW -> List.of(new Deed.Do(new Step.Follow(thing)));
+            case LOOK_IN ->
+                    isCarried(thing) || Places.isPlace(thing)
+                            ? List.of(new Deed.Command(command, thing))
+                            : List.of(
+                                    new Deed.Do(new Step.GoTo(thing)),
+                                    new Deed.Command(command, thing));
+            default -> List.of(new Deed.Command(command, thing));
+        };
     }
 }

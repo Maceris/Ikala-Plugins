@@ -24,6 +24,16 @@ class ParserTest {
 
     private static final Map<String, Parser> PARSERS = new HashMap<>();
 
+    /** Languages, with something that lacks a thing, a name, and what both come to. */
+    private static final List<String[]> REPLIES =
+            List.of(
+                    new String[] {"en", "break", "the table", "break(table)"},
+                    new String[] {"en", "smash please", "the wooden table", "break(table)"},
+                    new String[] {"zh", "砸", "桌子", "break(table)"},
+                    new String[] {"ja", "壊して", "テーブル", "break(table)"},
+                    new String[] {"ko", "부숴", "탁자", "break(table)"},
+                    new String[] {"de", "zerbrich", "den Tisch", "break(table)"});
+
     private static Parser parser(String language) {
         return PARSERS.computeIfAbsent(language, name -> new Parser(Languages.good(name)));
     }
@@ -353,5 +363,45 @@ class ParserTest {
                 parser("en").explain("take the mug the", Room.usual(), List.of());
         assertInstanceOf(Answer.Senseless.class, out.answer());
         assertEquals("take the mug".length(), out.readTo());
+    }
+
+    /** Questions can be answered with only a name, in the same words that any name has. */
+    @Test
+    void questionsAreAnswered() {
+        final Room room = Room.usual();
+        for (String[] said : REPLIES) {
+            final Parser parser = parser(said[0]);
+            final Answer.Unclear<String> question =
+                    assertInstanceOf(
+                            Answer.Unclear.class,
+                            parser.understand(said[1], room, List.of()),
+                            said[0]);
+            assertEquals(Answer.Reason.MISSING, question.reason(), said[0]);
+            final Reply<String> reply =
+                    parser.reply(said[2], question, room)
+                            .orElseThrow(() -> new AssertionError(String.join(" ", said)));
+            final Answer<String> answer =
+                    parser.understand(said[1], room, List.of(), List.of(reply));
+            assertEquals(said[3], text(answer), said[0]);
+        }
+    }
+
+    /** Whatever isn't a name is no answer. */
+    @Test
+    void otherWordsAreNoAnswer() {
+        final Room room = Room.usual();
+        final Answer.Unclear<String> question =
+                assertInstanceOf(Answer.Unclear.class, understand("break", room));
+        assertTrue(parser("en").reply("zeppelin", question, room).isEmpty());
+        assertTrue(parser("en").reply("", question, room).isEmpty());
+    }
+
+    /** Only close words are suggested, and nothing for those that are known. */
+    @Test
+    void closeWordsAreSuggested() {
+        final Room room = Room.usual();
+        assertEquals("take", parser("en").suggest("tkae", room).orElseThrow());
+        assertEquals("table", parser("en").suggest("tabel", room).orElseThrow());
+        assertTrue(parser("en").suggest("zeppelin", room).isEmpty());
     }
 }

@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Has someone who knows only some things of the small test packs say what they want. */
 class KnownWorldTest {
@@ -178,5 +179,95 @@ class KnownWorldTest {
         assertEquals(List.of(act("kick", id("front"), null)), steps("kick the front door"));
         assertEquals(List.of(act("kick", id("front"), null)), steps("kick the door"));
         assertTrue(understand("kick the front table") instanceof Answer.Unknown);
+    }
+
+    private static final ThingId ROOM = Places.area(TestPacks.ROOM, "room");
+    private static final ThingId CORNER = Places.area(TestPacks.ROOM, "corner");
+
+    /** What comes of a text for someone who knows the room and its corner. */
+    private List<Deed> deeds(String text) throws PackException {
+        final KnownWorld world = world().with(List.of(ROOM, CORNER));
+        final Problems problems = new Problems();
+        final PackLanguage english =
+                PackLanguage.read(packs, PackLanguage.SOURCE, problems).orElseThrow();
+        final Answer<ThingId> answer = english.understand(text, world, List.of());
+        return world.deeds(assertInstanceOf(Answer.Understood.class, answer, answer::toString));
+    }
+
+    /** What the game itself does needs no rules. */
+    @Test
+    void theGameHasCommands() throws PackException {
+        files.write(
+                TestPacks.COMMANDS_FILE,
+                """
+                look_around: [look]
+                look_at: [look at]
+                look_in: [look in]
+                inspect: [inspect]
+                go_to: [go to]
+                leave: [leave]
+                follow: [follow]
+                stop: [stop]
+                carry_on: [continue]
+                take_turns: [take turns]
+                leave_turns: [leave turns]
+                end_turn: [end turn]
+                pause: [pause]
+                inventory: [inventory]
+                party: [party]
+                play_as: [play as]
+                help: [help]
+                save: [save]
+                quit: [quit]
+                """);
+        see(GOOSE, "rules:goose", null, null);
+        assertEquals(List.of(new Deed.Command(GameCommand.LOOK_AROUND, null)), deeds("look"));
+        assertEquals(
+                List.of(new Deed.Command(GameCommand.LOOK_AT, GOOSE)), deeds("look at the goose"));
+        assertEquals(List.of(new Deed.Do(new Step.Follow(GOOSE))), deeds("follow the goose"));
+        assertEquals(List.of(new Deed.Do(new Step.GoTo(TABLE))), deeds("go to the table"));
+        assertEquals(
+                List.of(new Deed.Do(new Step.WalkInto(TestPacks.ROOM, "corner"))),
+                deeds("go to the corner"));
+        assertEquals(
+                List.of(
+                        new Deed.Do(act("kick", TABLE, null)),
+                        new Deed.Command(GameCommand.LOOK_AT, TABLE)),
+                deeds("kick the table then look at it"));
+    }
+
+    /** Places aren't things, whatever they are called. */
+    @Test
+    void placesAreNotThings() throws PackException {
+        final KnownWorld world = world().with(List.of(ROOM, CORNER));
+        assertTrue(world.against("rules:kick", Map.of("patient", CORNER)) > 2);
+        assertTrue(world.isAt(COOK, "in", ROOM));
+        assertTrue(world.isAt(COOK, "in", CORNER));
+        assertTrue(world.isAt(TABLE, "near", COOK));
+        assertTrue(world.known().contains(CORNER));
+        assertTrue(world().known().stream().noneMatch(Places::isPlace));
+    }
+
+    /** Rooms are known once something in there was seen. */
+    @Test
+    void roomsAreFoundBySeeingThem() throws PackException {
+        world();
+        assertEquals(Set.of(), Places.seen(packs, TestPacks.ROOM, List.of()));
+        assertEquals(Set.of(ROOM, CORNER), Places.seen(packs, TestPacks.ROOM, known));
+    }
+
+    /** Only one's own people are known by name, and one can name oneself. */
+    @Test
+    void namesAreForThoseWhoKnowThem() throws PackException {
+        files.change("inn/lang/en/names.yml", "name: cook }", "name: cook, proper_name: Ada }");
+        assertEquals(List.of(act("kick", COOK, null)), steps("kick Ada"));
+        assertEquals(List.of(act("kick", COOK, null)), steps("kick me"));
+        assertTrue(understand("kick the cook") instanceof Answer.Unclear);
+
+        known.clear();
+        see(COOK, "inn:cook", null, null);
+        see(id("other"), "inn:cook", null, null);
+        assertEquals(List.of(act("kick", COOK, null)), steps("kick Ada"));
+        assertEquals(List.of(act("kick", id("other"), null)), steps("kick the cook"));
     }
 }

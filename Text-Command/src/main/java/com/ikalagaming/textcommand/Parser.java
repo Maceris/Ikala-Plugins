@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * Understands what someone types in one language. It keeps nothing between texts: what was
@@ -23,6 +24,9 @@ public final class Parser {
 
     /** How many ways to understand it to follow at once. */
     private static final int MOST_ATTEMPTS = 32;
+
+    /** The most typos in a word whose meaning is guessed. */
+    private static final int MOST_TYPOS = 2;
 
     /** How much worse it is if someone is told who doesn't take orders. */
     private static final int NOT_THEIRS = 20;
@@ -41,11 +45,29 @@ public final class Parser {
      */
     public <T> Answer<T> understand(
             @NonNull String typed, @NonNull World<T> world, @NonNull List<List<T>> mentioned) {
+        return understand(typed, world, mentioned, List.of());
+    }
+
+    /**
+     * Understand a text again, after asking about what wasn't clear.
+     *
+     * @param typed The text.
+     * @param world What whoever typed it knows.
+     * @param mentioned What "it" could mean, the same as before.
+     * @param replies What was said to each question so far.
+     * @param <T> What the game calls things.
+     * @return What it means. There can be another question.
+     */
+    public <T> Answer<T> understand(
+            @NonNull String typed,
+            @NonNull World<T> world,
+            @NonNull List<List<T>> mentioned,
+            @NonNull List<Reply<T>> replies) {
         if (typed.length() > LONGEST) {
             return new Answer.Senseless<>();
         }
         final SentenceMatcher matcher = matcher(typed);
-        final List<Attempt<T>> readings = readings(matcher, world, mentioned, false);
+        final List<Attempt<T>> readings = readings(matcher, world, mentioned, replies, false);
         return readings.isEmpty() ? nothing(matcher) : readings.getFirst().answer();
     }
 
@@ -62,7 +84,7 @@ public final class Parser {
             @NonNull String typed, @NonNull World<T> world, @NonNull List<List<T>> mentioned) {
         final String text = typed.substring(0, Math.min(typed.length(), LONGEST));
         final SentenceMatcher matcher = matcher(text);
-        final List<Attempt<T>> readings = readings(matcher, world, mentioned, true);
+        final List<Attempt<T>> readings = readings(matcher, world, mentioned, List.of(), true);
         return new Explanation<>(
                 language.writing.word(text),
                 matcher.words().stream()
@@ -76,6 +98,97 @@ public final class Parser {
                         .toList(),
                 matcher.readTo(),
                 readings.isEmpty() ? nothing(matcher) : readings.getFirst().answer());
+    }
+
+    /**
+     * Understand a text as the reply to a question. It can name something in any way that fits one
+     * of the options, like "the wooden one". Something else to do is no reply, so whoever asks
+     * should see first whether it is that.
+     *
+     * @param typed The text.
+     * @param question What was asked.
+     * @param world What whoever typed it knows.
+     * @param <T> What the game calls things.
+     * @return What they mean, or empty if it doesn't fit the question.
+     */
+    public <T> Optional<Reply<T>> reply(
+            @NonNull String typed, @NonNull Answer.Unclear<T> question, @NonNull World<T> world) {
+        if (question.action() == null || question.role() == null || typed.length() > LONGEST) {
+            return Optional.empty();
+        }
+        final Chooser<T> chooser =
+                new Chooser<>(
+                        language,
+                        null,
+                        new Attempt<>(0, world, List.of(), List.of(), null, List.of(), 0),
+                        false,
+                        List.of());
+        return matcher(typed).named().stream()
+                .sorted(Comparator.comparingInt(Match::cost))
+                .map(
+                        names -> {
+                            final List<T> meant =
+                                    chooser.meant(names.what()).stream()
+                                            .filter(
+                                                    thing ->
+                                                            question.options().isEmpty()
+                                                                    || question.options()
+                                                                            .contains(thing))
+                                            .toList();
+                            return new Reply<>(
+                                    question.action(),
+                                    question.role(),
+                                    meant,
+                                    names.what().size() > 1
+                                            || names.what().getFirst().count() > 1
+                                            || names.what().getFirst().canCount()
+                                                    && language.isSeveral(
+                                                            names.what().getFirst().forms()));
+                        })
+                .filter(reply -> !reply.things().isEmpty())
+                .findFirst();
+    }
+
+    /**
+     * A word that was likely meant by one nobody taught the language. Names of things whoever typed
+     * it doesn't know of are left out, so that typos tell nobody what there is.
+     *
+     * @param words What was typed, from {@link Answer.Unknown}.
+     * @param world What whoever typed it knows.
+     * @return The word, or empty if none is close.
+     */
+    public <T> Optional<String> suggest(@NonNull String words, @NonNull World<T> world) {
+        final String word = language.writing.word(words);
+        final int most = Math.min(MOST_TYPOS, (word.length() - 1) / 2);
+        if (most < 1) {
+            return Optional.empty();
+        }
+        final Map<String, Integer> found = new TreeMap<>();
+        language.all.near(
+                word,
+                most,
+                (other, typos, use) -> {
+                    if (isKnown(use, world)) {
+                        found.merge(other, typos, Math::min);
+                    }
+                });
+        return found.entrySet().stream()
+                .min(
+                        Map.Entry.<String, Integer>comparingByValue()
+                                .thenComparing(entry -> entry.getKey().charAt(0) != word.charAt(0)))
+                .map(Map.Entry::getKey);
+    }
+
+    private static <T> boolean isKnown(@NonNull String use, @NonNull World<T> world) {
+        final int end = use.indexOf(' ') + 1;
+        final String key = use.substring(end);
+        return switch (use.substring(0, Math.max(0, end - 1))) {
+            case LanguageReader.NOUN ->
+                    world.known().stream().anyMatch(thing -> world.isCalled(thing, key));
+            case LanguageReader.ADJECTIVE ->
+                    world.known().stream().anyMatch(thing -> world.is(thing, key));
+            default -> true;
+        };
     }
 
     private SentenceMatcher matcher(@NonNull String typed) {
@@ -93,6 +206,7 @@ public final class Parser {
      * @param matcher Reads the text.
      * @param world What whoever typed it knows.
      * @param mentioned What "it" could mean.
+     * @param replies What was said when it was asked.
      * @param isExplained Whether to keep how each was found.
      * @param <T> What the game calls things.
      * @return The ways, the best first.
@@ -101,6 +215,7 @@ public final class Parser {
             @NonNull SentenceMatcher matcher,
             @NonNull World<T> world,
             @NonNull List<List<T>> mentioned,
+            @NonNull List<Reply<T>> replies,
             boolean isExplained) {
         final List<List<T>> known = mentioned.stream().filter(group -> !group.isEmpty()).toList();
         final List<Attempt<T>> start = new ArrayList<>();
@@ -120,7 +235,7 @@ public final class Parser {
                         continue;
                     }
                     final Attempt<T> now =
-                            new Chooser<>(language, clause.what(), attempt, isExplained)
+                            new Chooser<>(language, clause.what(), attempt, isExplained, replies)
                                     .choose(clause);
                     if (isEnd) {
                         done.add(now);

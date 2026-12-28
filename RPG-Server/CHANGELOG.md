@@ -14,3 +14,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Things that happen by themselves as rounds pass, by the clock of the encounter they are in
 - Doing things to things by the rules of the packs, with dice that are saved, the same in real time and in turns
 - Messages carry a number that decides between ways to say them
+- Walking into areas, bringing in the party a campaign starts with, and telling players when the server is up to date
+- A loop that runs a game at its own speed (`GameLoop`)

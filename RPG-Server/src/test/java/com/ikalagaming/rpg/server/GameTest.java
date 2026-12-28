@@ -745,4 +745,27 @@ class GameTest {
         tick(1);
         assertTrue(ben.things.get(EAST_MUG).inSight());
     }
+
+    /** Areas are walked into, up to the first free place. */
+    @Test
+    void areasAreWalkedInto() {
+        ann.walk(mira, 6000, 6000);
+        until(() -> new Point(6000, 6000).equals(at(mira)));
+        ann.ask(new ToServer.Order(mira, new Step.WalkInto(TestPacks.HOUSE, "start"), false));
+        until(() -> at(mira).x() <= 3000 && at(mira).y() <= 3000);
+        ann.ask(new ToServer.Order(mira, new Step.WalkInto(TestPacks.HOUSE, "nowhere"), false));
+        tick(1);
+        assertTrue(ann.told.contains(MessageIds.WALK_NO_WAY));
+    }
+
+    /** A check is answered once what was asked before it shows. */
+    @Test
+    void checksAreAnswered() {
+        ann.ask(new ToServer.Pause(true));
+        ann.ask(new ToServer.Check(5));
+        assertEquals(0, ann.checked);
+        tick(1);
+        assertEquals(5, ann.checked);
+        assertEquals(0, ben.checked);
+    }
 }

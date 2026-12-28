@@ -79,7 +79,7 @@ public final class Sayings {
             Set.of(MessageIds.THING, Narration.WORN, Narration.HELD);
 
     /** What goes before the ID of a map. */
-    static final String MAP = "map ";
+    static final String MAP = PackLanguage.MAP;
 
     /**
      * Something to say about a fact that no text told.
@@ -242,6 +242,17 @@ public final class Sayings {
                                                                 fields(name))));
         fields(all.get(PackLanguage.KEY_MAPS))
                 .forEach((id, name) -> names.put(MAP + own + id, fields(name)));
+        fields(all.get(PackLanguage.KEY_AREAS))
+                .forEach(
+                        (map, areas) ->
+                                fields(areas)
+                                        .forEach(
+                                                (id, name) ->
+                                                        names.put(
+                                                                PackLanguage.AREA
+                                                                        + Places.area(
+                                                                                own + map, id),
+                                                                fields(name))));
         fields(all.get(PackLanguage.KEY_ON_MAPS))
                 .forEach(
                         (map, things) ->

@@ -17,6 +17,14 @@ public sealed interface Step {
     record WalkTo(@NonNull String map, @NonNull Point at) implements Step {}
 
     /**
+     * Walk into an area, to the closest free place in it.
+     *
+     * @param map The map the area is on, which has to be the one the character is on by then.
+     * @param area The area's name.
+     */
+    record WalkInto(@NonNull String map, @NonNull String area) implements Step {}
+
+    /**
      * Walk up to something, close enough to touch.
      *
      * @param thing What, which the character has to know about.

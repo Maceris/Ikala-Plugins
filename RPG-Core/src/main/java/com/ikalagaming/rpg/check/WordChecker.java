@@ -5,6 +5,7 @@ import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.StateGroup;
+import com.ikalagaming.rpg.language.GameCommand;
 import com.ikalagaming.rpg.language.Lines;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
@@ -153,6 +154,16 @@ final class WordChecker {
                             ProblemKind.VERB_MISSING,
                             action.id(),
                             PackLanguage.VERBS_FILE);
+                }
+            }
+            for (GameCommand command : GameCommand.values()) {
+                if (!language.canSay(command.getId())) {
+                    problems.add(
+                            source(PackLanguage.COMMANDS_FILE),
+                            "",
+                            ProblemKind.VERB_MISSING,
+                            command.getId(),
+                            PackLanguage.COMMANDS_FILE);
                 }
             }
         }

@@ -56,6 +56,9 @@ final class TestPlayer implements Client {
         game.join(name, this);
     }
 
+    /** The last check that was answered. */
+    int checked;
+
     @Override
     public void send(byte[] bytes) {
         final ToClient message = RecordTrees.fromBytes(ToClient.class, bytes);
@@ -66,6 +69,7 @@ final class TestPlayer implements Client {
             case ToClient.Forgotten forgotten -> forgotten.things().forEach(things::remove);
             case ToClient.Situation now -> situation = now;
             case ToClient.Plan plan -> plans.put(plan.who(), plan);
+            case ToClient.Checked(int number) -> checked = number;
             case ToClient.Told one -> told.add(one.message());
         }
     }

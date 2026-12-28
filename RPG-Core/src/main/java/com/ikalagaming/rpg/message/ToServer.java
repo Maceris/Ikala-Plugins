@@ -66,4 +66,12 @@ public sealed interface ToServer {
      * @param player The ID of the player to be in charge of it.
      */
     record Give(@NonNull ThingId who, @NonNull String player) implements ToServer {}
+
+    /**
+     * Ask to be told once everything asked before this was looked at, and what is new because of it
+     * was told.
+     *
+     * @param number Any number, which comes back.
+     */
+    record Check(int number) implements ToServer {}
 }

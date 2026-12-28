@@ -455,4 +455,41 @@ class NarrationTest {
         assertNotEquals(one, ToClient.Told.at(MISSED, List.of(), 2));
         assertTrue(one.roll() >= 0);
     }
+
+    /** Options that read the same are told apart by how far away they are. */
+    @Test
+    void questionsListWhatItCouldBe() {
+        final Narration narration = narration("en");
+        final ThingView far =
+                new ThingView(
+                        GOOSE,
+                        "rules:goose",
+                        new Position(
+                                HERE.map(), new Point(HERE.at().x() + 2500, HERE.at().y()), 0, 0),
+                        null,
+                        null,
+                        List.of(),
+                        ThingView.IN_SIGHT,
+                        true);
+        final ThingId second = new ThingId(HERE.map(), "second");
+        final Known known =
+                Known.of(
+                        List.of(view(COOK, "inn:cook"), far, view(second, "rules:goose")),
+                        Set.of(COOK));
+        final Narration.Question question =
+                narration
+                        .ask(
+                                new Answer.Unclear<>(
+                                        Answer.Reason.WHICH,
+                                        "rules:kick",
+                                        "patient",
+                                        "goose",
+                                        List.of(GOOSE, second)),
+                                known,
+                                COOK)
+                        .orElseThrow();
+        assertEquals(2, question.options().size());
+        assertNotEquals(question.options().getFirst(), question.options().getLast());
+        assertTrue(question.options().getFirst().contains("2.5"), question::toString);
+    }
 }

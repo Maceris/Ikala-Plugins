@@ -227,6 +227,18 @@ public final class Game {
     }
 
     /**
+     * Bring everyone the campaign starts with into the party.
+     *
+     * @param player The ID of the player in charge of them.
+     * @return What they are called, or nothing if the campaign leaves that open.
+     */
+    public List<ThingId> enterAll(@NonNull String player) {
+        return state.getPacks().packs().campaign().orElseThrow().start().party().stream()
+                .map(blueprint -> enter(blueprint, player))
+                .toList();
+    }
+
+    /**
      * Have a creature that is already somewhere join the party.
      *
      * @param who The creature.
@@ -337,12 +349,13 @@ public final class Game {
      * players what they notice.
      */
     public void tick() {
+        final List<Runnable> checks = new ArrayList<>();
         // Only what is there now, so a flood of requests can't stop time
         for (int left = requests.size(); left > 0; --left) {
             final Request request = requests.remove();
             // Someone who left can't ask for anything any more
             if (players.containsKey(request.player())) {
-                handle(request);
+                handle(request, checks);
             }
         }
         if (!session().paused()) {
@@ -350,14 +363,16 @@ public final class Game {
         }
         final ToClient.Situation situation = situation();
         players.values().forEach(teller -> teller.update(situation));
+        checks.forEach(Runnable::run);
     }
 
     /**
      * Do what a player asked for.
      *
      * @param request The request.
+     * @param after What to do once players were told what is new. This can add to it.
      */
-    private void handle(@NonNull Request request) {
+    private void handle(@NonNull Request request, @NonNull List<Runnable> after) {
         final String player = request.player();
         final ToServer message;
         try {
@@ -402,6 +417,8 @@ public final class Game {
             case ToServer.Pause(boolean on) -> pause(player, on);
             case ToServer.KeepPausing(boolean hostOnly) -> keepPausing(player, hostOnly);
             case ToServer.Give(ThingId who, String to) -> give(player, who, to);
+            case ToServer.Check(int number) ->
+                    after.add(() -> players.get(player).send(new ToClient.Checked(number)));
         }
     }
 
@@ -450,6 +467,7 @@ public final class Game {
                     case Step.Follow(ThingId whom) -> whom;
                     case Step.Act act -> act.patient();
                     case Step.WalkTo walk -> null;
+                    case Step.WalkInto walk -> null;
                     case Step.Leave leave -> null;
                 };
         if (surroundings.isHelpless(who)) {

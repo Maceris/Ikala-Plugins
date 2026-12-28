@@ -22,6 +22,27 @@ public interface World<T> {
     T self();
 
     /**
+     * Whether whoever acts has a noun as a name of their own, so that it can mean them. Otherwise
+     * they are never what a noun means, since "the guard" is someone else even for a guard.
+     *
+     * @param noun The ID of the noun.
+     * @return True if so.
+     */
+    default boolean isOwnName(@NonNull String noun) {
+        return false;
+    }
+
+    /**
+     * Whoever is talking, which is "me". It is someone else than who acts if they tell another what
+     * to do.
+     *
+     * @return Who, or null if there is nobody.
+     */
+    default T speaker() {
+        return self();
+    }
+
+    /**
      * Everything they know of, themselves included or not.
      *
      * @return The things, always in the same order.
@@ -118,6 +139,18 @@ public interface World<T> {
      * @return The reasons, or none if it makes sense or the game doesn't tell.
      */
     default List<String> objections(@NonNull String action, @NonNull Map<String, T> things) {
+        return List.of();
+    }
+
+    /**
+     * What an action could be about if nobody says, such as the ways out for leaving. If it matters
+     * which, it is asked.
+     *
+     * @param action The ID of the action.
+     * @param role The role that is missing.
+     * @return The things, or none if it has to be said.
+     */
+    default List<T> usual(@NonNull String action, @NonNull String role) {
         return List.of();
     }
 
