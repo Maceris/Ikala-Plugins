@@ -61,6 +61,9 @@ public final class GameState {
     /** What is missing from a thing's pools. Every thing has it, if only an empty one. */
     public static final ComponentType<Lost> LOST = ComponentType.simulated("rpg:lost", Lost.class);
 
+    /** That a thing isn't as its map put it any more. */
+    static final ComponentType<Moved> MOVED = ComponentType.simulated("rpg:moved", Moved.class);
+
     /** The group of states that says whether an opening can be gone through. */
     public static final String OPENNESS = "openness";
 
@@ -73,7 +76,7 @@ public final class GameState {
 
     /** The components only this class may change, since they have to fit together. */
     private static final Set<ComponentType<?>> OWN =
-            Set.of(KIND, POSITION, HELD, STATES, LOST, OPEN_MAPS);
+            Set.of(KIND, POSITION, HELD, STATES, LOST, MOVED, OPEN_MAPS);
 
     /** Everything that is a thing. */
     private static final Query THINGS = Query.of(KIND);
@@ -348,6 +351,7 @@ public final class GameState {
     public void move(long entity, @NonNull Position position) {
         checkMovable(entity);
         open(position.map());
+        setMoved(entity);
         world.remove(HELD, entity);
         world.set(
                 POSITION,
@@ -385,6 +389,7 @@ public final class GameState {
             throw new IllegalArgumentException(
                     world.get(KIND, entity).id() + " can't be on itself");
         }
+        setMoved(entity);
         world.remove(POSITION, entity);
         world.set(
                 HELD,
@@ -394,6 +399,35 @@ public final class GameState {
                         held.holder(),
                         held.offset(),
                         Units.withinTurn(held.turn())));
+    }
+
+    /**
+     * Note that a thing was moved.
+     *
+     * @param entity The thing's entity.
+     */
+    void setMoved(long entity) {
+        world.set(MOVED, entity, new Moved());
+    }
+
+    /**
+     * Whether a thing is still as its map put it: neither it nor what it is on was ever moved. Its
+     * states may have changed.
+     *
+     * @param entity The thing's entity.
+     * @return False once it was moved, even if it is back in its place, and for things made in
+     *     play.
+     */
+    public boolean isUndisturbed(long entity) {
+        long at = entity;
+        while (!world.has(MOVED, at)) {
+            final Held held = world.get(HELD, at);
+            if (held == null) {
+                return true;
+            }
+            at = held.holder();
+        }
+        return false;
     }
 
     /**

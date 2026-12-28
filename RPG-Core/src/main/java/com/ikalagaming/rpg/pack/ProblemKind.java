@@ -207,6 +207,19 @@ public enum ProblemKind {
     MESSAGE_MISSING(false),
     /** A message no rule says. */
     MESSAGE_UNUSED(false),
+    /** The game says something nobody wrote. */
+    GAME_MESSAGE_MISSING(false),
+    /** A hole in a line that nothing goes into. */
+    LINE_HOLE(false),
+    /** A kind of text the ruleset doesn't have. */
+    TEXT_UNKNOWN(false),
+    /** An item without a text it needs. */
+    TEXT_MISSING(false),
+    /** Something the rules know about things that can't be said. */
+    INFO_MISSING(false),
+    /** A way to say something the rules don't know. */
+    INFO_UNUSED(false),
+
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),
     /** An area without any floor. */

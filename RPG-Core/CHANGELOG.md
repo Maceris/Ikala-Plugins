@@ -21,3 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pools such as hit points, which go down and are saved
 - What players type, understood with the words of every pack, `packs explain` to see how, and what speaks against a meaning in words
 - Which part of a sentence the things in an action are (`said`)
+- What the game says, in words: messages, looking at things and maps, with remarks about their state
+- Texts and facts about things that a ruleset declares, cards that have all of them, and `packs card` to show one
+- Checks for missing texts, messages and ways to say facts, and for holes in lines that nothing goes into
+- Packs can rename the things of packs they need, and say their messages in another way
+- What someone reads who comes to a map or looks around, texts for things nobody has moved, and `packs look` to show it

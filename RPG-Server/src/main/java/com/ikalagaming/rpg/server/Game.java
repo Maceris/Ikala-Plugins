@@ -328,7 +328,7 @@ public final class Game {
      * @param values What it is about.
      */
     private void tellAll(@NonNull String message, @NonNull ToClient.Value... values) {
-        final ToClient.Told told = new ToClient.Told(message, List.of(values));
+        final ToClient.Told told = ToClient.Told.at(message, List.of(values), session().time());
         players.values().forEach(teller -> teller.send(told));
     }
 
@@ -414,7 +414,7 @@ public final class Game {
      */
     private void tell(
             @NonNull String player, @NonNull String message, @NonNull ToClient.Value... values) {
-        players.get(player).send(new ToClient.Told(message, List.of(values)));
+        players.get(player).send(ToClient.Told.at(message, List.of(values), session().time()));
     }
 
     /**

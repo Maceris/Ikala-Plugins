@@ -12,8 +12,9 @@ import java.util.List;
 /**
  * Windows for looking into how the game works. {@code -Drpg.debug.sentences=<map>} starts the game
  * with the one for sentences, over a plain drawing of that map. {@code -Drpg.debug.text=<text>} is
- * what it starts with, and {@code -Drpg.debug.pictures=<folder>} saves a few pictures there, then
- * stops.
+ * what it starts with, {@code -Drpg.debug.thing=<name>} shows what there is to tell about a thing
+ * on the map, next to a kind of thing if there is a {@code -Drpg.debug.compare=<blueprint>}, and
+ * {@code -Drpg.debug.pictures=<folder>} saves a few pictures there, then stops.
  */
 public class RpgDebugPlugin extends Plugin {
 
@@ -25,6 +26,12 @@ public class RpgDebugPlugin extends Plugin {
 
     /** What to start with, see the class. */
     private static final String TEXT_PROPERTY = "rpg.debug.text";
+
+    /** The thing to show, see the class. */
+    private static final String THING_PROPERTY = "rpg.debug.thing";
+
+    /** What to compare it with, see the class. */
+    private static final String COMPARE_PROPERTY = "rpg.debug.compare";
 
     /** Where to save pictures, see the class. */
     private static final String PICTURES_PROPERTY = "rpg.debug.pictures";
@@ -74,10 +81,23 @@ public class RpgDebugPlugin extends Plugin {
         if (scene == null) {
             scene = new MapScene(graphics, GraphicsManager.getScene());
             camera = new OrbitCamera();
-            window = new SentenceWindow(sentences);
+            final String thing = System.getProperty(THING_PROPERTY);
+            GraphicsManager.getWindowManager()
+                    .addWindow(
+                            graphics,
+                            ThingWindow.WINDOW_NAME,
+                            new ThingWindow(
+                                    sentences, thing, System.getProperty(COMPARE_PROPERTY)));
+            window =
+                    new SentenceWindow(
+                            sentences,
+                            () -> GraphicsManager.getWindowManager().show(ThingWindow.WINDOW_NAME));
             GraphicsManager.getWindowManager()
                     .addWindow(graphics, SentenceWindow.WINDOW_NAME, window);
             GraphicsManager.getWindowManager().show(SentenceWindow.WINDOW_NAME);
+            if (thing != null) {
+                GraphicsManager.getWindowManager().show(ThingWindow.WINDOW_NAME);
+            }
             GraphicsManager.swapPipeline(RenderConfig.WORLD.withDebug(true));
             final String folder = System.getProperty(PICTURES_PROPERTY);
             if (folder != null) {

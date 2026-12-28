@@ -13,6 +13,9 @@ public final class Units {
     /** How many of our units are in one of a file's. */
     public static final int THOUSAND = 1000;
 
+    /** The biggest a plain number in the rules can be. */
+    public static final double BIGGEST_NUMBER = 1_000_000;
+
     /** A whole turn. */
     public static final int FULL_TURN = 360 * THOUSAND;
 

@@ -186,7 +186,8 @@ class BreakingTest {
         final List<ToClient.Told> out = new ArrayList<>();
         for (ToClient message : ann.all) {
             if (message instanceof ToClient.Told told && told.message().startsWith("rules:")) {
-                out.add(told);
+                // When something is said decides how, and turns take longer
+                out.add(new ToClient.Told(told.message(), told.values(), 0));
             }
         }
         return out;

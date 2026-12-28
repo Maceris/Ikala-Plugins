@@ -7,6 +7,9 @@ public interface Dice {
     /** Dice that always show their highest side, for asking what is possible at all. */
     Dice MOST = sides -> sides;
 
+    /** Dice that always show a 1. */
+    Dice LEAST = sides -> 1;
+
     /**
      * Roll one.
      *

@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.rules;
 
+import com.ikalagaming.content.Tag;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.content.Size;
@@ -25,6 +26,7 @@ import java.util.TreeSet;
  * @param checks The checks by ID.
  * @param actions The actions by ID.
  * @param rules The rules, those of packs that load later last.
+ * @param info What there is to tell about things.
  */
 public record Rules(
         @NonNull Definitions definitions,
@@ -33,7 +35,8 @@ public record Rules(
         @NonNull SortedMap<String, Map<String, Formula>> properties,
         @NonNull SortedMap<String, Check> checks,
         @NonNull SortedMap<String, ActionKind> actions,
-        @NonNull List<Rule> rules) {
+        @NonNull List<Rule> rules,
+        @NonNull Info info) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -101,7 +104,8 @@ public record Rules(
                 Collections.emptySortedMap(),
                 Collections.emptySortedMap(),
                 Collections.emptySortedMap(),
-                List.of());
+                List.of(),
+                Info.NONE);
     }
 
     /**
@@ -162,6 +166,117 @@ public record Rules(
         // What a pool holds when full never changes, so there is nothing to roll
         return (own == null ? stat.usual() : own)
                 .value(new KindScope(kind), stat.isPool() ? Dice.MOST : dice);
+    }
+
+    /**
+     * What a number of a kind of thing is rolled with.
+     *
+     * @param kind The kind of thing.
+     * @param name The number.
+     * @return The dice as written, or null if it isn't made of nothing but dice and numbers.
+     */
+    String dice(@NonNull Blueprint kind, @NonNull String name) {
+        final Stat stat = stats.get(name);
+        final Formula own = properties.getOrDefault(kind.id(), Map.of()).get(name);
+        final Formula formula = own != null ? own : stat == null ? null : stat.usual();
+        return formula != null && formula.toString().matches("[-+ d\\d]*\\dd\\d[-+ d\\d]*")
+                ? formula.toString()
+                : null;
+    }
+
+    /**
+     * The tags a kind of thing has that are under another, without those that have some of them
+     * under themselves.
+     *
+     * @param over The other tag.
+     * @param kind The kind of thing.
+     * @return The tags, sorted.
+     */
+    List<String> tagsUnder(@NonNull String over, @NonNull Blueprint kind) {
+        final List<String> under =
+                kind.tags().stream()
+                        .filter(tag -> !tag.equals(over) && isUnder(tag, over))
+                        .toList();
+        return under.stream()
+                .filter(
+                        tag ->
+                                under.stream()
+                                        .noneMatch(
+                                                other -> !other.equals(tag) && isUnder(other, tag)))
+                .toList();
+    }
+
+    /**
+     * Whether a tag is a kind of another.
+     *
+     * @param tag The tag.
+     * @param over The other.
+     * @return True if it is the other or under it.
+     */
+    public boolean isUnder(@NonNull String tag, @NonNull String over) {
+        Tag now = definitions.tags().findTag(tag).orElse(null);
+        while (now != null && !now.name().equals(over)) {
+            now = now.parent();
+        }
+        return now != null;
+    }
+
+    /**
+     * Whether a kind of thing is an item, so that there is more to tell about it.
+     *
+     * @param kind The kind of thing.
+     * @return True if it is.
+     */
+    public boolean isItem(@NonNull Blueprint kind) {
+        return info.isItem(this, kind);
+    }
+
+    /**
+     * Whether a kind of thing is named when someone looks around, rather than being part of the
+     * scenery.
+     *
+     * @param kind The kind of thing.
+     * @return True if it is.
+     */
+    public boolean isListed(@NonNull Blueprint kind) {
+        return info.isListed(this, kind);
+    }
+
+    /**
+     * Everything the rules and actions say.
+     *
+     * @return The IDs of the messages.
+     */
+    public Set<String> messages() {
+        final Set<String> out = new TreeSet<>();
+        actions.values().forEach(action -> out.addAll(action.messages()));
+        for (Rule rule : rules) {
+            if (rule.outcome().say() != null) {
+                out.add(rule.outcome().say());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What there is to tell about a kind of thing, for comparing and searching. {@link
+     * com.ikalagaming.rpg.language.Narration} puts it into words.
+     *
+     * @param kind The kind of thing, which isn't abstract.
+     * @return The facts, in the order they are shown.
+     */
+    public List<Fact> facts(@NonNull Blueprint kind) {
+        return info.of(this, kind);
+    }
+
+    /**
+     * What the names in a formula stand for if it is about a kind of thing.
+     *
+     * @param kind The kind of thing.
+     * @return The scope.
+     */
+    Scope scope(@NonNull Blueprint kind) {
+        return new KindScope(kind);
     }
 
     /** The numbers of a kind of thing, for working out others from them. */

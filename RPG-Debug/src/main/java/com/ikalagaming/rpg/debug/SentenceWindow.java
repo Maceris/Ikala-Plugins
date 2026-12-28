@@ -93,9 +93,19 @@ final class SentenceWindow extends GuiWindow {
     /** What the mouse is over in the frame being drawn, or null. */
     private List<Highlight> hovered;
 
-    SentenceWindow(@NonNull Sentences sentences) {
+    /** Opens the window with things. */
+    private final Runnable showThings;
+
+    /**
+     * Show sentences.
+     *
+     * @param sentences What everything is about.
+     * @param showThings Opens the window with things.
+     */
+    SentenceWindow(@NonNull Sentences sentences, @NonNull Runnable showThings) {
         super(WINDOW_NAME, WindowFlags.NONE);
         this.sentences = sentences;
+        this.showThings = showThings;
         text.set(sentences.getText());
         packs = sentences.packIds();
     }
@@ -202,6 +212,11 @@ final class SentenceWindow extends GuiWindow {
             sentences.startOver();
         }
         IkGui.setItemTooltip("Undoes everything done here, and forgets what \"it\" is");
+        IkGui.sameLine();
+        if (IkGui.button("Things")) {
+            showThings.run();
+        }
+        IkGui.setItemTooltip("Shows what there is to tell about things");
     }
 
     /**
@@ -310,6 +325,9 @@ final class SentenceWindow extends GuiWindow {
         final Answer<ThingId> answer = answer();
         IkGui.textWrapped(describe(answer));
         mark(usual);
+        if (!sentences.getReply().isEmpty()) {
+            note("The player is told: " + sentences.getReply());
+        }
         final List<Step> steps = sentences.steps(answer);
         if (!steps.isEmpty()) {
             note(

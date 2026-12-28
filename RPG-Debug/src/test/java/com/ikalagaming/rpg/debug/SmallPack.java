@@ -61,6 +61,13 @@ final class SmallPack {
                   mug: { is: craft:mug, on: table }
                   far_mug: { is: craft:mug, at: [7, 5] }
                 """);
+        write(folder, "craft/states.yml", "openness: { for: openable, states: [closed, open] }");
+        write(folder, "craft/lang/en/remarks.yml", "openness!open: { lines: [It gapes.] }");
+        write(
+                folder,
+                "craft/lang/en/descriptions.yml",
+                "things: { door: { description: The door. } }");
+        write(folder, "craft/lang/en/game.yml", "typed.unknown: \"What is {words}?\"");
         write(folder, "craft/lang/en/verbs.yml", "{ take: [take], kick: [kick] }");
         write(folder, "craft/lang/en/words.yml", "materials: { wood: { words: [wooden] } }");
         write(

@@ -29,6 +29,11 @@ grammar:
     te: { endings: { す: して, く: いて, ぐ: いで, む: んで, う: って, つ: って, る: って } }
     order: { endings: { す: せ, く: け, ぐ: げ, む: め, う: え, つ: て, る: れ } }
   joins: [te]                                             # 開けて, open and then
+  wording:                                                # Small words after names are part of the line
+    ways: { num: "{name}{count}個" }
+    lists: { between: と }
+    sentences: ""
+    unknown: 何か
 verbs:
   break: [壊す, 割る]
   light:

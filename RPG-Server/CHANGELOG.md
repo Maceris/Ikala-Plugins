@@ -13,3 +13,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Carrying things, and looking into containers from next to them
 - Things that happen by themselves as rounds pass, by the clock of the encounter they are in
 - Doing things to things by the rules of the packs, with dice that are saved, the same in real time and in turns
+- Messages carry a number that decides between ways to say them

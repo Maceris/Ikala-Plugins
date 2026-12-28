@@ -488,29 +488,58 @@ class BrokenPacksTest {
                                 "{ cok: { name: x }, cook: {"),
                 broken(ProblemKind.NAME_UNUSED, "on_maps.room.back")
                         .change("inn/lang/en/names.yml", "front: {", "back: {"),
-                broken(ProblemKind.FACT_UNKNOWN, "thing.goose.lines[1].when")
+                broken(ProblemKind.FACT_UNKNOWN, "things.goose.description.lines[1].when")
                         .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "mood!cross"),
-                broken(ProblemKind.FACT_UNKNOWN, "thing.goose.lines[1].when")
+                broken(ProblemKind.FACT_UNKNOWN, "things.goose.description.lines[1].when")
                         .change(TestPacks.DESCRIPTIONS_FILE, "new:wears", "new:wears:crown"),
                 broken(ProblemKind.FACT_UNKNOWN, "mood!cross")
                         .change("rules/lang/en/remarks.yml", "mood!angry", "mood!cross"),
-                broken(ProblemKind.LINE_NEVER, "thing.goose.lines[1]")
+                broken(ProblemKind.LINE_NEVER, "things.goose.description.lines[1]")
                         .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "mood!angry, mood!calm"),
-                broken(ProblemKind.LINE_NEVER, "thing.goose.lines[1]")
+                broken(ProblemKind.LINE_NEVER, "things.goose.description.lines[1]")
                         .change(
                                 TestPacks.DESCRIPTIONS_FILE,
                                 "\"new:wears\"",
                                 "\"new:wears\", \"gone:wears\""),
-                broken(ProblemKind.LINE_NOT_FOR, "thing.goose.lines[1]")
+                broken(ProblemKind.LINE_NOT_FOR, "things.goose.description.lines[1]")
                         .change(TestPacks.DESCRIPTIONS_FILE, "mood!angry", "fire!burning"),
-                broken(ProblemKind.POOL_NO_DEFAULT, "thing.goose")
-                        .change(TestPacks.DESCRIPTIONS_FILE, "    - \"A goose.\"\n", ""),
-                broken(ProblemKind.POOL_UNUSED, "thing.gose")
-                        .change(TestPacks.DESCRIPTIONS_FILE, "thing.goose", "thing.gose"),
-                broken(ProblemKind.POOL_NO_NOTE, "thing.goose")
-                        .change(TestPacks.DESCRIPTIONS_FILE, "  note: Looking at the goose.\n", ""),
-                broken(ProblemKind.LINE_BAD, "thing.goose.lines[0]")
+                broken(ProblemKind.POOL_NO_DEFAULT, "things.goose.description")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "        - \"A goose.\"\n", ""),
+                broken(ProblemKind.POOL_UNUSED, "things.gose")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "goose:", "gose:"),
+                broken(ProblemKind.POOL_NO_NOTE, "things.goose.description")
+                        .change(
+                                TestPacks.DESCRIPTIONS_FILE,
+                                "      note: Looking at the goose.\n",
+                                ""),
+                broken(ProblemKind.LINE_BAD, "things.goose.description.lines[0]")
                         .change(TestPacks.DESCRIPTIONS_FILE, "\"A goose.\"", "[A goose]"),
+                broken(ProblemKind.LINE_HOLE, "things.goose.description.lines[0]")
+                        .change(TestPacks.DESCRIPTIONS_FILE, "A goose.", "A {gose}."),
+                broken(ProblemKind.LINE_HOLE, "missed.lines[0]")
+                        .change("rules/lang/en/messages.yml", "{Who}", "{the_whom}"),
+                broken(ProblemKind.LINE_HOLE, "mood!angry")
+                        .change("rules/lang/en/remarks.yml", "{is} angry", "{is:who} angry"),
+                broken(ProblemKind.LINE_HOLE, "facts.grit")
+                        .change(TestPacks.INFO_WORDS_FILE, "\"{grit}\"", "\"{the_grid}\""),
+                broken(ProblemKind.GAME_MESSAGE_MISSING, "").remove(TestPacks.GAME_FILE),
+                broken(ProblemKind.MESSAGE_UNUSED, "look.plane")
+                        .change(TestPacks.GAME_FILE, "look.plain", "look.plane"),
+                broken(ProblemKind.TEXT_UNKNOWN, "things.mug.taste")
+                        .change(TestPacks.TEXTS_FILE, "joke:", "taste:"),
+                broken(ProblemKind.TEXT_UNKNOWN, "things.mug.initial")
+                        .change(TestPacks.TEXTS_FILE, "joke:", "initial:"),
+                broken(ProblemKind.TEXT_MISSING, "things.mug.description")
+                        .remove(TestPacks.TEXTS_FILE),
+                broken(ProblemKind.INFO_MISSING, "")
+                        .change(TestPacks.INFO_WORDS_FILE, "fancy: { name: fancy }, ", ""),
+                broken(ProblemKind.INFO_MISSING, "").remove(TestPacks.INFO_WORDS_FILE),
+                broken(ProblemKind.INFO_UNUSED, "facts.grid")
+                        .change(TestPacks.INFO_WORDS_FILE, "grit: { name", "grid: { name"),
+                broken(ProblemKind.FORMULA_NAME, "facts.grit.numbers.grit")
+                        .change(TestPacks.INFO_FILE, "number: grit", "number: grid"),
+                broken(ProblemKind.TAG_UNKNOWN, "facts.sort.otherwise")
+                        .change(TestPacks.INFO_FILE, "otherwise: plain", "otherwise: plane"),
                 broken(ProblemKind.REMARK_MISSING, "mood!angry")
                         .change(
                                 "rules/lang/en/remarks.yml",

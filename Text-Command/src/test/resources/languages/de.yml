@@ -36,12 +36,51 @@ grammar:
   me: { mich: [m.acc, f.acc], mir: [m.dat, f.dat] }
   name_fields: { gender: text, plural: text, plural_only: { only: pl } }
   name_forms:
+    "{gender}.nom": {}
     "{gender}.acc": {}
     "{gender}.dat": {}
+    pl.nom: { field: plural }
     pl.acc: { field: plural }
     pl.dat: { field: plural, add: { "": n, n: n, s: s } }
   several: [pl]
   verb_forms: { infinitive: {} }
+  wording:                                    # Articles have the form, and so have some names
+    usual: der
+    ways:
+      der:
+        - { for: [you], say: du }
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "die {count} {name}" }
+        - { for: [m], say: "der {name}" }
+        - { for: [n], say: "das {name}" }
+        - { say: "die {name}" }
+      den:
+        - { for: [you], say: dich }
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "die {count} {name:acc}" }
+        - { for: [m], say: "den {name:acc}" }
+        - { for: [n], say: "das {name:acc}" }
+        - { say: "die {name:acc}" }
+      dem:
+        - { for: [you], say: dir }
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "den {count} {name:dat}" }
+        - { for: [pl], say: "den {name:dat}" }
+        - { for: [f], say: "der {name:dat}" }
+        - { say: "dem {name:dat}" }
+      ein:
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "{count} {name}" }
+        - { for: [pl], say: "{name}" }
+        - { for: [f], say: "eine {name}" }
+        - { say: "ein {name}" }
+      er: [{ for: [you], say: du }, { for: [m], say: er }, { for: [n], say: es }, { say: sie }]
+    agree:
+      you: { words: { ist: bist, nimmt: nimmst }, endings: { t: st } }
+      pl: { words: { ist: sind, nimmt: nehmen, zerfällt: zerfallen }, endings: { t: en } }
+    lists: { between: ", ", last: " und " }
+    decimal: ","
+    unknown: etwas
 verbs:
   break: [zerbrich, zerschlage, zerschlag, "schlage … kaputt"]
   light: [{ say: ["zünde … an", "zünd … an"], forms: { infinitive: anzünden } }, { say: verbrenne, forms: { infinitive: verbrennen } }]

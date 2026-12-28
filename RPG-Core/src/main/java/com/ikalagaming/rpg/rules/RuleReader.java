@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +54,9 @@ public final class RuleReader {
 
     /** The file with how big things can be. */
     public static final String SIZES_FILE = "sizes.yml";
+
+    /** The file with what there is to tell about things. */
+    public static final String INFO_FILE = "info.yml";
 
     /** The folder with checks. */
     public static final String CHECKS_FOLDER = "checks";
@@ -347,7 +351,7 @@ public final class RuleReader {
         return Field.union(
                 key,
                 description,
-                Field.number("number", 0, -Units.THOUSAND * 1000.0, Units.THOUSAND * 1000.0, "It"),
+                Field.number("number", 0, -Units.BIGGEST_NUMBER, Units.BIGGEST_NUMBER, "It"),
                 Field.text("formula", null, "How to work it out"));
     }
 
@@ -401,7 +405,18 @@ public final class RuleReader {
         final SortedMap<String, Map<String, Formula>> properties = readProperties();
         final SortedMap<String, Check> checks = readChecks();
         final SortedMap<String, ActionKind> actions = readActions(checks);
-        return new Rules(definitions, stats, sizes, properties, checks, actions, readRules());
+        final List<Rule> rules = readRules();
+        final Info info = new InfoReader(packs, reader, this, problems).read();
+        return new Rules(definitions, stats, sizes, properties, checks, actions, rules, info);
+    }
+
+    /**
+     * The numbers things have.
+     *
+     * @return Their names.
+     */
+    Set<String> numbers() {
+        return Collections.unmodifiableSet(numbers);
     }
 
     /**
@@ -584,7 +599,7 @@ public final class RuleReader {
      * @param locals The names it can use that aren't anybody's.
      * @return The formula, or null if it isn't good, which is noted.
      */
-    private Formula formula(
+    Formula formula(
             @NonNull PackFile file,
             @NonNull String field,
             Object given,

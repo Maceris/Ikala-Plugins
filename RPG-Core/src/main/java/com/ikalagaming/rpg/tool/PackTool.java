@@ -4,9 +4,12 @@ import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.check.PackChecker;
+import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
+import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
@@ -41,6 +44,8 @@ import javax.imageio.ImageIO;
  * packs list                       shows the packs there are
  * packs check                      checks them all
  * packs check tavern               checks one, and what it needs
+ * packs card fantasy:dagger        shows what there is to tell about a thing
+ * packs look tavern:taproom        shows what someone who comes to a map reads
  * packs draw tavern:taproom        draws a map to taproom.png
  * packs explain tavern:taproom "take the mug"    tells how that is understood
  * </pre>
@@ -126,6 +131,8 @@ public final class PackTool {
             case "list" -> tool.list();
             case "check" -> tool.check();
             case "explain" -> tool.explain();
+            case "card" -> tool.card();
+            case "look" -> tool.look();
             default -> tool.draw();
         };
     }
@@ -158,7 +165,7 @@ public final class PackTool {
             case "list" -> words.size() == 1;
             case "check" -> true;
             case "explain" -> words.size() == 3 && words.get(1).indexOf(':') > 0;
-            case "draw" -> words.size() == 2 && words.get(1).indexOf(':') > 0;
+            case "card", "look", "draw" -> words.size() == 2 && words.get(1).indexOf(':') > 0;
             default -> false;
         };
     }
@@ -279,19 +286,106 @@ public final class PackTool {
                 noMap(packs, id);
                 return BAD;
             }
-            final Problems problems = new Problems();
-            final PackLanguage found = PackLanguage.read(packs, language, problems).orElse(null);
-            report(problems.all());
+            final PackLanguage found = language(packs);
             if (found == null) {
-                err.println(
-                        RpgStrings.format(
-                                "PACKS_NO_LANGUAGE", PackLanguage.LANGUAGE_FILE, language));
                 return BAD;
             }
             explain(
                     found.explain(
                             words.get(2), KnownWorld.ofMap(packs, id, Point.ZERO), List.of()));
-            return problems.errors().isEmpty() ? GOOD : BAD;
+            return GOOD;
+        } catch (PackException e) {
+            report(e.getProblems());
+            return BAD;
+        }
+    }
+
+    /**
+     * Read the language that was asked for.
+     *
+     * @param packs The packs.
+     * @return It, or null if it isn't any good, which is reported.
+     */
+    private PackLanguage language(@NonNull LoadedPacks packs) {
+        final Problems problems = new Problems();
+        final PackLanguage found = PackLanguage.read(packs, language, problems).orElse(null);
+        report(problems.all());
+        if (found == null) {
+            err.println(
+                    RpgStrings.format("PACKS_NO_LANGUAGE", PackLanguage.LANGUAGE_FILE, language));
+        }
+        return problems.errors().isEmpty() ? found : null;
+    }
+
+    /**
+     * Show everything there is to tell about a kind of thing.
+     *
+     * @return The exit code.
+     */
+    private int card() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final String id = words.get(1);
+        final List<String> ids = new ArrayList<>(with);
+        ids.add(id.substring(0, id.indexOf(':')));
+        try {
+            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
+            final Blueprint kind = packs.definitions().blueprints().get(id);
+            if (kind == null || !kind.canBeMade()) {
+                err.println(
+                        RpgStrings.format(
+                                "PACKS_NO_THING",
+                                id,
+                                References.suggestion(
+                                        id, packs.definitions().blueprints().keySet())));
+                return BAD;
+            }
+            final PackLanguage found = language(packs);
+            if (found == null) {
+                return BAD;
+            }
+            new Narration(packs, List.of(found)).card(id).plain().forEach(out::println);
+            return GOOD;
+        } catch (PackException e) {
+            report(e.getProblems());
+            return BAD;
+        }
+    }
+
+    /**
+     * Show what someone reads who comes to a map, for the first time and later.
+     *
+     * @return The exit code.
+     */
+    private int look() {
+        final PackLibrary library = find();
+        if (library == null) {
+            return BAD;
+        }
+        final String id = words.get(1);
+        final List<String> ids = new ArrayList<>(with);
+        ids.add(id.substring(0, id.indexOf(':')));
+        try {
+            final LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, ids));
+            if (!packs.maps().containsKey(id)) {
+                noMap(packs, id);
+                return BAD;
+            }
+            final PackLanguage found = language(packs);
+            if (found == null) {
+                return BAD;
+            }
+            final KnownWorld world = KnownWorld.ofMap(packs, id, Point.ZERO);
+            final Known known =
+                    Known.of(
+                            world.known().stream().map(world::view).toList(),
+                            world.self() == null ? List.of() : List.of(world.self()));
+            final Narration narration = new Narration(packs, List.of(found));
+            out.println(RpgStrings.format("LOOK_FIRST", narration.arrive(id, known, List.of())));
+            out.println(RpgStrings.format("LOOK_AGAIN", narration.arrive(id, known, List.of())));
+            return GOOD;
         } catch (PackException e) {
             report(e.getProblems());
             return BAD;

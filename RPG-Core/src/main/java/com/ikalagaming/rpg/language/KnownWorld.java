@@ -136,7 +136,8 @@ public final class KnownWorld implements World<ThingId> {
                                 held == null ? null : held.relation(),
                                 held == null ? null : id(state, held.holder()),
                                 state.get(GameState.STATES, thing).values(),
-                                ThingView.IN_SIGHT));
+                                ThingView.IN_SIGHT,
+                                state.isUndisturbed(thing)));
             }
         }
         return new KnownWorld(packs, self, List.of(), known);
@@ -605,7 +606,8 @@ public final class KnownWorld implements World<ThingId> {
                                 relation,
                                 holder,
                                 view.states(),
-                                view.lostAt()));
+                                view.lostAt(),
+                                false));
     }
 
     private static void set(
@@ -622,7 +624,8 @@ public final class KnownWorld implements World<ThingId> {
                             view.relation(),
                             view.holder(),
                             states,
-                            view.lostAt());
+                            view.lostAt(),
+                            view.undisturbed());
                 });
     }
 

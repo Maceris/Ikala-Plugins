@@ -178,6 +178,7 @@ final class Perception {
                 relation,
                 known ? surroundings.id(held.holder()) : null,
                 state.get(GameState.STATES, entity).values(),
-                ThingView.IN_SIGHT);
+                ThingView.IN_SIGHT,
+                state.isUndisturbed(entity));
     }
 }

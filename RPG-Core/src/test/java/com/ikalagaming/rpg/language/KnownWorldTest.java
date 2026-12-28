@@ -70,7 +70,8 @@ class KnownWorldTest {
                         relation,
                         holder,
                         List.of(states),
-                        ThingView.IN_SIGHT));
+                        ThingView.IN_SIGHT,
+                        true));
     }
 
     private KnownWorld world() throws PackException {

@@ -82,6 +82,11 @@ final class Party {
         state.attach(Parts.ORDERS, who, state.get(Parts.ORDERS, who).hold());
     }
 
+    private long time() {
+        final Session session = state.shared(Parts.SESSION);
+        return session == null ? 0 : session.time();
+    }
+
     /**
      * Tell a character's player something about it. Nobody hears it about others.
      *
@@ -97,7 +102,7 @@ final class Party {
         final List<ToClient.Value> values = new ArrayList<>();
         values.add(new ToClient.Value(MessageIds.WHO, surroundings.id(who).toString()));
         values.addAll(List.of(more));
-        narrator.tell(control.player(), new ToClient.Told(message, values));
+        narrator.tell(control.player(), ToClient.Told.at(message, values, time()));
     }
 
     /**
@@ -119,7 +124,7 @@ final class Party {
                 players.add(state.get(Parts.CONTROL, member).player());
             }
         }
-        players.forEach(player -> narrator.tell(player, new ToClient.Told(message, values)));
+        players.forEach(player -> narrator.tell(player, ToClient.Told.at(message, values, time())));
     }
 
     private boolean isWatching(long who, long thing) {

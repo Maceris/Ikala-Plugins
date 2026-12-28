@@ -1,6 +1,7 @@
 # Text-Command
 
-Understands what players type, in any language, and turns it into orders. It knows no game and no language: a game gives it
+Understands what players type, in any language, and turns it into orders. It also puts names and numbers into what a game says
+back, with the right articles, endings and pronouns. It knows no game and no language: a game gives it
 the words, the actions, and what the player's character knows of.
 
 ## Using it
@@ -23,6 +24,16 @@ switch (parser.understand("open the chest", world, mentioned)) {
 
 `World` is what the character knows: which things there are, what they are called, where they are, and what speaks against
 doing something with them. It never changes; `after` gives another one, as it would be after an order.
+
+Saying something goes the other way:
+
+```java
+Wording wording = reader.wording();
+Line line = new Line(List.of(), "{Who} {takes} {the_thing}.");
+wording.say(line, Map.of("who", Value.proper("Mira"), "thing", new Value.Named(name, 1, Set.of())), "thing");
+```
+
+`choose` picks one of several lines by what is true and which were used, and `check` finds holes that nothing goes into.
 
 ## How it works
 
@@ -52,6 +63,26 @@ and notes on what is special about it. `sentences.yml` there has the same things
 | `article`, `all`, `number`, `it`, `me`, `anything`, `everything` | Words with a meaning of their own |
 | `may_omit` | Parts that mean "it" when left out |
 | `name_fields`, `name_forms`, `several` | What names say about themselves, how their forms are made, and which mean several |
+| `wording` | How things are said, see below |
 | `verb_forms`, `joins` | Forms of verbs, and those that more can follow directly |
 
 Forms are labels like `m.acc`. The words of a name have to share one, and that is all agreement is.
+
+### Wording
+
+A line has holes. `{the_thing}` is the value `thing` said in the way `the`. `{it}`, a way alone, is what the line is mainly
+about. Any other word, like `{takes}`, takes the form that goes with a value: the one right before it, or else the one the last
+such word went with. `{takes:who}` says which. A capital letter makes the text start with one.
+
+| Key | Is |
+| --- | --- |
+| `usual` | The way for a value without one |
+| `ways` | For each way, what to say. The first that fits the name counts, by its traits (`for`) or letters (`starts`, `ends`). `as` changes what words after it go with |
+| `agree` | For names with a trait, how other words change: whole `words`, or `endings` |
+| `amounts` | Which numbers have which trait |
+| `lists` | What goes between several names |
+| `decimal`, `sentences` | What is written in numbers, and between sentences |
+| `unknown` | What to call something nobody knows |
+
+Traits come from the name's fields and forms, and from the game: `proper`, `you`, `self`, `amount`, and `counted` if there are
+several. `said.yml` in the tests has the same things said in all five languages.

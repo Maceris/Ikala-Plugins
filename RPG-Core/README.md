@@ -34,6 +34,18 @@ if (english.understand("light the scraps", world, mentioned) instanceof Answer.U
 }
 ```
 
+## Telling players
+
+```java
+Narration narration = new Narration(packs, List.of(english));         // one for each player, since it remembers
+Known known = Known.of(seen, party);
+narration.tell(told, known);                                          // what the server says happened
+narration.look(thing, known, List.of());                              // "The goose is wet. ..."
+narration.text(thing, "joke", known, List.of());                      // one kind of text, ready to print
+ItemCard card = narration.card(thing, known, List.of());              // all of it, for a UI to arrange
+packs.rules().facts(blueprint);                                       // the numbers alone, to compare and search
+```
+
 ## Packages
 
 | Package | Holds |
@@ -41,12 +53,12 @@ if (english.understand("light the scraps", world, mentioned) instanceof Answer.U
 | `pack` | Manifests, versions, which packs load and in what order, reading YAML, problems |
 | `content` | Tags, materials, states, blueprints and what maps are built of |
 | `map` | Maps as files describe them, shapes, and where walls stand |
-| `rules` | Numbers of things, formulas, checks, actions, and which rule answers what happens |
+| `rules` | Numbers of things, formulas, checks, actions, which rule answers what happens, and what there is to tell about things |
 | `state` | What is where now, and saves |
-| `language` | The words of packs, and what players mean by them. `Text-Command` does the understanding |
+| `language` | The words of packs, what players mean by them, and what they are told. `Text-Command` does the understanding and the grammar |
 | `message` | What a server and its players tell each other, and turning records into bytes |
 | `check` | What can be wrong with packs that load |
-| `tool` | The `packs` command: listing, checking, drawing maps from above, and explaining how a text is understood |
+| `tool` | The `packs` command: listing, checking, drawing maps from above, showing cards, and explaining how a text is understood |
 
 ## Adding a check
 

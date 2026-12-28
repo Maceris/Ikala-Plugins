@@ -18,8 +18,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -74,6 +72,8 @@ public final class LanguageReader {
     private static final String KEY_SAID = "said";
     private static final String KEY_FORMS = "forms";
     private static final String KEY_VERBS = "verbs";
+    private static final String KEY_ONE_OF = "one_of";
+    private static final String KEY_WORDING = "wording";
 
     /** The kind of name field that holds text. */
     private static final String TEXT = "text";
@@ -110,9 +110,6 @@ public final class LanguageReader {
 
     /** In names, a noun. */
     static final String NOUN = "noun";
-
-    /** A field of the name in the label of a form, such as {@code {gender}.acc}. */
-    private static final Pattern HOLE = Pattern.compile("\\{([a-z_]+)}");
 
     /** What there can be in a name. */
     private static final Set<String> NAME_SLOTS = Set.of(ARTICLE, NUMBER, ADJECTIVE, NOUN);
@@ -195,9 +192,10 @@ public final class LanguageReader {
                                             "flag",
                                             Schema.of(
                                                     "a flag",
-                                                    Field.text(KEY_ONLY, null, "A form")
-                                                            .asRequired()),
-                                            "A flag that says it only has this form")),
+                                                    Field.text(KEY_ONLY, null, "A form"),
+                                                    Field.textList(KEY_ONE_OF, null, "The words")),
+                                            "A flag that says it only has this form, or a choice"
+                                                    + " of a few words")),
                             "What files with names can say about one"),
                     Field.map(
                             KEY_NAME_FORMS,
@@ -218,7 +216,8 @@ public final class LanguageReader {
                             KEY_VERB_FORMS,
                             Field.object("form", Schema.of("a form", ENDINGS), "How it is made"),
                             "The forms verbs have"),
-                    Field.textList(KEY_JOINS, null, "Forms of verbs that more can follow"));
+                    Field.textList(KEY_JOINS, null, "Forms of verbs that more can follow"),
+                    Field.object(KEY_WORDING, Wording.SCHEMA, "How things are said"));
 
     /** Another word for something. */
     private static final Field TEXTS =
@@ -288,29 +287,20 @@ public final class LanguageReader {
     final List<Verb> verbs = new ArrayList<>();
     final WordList<String> all = new WordList<>();
 
-    /** How each form of a name is made. */
-    private final Map<String, Made> nameForms = new LinkedHashMap<>();
+    /** The forms names have. */
+    private final NameForms nameForms = new NameForms();
 
-    /** The name fields that say it has only one form, with that form. */
-    private final Map<String, Form> onlyForms = new LinkedHashMap<>();
+    /** What names can say by choosing from a few words, with those words. */
+    private final Map<String, List<String>> nameChoices = new LinkedHashMap<>();
 
     /** What names can say about themselves. */
     private final List<Field> nameFields = new ArrayList<>();
 
+    /** How things are said. */
+    private final Wording wording;
+
     /** The endings of each form of a verb. */
     private final Map<String, Map<String, String>> verbForms = new LinkedHashMap<>();
-
-    /**
-     * How a form is made.
-     *
-     * @param field The field that has it, or null.
-     * @param endings What it ends in without that field, by what the name ends in.
-     * @param added What is added to either.
-     */
-    private record Made(
-            String field,
-            @NonNull Map<String, String> endings,
-            @NonNull Map<String, String> added) {}
 
     /**
      * Start with a grammar.
@@ -369,6 +359,27 @@ public final class LanguageReader {
         stands(grammar, KEY_ME, Phrase.Kind.SELF, 0);
         stands(grammar, KEY_ANYTHING, Phrase.Kind.ANY, 0);
         stands(grammar, KEY_EVERYTHING, Phrase.Kind.ANY, Phrase.ALL);
+        wording = readWording(grammar);
+    }
+
+    private Wording readWording(@NonNull Schema.Values grammar) {
+        final Set<String> fields = new HashSet<>();
+        for (Field field : nameFields) {
+            fields.add(field.name());
+        }
+        return new Wording(
+                Wording.SCHEMA.read(fields(grammar.get(KEY_WORDING))),
+                new Wording.Names(nameForms, several, nameChoices, fields),
+                (field, message) -> problems.accept(KEY_WORDING + "." + field, message));
+    }
+
+    /**
+     * How this language says things.
+     *
+     * @return The wording.
+     */
+    public Wording wording() {
+        return wording;
     }
 
     /**
@@ -600,20 +611,28 @@ public final class LanguageReader {
                                 nameFields.add(Field.text(name, null, "Said by the language"));
                                 return;
                             }
+                            if (fields(kind).get(KEY_ONE_OF) instanceof List<?> words) {
+                                final String[] choices =
+                                        words.stream().map(String::valueOf).toArray(String[]::new);
+                                nameFields.add(
+                                        Field.choice(name, "", "Said by the language", choices)
+                                                .withDefault(null));
+                                nameChoices.put(name, List.of(choices));
+                                return;
+                            }
                             nameFields.add(Field.flag(name, false, "Said by the language"));
                             if (fields(kind).get(KEY_ONLY) instanceof String only) {
-                                onlyForms.put(name, Form.of(only));
+                                nameForms.addOnly(name, Form.of(only));
                             }
                         });
         fields(grammar.get(KEY_NAME_FORMS))
                 .forEach(
                         (form, how) ->
-                                nameForms.put(
+                                nameForms.add(
                                         form,
-                                        new Made(
-                                                (String) fields(how).get(KEY_FIELD),
-                                                texts(fields(how).get(KEY_ENDINGS)),
-                                                texts(fields(how).get(KEY_ADD)))));
+                                        (String) fields(how).get(KEY_FIELD),
+                                        texts(fields(how).get(KEY_ENDINGS)),
+                                        texts(fields(how).get(KEY_ADD))));
     }
 
     /**
@@ -694,7 +713,7 @@ public final class LanguageReader {
             noun(key, field, name, usual);
         }
         // Another word has its own forms, but is the same in everything else
-        nameForms.values().forEach(form -> usual.remove(form.field()));
+        nameForms.fields().forEach(usual::remove);
         nouns(key, field, given.get(KEY_ALSO), usual);
     }
 
@@ -734,91 +753,13 @@ public final class LanguageReader {
             return;
         }
         final Map<String, Set<Form>> found = new LinkedHashMap<>();
-        Form only = null;
-        for (Map.Entry<String, Form> flag : onlyForms.entrySet()) {
-            if (about.get(flag.getKey()) == Boolean.TRUE) {
-                only = flag.getValue();
-            }
+        for (NameForms.Written one :
+                nameForms.of(
+                        word, about, missing -> tell(field, "WORD_NEEDS_FIELD", word, missing))) {
+            found.computeIfAbsent(one.text(), written -> new HashSet<>()).add(one.form());
         }
-        for (Map.Entry<String, Made> entry : nameForms.entrySet()) {
-            if (only != null && !Form.of(entry.getKey()).has(only)) {
-                continue;
-            }
-            final Made made = entry.getValue();
-            final String label = label(field, word, entry.getKey(), about);
-            if (label == null) {
-                return;
-            }
-            String base = word;
-            if (only == null && made.field() != null) {
-                // A form only a field can have isn't made from the name
-                base =
-                        about.get(made.field()) instanceof String written
-                                ? written
-                                : made.endings().isEmpty()
-                                        ? null
-                                        : ended(word, made.endings()).orElse(null);
-            } else if (only == null) {
-                base = ended(word, made.endings()).orElse(null);
-            }
-            if (base == null) {
-                continue;
-            }
-            found.computeIfAbsent(
-                            made.added().isEmpty() ? base : ended(base, made.added()).orElse(base),
-                            written -> new HashSet<>())
-                    .add(Form.of(label));
-        }
-        final boolean canCount = only == null;
+        final boolean canCount = nameForms.only(about) == null;
         found.forEach((written, forms) -> nounForm(key, written, Set.copyOf(forms), canCount));
-    }
-
-    /**
-     * Fill in the label of a form.
-     *
-     * @param field The field the name is in.
-     * @param word The name.
-     * @param label The label, which can have holes for other fields.
-     * @param about What the name says about itself.
-     * @return The label, or null if a field is missing, which is told.
-     */
-    private String label(
-            @NonNull String field,
-            @NonNull String word,
-            @NonNull String label,
-            @NonNull Map<String, Object> about) {
-        final Matcher holes = HOLE.matcher(label);
-        final StringBuilder out = new StringBuilder();
-        while (holes.find()) {
-            if (!(about.get(holes.group(1)) instanceof String value)) {
-                tell(field, "WORD_NEEDS_FIELD", word, holes.group(1));
-                return null;
-            }
-            holes.appendReplacement(out, Matcher.quoteReplacement(value));
-        }
-        return holes.appendTail(out).toString();
-    }
-
-    /**
-     * Change how a word ends.
-     *
-     * @param word The word.
-     * @param endings What to put in place of each ending. The longest that fits counts. Without
-     *     any, the word stays as it is.
-     * @return The word, or empty if none fits.
-     */
-    private static Optional<String> ended(
-            @NonNull String word, @NonNull Map<String, String> endings) {
-        if (endings.isEmpty()) {
-            return Optional.of(word);
-        }
-        for (int at = 0; at <= word.length(); ++at) {
-            final String other = endings.get(word.substring(at));
-            if (other != null) {
-                return Optional.of(word.substring(0, at) + other);
-            }
-        }
-        return Optional.empty();
     }
 
     private void nounForm(
@@ -872,7 +813,7 @@ public final class LanguageReader {
                 for (Map.Entry<String, Map<String, String>> form : verbForms.entrySet()) {
                     if (!irregular.containsKey(form.getKey()) && !form.getValue().isEmpty()) {
                         final String[] pieces = Mark.GAP.split(String.valueOf(text), 2);
-                        ended(pieces[0].strip(), form.getValue())
+                        NameForms.ended(pieces[0].strip(), form.getValue())
                                 .ifPresent(
                                         word ->
                                                 verb(

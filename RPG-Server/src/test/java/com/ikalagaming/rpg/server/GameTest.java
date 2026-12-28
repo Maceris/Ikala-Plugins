@@ -245,7 +245,8 @@ class GameTest {
                                     MessageIds.THING_UNKNOWN,
                                     List.of(
                                             new ToClient.Value(MessageIds.WHO, mira.toString()),
-                                            new ToClient.Value(MessageIds.THING, id.toString())))),
+                                            new ToClient.Value(MessageIds.THING, id.toString())),
+                                    ((ToClient.Told) ann.all.getFirst()).roll())),
                     ann.all);
         }
     }

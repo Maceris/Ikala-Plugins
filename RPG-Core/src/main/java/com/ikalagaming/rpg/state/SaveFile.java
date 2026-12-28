@@ -53,9 +53,9 @@ import java.util.TreeMap;
  *   <li>{@code made}: how many things were made in play
  *   <li>{@code things}: those that differ. Each has its {@code thing}, and {@code gone}, or any of:
  *       {@code made} with its blueprint if it was made in play; {@code map}, {@code at}, {@code up}
- *       and {@code turn} if it moved, together with {@code how}, {@code holder}, {@code offset} and
- *       {@code turned} if it is on something; the {@code states} that changed; and what is {@code
- *       lost} from its pools
+ *       and {@code turn} if it is somewhere else, together with {@code how}, {@code holder}, {@code
+ *       offset} and {@code turned} if it is on something; {@code moved} if it is back in its place;
+ *       the {@code states} that changed; and what is {@code lost} from its pools
  *   <li>{@code ground}: the cells that differ
  * </ul>
  */
@@ -81,6 +81,7 @@ public final class SaveFile {
     private static final String KEY_HOLDER = "holder";
     private static final String KEY_OFFSET = "offset";
     private static final String KEY_TURNED = "turned";
+    private static final String KEY_MOVED = "moved";
     private static final String KEY_STATES = "states";
     private static final String KEY_LOST = "lost";
     private static final String KEY_GROUND = "ground";
@@ -324,6 +325,8 @@ public final class SaveFile {
             }
             if (start == null || !isAtStart(state, entity, start)) {
                 writePlace(state, entity, node);
+            } else if (state.get(GameState.MOVED, entity) != null) {
+                node.add(KEY_MOVED, true);
             }
             writeStates(state, entity, start, node);
             final Lost lost = state.get(GameState.LOST, entity);
@@ -541,6 +544,8 @@ public final class SaveFile {
         if (node.hasChild(KEY_AT)
                 && state.getPacks().maps().containsKey(node.<String>get(KEY_MAP))) {
             state.move(entity, position(node));
+        } else if (node.hasChild(KEY_MOVED)) {
+            state.setMoved(entity);
         }
     }
 

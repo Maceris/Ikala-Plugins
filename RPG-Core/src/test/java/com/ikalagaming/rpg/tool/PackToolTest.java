@@ -65,6 +65,8 @@ class PackToolTest {
                     {"draw"},
                     {"draw", "room"},
                     {"check", "--quick", "yes"},
+                    {"card", "mug"},
+                    {"look", "room"},
                     {"explain", "inn:room"},
                     {"explain", "room", "kick the mug"},
                     {"draw", "inn:room", "--scale", "0"},
@@ -73,6 +75,42 @@ class PackToolTest {
             assertEquals(PackTool.USAGE, run(args), String.join(" ", args));
             assertTrue(said(err).startsWith("Usage:"));
         }
+    }
+
+    /** It shows cards, and says what there is if a thing isn't. */
+    @Test
+    void cardsAreShown() {
+        assertEquals(PackTool.GOOD, run("card", "rules:mug"), () -> said(err));
+        assertEquals(
+                List.of(
+                        "Mug",
+                        "Plain",
+                        "A wooden mug.",
+                        "It has been dropped before.",
+                        "Not for soup.",
+                        "Grit: 2 bits"),
+                said(out).lines().toList());
+        assertEquals(PackTool.BAD, run("card", "rules:mugg"));
+        assertTrue(said(err).contains("rules:mug"), () -> said(err));
+    }
+
+    /** It shows what someone who comes to a map reads. */
+    @Test
+    void mapsAreLookedAt() {
+        assertEquals(PackTool.GOOD, run("look", "inn:room"), () -> said(err));
+        assertTrue(said(out).startsWith("The first time: A room. Also "), () -> said(out));
+        assertEquals(PackTool.BAD, run("look", "inn:attic"));
+        assertTrue(said(err).contains("inn:attic"), () -> said(err));
+    }
+
+    /** A thing with another name in a theme is no longer called what it was. */
+    @Test
+    void themesReplaceWords() {
+        packs.withTheme();
+        assertEquals(PackTool.GOOD, run("explain", "inn:room", "kick the burning tin cup"));
+        assertEquals("rules:kick(patient inn:room/mug)", said(out).lines().toList().getLast());
+        assertEquals(PackTool.GOOD, run("explain", "inn:room", "kick the mug"));
+        assertEquals("doesn't know \"mug\"", said(out).lines().toList().getLast());
     }
 
     /** It lists packs with their versions. */

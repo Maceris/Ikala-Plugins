@@ -76,6 +76,26 @@ class SaveFileTest {
                 .toList();
     }
 
+    /** What was moved stays so, even back in its place, and so does what is on it. */
+    @Test
+    void movedThingsAreRemembered() throws IOException, PackException {
+        final long goose = find("goose");
+        final Position start = state.whereIs(goose);
+        assertTrue(state.isUndisturbed(goose) && state.isUndisturbed(find("small_mug")));
+        state.move(goose, new Position(TestPacks.LANE, Point.ZERO, 0, 0));
+        state.move(goose, start);
+        state.move(find("table"), state.whereIs(find("table")));
+
+        state = reload();
+        assertEquals(start, state.whereIs(find("goose")));
+        assertFalse(state.isUndisturbed(find("goose")));
+        assertFalse(state.isUndisturbed(find("small_mug")), "It is in a mug on the table");
+        assertTrue(state.isUndisturbed(find("cook")));
+        // Only what changed is in the save, and a state is no move
+        state.set(find("front"), GameState.OPEN);
+        assertTrue(state.isUndisturbed(find("front")));
+    }
+
     /** Everything that can change comes back, and saving it again gives the same save. */
     @Test
     void changesComeBack() throws IOException, PackException {

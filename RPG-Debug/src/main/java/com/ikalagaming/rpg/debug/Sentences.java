@@ -1,13 +1,20 @@
 package com.ikalagaming.rpg.debug;
 
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Size;
+import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.content.StateGroup;
+import com.ikalagaming.rpg.language.ItemCard;
+import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
+import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.map.Shape;
 import com.ikalagaming.rpg.message.Step;
+import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
@@ -23,7 +30,9 @@ import lombok.NonNull;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Someone on a map who knows all of it, and how what they say is understood. Nothing plays the
@@ -45,6 +54,15 @@ final class Sentences {
 
     /** The language, or null if there is none. */
     private PackLanguage language;
+
+    /** What words things, or null if there is no language. */
+    private Narration narration;
+
+    /** States that things are looked at in, although they aren't in them. */
+    private final Map<ThingId, List<State>> pretended = new HashMap<>();
+
+    /** What the game answers if what was typed can't be done, or empty. */
+    @Getter private String reply = "";
 
     /** What the speaker knows by now, or null if the packs are broken. */
     @Getter private KnownWorld world;
@@ -105,6 +123,7 @@ final class Sentences {
         final Problems found = new Problems();
         packs = null;
         language = null;
+        narration = null;
         map = id;
         final PackLibrary library = PackLibrary.find(folders);
         found.addAll(library.problems());
@@ -112,6 +131,7 @@ final class Sentences {
         try {
             packs = LoadedPacks.load(PackSet.resolve(library, List.of(pack)));
             language = PackLanguage.read(packs, PackLanguage.SOURCE, found).orElse(null);
+            narration = language == null ? null : new Narration(packs, List.of(language));
             if (language == null) {
                 out.add(DebugStrings.format("NO_LANGUAGE"));
             }
@@ -179,6 +199,7 @@ final class Sentences {
     /** Put everything back where it starts. */
     void startOver() {
         mentioned = List.of();
+        pretended.clear();
         world = packs == null || map.isEmpty() ? null : KnownWorld.ofMap(packs, map, at);
         ++version;
         explain();
@@ -209,6 +230,7 @@ final class Sentences {
                 world == null || language == null || text.isBlank()
                         ? null
                         : language.explain(text, world, mentioned);
+        reply = explanation == null ? "" : narration.answer(explanation.answer()).orElse("");
     }
 
     /**
@@ -244,5 +266,110 @@ final class Sentences {
      */
     List<ThingId> mentioned() {
         return mentioned.stream().flatMap(List::stream).toList();
+    }
+
+    /**
+     * The things that can be looked at.
+     *
+     * @return Everything on the map, or nothing if something is broken.
+     */
+    List<ThingId> things() {
+        return world == null || narration == null
+                ? List.of()
+                : world.known().stream().sorted(Comparator.comparing(ThingId::id)).toList();
+    }
+
+    /**
+     * The kinds of things there are.
+     *
+     * @return Their IDs.
+     */
+    List<String> kinds() {
+        return packs == null || narration == null
+                ? List.of()
+                : packs.definitions().blueprints().values().stream()
+                        .filter(Blueprint::canBeMade)
+                        .map(Blueprint::id)
+                        .toList();
+    }
+
+    /**
+     * What the speaker knows, with the states that are pretended.
+     *
+     * @return It, for {@link Narration}.
+     */
+    Known known() {
+        final List<ThingView> out = new ArrayList<>();
+        for (ThingId thing : things()) {
+            final ThingView view = world.view(thing);
+            out.add(
+                    new ThingView(
+                            thing,
+                            view.blueprint(),
+                            view.at(),
+                            view.relation(),
+                            view.holder(),
+                            pretended.getOrDefault(thing, view.states()),
+                            view.lostAt(),
+                            view.undisturbed()));
+        }
+        return Known.of(out, world.self() == null ? List.of() : List.of(world.self()));
+    }
+
+    /**
+     * The groups of states a thing has.
+     *
+     * @param thing One of {@link #things()}.
+     * @return The groups.
+     */
+    List<StateGroup> groups(@NonNull ThingId thing) {
+        final Blueprint kind = packs.blueprint(world.view(thing).blueprint());
+        return packs.definitions().states().values().stream()
+                .filter(group -> group.isFor(kind))
+                .toList();
+    }
+
+    /**
+     * Look at a thing as if it were in some state. How sentences are understood stays the same.
+     *
+     * @param thing One of {@link #things()}.
+     * @param state The state.
+     */
+    void pretend(@NonNull ThingId thing, @NonNull State state) {
+        final List<State> states = new ArrayList<>(known().things().get(thing).states());
+        states.removeIf(other -> other.group().equals(state.group()));
+        states.add(state);
+        pretended.put(thing, List.copyOf(states));
+        ++version;
+    }
+
+    /**
+     * What looking at a thing says.
+     *
+     * @param thing One of {@link #things()}.
+     * @return The text.
+     */
+    String look(@NonNull ThingId thing) {
+        return narration.look(thing, known(), List.of());
+    }
+
+    /**
+     * Everything there is to show about a thing.
+     *
+     * @param thing One of {@link #things()}.
+     * @return The card.
+     */
+    ItemCard card(@NonNull ThingId thing) {
+        return narration.card(thing, known(), List.of());
+    }
+
+    /**
+     * Everything there is to show about a kind of thing.
+     *
+     * @param kind One of {@link #kinds()}.
+     * @return The card.
+     */
+    ItemCard card(@NonNull String kind) {
+        return narration.card(kind);
     }
 }

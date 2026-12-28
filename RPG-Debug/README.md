@@ -17,12 +17,23 @@ what they do something to (green) and with (blue). What would have done as well 
 "Do it" goes on as if it had been done, to try out "it" and what is in hand. That only changes what the speaker knows, the
 way the parser expects it, and carries out no rules.
 
-In the RPG's repository, `bin/sentences [map] [text]` starts it. The options are:
+If nothing comes of a sentence, it also shows what the player is told.
+
+## Things
+
+Shows what there is to tell about a thing on the map: what looking at it says, which changes with each look, and its card, next to
+that of any kind of thing. "As if it were" puts it in another state, to see what the texts make of that.
+
+## Starting
+
+In the RPG's repository, `bin/sentences [map] [text] [thing] [kind of thing]` starts it. The options are:
 
 | Java option | Is |
 | --- | --- |
 | `rpg.debug.sentences` | The map to show, such as `test_world:fire`. Without it, nothing happens |
 | `rpg.debug.text` | What is typed to start with |
+| `rpg.debug.thing` | A thing on the map to show in the other window, such as `torch` |
+| `rpg.debug.compare` | A kind of thing to show next to it, such as `base_rules:oil_lantern` |
 | `rpg.debug.pictures` | A folder to save pictures to, going through the window like someone with a mouse. The game stops afterwards |
 
 With `-Dikala.headless=1920x1080`, pictures need no window.

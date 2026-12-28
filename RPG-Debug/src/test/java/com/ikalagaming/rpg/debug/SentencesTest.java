@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
@@ -83,6 +84,42 @@ class SentencesTest {
         sentences.startOver();
         assertEquals(List.of(), sentences.mentioned());
         assertInstanceOf(Answer.Unclear.class, sentences.getExplanation().answer());
+    }
+
+    /** Things can be looked at as if they were in another state, until everything starts over. */
+    @Test
+    void pretendsStates() {
+        final ThingId door = thing("front");
+        assertEquals("The door.", sentences.look(door));
+        assertEquals(1, sentences.groups(door).size());
+        sentences.pretend(door, new State("openness", "open"));
+        assertEquals("The door. It gapes.", sentences.look(door));
+        sentences.startOver();
+        assertEquals("The door.", sentences.look(door));
+    }
+
+    /** There is a card for each thing and each kind of thing. */
+    @Test
+    void showsCards() {
+        assertEquals("craft:door", sentences.card(thing("front")).blueprint());
+        assertTrue(sentences.kinds().contains("craft:mug"));
+        assertEquals("craft:mug", sentences.card("craft:mug").blueprint());
+    }
+
+    /** What a player would be told is shown, but only if there is nothing to do or to ask. */
+    @Test
+    void showsReplies() {
+        sentences.type("take the mug");
+        assertEquals("", sentences.getReply());
+        sentences.type("take the cup");
+        assertEquals("What is cup?", sentences.getReply());
+    }
+
+    private ThingId thing(String name) {
+        return sentences.things().stream()
+                .filter(one -> one.id().equals(name))
+                .findFirst()
+                .orElseThrow();
     }
 
     /** Pieces are all of what was typed, and know what they are for. */

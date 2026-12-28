@@ -118,11 +118,27 @@ public sealed interface ToClient {
      *
      * @param message The ID of the message.
      * @param values What it is about.
+     * @param roll Any number. It decides between ways to say it, so that players with the same
+     *     language hear much the same.
      */
-    record Told(@NonNull String message, @NonNull List<Value> values) implements ToClient {
+    record Told(@NonNull String message, @NonNull List<Value> values, int roll)
+            implements ToClient {
         /** Makes the list unchangeable. */
         public Told {
             values = List.copyOf(values);
+        }
+
+        /**
+         * Something that happened.
+         *
+         * @param message The ID of the message.
+         * @param values What it is about.
+         * @param time When it happened, which is what {@link #roll} comes from.
+         * @return It.
+         */
+        public static Told at(@NonNull String message, @NonNull List<Value> values, long time) {
+            // One step of time is far from the next, so that the ways to say it don't take turns
+            return new Told(message, values, Long.hashCode(time * 0x9E3779B97F4A7C15L) >>> 1);
         }
     }
 }

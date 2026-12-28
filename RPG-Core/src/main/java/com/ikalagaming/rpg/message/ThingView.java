@@ -19,6 +19,7 @@ import java.util.List;
  * @param holder What it is on, or null.
  * @param states The states it is in.
  * @param lostAt When it was last in sight, in steps of the server's clock, or {@link #IN_SIGHT}.
+ * @param undisturbed Whether it is still as its map put it, never moved.
  */
 public record ThingView(
         @NonNull ThingId id,
@@ -27,7 +28,8 @@ public record ThingView(
         Relation relation,
         ThingId holder,
         @NonNull List<State> states,
-        long lostAt) {
+        long lostAt,
+        boolean undisturbed) {
 
     /** What {@link #lostAt} is while the thing is in sight. */
     public static final long IN_SIGHT = -1;
@@ -53,6 +55,6 @@ public record ThingView(
      * @return What is remembered.
      */
     public ThingView lost(long when) {
-        return new ThingView(id, blueprint, at, relation, holder, states, when);
+        return new ThingView(id, blueprint, at, relation, holder, states, when, undisturbed);
     }
 }

@@ -28,6 +28,12 @@ grammar:
   number: { 一个: 1, 两个: 2 }                  # A number comes with a word for the kind of thing: 个
   it: [它, 它们]
   me: [自己]
+  name_fields: { measure: text }              # The word that goes with a number: 支 for sticks, or else 个
+  wording:                                    # Nothing changes with anything
+    ways: { num: [{ for: [measure], say: "{count}{measure}{name}" }, { say: "{count}个{name}" }] }
+    lists: { between: "、", last: 和 }
+    sentences: ""
+    unknown: 某物
 verbs:
   break: [打破, 砸碎, 砸, 打碎]
   light: [点燃, 点着, 点, 烧]
@@ -43,7 +49,7 @@ adjectives: { burning: [燃烧的, 着火的], wooden: [木头, 木] }
 nouns:
   scraps: { name: 木屑, also: [碎木] }
   tinderbox: { name: 火绒盒 }
-  torch: { name: 火把, also: [火炬] }
+  torch: { name: 火把, measure: 支, also: [火炬] }
   table: { name: 桌子, also: [桌] }
   bar: { name: 吧台 }
   chair: { name: 椅子 }

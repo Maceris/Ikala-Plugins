@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg;
 
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
@@ -11,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /** A few small packs, written to a folder, that tests can change. */
 public final class TestPacks {
@@ -50,6 +52,9 @@ public final class TestPacks {
                 openable:
                 solid:
                   brittle:
+                sort:
+                  fancy:
+                  plain:
                 supporter:
                 """);
         write(
@@ -95,6 +100,19 @@ public final class TestPacks {
                 "rules/lang/en/messages.yml",
                 "{ missed: { note: A kick that missed., lines: [\"{Who} {misses}.\"] },"
                         + " refused: { note: It can't be grabbed., lines: [\"No.\"] } }");
+        write(INFO_FILE, INFO);
+        write(INFO_WORDS_FILE, INFO_WORDS);
+        write(TEXTS_FILE, TEXTS);
+        final StringBuilder game = new StringBuilder();
+        MessageIds.GAME
+                .keySet()
+                .forEach(
+                        id ->
+                                game.append(id)
+                                        .append(": \"")
+                                        .append(GAME.getOrDefault(id, "No."))
+                                        .append("\"\n"));
+        write(GAME_FILE, game.toString());
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
         write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
@@ -194,6 +212,56 @@ public final class TestPacks {
                 """);
     }
 
+    /** The file with what there is to tell. */
+    public static final String INFO_FILE = "rules/info.yml";
+
+    private static final String INFO =
+            """
+            items: has(self, container)
+            texts:
+              description: { needed: true, remarks: true }
+              smell: { remarks: true }
+              joke: { style: joke }
+            facts:
+              sort: { place: subtitle, tag: sort, otherwise: plain }
+              grit: { place: footer, numbers: { grit: { number: grit, units: { dozen: 12, bit: 1 } } } }
+            """;
+
+    /** The file with how to say it. */
+    public static final String INFO_WORDS_FILE = "rules/lang/en/info.yml";
+
+    private static final String INFO_WORDS =
+            """
+            facts: { sort: "{Tag}", grit: { name: Grit, text: "{grit}" } }
+            tags: { fancy: { name: fancy }, plain: { name: plain } }
+            units: { dozen: { name: dozen, plural: dozen }, bit: { name: bit } }
+            """;
+
+    /** The file with the ruleset's texts about things. */
+    public static final String TEXTS_FILE = "rules/lang/en/descriptions.yml";
+
+    private static final String TEXTS =
+            """
+            things:
+              mug:
+                description: A wooden mug.
+                smell:
+                  - It has been dropped before.
+                  - { when: [fire!burning], text: The handle is getting warm. }
+                joke: Not for soup.
+            """;
+
+    /** The file with what the game itself says. */
+    public static final String GAME_FILE = "rules/lang/en/game.yml";
+
+    /** What the game says that isn't just a refusal. */
+    private static final Map<String, String> GAME =
+            Map.of(
+                    MessageIds.LOOK_PLAIN, "Just {a_thing}.",
+                    MessageIds.LOOK_OTHERS, "Also {a_things}.",
+                    MessageIds.CARD_TITLE, "{Name_thing}",
+                    MessageIds.TYPED_UNKNOWN, "No {words} here.");
+
     /** The file with {@link #LANGUAGE}. */
     public static final String LANGUAGE_FILE = "rules/lang/en/language.yml";
 
@@ -219,6 +287,17 @@ public final class TestPacks {
             name_fields: { plural: text, plural_only: { only: many }, uncountable: { only: one } }
             name_forms: { one: {}, many: { field: plural, endings: { "": s } } }
             several: [many]
+            wording:
+              usual: the
+              ways:
+                the: [{ for: [you], say: you, as: [many] }, { for: [amount], say: "{count} {name}" }, { for: [proper], say: "{name}" }, { say: "the {name}" }]
+                a: [{ for: [proper], say: "{name}" }, { for: [many], say: "{count} {name}" }, { say: "a {name}" }]
+                name: "{name}"
+                it: [{ for: [you], say: you, as: [many] }, { for: [many], say: they }, { say: it }]
+                self: [{ for: [you], say: yourself }, { say: itself }]
+              agree: { many: { words: { is: are, has: have }, endings: { s: "", sses: ss } } }
+              lists: { between: ", ", last: " and ", two: " and " }
+              unknown: something
             """;
 
     /** The file with {@link #RULES_TEXT}. */
@@ -263,17 +342,39 @@ public final class TestPacks {
               street: { area: room, through: front }
             """;
 
+    /** The ruleset between {@link #RULES} and the campaign, after {@link #withTheme}. */
+    public static final String THEME = "west";
+
+    /**
+     * Put a ruleset between the first one and the campaign, which has other words for its things.
+     *
+     * @return These packs.
+     */
+    public TestPacks withTheme() {
+        write(
+                "west/pack.yml",
+                "{ id: west, kind: ruleset, version: 0.1.0, needs: { rules: \">=1 <2\" } }");
+        write(
+                "west/lang/en/names.yml",
+                "{ pack: { name: West }, things: { mug: { name: tin cup }, table: { name: plank } } }");
+        write("west/lang/en/messages.yml", "missed: \"{Who} {misses}, partner.\"");
+        return change("inn/pack.yml", "rules: \">=1 <2\"", "west: \">=0.1 <0.2\"");
+    }
+
     /** The file with {@link #DESCRIPTIONS}. */
     public static final String DESCRIPTIONS_FILE = "inn/lang/en/descriptions.yml";
 
     /** The campaign's descriptions. */
     public static final String DESCRIPTIONS =
             """
-            thing.goose:
-              note: Looking at the goose.
-              lines:
-                - "A goose."
-                - { when: [mood!angry, "new:wears"], text: "A goose with a new hat, and views on it." }
+            things:
+              goose:
+                description:
+                  note: Looking at the goose.
+                  lines:
+                    - "A goose."
+                    - { when: [mood!angry, "new:wears"], text: "A goose with {a_worn}, and views on it." }
+            maps: { room: { description: A room. } }
             """;
 
     /**

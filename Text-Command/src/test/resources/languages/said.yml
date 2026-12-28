@@ -1,0 +1,37 @@
+# The same things said in every language. `values` are what the game gives: names from the languages'
+# words, sometimes with how many there are or what else is true of them, numbers, and lists. Each
+# language has a line, and what comes of it
+taking a mug:
+  values: { who: mira, thing: mug }
+  en: ["{Who} {takes} {the_thing}.", Mira takes the mug.]
+  zh: ["{who}拿起了{thing}。", 米拉拿起了杯子。]
+  ja: ["{who}は{thing}を取った。", ミラはマグを取った。]
+  ko: ["{neun_who} {reul_thing} 집었다.", 미라는 잔을 집었다.]
+  de: ["{Der_who} {nimmt} {den_thing}.", Mira nimmt den Becher.]
+taking two mugs:
+  values: { who: barkeep, thing: { is: mug, count: 2 } }
+  en: ["{Who} {takes} {the_thing}.", The barkeep takes the 2 mugs.]
+  zh: ["{who}拿起了{num_thing}。", 酒保拿起了2个杯子。]
+  ja: ["{who}は{num_thing}を取った。", バーテンはマグ2個を取った。]
+  ko: ["{i_who} {reul_thing} 집었다.", 바텐더가 잔 2개를 집었다.]
+  de: ["{Der_who} {nimmt} {den_thing}.", Der Wirt nimmt die 2 Becher.]
+someone who is told about themselves:
+  values: { who: { is: barkeep, traits: [you] }, thing: torch }
+  en: ["{Who} {swings} at {the_thing} and {misses}. {It_thing} {shows} no fear.", You swing at the torch and miss. It shows no fear.]
+  de: ["{Der_who} {verfehlt} {den_thing}. {Er_thing} {zeigt} keine Angst.", Du verfehlst die Fackel. Sie zeigt keine Angst.]
+things that are always several:
+  values: { thing: scraps }
+  en: ["{The_thing} {falls} to pieces. {It_thing} {is} beyond help.", The wood scraps fall to pieces. They are beyond help.]
+  de: ["{Der_thing} {zerfällt}. {Er_thing} {ist} nicht zu retten.", Die Holzreste zerfallen. Sie sind nicht zu retten.]
+listing three things:
+  values: { thing: chest, inside: [mug, { is: torch, count: 2 }, tinderbox] }
+  en: ["In {the_thing} {is:inside} {a_inside}.", "In the chest are a mug, 2 torches and a tinderbox."]
+  zh: ["{thing}里有{num_inside}。", 箱子里有1个杯子、2支火把和1个火绒盒。]
+  ja: ["{thing}の中には{inside}がある。", 箱の中にはマグと松明と火口箱がある。]
+  ko: ["{thing} 안에 {i_inside} 있다.", 상자 안에 잔과 횃불 2개와 부싯깃 통이 있다.]
+  de: ["In {dem_thing} {liegt:inside} {ein_inside}.", "In der Truhe liegen ein Becher, 2 Fackeln und eine Zunderbüchse."]
+numbers:
+  values: { thing: mug, weight: 0.5 }
+  en: ["{A_thing} {weighs} {weight} kg.", A mug weighs 0.5 kg.]
+  zh: ["{thing}重{weight}公斤。", 杯子重0.5公斤。]
+  de: ["{Ein_thing} {wiegt} {weight} kg.", "Ein Becher wiegt 0,5 kg."]

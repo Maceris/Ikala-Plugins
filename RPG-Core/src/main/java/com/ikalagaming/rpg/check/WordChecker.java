@@ -5,17 +5,23 @@ import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.StateGroup;
+import com.ikalagaming.rpg.language.Lines;
+import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
+import com.ikalagaming.rpg.language.Sayings;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapThing;
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.pack.PackFile;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Rule;
-import com.ikalagaming.util.schema.Field;
+import com.ikalagaming.textcommand.Line;
+import com.ikalagaming.textcommand.Wording;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -29,7 +35,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -41,53 +46,23 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 final class WordChecker {
 
-    /** The file with what looking at something says. */
-    private static final String DESCRIPTIONS_FILE = "descriptions.yml";
-
-    /** The file with what to say about a state no description told. */
-    private static final String REMARKS_FILE = "remarks.yml";
-
-    /** The file with what rules say. */
-    private static final String MESSAGES_FILE = "messages.yml";
-
-    private static final String KEY_NOTE = "note";
-    private static final String KEY_LINES = "lines";
-    private static final String KEY_WHEN = "when";
-    private static final String KEY_TEXT = "text";
-    private static final String KEY_RANK = "rank";
-
-    /** What goes before a blueprint or a thing's ID in descriptions. */
-    private static final String THING_PREFIX = "thing.";
-
-    /** What goes before a map's ID in descriptions. */
-    private static final String MAP_PREFIX = "map.";
-
-    /** The fact that something is true now and wasn't when last looked at. */
-    private static final String NEW = "new:";
-
-    /** The fact that something was true when last looked at and isn't now. */
-    private static final String GONE = "gone:";
-
     /** Facts that are neither states nor about what is worn or held. */
-    private static final Set<String> OTHER_FACTS = Set.of("again", "light!dark");
+    private static final Set<String> OTHER_FACTS = Set.of(Narration.AGAIN, "light!dark");
 
     /** Facts about what a creature has on it, alone or with a tag after a colon. */
-    private static final Set<String> HAVING_FACTS = Set.of("wears", "holds");
+    private static final Set<String> HAVING_FACTS = Set.of(Narration.WEARS, Narration.HOLDS);
 
-    /** What to say about a state. */
-    private static final Schema REMARK =
-            Schema.of(
-                    "a remark",
-                    Field.integer(KEY_RANK, 0, 0, 1000, "How striking it is. Higher goes first"),
-                    Field.textList(KEY_LINES, null, "Ways to say it").asRequired());
+    /** The values of what rules and actions say. */
+    private static final Set<String> MESSAGE_VALUES =
+            Set.of(
+                    MessageIds.WHO,
+                    MessageIds.THING,
+                    MessageIds.INSTRUMENT,
+                    MessageIds.TOTAL,
+                    MessageIds.AGAINST);
 
-    /** A line that needs something to be true. */
-    private static final Schema LINE =
-            Schema.of(
-                    "a line",
-                    Field.textList(KEY_WHEN, null, "What has to be true, and is told by it"),
-                    Field.text("if", null, "A formula that has to be true"),
-                    Field.text(KEY_TEXT, null, "The line").asRequired());
+    /** In the descriptions, between what they are about. */
+    private static final String DOT = ".";
 
     /** The packs. */
     private final LoadedPacks packs;
@@ -103,6 +78,9 @@ final class WordChecker {
         readLanguage(PackLanguage.SOURCE);
         final Set<String> remarked = new TreeSet<>();
         final Set<String> written = new TreeSet<>();
+        final Set<String> game = new TreeSet<>();
+        final Set<String> texts = new TreeSet<>();
+        final Set<String> info = new TreeSet<>();
         for (PackManifest pack : packs.packs().packs()) {
             boolean hasSource = false;
             for (Path language : languages(pack)) {
@@ -111,12 +89,17 @@ final class WordChecker {
                 final boolean isSource = PackLanguage.SOURCE.equals(code);
                 hasSource |= isSource;
                 checkNames(pack, language, isSource);
-                checkDescriptions(pack, language);
+                final Set<String> described = checkDescriptions(pack, language);
                 final Set<String> messages = checkMessages(pack, language);
+                final Set<String> own = checkGame(pack, language);
+                final Set<String> facts = checkInfo(pack, language);
                 final Set<String> found = checkRemarks(pack, language);
                 if (isSource) {
                     remarked.addAll(found);
                     written.addAll(messages);
+                    game.addAll(own);
+                    texts.addAll(described);
+                    info.addAll(facts);
                 }
             }
             if (!hasSource) {
@@ -124,6 +107,9 @@ final class WordChecker {
             }
         }
         checkStatesRemarked(remarked);
+        checkGameComplete(game);
+        checkItemsDescribed(texts);
+        checkInfoComplete(info);
         for (ActionKind action : packs.rules().actions().values()) {
             action.messages().forEach(said -> checkSaid(action.file(), said, written));
         }
@@ -194,35 +180,265 @@ final class WordChecker {
      * @return The IDs of the messages.
      */
     private Set<String> checkMessages(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(MESSAGES_FILE);
+        final Path path = language.resolve(Sayings.MESSAGES_FILE);
         if (!Files.isRegularFile(path)) {
             return Set.of();
         }
-        final Set<String> said = new TreeSet<>();
-        for (ActionKind action : packs.rules().actions().values()) {
-            said.addAll(action.messages());
-        }
-        packs.rules().rules().forEach(rule -> said.add(String.valueOf(rule.outcome().say())));
+        final Set<String> said = packs.rules().messages();
         final Set<String> out = new TreeSet<>();
         final PackFile file = pack.file(path);
         PackYaml.read(file, problems)
                 .orElse(Map.of())
                 .forEach(
                         (message, raw) -> {
-                            final String id = pack.id() + ":" + message;
-                            out.add(id);
-                            if (!said.contains(id)) {
+                            final List<String> meant =
+                                    Sayings.meant(packs, pack.id(), message, said);
+                            out.addAll(meant);
+                            if (meant.isEmpty()) {
                                 problems.add(
                                         file,
                                         message,
                                         ProblemKind.MESSAGE_UNUSED,
-                                        References.suggestion(message, own(pack, said)));
+                                        References.suggestion(message, usable(pack, said)));
                             }
-                            if (fields(file, message, raw) instanceof Map<String, Object> fields) {
-                                checkPool(file, message, fields, List.of());
-                            }
+                            checkPool(
+                                    file,
+                                    code(language),
+                                    message,
+                                    raw,
+                                    true,
+                                    MESSAGE_VALUES,
+                                    List.of());
                         });
         return out;
+    }
+
+    private static String code(@NonNull Path language) {
+        return language.getFileName().toString();
+    }
+
+    /**
+     * Check what the game itself says in a language.
+     *
+     * @param pack The pack.
+     * @param language The language's folder.
+     * @return The IDs of the messages.
+     */
+    private Set<String> checkGame(@NonNull PackManifest pack, @NonNull Path language) {
+        final Path path = language.resolve(Sayings.GAME_FILE);
+        if (!Files.isRegularFile(path)) {
+            return Set.of();
+        }
+        final PackFile file = pack.file(path);
+        final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
+        root.forEach(
+                (message, raw) -> {
+                    final Set<String> values = MessageIds.GAME.get(message);
+                    if (values == null) {
+                        problems.add(
+                                file,
+                                message,
+                                ProblemKind.MESSAGE_UNUSED,
+                                References.suggestion(message, MessageIds.GAME.keySet()));
+                    }
+                    checkPool(
+                            file,
+                            code(language),
+                            message,
+                            raw,
+                            true,
+                            values == null ? MESSAGE_VALUES : values,
+                            List.of());
+                });
+        return root.keySet();
+    }
+
+    /**
+     * Check that English has everything the game itself says.
+     *
+     * @param written The IDs of what is written.
+     */
+    private void checkGameComplete(@NonNull Set<String> written) {
+        final Set<String> missing = new TreeSet<>(MessageIds.GAME.keySet());
+        missing.removeAll(written);
+        if (!missing.isEmpty()) {
+            problems.add(
+                    source(Sayings.GAME_FILE),
+                    "",
+                    ProblemKind.GAME_MESSAGE_MISSING,
+                    String.join(", ", missing));
+        }
+    }
+
+    /**
+     * The English file that something missing belongs in, if no pack has it.
+     *
+     * @param name What it is called.
+     * @return The file of the first pack.
+     */
+    private PackFile source(@NonNull String name) {
+        final PackManifest first = packs.packs().packs().iterator().next();
+        return first.file(sourceLanguage(first).resolve(name));
+    }
+
+    /**
+     * Check that every item has the texts the ruleset asks for, its own or those of what it builds
+     * on.
+     *
+     * @param written The texts there are, as {@link #described} has them.
+     */
+    private void checkItemsDescribed(@NonNull Set<String> written) {
+        for (Blueprint kind : packs.definitions().blueprints().values()) {
+            if (!packs.rules().isItem(kind)) {
+                continue;
+            }
+            for (Info.TextKind text : packs.rules().info().texts().values()) {
+                Blueprint now = kind;
+                while (now != null && !written.contains(now.id() + DOT + text.id())) {
+                    now = now.parent() == null ? null : packs.blueprint(now.parent());
+                }
+                if (text.isNeeded() && now == null) {
+                    final String id = kind.id().substring(0, kind.id().indexOf(':'));
+                    final PackManifest pack =
+                            packs.packs().packs().stream()
+                                    .filter(one -> one.id().equals(id))
+                                    .findFirst()
+                                    .orElseThrow();
+                    problems.add(
+                            pack.file(sourceLanguage(pack).resolve(Sayings.DESCRIPTIONS_FILE)),
+                            PackLanguage.KEY_THINGS
+                                    + DOT
+                                    + kind.id().substring(id.length() + 1)
+                                    + DOT
+                                    + text.id(),
+                            ProblemKind.TEXT_MISSING,
+                            kind.id(),
+                            text.id());
+                }
+            }
+        }
+    }
+
+    /**
+     * What the facts the rules know can be looked up as.
+     *
+     * @param fact The fact.
+     * @return It with each of its tags, or none if it isn't about tags.
+     */
+    private Set<String> tagged(@NonNull Info.FactKind fact) {
+        final Set<String> out = new TreeSet<>();
+        for (String tag : packs.definitions().tags().getNames()) {
+            if (fact.tag() != null
+                    && !fact.tag().equals(tag)
+                    && packs.rules().isUnder(tag, fact.tag())) {
+                out.add(fact.id() + DOT + tag);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Check how a language says what the rules know about things.
+     *
+     * @param pack The pack.
+     * @param language The language's folder.
+     * @return What it says: facts, tags after a {@code #} and units after a {@code $}.
+     */
+    private Set<String> checkInfo(@NonNull PackManifest pack, @NonNull Path language) {
+        final Path path = language.resolve(Sayings.INFO_FILE);
+        final PackLanguage words = read.get(code(language));
+        if (!Files.isRegularFile(path) || words == null) {
+            return Set.of();
+        }
+        final PackFile file = pack.file(path);
+        final Schema.Values values =
+                PackYaml.read(file, Sayings.infoSchema(words.getNameFields()), problems)
+                        .orElse(null);
+        if (values == null) {
+            return Set.of();
+        }
+        final Set<String> out = new TreeSet<>();
+        final Map<String, Info.FactKind> known = new TreeMap<>();
+        for (Info.FactKind fact : packs.rules().info().facts().values()) {
+            known.put(fact.id(), fact);
+            tagged(fact).forEach(id -> known.put(id, fact));
+        }
+        part(values.given(), Sayings.KEY_FACTS)
+                .forEach(
+                        (key, raw) -> {
+                            final String id = String.valueOf(key);
+                            final String field = Sayings.KEY_FACTS + DOT + id;
+                            out.add(id);
+                            final Info.FactKind fact = known.get(id);
+                            if (fact == null) {
+                                problems.add(
+                                        file,
+                                        field,
+                                        ProblemKind.INFO_UNUSED,
+                                        References.suggestion(id, known.keySet()));
+                                return;
+                            }
+                            final Set<String> holes = new TreeSet<>();
+                            if (fact.tag() != null) {
+                                holes.add(Narration.TAG);
+                            }
+                            for (String name : fact.numbers().keySet()) {
+                                holes.add(name);
+                                holes.add(name + Narration.LEAST);
+                                holes.add(name + Narration.MOST);
+                            }
+                            final String text =
+                                    String.valueOf(
+                                            raw instanceof Map<?, ?> m ? m.get("text") : raw);
+                            words.getWording()
+                                    .check(new Line(List.of(), text), holes, Narration.TAG)
+                                    .forEach(
+                                            wrong ->
+                                                    problems.add(
+                                                            file,
+                                                            field,
+                                                            ProblemKind.LINE_HOLE,
+                                                            wrong));
+                        });
+        part(values.given(), Sayings.KEY_TAGS).keySet().forEach(tag -> out.add("#" + tag));
+        part(values.given(), Sayings.KEY_UNITS).keySet().forEach(unit -> out.add("$" + unit));
+        return out;
+    }
+
+    /**
+     * Check that English can say everything the rules know about things.
+     *
+     * @param written What it says, as {@link #checkInfo} has it.
+     */
+    private void checkInfoComplete(@NonNull Set<String> written) {
+        final Set<String> missing = new TreeSet<>();
+        for (Info.FactKind fact : packs.rules().info().facts().values()) {
+            final Set<String> tagged = tagged(fact);
+            if (!written.contains(fact.id())
+                    && (tagged.isEmpty() || !written.containsAll(tagged))) {
+                missing.add(Sayings.KEY_FACTS + DOT + fact.id());
+            }
+            for (String id : tagged) {
+                final String tag = id.substring(fact.id().length() + 1);
+                if (!written.contains("#" + tag) && !written.contains(id)) {
+                    missing.add(Sayings.KEY_TAGS + DOT + tag);
+                }
+            }
+            for (Info.Number number : fact.numbers().values()) {
+                for (String unit : number.units().keySet()) {
+                    if (!written.contains("$" + unit)) {
+                        missing.add(Sayings.KEY_UNITS + DOT + unit);
+                    }
+                }
+            }
+        }
+        if (!missing.isEmpty()) {
+            problems.add(
+                    source(Sayings.INFO_FILE),
+                    "",
+                    ProblemKind.INFO_MISSING,
+                    String.join(", ", missing));
+        }
     }
 
     /**
@@ -273,6 +489,25 @@ final class WordChecker {
     }
 
     /**
+     * What a pack may have words for, without the packs in front: its own and what is in the packs
+     * it needs.
+     *
+     * @param pack The pack.
+     * @param ids IDs from every pack.
+     * @return Those it may use.
+     */
+    private Set<String> usable(@NonNull PackManifest pack, @NonNull Collection<String> ids) {
+        final Set<String> out = new TreeSet<>();
+        for (String id : ids) {
+            final int end = id.indexOf(':');
+            if (packs.packs().mayUse(pack.id(), id.substring(0, end))) {
+                out.add(id.substring(end + 1));
+            }
+        }
+        return out;
+    }
+
+    /**
      * Check a pack's names in a language.
      *
      * @param pack The pack.
@@ -306,19 +541,16 @@ final class WordChecker {
                 given,
                 own(pack, packs.maps().keySet()),
                 complete);
-        final Map<String, Blueprint> blueprints = packs.definitions().blueprints();
-        compare(
-                pack,
-                file,
-                PackLanguage.KEY_THINGS,
-                given,
-                own(
-                        pack,
-                        blueprints.values().stream()
-                                .filter(blueprint -> !blueprint.isAbstract())
-                                .map(Blueprint::id)
-                                .toList()),
-                complete);
+        final List<String> kinds =
+                packs.definitions().blueprints().values().stream()
+                        .filter(blueprint -> !blueprint.isAbstract())
+                        .map(Blueprint::id)
+                        .toList();
+        final Map<?, ?> called = part(given, PackLanguage.KEY_THINGS);
+        unused(file, PackLanguage.KEY_THINGS, called, usable(pack, kinds));
+        if (complete) {
+            complete(pack, file, PackLanguage.KEY_THINGS, called, own(pack, kinds));
+        }
         final Map<?, ?> areas = part(given, PackLanguage.KEY_AREAS);
         for (String map : own(pack, packs.maps().keySet())) {
             compare(
@@ -389,10 +621,19 @@ final class WordChecker {
         final Map<?, ?> names = part(given, key);
         unused(file, prefix + key, names, there);
         if (complete) {
-            for (String id : there) {
-                if (!names.containsKey(id)) {
-                    missing(pack, file, prefix + key, "." + id, id);
-                }
+            complete(pack, file, prefix + key, names, there);
+        }
+    }
+
+    private void complete(
+            @NonNull PackManifest pack,
+            @NonNull PackFile file,
+            @NonNull String field,
+            @NonNull Map<?, ?> names,
+            @NonNull Collection<String> there) {
+        for (String id : there) {
+            if (!names.containsKey(id)) {
+                missing(pack, file, field, "." + id, id);
             }
         }
     }
@@ -446,7 +687,7 @@ final class WordChecker {
      * @return The facts it has remarks for.
      */
     private Set<String> checkRemarks(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(REMARKS_FILE);
+        final Path path = language.resolve(Sayings.REMARKS_FILE);
         if (!Files.isRegularFile(path)) {
             return Set.of();
         }
@@ -456,11 +697,21 @@ final class WordChecker {
                 (fact, raw) -> {
                     checkFact(file, fact, fact);
                     if (fields(file, fact, raw) instanceof Map<String, Object> remark
-                            && PackYaml.values(file, fact + ".", remark, REMARK, problems)
-                                    .texts(KEY_LINES)
-                                    .isEmpty()
-                            && remark.containsKey(KEY_LINES)) {
-                        problems.add(file, fact, ProblemKind.POOL_NO_DEFAULT);
+                            && remark.containsKey(Lines.KEY_LINES)) {
+                        final List<String> lines =
+                                PackYaml.values(file, fact + ".", remark, Sayings.REMARK, problems)
+                                        .texts(Lines.KEY_LINES);
+                        if (lines.isEmpty()) {
+                            problems.add(file, fact, ProblemKind.POOL_NO_DEFAULT);
+                        }
+                        lines.forEach(
+                                text ->
+                                        checkHoles(
+                                                file,
+                                                code(language),
+                                                fact,
+                                                new Line(List.of(), text),
+                                                Sayings.TEXT_VALUES));
                     }
                 });
         return root.keySet();
@@ -490,7 +741,7 @@ final class WordChecker {
      */
     private void checkStatesRemarked(@NonNull Set<String> remarked) {
         final PackManifest first = packs.packs().packs().iterator().next();
-        final PackFile file = first.file(sourceLanguage(first).resolve(REMARKS_FILE));
+        final PackFile file = first.file(sourceLanguage(first).resolve(Sayings.REMARKS_FILE));
         for (StateGroup group : packs.definitions().states().values()) {
             for (String value : group.states()) {
                 final String state = new State(group.name(), value).toString();
@@ -502,132 +753,210 @@ final class WordChecker {
     }
 
     /**
-     * Check a pack's descriptions in a language.
+     * Check a pack's texts about things and maps in a language.
      *
      * @param pack The pack.
      * @param language The language's folder.
+     * @return The IDs of the kinds of things it has texts about, each with a dot and the kind of
+     *     text.
      */
-    private void checkDescriptions(@NonNull PackManifest pack, @NonNull Path language) {
-        final Path path = language.resolve(DESCRIPTIONS_FILE);
+    private Set<String> checkDescriptions(@NonNull PackManifest pack, @NonNull Path language) {
+        final Path path = language.resolve(Sayings.DESCRIPTIONS_FILE);
         if (!Files.isRegularFile(path)) {
-            return;
+            return Set.of();
         }
+        final Set<String> out = new TreeSet<>();
         final PackFile file = pack.file(path);
-        final SortedMap<String, List<Blueprint>> known = described(pack);
-        PackYaml.read(file, problems)
-                .orElse(Map.of())
+        final Map<String, Object> root = PackYaml.read(file, problems).orElse(Map.of());
+        final Set<String> sections =
+                Set.of(PackLanguage.KEY_THINGS, PackLanguage.KEY_MAPS, PackLanguage.KEY_ON_MAPS);
+        for (String key : root.keySet()) {
+            if (!sections.contains(key)) {
+                problems.add(
+                        file,
+                        key,
+                        ProblemKind.FIELD_UNKNOWN,
+                        String.join(", ", new TreeSet<>(sections)));
+            }
+        }
+        final String code = code(language);
+        final Set<String> usable = usable(pack, packs.definitions().blueprints().keySet());
+        part(root, PackLanguage.KEY_THINGS)
                 .forEach(
-                        (pool, raw) -> {
-                            if (!known.containsKey(pool)) {
-                                problems.add(
-                                        file,
-                                        pool,
-                                        ProblemKind.POOL_UNUSED,
-                                        References.suggestion(pool, known.keySet()));
-                            }
-                            if (fields(file, pool, raw) instanceof Map<String, Object> fields) {
-                                checkPool(file, pool, fields, known.getOrDefault(pool, List.of()));
-                            }
+                        (key, kinds) -> {
+                            final String id = String.valueOf(key);
+                            final List<Blueprint> about = Sayings.described(packs, pack.id(), id);
+                            checkTexts(
+                                            file,
+                                            code,
+                                            PackLanguage.KEY_THINGS,
+                                            id,
+                                            usable,
+                                            kinds,
+                                            about)
+                                    .forEach(
+                                            text ->
+                                                    about.forEach(
+                                                            kind ->
+                                                                    out.add(
+                                                                            kind.id() + DOT
+                                                                                    + text)));
                         });
+        final Set<String> maps = own(pack, packs.maps().keySet());
+        part(root, PackLanguage.KEY_MAPS)
+                .forEach(
+                        (id, kinds) ->
+                                checkTexts(
+                                        file,
+                                        code,
+                                        PackLanguage.KEY_MAPS,
+                                        String.valueOf(id),
+                                        maps,
+                                        kinds,
+                                        List.of()));
+        final Map<?, ?> onMaps = part(root, PackLanguage.KEY_ON_MAPS);
+        unusedTexts(file, PackLanguage.KEY_ON_MAPS, onMaps.keySet(), maps);
+        onMaps.forEach(
+                (map, things) -> {
+                    final GameMap found = packs.maps().get(pack.id() + ":" + map);
+                    if (found != null) {
+                        part(onMaps, String.valueOf(map))
+                                .forEach(
+                                        (id, kinds) -> {
+                                            final MapThing thing = found.things().get(id);
+                                            checkTexts(
+                                                    file,
+                                                    code,
+                                                    PackLanguage.KEY_ON_MAPS + DOT + map,
+                                                    String.valueOf(id),
+                                                    found.things().keySet(),
+                                                    kinds,
+                                                    thing == null
+                                                            ? List.of()
+                                                            : List.of(
+                                                                    packs.blueprint(
+                                                                            thing.blueprint())));
+                                        });
+                    }
+                });
+        return out;
+    }
+
+    private void unusedTexts(
+            @NonNull PackFile file,
+            @NonNull String section,
+            @NonNull Collection<?> ids,
+            @NonNull Set<String> there) {
+        for (Object id : ids) {
+            if (!there.contains(String.valueOf(id))) {
+                problems.add(
+                        file,
+                        section + DOT + id,
+                        ProblemKind.POOL_UNUSED,
+                        References.suggestion(String.valueOf(id), there));
+            }
+        }
     }
 
     /**
-     * Everything a pack can describe.
+     * Check the texts about one thing or map.
      *
-     * @param pack The pack.
-     * @return By what its pool is called, the kinds of things that could be, which is none for a
-     *     map.
+     * @param file The file they are in.
+     * @param code The language.
+     * @param section What part of the file it is in.
+     * @param id What they are about.
+     * @param there What there is to write about in that part.
+     * @param kinds The texts.
+     * @param about The kinds of things it could be, or none if it is a map.
+     * @return The kinds of texts there are.
      */
-    private SortedMap<String, List<Blueprint>> described(@NonNull PackManifest pack) {
-        final SortedMap<String, List<Blueprint>> out = new TreeMap<>();
-        for (Blueprint blueprint : packs.definitions().blueprints().values()) {
-            final String id = blueprint.id();
-            if (packs.packs().mayUse(pack.id(), id.substring(0, id.indexOf(':')))) {
-                out.computeIfAbsent(
-                                THING_PREFIX + id.substring(id.indexOf(':') + 1),
-                                key -> new ArrayList<>())
-                        .add(blueprint);
-            }
+    private Set<String> checkTexts(
+            @NonNull PackFile file,
+            @NonNull String code,
+            @NonNull String section,
+            @NonNull String id,
+            @NonNull Set<String> there,
+            Object kinds,
+            @NonNull List<Blueprint> about) {
+        unusedTexts(file, section, Set.of(id), there);
+        final Map<String, Object> texts = fields(file, section + DOT + id, kinds);
+        if (texts == null) {
+            return Set.of();
         }
-        for (String id : own(pack, packs.maps().keySet())) {
-            out.computeIfAbsent(MAP_PREFIX + id, key -> new ArrayList<>());
-            for (MapThing thing : packs.maps().get(pack.id() + ":" + id).things().values()) {
-                out.computeIfAbsent(THING_PREFIX + thing.id(), key -> new ArrayList<>())
-                        .add(packs.blueprint(thing.blueprint()));
-            }
+        final Set<String> known = new TreeSet<>(packs.rules().info().texts().keySet());
+        known.add(Narration.DESCRIPTION);
+        if (section.startsWith(PackLanguage.KEY_ON_MAPS)) {
+            known.add(Narration.INITIAL);
         }
-        return out;
+        texts.forEach(
+                (kind, raw) -> {
+                    final String pool = section + DOT + id + DOT + kind;
+                    if (!known.contains(kind)) {
+                        problems.add(
+                                file,
+                                pool,
+                                ProblemKind.TEXT_UNKNOWN,
+                                kind,
+                                String.join(", ", known));
+                    }
+                    // Without a line that fits, a thing is only listed
+                    final boolean isWhole = !Narration.INITIAL.equals(kind);
+                    checkPool(file, code, pool, raw, isWhole, Sayings.TEXT_VALUES, about);
+                });
+        return texts.keySet();
     }
 
     /**
      * Check a pool of lines.
      *
      * @param file The file it is in.
+     * @param code The language.
      * @param pool What it is called.
-     * @param fields What it holds.
-     * @param things The kinds of things it could be about, or none if it is about a map.
+     * @param raw What the file says.
+     * @param isWhole Whether one of the lines has to fit whatever is true.
+     * @param values The values its lines can have.
+     * @param things The kinds of things it could be about, or none if that doesn't matter.
      */
     private void checkPool(
             @NonNull PackFile file,
+            @NonNull String code,
             @NonNull String pool,
-            @NonNull Map<String, Object> fields,
+            Object raw,
+            boolean isWhole,
+            @NonNull Set<String> values,
             @NonNull List<Blueprint> things) {
-        for (String key : fields.keySet()) {
-            if (!KEY_NOTE.equals(key) && !KEY_LINES.equals(key)) {
-                problems.add(
-                        file,
-                        pool + "." + key,
-                        ProblemKind.FIELD_UNKNOWN,
-                        KEY_NOTE + ", " + KEY_LINES);
+        for (Lines.Found found : Lines.read(file, pool, raw, isWhole, problems)) {
+            final List<String> facts = new ArrayList<>();
+            boolean good = true;
+            for (String need : found.line().when()) {
+                final int end = need.indexOf(Wording.OF);
+                if (end <= 0 || !values.contains(need.substring(0, end))) {
+                    good &= checkFact(file, found.field() + DOT + Lines.KEY_WHEN, need);
+                    facts.add(need);
+                }
             }
-        }
-        if (!(fields.get(KEY_NOTE) instanceof String)) {
-            problems.add(file, pool, ProblemKind.POOL_NO_NOTE);
-        }
-        boolean always = false;
-        if (fields.get(KEY_LINES) instanceof List<?> lines) {
-            for (int i = 0; i < lines.size(); ++i) {
-                always |= checkLine(file, pool + ".lines[" + i + "]", lines.get(i), things);
+            if (good) {
+                checkPossible(file, found.field(), facts, things);
             }
-        }
-        if (!always) {
-            problems.add(file, pool, ProblemKind.POOL_NO_DEFAULT);
+            checkHoles(file, code, found.field(), found.line(), values);
         }
     }
 
-    /**
-     * Check a line.
-     *
-     * @param file The file it is in.
-     * @param field Which line it is.
-     * @param raw What it says.
-     * @param things The kinds of things it could be about.
-     * @return True if it always fits.
-     */
-    @SuppressWarnings("unchecked")
-    private boolean checkLine(
+    private void checkHoles(
             @NonNull PackFile file,
+            @NonNull String code,
             @NonNull String field,
-            Object raw,
-            @NonNull List<Blueprint> things) {
-        if (raw instanceof String) {
-            return true;
+            @NonNull Line line,
+            @NonNull Set<String> values) {
+        final PackLanguage language = read.get(code);
+        if (language != null) {
+            language.getWording()
+                    .check(
+                            line,
+                            values,
+                            values.contains(MessageIds.THING) ? MessageIds.THING : null)
+                    .forEach(wrong -> problems.add(file, field, ProblemKind.LINE_HOLE, wrong));
         }
-        if (!(raw instanceof Map<?, ?>)) {
-            problems.add(file, field, ProblemKind.LINE_BAD);
-            return false;
-        }
-        final Schema.Values line =
-                PackYaml.values(file, field + ".", (Map<String, Object>) raw, LINE, problems);
-        final List<String> facts = line.texts(KEY_WHEN);
-        boolean good = true;
-        for (String fact : facts) {
-            good &= checkFact(file, field + "." + KEY_WHEN, fact);
-        }
-        if (good) {
-            checkPossible(file, field, facts, things);
-        }
-        return facts.isEmpty() && line.text("if") == null;
     }
 
     /**
@@ -639,7 +968,7 @@ final class WordChecker {
      * @return True if it is.
      */
     private boolean checkFact(@NonNull PackFile file, @NonNull String field, @NonNull String fact) {
-        final String plain = plain(fact);
+        final String plain = Narration.plain(fact);
         final int colon = plain.indexOf(':');
         final boolean known =
                 OTHER_FACTS.contains(plain)
@@ -653,19 +982,6 @@ final class WordChecker {
             problems.add(file, field, ProblemKind.FACT_UNKNOWN, fact);
         }
         return known;
-    }
-
-    /**
-     * A fact without whether it just became true.
-     *
-     * @param fact The fact.
-     * @return What it is about.
-     */
-    private static String plain(@NonNull String fact) {
-        if (fact.startsWith(NEW)) {
-            return fact.substring(NEW.length());
-        }
-        return fact.startsWith(GONE) ? fact.substring(GONE.length()) : fact;
     }
 
     /**
@@ -684,19 +1000,20 @@ final class WordChecker {
         for (int i = 0; i < facts.size(); ++i) {
             final String fact = facts.get(i);
             final State state =
-                    OTHER_FACTS.contains(plain(fact))
+                    OTHER_FACTS.contains(Narration.plain(fact))
                             ? null
-                            : State.parse(plain(fact)).orElse(null);
+                            : State.parse(Narration.plain(fact)).orElse(null);
             for (String other : facts.subList(0, i)) {
                 final boolean opposite =
-                        plain(fact).equals(plain(other))
-                                && fact.startsWith(GONE) != other.startsWith(GONE);
-                final State otherState = State.parse(plain(other)).orElse(null);
+                        Narration.plain(fact).equals(Narration.plain(other))
+                                && fact.startsWith(Narration.GONE)
+                                        != other.startsWith(Narration.GONE);
+                final State otherState = State.parse(Narration.plain(other)).orElse(null);
                 final boolean both =
                         state != null
                                 && otherState != null
-                                && !fact.startsWith(GONE)
-                                && !other.startsWith(GONE)
+                                && !fact.startsWith(Narration.GONE)
+                                && !other.startsWith(Narration.GONE)
                                 && state.group().equals(otherState.group())
                                 && !state.equals(otherState);
                 if (opposite || both) {

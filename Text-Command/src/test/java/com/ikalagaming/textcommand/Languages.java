@@ -96,8 +96,19 @@ final class Languages {
      * @param problems Told about whatever is wrong, by field.
      * @return The language.
      */
-    @SuppressWarnings("unchecked")
     static Language read(String text, Map<String, String> problems) {
+        return reader(text, problems).build();
+    }
+
+    /**
+     * Read a language, without putting it together.
+     *
+     * @param text Its file.
+     * @param problems Told about whatever is wrong, by field.
+     * @return What read it.
+     */
+    @SuppressWarnings("unchecked")
+    static LanguageReader reader(String text, Map<String, String> problems) {
         final Map<String, Object> all = yaml(text);
         final LanguageReader reader =
                 new LanguageReader(
@@ -130,7 +141,7 @@ final class Languages {
                                                         (Map<String, Object>) name,
                                                         problems)
                                                 .given()));
-        return reader.build();
+        return reader;
     }
 
     private static Schema.Values values(

@@ -139,7 +139,12 @@ public final class DefinitionReader {
                             Field.union(
                                     "property",
                                     "A stat",
-                                    Field.number("number", 0, -BIGGEST, BIGGEST, "A number"),
+                                    Field.number(
+                                            "number",
+                                            0,
+                                            -Units.BIGGEST_NUMBER,
+                                            Units.BIGGEST_NUMBER,
+                                            "A number"),
                                     Field.text("dice", null, "Dice, like 1d6")),
                             "Its stats that aren't its material's"));
 

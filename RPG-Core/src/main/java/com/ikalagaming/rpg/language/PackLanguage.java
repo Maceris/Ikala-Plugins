@@ -20,6 +20,7 @@ import com.ikalagaming.textcommand.Explanation;
 import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.textcommand.LanguageReader;
 import com.ikalagaming.textcommand.Parser;
+import com.ikalagaming.textcommand.Wording;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -32,7 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -77,6 +78,9 @@ public final class PackLanguage {
     /** In the names, single things by the map they are on. */
     public static final String KEY_ON_MAPS = "on_maps";
 
+    /** In a name, what those who know someone call them. */
+    static final String KEY_PROPER_NAME = "proper_name";
+
     private static final String KEY_STATES = "states";
     private static final String KEY_MATERIALS = "materials";
     private static final String KEY_TAGS = "tags";
@@ -103,6 +107,13 @@ public final class PackLanguage {
 
     /** The words. */
     private final Language language;
+
+    /** What the packs say. */
+    @Getter(AccessLevel.PACKAGE)
+    private final Sayings sayings;
+
+    /** How the language puts together what it says, for checking lines. */
+    @Getter private final Wording wording;
 
     /**
      * The folder of a pack with a language.
@@ -152,8 +163,21 @@ public final class PackLanguage {
         private final References references;
         private final LanguageReader reader;
 
-        /** What each kind of thing is called, by its ID. */
-        private final Map<String, Map<String, Object>> names = new HashMap<>();
+        /**
+         * What things are called, by {@link #KIND} or {@link #THING} and their ID. A later pack's
+         * name takes the place of an earlier one, so that only the new one is understood.
+         */
+        private final Map<String, Named> names = new LinkedHashMap<>();
+
+        /**
+         * A name.
+         *
+         * @param file The file it is in.
+         * @param field Where in the file.
+         * @param name What it says about itself.
+         */
+        private record Named(
+                @NonNull PackFile file, @NonNull String field, @NonNull Map<String, Object> name) {}
 
         private Reading(
                 LoadedPacks packs,
@@ -179,8 +203,18 @@ public final class PackLanguage {
                 file(pack, code, WORDS_FILE).ifPresent(this::readWords);
                 file(pack, code, NAMES_FILE).ifPresent(this::readNames);
             }
+            names.forEach(this::noun);
             nameTheRest();
-            return new PackLanguage(reader.nameFields(), reader.build());
+            return new PackLanguage(
+                    reader.nameFields(),
+                    reader.build(),
+                    new Sayings(packs, code, reader.nameFields(), reader.wording()),
+                    reader.wording());
+        }
+
+        private void noun(@NonNull String key, @NonNull Named named) {
+            tellAbout(named.file());
+            reader.noun(key, named.field(), named.name());
         }
 
         /** Call kinds of things without a name of their own the same as what they build on. */
@@ -188,11 +222,11 @@ public final class PackLanguage {
             final Map<String, Blueprint> kinds = packs.definitions().blueprints();
             for (Blueprint kind : kinds.values()) {
                 Blueprint named = kind;
-                while (named != null && !names.containsKey(named.id())) {
+                while (named != null && !names.containsKey(KIND + named.id())) {
                     named = named.parent() == null ? null : kinds.get(named.parent());
                 }
                 if (named != null && named != kind) {
-                    reader.noun(KIND + kind.id(), KEY_THINGS, names.get(named.id()));
+                    noun(KIND + kind.id(), names.get(KIND + named.id()));
                 }
             }
         }
@@ -313,12 +347,12 @@ public final class PackLanguage {
         }
 
         /**
-         * Read what things are called. That all of them exist is up to the pack check.
+         * Read what things are called, the pack's own and those of packs it needs. That all of them
+         * exist is up to the pack check.
          *
          * @param file The file.
          */
         private void readNames(@NonNull PackFile file) {
-            tellAbout(file);
             final Map<String, Object> all =
                     PackYaml.read(file, names(reader.nameFields()), problems)
                             .map(Schema.Values::given)
@@ -326,20 +360,28 @@ public final class PackLanguage {
             final String own = file.pack() + ":";
             each(
                     all.get(KEY_THINGS),
-                    (id, name) -> {
-                        names.put(own + id, name);
-                        reader.noun(KIND + own + id, KEY_THINGS + "." + id, name);
-                    });
+                    (id, name) ->
+                            Sayings.described(packs, file.pack(), id)
+                                    .forEach(
+                                            kind ->
+                                                    names.put(
+                                                            KIND + kind.id(),
+                                                            new Named(
+                                                                    file,
+                                                                    KEY_THINGS + "." + id,
+                                                                    name))));
             each(
                     all.get(KEY_ON_MAPS),
                     (map, things) ->
                             each(
                                     things,
                                     (id, name) ->
-                                            reader.noun(
+                                            names.put(
                                                     THING + new ThingId(own + map, id),
-                                                    KEY_ON_MAPS + "." + map + "." + id,
-                                                    name)));
+                                                    new Named(
+                                                            file,
+                                                            KEY_ON_MAPS + "." + map + "." + id,
+                                                            name))));
         }
 
         @SuppressWarnings("unchecked")
@@ -379,8 +421,7 @@ public final class PackLanguage {
      */
     public static Schema names(@NonNull List<Field> more) {
         final List<Field> all = new ArrayList<>(more);
-        all.add(Field.text("proper_name", null, "What those who know them call them"));
-        all.add(Field.text("pronouns", null, "Which pronouns they use"));
+        all.add(Field.text(KEY_PROPER_NAME, null, "What those who know them call them"));
         final Schema name = LanguageReader.nameSchema(all);
         final Field entry = Field.object("entry", name, "What it is called");
         return Schema.of(

@@ -28,6 +28,14 @@ grammar:
   me: [나 자신]
   verb_forms: { and: {} }
   joins: [and]                                # 열고, open and then
+  wording:                                    # What is attached depends on whether a syllable is closed
+    ways:
+      neun: [{ for: [counted], say: "{name} {count}개는" }, { ends: [ᆨ-ᇂ], say: "{name}은" }, { say: "{name}는" }]
+      i: [{ for: [counted], say: "{name} {count}개가" }, { ends: [ᆨ-ᇂ], say: "{name}이" }, { say: "{name}가" }]
+      reul: [{ for: [counted], say: "{name} {count}개를" }, { ends: [ᆨ-ᇂ], say: "{name}을" }, { say: "{name}를" }]
+      wa: [{ for: [counted], say: "{name} {count}개와" }, { ends: [ᆨ-ᇂ], say: "{name}과" }, { say: "{name}와" }]
+    lists: { between: " ", others: wa }
+    unknown: 무언가
 verbs:
   break: [부숴, 부숴라, 부수기, 깨]
   light: [태워, 태우기, { say: [불을 붙여, 불을 붙이기, 불 붙여], parts: { object: "… 에" } }]

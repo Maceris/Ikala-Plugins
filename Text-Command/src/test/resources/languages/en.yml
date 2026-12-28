@@ -37,6 +37,25 @@ grammar:
     one: {}
     many: { field: plural, endings: { "": s, s: ses, x: xes, ch: ches } }
   several: [many]
+  wording:                                    # Names have articles, and verbs go with who does it
+    usual: the
+    ways:
+      the:
+        - { for: [you], say: you, as: [many] }
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "the {count} {name}" }
+        - { say: "the {name}" }
+      a:
+        - { for: [proper], say: "{name}" }
+        - { for: [counted], say: "{count} {name}" }
+        - { for: [many], say: "some {name}" }
+        - { starts: [a, e, i, o, u], say: "an {name}" }
+        - { say: "a {name}" }
+      it: [{ for: [you], say: you, as: [many] }, { for: [many], say: they }, { say: it }]
+    agree:
+      many: { words: { is: are, has: have }, endings: { s: "", sses: ss, ches: ch } }
+    lists: { between: ", ", last: " and " }
+    unknown: something
 verbs:
   break: [break, smash]
   light: [light, burn, "set fire to {object} {others}", "set {object} on fire {others}", "light {object} on fire {others}"]

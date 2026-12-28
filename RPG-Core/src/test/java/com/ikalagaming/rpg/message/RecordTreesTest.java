@@ -48,13 +48,15 @@ class RecordTreesTest {
                         Relation.HELD_BY,
                         GOOSE,
                         List.of(new State("mood", "angry")),
-                        1L << 40);
+                        1L << 40,
+                        true);
         return Stream.of(
                 new ToClient.Welcome("first", "second"),
                 new ToClient.Seen(
                         List.of(
                                 view,
-                                new ThingView(GOOSE, "x", view.at(), null, null, List.of(), -1))),
+                                new ThingView(
+                                        GOOSE, "x", view.at(), null, null, List.of(), -1, false))),
                 new ToClient.Forgotten(List.of(GOOSE)),
                 new ToClient.Situation(
                         true,
@@ -67,7 +69,7 @@ class RecordTreesTest {
                         List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),
                         true),
                 new ToClient.Told(
-                        "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString()))));
+                        "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString())), 7));
     }
 
     /**
