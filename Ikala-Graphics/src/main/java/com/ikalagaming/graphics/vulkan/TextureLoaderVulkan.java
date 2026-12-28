@@ -163,7 +163,7 @@ public class TextureLoaderVulkan {
         barrier.sType$Default()
                 .srcStageMask(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
                 .srcAccessMask(VK_ACCESS_2_TRANSFER_WRITE_BIT)
-                .dstStageMask(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
+                .dstStageMask(Commands.LIGHTING_STAGES)
                 .dstAccessMask(VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
                 .oldLayout(oldLayout)
                 .newLayout(VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL)

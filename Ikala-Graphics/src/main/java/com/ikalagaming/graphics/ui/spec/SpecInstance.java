@@ -662,11 +662,10 @@ public final class SpecInstance {
      * @param parent The scope of the repeating container.
      * @param alias The item's name.
      * @param value The item.
-     * @param subscriptions Where the item's listeners are kept.
+     * @param held Where the item's listeners and repeats are kept.
      * @return The scope.
      */
-    private static Scope itemScope(
-            Scope parent, String alias, Object value, List<Subscription> subscriptions) {
+    private static Scope itemScope(Scope parent, String alias, Object value, Held held) {
         Map<String, Object> items = new HashMap<>(parent.items());
         items.put(alias, value);
         return new Scope(
@@ -674,9 +673,58 @@ public final class SpecInstance {
                 parent.build(),
                 items,
                 value,
-                subscriptions,
-                parent.repeats(),
+                held.subscriptions(),
+                held.repeats(),
                 parent.typeOwners());
+    }
+
+    /**
+     * What one item of a repeat listens with, closed when its node goes.
+     *
+     * @param subscriptions Its listeners.
+     * @param repeats The repeats inside it.
+     */
+    private record Held(List<Subscription> subscriptions, List<Listening> repeats) {
+        /** Nothing yet. */
+        Held() {
+            this(new ArrayList<>(), new ArrayList<>());
+        }
+
+        /** Stop listening. */
+        void close() {
+            subscriptions.forEach(Subscription::close);
+            repeats.forEach(Listening::close);
+        }
+    }
+
+    /**
+     * Make the node of one item of a repeat.
+     *
+     * @param scope The scope of what repeats.
+     * @param repeat What is repeated.
+     * @param key What tells the item's node from the others.
+     * @param item The item.
+     * @param held Where the item's listeners and repeats are kept, closed if the node can't be
+     *     made.
+     * @return The node.
+     */
+    private Node<?> itemNode(
+            Scope scope, NodeSpec.RepeatSpec repeat, String key, Object item, Held held) {
+        final NodeSpec template = repeat.item();
+        final NodeSpec keyed =
+                new NodeSpec(
+                        template.type(),
+                        template.id() + "#" + key,
+                        template.properties(),
+                        template.children(),
+                        template.repeat(),
+                        template.path());
+        try {
+            return node(keyed, itemScope(scope, repeat.alias(), item, held));
+        } catch (RuntimeException e) {
+            held.close();
+            throw e;
+        }
     }
 
     /**
@@ -931,8 +979,11 @@ public final class SpecInstance {
         /** The items the cells are made from now. */
         private List<?> items = List.of();
 
-        /** The listeners of each made cell, by index. */
-        private final Map<Integer, List<Subscription>> cells = new HashMap<>();
+        /** What each made cell listens with, by index. */
+        private final Map<Integer, Held> cells = new HashMap<>();
+
+        /** Whether it was closed, after which a change already posted does nothing. */
+        private boolean ended;
 
         /** Listens to the list. */
         private Subscription subscription;
@@ -966,7 +1017,7 @@ public final class SpecInstance {
                             changed ->
                                     manager.post(
                                             () -> {
-                                                if (!closed && holder[0] == build) {
+                                                if (!closed && !ended && holder[0] == build) {
                                                     // Cells show items by index, so they are all
                                                     // made again
                                                     items = changed;
@@ -982,36 +1033,28 @@ public final class SpecInstance {
                 return null;
             }
             Object item = items.get(index);
-            List<Subscription> listeners = new ArrayList<>();
-            NodeSpec template = spec.item();
-            NodeSpec indexed =
-                    new NodeSpec(
-                            template.type(),
-                            template.id() + "#" + index,
-                            template.properties(),
-                            template.children(),
-                            template.repeat(),
-                            template.path());
-            Node<?> node = node(indexed, itemScope(scope, spec.alias(), item, listeners));
-            cells.put(index, listeners);
+            Held held = new Held();
+            Node<?> node = itemNode(scope, spec, Integer.toString(index), item, held);
+            cells.put(index, held);
             return node;
         }
 
         @Override
         public void release(int index, @NonNull Node<?> node) {
-            List<Subscription> listeners = cells.remove(index);
-            if (listeners != null) {
-                listeners.forEach(Subscription::close);
+            Held held = cells.remove(index);
+            if (held != null) {
+                held.close();
             }
         }
 
         @Override
         public void close() {
+            ended = true;
             if (subscription != null) {
                 subscription.close();
             }
             grid.releaseAll();
-            cells.values().forEach(listeners -> listeners.forEach(Subscription::close));
+            cells.values().forEach(Held::close);
             cells.clear();
             items = List.of();
         }
@@ -1027,9 +1070,12 @@ public final class SpecInstance {
          *
          * @param item The item.
          * @param node Its node.
-         * @param subscriptions Its listeners.
+         * @param held What it listens with.
          */
-        private record Made(Object item, Node<?> node, List<Subscription> subscriptions) {}
+        private record Made(Object item, Node<?> node, Held held) {}
+
+        /** Whether it was closed, after which a change already posted does nothing. */
+        private boolean ended;
 
         /** The container to fill. */
         private final Container<?> container;
@@ -1094,7 +1140,7 @@ public final class SpecInstance {
                             items ->
                                     manager.post(
                                             () -> {
-                                                if (!closed && holder[0] == build) {
+                                                if (!closed && !ended && holder[0] == build) {
                                                     update(items);
                                                 }
                                             }));
@@ -1119,7 +1165,7 @@ public final class SpecInstance {
                                                                 scope,
                                                                 spec.alias(),
                                                                 item,
-                                                                List.of()),
+                                                                new Held()),
                                                         name));
                 if (next.containsKey(itemKey)) {
                     // Two items with the same key still get their own nodes
@@ -1131,22 +1177,12 @@ public final class SpecInstance {
                     continue;
                 }
                 if (old != null) {
-                    old.subscriptions().forEach(Subscription::close);
+                    old.held().close();
                 }
-                List<Subscription> itemSubscriptions = new ArrayList<>();
-                NodeSpec template = spec.item();
-                NodeSpec keyed =
-                        new NodeSpec(
-                                template.type(),
-                                template.id() + "#" + itemKey,
-                                template.properties(),
-                                template.children(),
-                                template.repeat(),
-                                template.path());
-                Node<?> node = node(keyed, itemScope(scope, spec.alias(), item, itemSubscriptions));
-                next.put(itemKey, new Made(item, node, itemSubscriptions));
+                Held held = new Held();
+                next.put(itemKey, new Made(item, itemNode(scope, spec, itemKey, item, held), held));
             }
-            made.values().forEach(gone -> gone.subscriptions().forEach(Subscription::close));
+            made.values().forEach(gone -> gone.held().close());
             // Only the repeated nodes are replaced; the container's own children stay first
             for (Node<?> child : List.copyOf(container.getChildren())) {
                 if (isRepeated(child)) {
@@ -1162,10 +1198,11 @@ public final class SpecInstance {
         /** Stop listening and drop the items. */
         @Override
         public void close() {
+            ended = true;
             if (subscription != null) {
                 subscription.close();
             }
-            made.values().forEach(entry -> entry.subscriptions().forEach(Subscription::close));
+            made.values().forEach(entry -> entry.held().close());
             made = new LinkedHashMap<>();
             repeated = new HashSet<>();
         }

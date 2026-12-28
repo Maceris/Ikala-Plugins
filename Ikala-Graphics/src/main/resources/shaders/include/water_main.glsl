@@ -665,9 +665,10 @@ void main() {
         depthBelow = max(outRenderPosition.y - render.y, 0.0);
         across = length(render - outRenderPosition);
         bottom = texelFetch(bindlessTextures[nonuniformEXT(behindColorIndex)], pixel, 0).rgb;
-        // The light stage fogged it as if the air reached all the way: take that fog back off
+        // The light stage fogged it as if the air reached all the way: take that fog back off,
+        // as it was in front of the pixel the color came from
         if ((fog.enabled & FOG_ENABLED) != 0) {
-            FogSeen fogged = fogInFront(gl_FragCoord.xy, -view.z, fog.logScale);
+            FogSeen fogged = fogInFront(vec2(pixel) + 0.5, -view.z, fog.logScale);
             bottom = max(bottom - fogged.light, vec3(0.0)) / max(fogged.through, vec3(1e-3));
         }
     } else if (side) {

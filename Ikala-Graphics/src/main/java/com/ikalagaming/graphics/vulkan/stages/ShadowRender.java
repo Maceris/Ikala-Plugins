@@ -754,7 +754,7 @@ public class ShadowRender implements RenderStage {
         transitionShadowMaps(
                 commandBuffer,
                 new TextureInfoVulkan[] {map},
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_TRANSFER_READ_BIT,
@@ -764,7 +764,7 @@ public class ShadowRender implements RenderStage {
         transitionShadowMaps(
                 commandBuffer,
                 new TextureInfoVulkan[] {copy},
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -791,7 +791,7 @@ public class ShadowRender implements RenderStage {
                 new TextureInfoVulkan[] {copy},
                 VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
@@ -870,7 +870,7 @@ public class ShadowRender implements RenderStage {
         transitionShadowMaps(
                 commandBuffer,
                 new TextureInfoVulkan[] {map},
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_NONE,
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
                         | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -898,7 +898,7 @@ public class ShadowRender implements RenderStage {
                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT
                         | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                Commands.LIGHTING_STAGES,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,

@@ -78,11 +78,25 @@ shared vec4 batchSpheres[GROUP_SIZE];
 shared vec4 batchCones[GROUP_SIZE];
 // Each batch light's intensity times the luminance of its color
 shared float batchPower[GROUP_SIZE];
-// How many lights of each strength reach each cluster of the group, bucket major so the threads
-// of a group touch neighboring words
-shared uint histogram[STRENGTH_BUCKETS * GROUP_SIZE];
+// How many lights of each strength reach each cluster of the group, held to MAX_LIGHTS_PER_CLUSTER,
+// as more change nothing. Two buckets to a word, to stay within the 16 KB of shared memory every
+// device has; bucket major so the threads of a group touch neighboring words
+shared uint histogram[(STRENGTH_BUCKETS + 1) / 2 * GROUP_SIZE];
 // Whether any cluster of the group touches more lights than it can list
 shared uint groupOverflowed;
+
+// Where a bucket of a thread's cluster is in the histogram: its word, and its lowest bit there
+uint histogramWord(uint bucket, uint thread) {
+    return bucket / 2 * GROUP_SIZE + thread;
+}
+
+uint histogramShift(uint bucket) {
+    return bucket % 2 * 16;
+}
+
+uint histogramCount(uint bucket, uint thread) {
+    return histogram[histogramWord(bucket, thread)] >> histogramShift(bucket) & 0xFFFFu;
+}
 
 float sliceStart(uint slice) {
     return slice == 0 ? 0.0 : FIRST_SLICE_DEPTH * exp(float(slice - 1) / logScale);
@@ -317,8 +331,8 @@ void main() {
     }
 
     uint thread = gl_LocalInvocationID.x;
-    for (uint bucket = 0; bucket < STRENGTH_BUCKETS; ++bucket) {
-        histogram[bucket * GROUP_SIZE + thread] = 0;
+    for (uint bucket = 0; bucket < STRENGTH_BUCKETS; bucket += 2) {
+        histogram[histogramWord(bucket, thread)] = 0;
     }
     if (thread == 0) {
         groupOverflowed = 0;
@@ -345,7 +359,9 @@ void main() {
                     }
                     count += 1;
                     uint bucket = uint(strengthBucket(batchPower[i], distanceSquared, sphere.w));
-                    histogram[bucket * GROUP_SIZE + thread] += 1;
+                    if (histogramCount(bucket, thread) < MAX_LIGHTS_PER_CLUSTER) {
+                        histogram[histogramWord(bucket, thread)] += 1u << histogramShift(bucket);
+                    }
                 }
             }
         }
@@ -365,7 +381,7 @@ void main() {
         if (overflowed) {
             uint kept = 0;
             for (int bucket = int(STRENGTH_BUCKETS) - 1; bucket >= 0; --bucket) {
-                uint here = histogram[uint(bucket) * GROUP_SIZE + thread];
+                uint here = histogramCount(uint(bucket), thread);
                 cutoff = bucket;
                 if (kept + here >= MAX_LIGHTS_PER_CLUSTER) {
                     room = MAX_LIGHTS_PER_CLUSTER - kept;

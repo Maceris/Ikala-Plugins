@@ -944,7 +944,7 @@ public class PipelineManagerVulkan {
                                     VK_IMAGE_ASPECT_DEPTH_BIT,
                                     VK_PIPELINE_STAGE_2_CLEAR_BIT,
                                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                    Commands.LIGHTING_STAGES,
                                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);

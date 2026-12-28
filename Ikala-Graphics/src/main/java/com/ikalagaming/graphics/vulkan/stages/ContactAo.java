@@ -121,7 +121,7 @@ public class ContactAo implements RenderStage {
                     commandBuffer,
                     frameData.contactAo.texture,
                     VK_IMAGE_ASPECT_COLOR_BIT,
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    Commands.LIGHTING_STAGES,
                     VK_ACCESS_2_NONE,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
@@ -186,7 +186,7 @@ public class ContactAo implements RenderStage {
                     VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    Commands.LIGHTING_STAGES,
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);

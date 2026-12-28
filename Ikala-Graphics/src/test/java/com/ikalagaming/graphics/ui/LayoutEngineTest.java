@@ -76,6 +76,15 @@ class LayoutEngineTest {
     }
 
     @Test
+    void aMinimumOverTheMaximumWins() {
+        Box box = new Box("box", 30, 20).width(Sizing.fit(Length.u(80), Length.u(50)));
+        Row row = new Row("row").add(box);
+
+        engine.layout(row, 0, 0, 400, 100, SCALE_1);
+        assertEquals(80, box.getRect().getWidth(), 1e-3);
+    }
+
+    @Test
     void fontSizesAreInherited() {
         Box em = new Box("em", 0, 0).width(Sizing.fixed(Length.em(1)));
         Column inner = new Column("inner").add(em);

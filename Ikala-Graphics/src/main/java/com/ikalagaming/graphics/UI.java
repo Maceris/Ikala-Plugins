@@ -141,7 +141,7 @@ public final class UI {
      */
     private void registerTool(Tool tool) {
         context.checkOpen();
-        manager.get().post(() -> manager.get().addTool(context, tool));
+        postIfOpen(() -> manager.get().addTool(context, tool));
     }
 
     /**
@@ -181,7 +181,7 @@ public final class UI {
      */
     public void useTheme(Theme theme) {
         context.checkOpen();
-        manager.get().post(() -> manager.get().useTheme(context, theme));
+        postIfOpen(() -> manager.get().useTheme(context, theme));
     }
 
     /**
@@ -192,7 +192,7 @@ public final class UI {
      */
     public void addStyles(@NonNull Theme extension) {
         context.checkOpen();
-        manager.get().post(() -> manager.get().addStyles(context, extension));
+        postIfOpen(() -> manager.get().addStyles(context, extension));
     }
 
     /**

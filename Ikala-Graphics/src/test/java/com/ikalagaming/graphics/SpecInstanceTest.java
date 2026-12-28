@@ -316,6 +316,52 @@ content:
     }
 
     @Test
+    void repeatsInsideRepeatsStopListeningWithTheirItem() {
+        ObservableList<Item> outer = new ObservableList<>(List.of(new Item("a", 1)));
+        ObservableList<Item> inner = new ObservableList<>(List.of(new Item("x", 1)));
+        Observable<String> text = Observable.of("one");
+        SpecInstance instance =
+                open(
+                        spec(
+                                """
+templates:
+  cell:
+    node: { type: label, id: cell, text: "{text}" }
+  row:
+    node:
+      type: row
+      id: row
+      repeat: { list: inner, as: cell, template: cell }
+content:
+  type: column
+  id: root
+  repeat: { list: outer, as: item, template: row, key: "{item.name}" }
+"""),
+                        new SpecBindings()
+                                .list("outer", outer)
+                                .list("inner", inner)
+                                .value("text", text));
+        for (int i = 2; i < 6; ++i) {
+            outer.set(List.of(new Item("a", i)));
+            ui.frame();
+        }
+        assertEquals(1, inner.listenerCount());
+        assertEquals(1, text.listenerCount());
+
+        // The inner list changes in the frame its row goes
+        inner.set(List.of(new Item("x", 1), new Item("y", 2)));
+        outer.set(List.of());
+        inner.set(List.of(new Item("z", 3)));
+        ui.frame();
+        assertEquals(0, inner.listenerCount());
+        assertEquals(0, text.listenerCount());
+
+        instance.close();
+        ui.frame();
+        assertEquals(0, outer.listenerCount());
+    }
+
+    @Test
     void textCanBeLocalized() {
         ListResourceBundle bundle =
                 new ListResourceBundle() {

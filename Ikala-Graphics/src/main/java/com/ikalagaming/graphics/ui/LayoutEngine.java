@@ -718,7 +718,7 @@ public final class LayoutEngine {
     }
 
     /**
-     * Clamp a size between a minimum and maximum.
+     * Clamp a size between a minimum and maximum. A minimum over the maximum wins, as in CSS.
      *
      * @param node The node the limits belong to.
      * @param axis The axis.
@@ -739,7 +739,7 @@ public final class LayoutEngine {
             LayoutContext context) {
         float low = resolve(min, parent, node, context);
         float high = resolve(max, parent, node, context);
-        return Math.clamp(value, low, high);
+        return Math.max(low, Math.min(value, high));
     }
 
     /**

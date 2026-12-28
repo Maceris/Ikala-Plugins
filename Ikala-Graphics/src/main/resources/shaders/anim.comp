@@ -51,14 +51,6 @@ layout(push_constant) uniform Constants {
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
-vec4 applyTransforms(vec4 value, mat4 transforms[MAX_WEIGHTS]) {
-    vec4 result = vec4(0);
-    for (int i = 0; i < MAX_WEIGHTS; ++i) {
-        result += transforms[i] * value;
-    }
-    return result;
-}
-
 void main()
 {
     // Groups of 64 vertices, so the last group can run past the end of the mesh
@@ -72,21 +64,27 @@ void main()
     const int targetOffset = pose * int(vertexCount) * VERTEX_SIZE;
 
     int currentIndex = baseIdxVertex;
-    mat4 animationTransforms[MAX_WEIGHTS];
-
-    for (int i = 0; i < MAX_WEIGHTS; ++i) {
-        BoneWeight boneWeight = weights.boneWeightData[baseIdxWeights + i];
-
-        if (animationOffset != -1) {
-            animationTransforms[i] = boneWeight.weight * frames.animationData[animationOffset + boneWeight.boneIndex];
-        } else {
-            animationTransforms[i] = mat4(1.0);
+    // The bones' transforms by weight. The bind pose, and vertices no bone moves, stay as they are
+    mat4 transform = mat4(1.0);
+    if (animationOffset != -1) {
+        mat4 blended = mat4(0.0);
+        float total = 0.0;
+        for (int i = 0; i < MAX_WEIGHTS; ++i) {
+            BoneWeight boneWeight = weights.boneWeightData[baseIdxWeights + i];
+            if (boneWeight.weight > 0.0) {
+                blended += boneWeight.weight
+                    * frames.animationData[animationOffset + boneWeight.boneIndex];
+                total += boneWeight.weight;
+            }
+        }
+        if (total > 0.0) {
+            transform = blended / total;
         }
     }
 
     vec4 position = vec4(model.modelData[currentIndex], model.modelData[currentIndex + 1],
         model.modelData[currentIndex + 2], 1);
-    position = applyTransforms(position, animationTransforms);
+    position = transform * position;
     target.animationTarget[targetOffset + currentIndex] = position.x / position.w;
     target.animationTarget[targetOffset + currentIndex + 1] = position.y / position.w;
     target.animationTarget[targetOffset + currentIndex + 2] = position.z / position.w;
@@ -96,7 +94,7 @@ void main()
         currentIndex += 3;
         vec4 value = vec4(model.modelData[currentIndex], model.modelData[currentIndex + 1],
             model.modelData[currentIndex + 2], 0);
-        value = applyTransforms(value, animationTransforms);
+        value = transform * value;
         target.animationTarget[targetOffset + currentIndex] = value.x;
         target.animationTarget[targetOffset + currentIndex + 1] = value.y;
         target.animationTarget[targetOffset + currentIndex + 2] = value.z;

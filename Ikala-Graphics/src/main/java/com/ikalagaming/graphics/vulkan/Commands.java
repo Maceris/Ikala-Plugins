@@ -30,6 +30,15 @@ import org.lwjgl.vulkan.VkViewport;
  * a frame, so the wrappers added up.
  */
 public final class Commands {
+
+    /**
+     * The stages that read what a frame's passes make, like the g-buffer and shadow maps: fragment
+     * shaders light the scene, and compute shaders do in Ultra quality and for the fog.
+     */
+    public static final long LIGHTING_STAGES =
+            VK13.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                    | VK13.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+
     /** Bytes in a handle. */
     private static final int HANDLE_BYTES = Long.BYTES;
 
