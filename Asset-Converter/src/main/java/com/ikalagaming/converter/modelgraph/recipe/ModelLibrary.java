@@ -657,7 +657,7 @@ public final class ModelLibrary {
         return named(
                 name,
                 () -> {
-                    final int inset = input.text(INSET).isEmpty() ? 0 : input.integer(INSET);
+                    final int inset = input.integer(INSET, 0);
                     final int low = Grid.steps(inset);
                     final int high = Grid.steps(Grid.STEPS_PER_CELL - inset);
                     final int bottom = Grid.steps(input.integer(FROM));
@@ -691,21 +691,13 @@ public final class ModelLibrary {
         return named(
                 name,
                 () -> {
-                    final int resolution =
-                            input.text(RESOLUTION).isEmpty() ? 1 : input.integer(RESOLUTION);
+                    final int resolution = input.integer(RESOLUTION, 1);
                     final List<Box> boxes = new ArrayList<>();
                     for (String entry : input.text(BOXES).split(";")) {
                         if (entry.isBlank()) {
                             continue;
                         }
-                        final String[] corners = entry.split(">");
-                        if (corners.length != 2) {
-                            throw new GridException(
-                                    "a voxel box is from > to, not " + entry.strip());
-                        }
-                        final int[] from = input.units(BOXES, corners[0], 3, resolution);
-                        final int[] to = input.units(BOXES, corners[1], 3, resolution);
-                        boxes.add(new Box(Vec.of(from), Vec.of(to)));
+                        boxes.add(input.box(BOXES, "a voxel box", entry.strip(), resolution));
                     }
                     if (boxes.isEmpty()) {
                         throw new GridException("voxels need at least one box");
@@ -718,14 +710,7 @@ public final class ModelLibrary {
                     }
                     final VoxelGrid grid = new VoxelGrid(bounds, resolution);
                     final Part template = part(input, name, bounds);
-                    final int slot = input.slots().indexOf(template.slot()) + 1;
-                    if (slot == 0) {
-                        throw new GridException(
-                                "slot "
-                                        + template.slot()
-                                        + " is not one of the model's slots "
-                                        + input.slots());
-                    }
+                    final int slot = ShapeNodes.slotNumber(input, template);
                     for (Box box : boxes) {
                         grid.fill(box, slot);
                     }
@@ -794,7 +779,7 @@ public final class ModelLibrary {
         if (count < 0) {
             throw new GridException("a spot count can't be below 0, not " + count);
         }
-        final long seed = input.text(SEED).isEmpty() ? 0 : input.integer(SEED);
+        final long seed = input.integer(SEED, 0);
         final List<Integer> order = new ArrayList<>();
         for (int i = 0; i < places; ++i) {
             order.add(i);

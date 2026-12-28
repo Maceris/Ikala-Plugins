@@ -1,11 +1,11 @@
 package com.ikalagaming.converter.workbench;
 
 import com.ikalagaming.converter.content.KvtRenames;
-import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.texgraph.TextureInstance;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -679,7 +679,7 @@ public final class Renames {
                 }
                 // Kept before writing, so a failure part way puts it back too
                 written.add(change);
-                TextFiles.write(change.file(), change.after());
+                SafeFiles.write(change.file(), change.after());
             }
             for (Move move : plan.moves()) {
                 Files.createDirectories(move.to().getParent());
@@ -696,7 +696,7 @@ public final class Renames {
             }
             for (Change change : written) {
                 try {
-                    TextFiles.write(change.file(), change.before());
+                    SafeFiles.write(change.file(), change.before());
                 } catch (IOException back) {
                     e.addSuppressed(back);
                 }

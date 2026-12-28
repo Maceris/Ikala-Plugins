@@ -253,6 +253,12 @@ public final class Composer {
     /** The next bar's place in the phrase. */
     private int position;
 
+    /** The notes of a phrase's bars written so far, by their place in it. */
+    private final Map<Integer, List<Note>> notes = new HashMap<>();
+
+    /** The phrase they are from. */
+    private Phrase notesFor;
+
     /** The energy at the end of the last phrase. */
     private double energy;
 
@@ -494,7 +500,16 @@ public final class Composer {
                 phrase.silent() ? "" : phrase.section().label,
                 phrase.silent() ? Map.of() : phrase.sources(),
                 mix(at),
-                PartWriter.write(phrase, at));
+                notes(at));
+    }
+
+    /** A bar's notes, written once though every bar before it drafts it again. */
+    private List<Note> notes(int at) {
+        if (notesFor != phrase) {
+            notes.clear();
+            notesFor = phrase;
+        }
+        return notes.computeIfAbsent(at, place -> PartWriter.write(phrase, place));
     }
 
     private List<Mix> mix(int at) {

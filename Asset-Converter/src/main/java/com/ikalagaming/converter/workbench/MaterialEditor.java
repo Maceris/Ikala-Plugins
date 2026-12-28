@@ -214,6 +214,40 @@ public class MaterialEditor {
     }
 
     /**
+     * Whether two materials hold the same values: what {@link Material#setValues} copies, so not
+     * their textures. Asked each frame, so it allocates nothing.
+     *
+     * @param a One.
+     * @param b The other.
+     * @return True if a material file would hold the same for both.
+     */
+    static boolean sameValues(@NonNull Material a, @NonNull Material b) {
+        return a.getTransparency() == b.getTransparency()
+                && a.isNormalGreenDown() == b.isNormalGreenDown()
+                && a.isPackedOcclusion() == b.isPackedOcclusion()
+                && a.isTriplanar() == b.isTriplanar()
+                && a.isFiber() == b.isFiber()
+                && a.getBaseColor().equals(b.getBaseColor())
+                && a.getEmissive().equals(b.getEmissive())
+                && a.getPressedTint().equals(b.getPressedTint())
+                && a.getScatterDistance().equals(b.getScatterDistance())
+                && Float.compare(a.getRoughness(), b.getRoughness()) == 0
+                && Float.compare(a.getMetallic(), b.getMetallic()) == 0
+                && Float.compare(a.getSpecular(), b.getSpecular()) == 0
+                && Float.compare(a.getSpecularTint(), b.getSpecularTint()) == 0
+                && Float.compare(a.getSubsurface(), b.getSubsurface()) == 0
+                && Float.compare(a.getSheen(), b.getSheen()) == 0
+                && Float.compare(a.getSheenTint(), b.getSheenTint()) == 0
+                && Float.compare(a.getClearcoat(), b.getClearcoat()) == 0
+                && Float.compare(a.getClearcoatGloss(), b.getClearcoatGloss()) == 0
+                && Float.compare(a.getAnisotropic(), b.getAnisotropic()) == 0
+                && Float.compare(a.getPressedSmoothing(), b.getPressedSmoothing()) == 0
+                && Float.compare(a.getPressedDepth(), b.getPressedDepth()) == 0
+                && Float.compare(a.getGlint(), b.getGlint()) == 0
+                && Float.compare(a.getGlintDensity(), b.getGlintDensity()) == 0;
+    }
+
+    /**
      * Draw the editor.
      *
      * @param frame The current frame.

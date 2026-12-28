@@ -302,15 +302,7 @@ final class ShapeNodes {
                 name,
                 () -> {
                     final int resolution = input.resolution();
-                    final String[] corners = input.text(IN).split(">");
-                    if (corners.length != 2) {
-                        throw new GridException(
-                                "a cluster's box is from > to, not " + input.text(IN));
-                    }
-                    final Box in =
-                            new Box(
-                                    Vec.of(input.units(IN, corners[0], 3, resolution)),
-                                    Vec.of(input.units(IN, corners[1], 3, resolution)));
+                    final Box in = input.box(IN, "a cluster's box", input.text(IN), resolution);
                     final int[] size =
                             input.units(
                                     ModelLibrary.SIZE,
@@ -318,10 +310,7 @@ final class ShapeNodes {
                                     3,
                                     resolution);
                     final int count = input.integer(ModelLibrary.COUNT);
-                    final long seed =
-                            input.text(ModelLibrary.SEED).isEmpty()
-                                    ? 0
-                                    : input.integer(ModelLibrary.SEED);
+                    final long seed = input.integer(ModelLibrary.SEED, 0);
                     final int voxel = Grid.voxelSize(resolution);
                     final int[] places = new int[3];
                     for (int axis = 0; axis < 3; ++axis) {
@@ -423,8 +412,7 @@ final class ShapeNodes {
                 () -> {
                     final Face face = ModelLibrary.face(input.text(FACE));
                     final int axis = face.getAxis();
-                    final int depth =
-                            Grid.steps(input.text(DEPTH).isEmpty() ? 1 : input.integer(DEPTH));
+                    final int depth = Grid.steps(input.integer(DEPTH, 1));
                     final int[] from = ModelLibrary.units(input.integers(ModelLibrary.FROM, 2));
                     final int[] to = ModelLibrary.units(input.integers(ModelLibrary.TO, 2));
                     final int[] low = new int[3];

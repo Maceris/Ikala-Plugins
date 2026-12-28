@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.asset.AssetMetadata;
 import com.ikalagaming.graphics.asset.MaterialSection;
 import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.graphics.graph.Material;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
@@ -18,11 +19,10 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -220,8 +220,7 @@ public final class AssetConvert {
             Path source) {
         try {
             if (isText(file)) {
-                Files.writeString(
-                        file, MaterialText.write(material, textures), StandardCharsets.UTF_8);
+                SafeFiles.write(file, MaterialText.write(material, textures));
                 return;
             }
             AssetMetadata metadata = AssetMetadata.of(EXPORTER, version());
@@ -229,16 +228,7 @@ public final class AssetConvert {
                 metadata = metadata.with(AssetMetadata.SOURCE, source.getFileName().toString());
             }
             final ByteBuffer bytes = MaterialSection.file(material, textures, metadata);
-            try (FileChannel channel =
-                    FileChannel.open(
-                            file,
-                            StandardOpenOption.CREATE,
-                            StandardOpenOption.TRUNCATE_EXISTING,
-                            StandardOpenOption.WRITE)) {
-                while (bytes.hasRemaining()) {
-                    channel.write(bytes);
-                }
-            }
+            SafeFiles.write(file, out -> Channels.newChannel(out).write(bytes));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

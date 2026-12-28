@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.index;
 
+import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -239,10 +240,5 @@ class AssetIndexTest {
         assertNotNull(snapshot.entry(look).id(), "so it has its ID");
         assertEquals(0, snapshot.entry(outer.resolve("art/rock.png")).root());
         assertTrue(index.scan(roots, snapshot).sameAs(snapshot), "Nothing changed");
-    }
-
-    private static void write(Path file, String text) throws Exception {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
     }
 }

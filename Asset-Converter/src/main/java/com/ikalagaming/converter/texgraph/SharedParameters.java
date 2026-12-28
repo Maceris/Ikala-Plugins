@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.NonNull;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -123,7 +125,7 @@ public final class SharedParameters {
      */
     public static void save(@NonNull Path file, @NonNull Collection<GraphParameter> parameters)
             throws IOException {
-        Files.writeString(file, write(parameters));
+        SafeFiles.write(file, write(parameters));
         CACHE.remove(file.toAbsolutePath().normalize());
     }
 }

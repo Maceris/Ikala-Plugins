@@ -1,6 +1,6 @@
 package com.ikalagaming.converter.index;
 
-import com.ikalagaming.converter.content.TextFiles;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -59,9 +59,6 @@ public final class AssetCollections {
             return search != null;
         }
     }
-
-    /** What is added to the name of a file that couldn't all be read, to keep it. */
-    static final String UNREADABLE = ".unreadable";
 
     /** Where they are kept. */
     private final Path file;
@@ -252,23 +249,6 @@ public final class AssetCollections {
     }
 
     /**
-     * Move the file aside, under a name no file has yet, so that what couldn't be read in it can be
-     * recovered by hand.
-     *
-     * @throws IOException If it can't be moved.
-     */
-    private void keepAside() throws IOException {
-        final String name = file.getFileName() + UNREADABLE;
-        Path kept = file.resolveSibling(name);
-        for (int i = 2; Files.exists(kept); ++i) {
-            kept = file.resolveSibling(name + "-" + i);
-        }
-        // Without replacing, so this fails rather than lose a file made since the check
-        Files.move(file, kept);
-        log.warn("Kept the asset collections that could not be read as {}", kept);
-    }
-
-    /**
      * A YAML value as text.
      *
      * @param value The value.
@@ -308,12 +288,14 @@ public final class AssetCollections {
         final DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
             if (damaged && Files.exists(file)) {
-                keepAside();
+                // If this fails, nothing is saved over the file
+                log.warn(
+                        "Kept the asset collections that could not be read as {}",
+                        SafeFiles.setAside(file));
             }
             damaged = false;
-            TextFiles.write(file, new Yaml(options).dump(root));
+            SafeFiles.write(file, new Yaml(options).dump(root));
         } catch (IOException e) {
             log.warn("Could not save the asset collections {}: {}", file, e.getMessage());
         }

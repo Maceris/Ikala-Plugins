@@ -98,6 +98,10 @@ public final class ThumbnailStudio implements AutoCloseable {
     /** Thumbnails that failed to render, so they aren't asked for again until their key changes. */
     private final Set<Path> failed = new java.util.HashSet<>();
 
+    /** The answer for those, made once as a tile in view asks for its thumbnail each frame. */
+    private final CompletableFuture<Path> failedBefore =
+            CompletableFuture.failedFuture(new IllegalStateException("It failed to render before"));
+
     /** The render going on, or null. */
     private @Nullable Job current;
 
@@ -163,8 +167,7 @@ public final class ThumbnailStudio implements AutoCloseable {
     public CompletableFuture<Path> request(
             AssetIndex.@NonNull Entry entry, @NonNull Path target, @Nullable Path look) {
         if (failed.contains(target)) {
-            return CompletableFuture.failedFuture(
-                    new IllegalStateException("It failed to render before"));
+            return failedBefore;
         }
         if (current != null && current.target().equals(target)) {
             return current.done();

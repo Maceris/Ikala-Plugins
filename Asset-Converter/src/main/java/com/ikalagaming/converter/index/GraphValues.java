@@ -1,10 +1,10 @@
 package com.ikalagaming.converter.index;
 
-import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.converter.texgraph.GraphParameter;
 import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.converter.texgraph.TextureInstance;
+import com.ikalagaming.util.SafeFiles;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -292,7 +292,7 @@ public final class GraphValues implements AssetValues {
                     written.setValue(value.getKey(), text(value.getValue()));
                 }
             }
-            TextFiles.write(file, written.write());
+            SafeFiles.write(file, written.write());
             return;
         }
         final List<GraphParameter> written = new ArrayList<>();

@@ -1,11 +1,11 @@
 package com.ikalagaming.converter.texgraph;
 
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -220,7 +220,7 @@ public final class SubgraphMaker {
                 renamed.put(type, SubgraphNodes.typeFor(targetFolder, placed));
             }
         }
-        Files.writeString(target, renameTypes(sub.write(), renamed));
+        SafeFiles.write(target, renameTypes(sub.write(), renamed));
         return new Made(
                 SubgraphNodes.typeFor(folder, target),
                 taken,

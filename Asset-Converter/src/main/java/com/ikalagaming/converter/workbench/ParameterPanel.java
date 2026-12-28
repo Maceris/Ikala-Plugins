@@ -5,7 +5,6 @@ import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.IkString;
-import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.ui.UiFrame;
 
 import lombok.NonNull;
@@ -16,7 +15,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -131,7 +129,7 @@ public class ParameterPanel {
     }
 
     /** Text fields, by key, kept while typed in. */
-    private final Map<String, IkString> texts = new HashMap<>();
+    private final EditableFields texts = new EditableFields(256);
 
     /** The new parameter's name. */
     private final IkString newName = new IkString(64);
@@ -754,26 +752,8 @@ public class ParameterPanel {
      * @param edited Gets the new text.
      */
     private void textField(String key, String label, String value, Consumer<String> edited) {
-        final IkString text = texts.computeIfAbsent(key, k -> new IkString(256));
-        if (!key.equals(active) && !text.get().equals(value)) {
-            // Changed some other way while it wasn't being typed in
-            text.set(value, true);
-        }
-        IkGui.setNextItemWidth(160);
-        final boolean entered =
-                IkGui.inputText(label + "##" + key, text, InputTextFlags.ENTER_RETURNS_TRUE);
-        if (IkGui.isItemActive()) {
-            active = key;
-        } else if (key.equals(active)) {
-            active = null;
-        }
-        if ((entered || IkGui.isItemDeactivatedAfterEdit()) && !text.get().equals(value)) {
-            edited.accept(text.get());
-        }
+        texts.draw(key, label, 160, value, false, edited);
     }
-
-    /** The field being typed in, or null. */
-    private @Nullable String active;
 
     /**
      * A number from text, or 0.

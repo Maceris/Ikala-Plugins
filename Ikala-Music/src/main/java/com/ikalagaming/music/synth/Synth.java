@@ -107,6 +107,9 @@ public final class Synth {
     /** How hard the last kick is still pushing other parts down. */
     private float push;
 
+    /** The waves of bowed and blown notes played lately. */
+    private final Measured.Tables tables = new Measured.Tables();
+
     /** Counts drum hits, so no two are quite alike. */
     private long hits;
 
@@ -220,7 +223,8 @@ public final class Synth {
                                     loud,
                                     bright,
                                     note.bend(),
-                                    ++hits);
+                                    ++hits,
+                                    tables);
                     case THUMP -> new OtherVoices.Thump(patch, note.pitch(), loud);
                     case KETTLEDRUM ->
                             new OtherVoices.Kettledrum(patch, note.pitch(), loud, ++hits);

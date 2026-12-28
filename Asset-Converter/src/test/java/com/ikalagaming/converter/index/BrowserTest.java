@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.converter.ContentFixture;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,12 +23,6 @@ import javax.imageio.ImageIO;
 
 /** The browser's thumbnails, search and collections. */
 class BrowserTest {
-    private static AssetIndex index() {
-        final List<AssetType> types = new java.util.ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types);
-    }
-
     private static void png(Path file, int size, int argb) throws Exception {
         final BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < size; ++y) {
@@ -43,7 +39,7 @@ class BrowserTest {
         final Path data = temp.resolve("plugins/Base/data");
         final Path rock = data.resolve("textures/block/rock.png");
         png(rock, 16, 0xFF808080);
-        final AssetIndex index = index();
+        final AssetIndex index = ContentFixture.index();
         final List<AssetIndex.Root> roots = List.of(AssetIndex.Root.of(data));
         AssetIndex.Snapshot snapshot = index.scan(roots, null);
         final AssetIndex.Entry entry = snapshot.entry(rock);
@@ -77,7 +73,8 @@ class BrowserTest {
         for (int i = 0; i < 4; ++i) {
             png(data.resolve("textures/block/t" + i + ".png"), 16, 0xFF000000 + i);
         }
-        final AssetIndex.Snapshot snapshot = index().scan(List.of(AssetIndex.Root.of(data)), null);
+        final AssetIndex.Snapshot snapshot =
+                ContentFixture.index().scan(List.of(AssetIndex.Root.of(data)), null);
         final Path cache = temp.resolve("thumbnails");
         try (Thumbnails thumbnails = new Thumbnails(cache, 600)) {
             for (int i = 0; i < 4; ++i) {
@@ -117,7 +114,8 @@ class BrowserTest {
         png(data.resolve("textures/block/gravel.png"), 16, 0xFF888888);
         Files.createDirectories(data.resolve("render_materials/block"));
         Files.writeString(data.resolve("render_materials/block/grass.ika"), "ika");
-        final AssetIndex.Snapshot snapshot = index().scan(List.of(AssetIndex.Root.of(data)), null);
+        final AssetIndex.Snapshot snapshot =
+                ContentFixture.index().scan(List.of(AssetIndex.Root.of(data)), null);
         final List<AssetIndex.Entry> textures =
                 AssetSearch.find(
                         snapshot,

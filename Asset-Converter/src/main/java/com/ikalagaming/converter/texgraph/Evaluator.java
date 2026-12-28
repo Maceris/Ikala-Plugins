@@ -191,6 +191,48 @@ public final class Evaluator {
             Graph graph, Settings settings, Map<String, Long> keys, Set<String> visiting) {}
 
     /**
+     * Reads several of a graph's inputs in one pass, so what doesn't change between them, like the
+     * hash of an image file, is worked out once. For as long as the graph, its settings and the
+     * files it reads stay as they are.
+     */
+    public final class Reader {
+        /** What it has worked out so far. */
+        private final Pass pass;
+
+        /**
+         * Make a reader.
+         *
+         * @param graph The graph.
+         * @param settings The size, seed and folder.
+         */
+        private Reader(Graph graph, Settings settings) {
+            pass = new Pass(graph, settings, new HashMap<>(), new HashSet<>());
+        }
+
+        /**
+         * What a node's input reads, see {@link Evaluator#input}.
+         *
+         * @param node The node.
+         * @param pin The input.
+         * @return The plane, or null if nothing is linked into it or what is couldn't be evaluated.
+         */
+        public @Nullable Plane input(@NonNull String node, @NonNull String pin) {
+            return read(pass, node, pin);
+        }
+    }
+
+    /**
+     * Read several inputs of a graph at once.
+     *
+     * @param graph The graph.
+     * @param settings The size, seed and folder.
+     * @return What reads them.
+     */
+    public Reader reader(@NonNull Graph graph, @NonNull Settings settings) {
+        return new Reader(graph, settings);
+    }
+
+    /**
      * A node's output.
      *
      * @param graph The graph.
@@ -224,8 +266,7 @@ public final class Evaluator {
             @NonNull Settings settings,
             @NonNull String node,
             @NonNull String pin) {
-        final Pass pass = new Pass(graph, settings, new HashMap<>(), new HashSet<>());
-        return read(pass, node, pin);
+        return reader(graph, settings).input(node, pin);
     }
 
     /** Forget every cached output, as when the files a graph reads may have changed. */

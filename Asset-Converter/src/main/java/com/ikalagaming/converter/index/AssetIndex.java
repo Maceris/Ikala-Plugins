@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.index;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.yaml.snakeyaml.DumperOptions;
@@ -702,8 +704,7 @@ public final class AssetIndex {
         root.put("entries", list);
         final DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Files.writeString(file, new Yaml(options).dump(root));
+        SafeFiles.write(file, new Yaml(options).dump(root));
     }
 
     /**

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 
 /**
  * Bakes texture graphs and instances from the command line, without the editor: one file, every
@@ -92,43 +93,10 @@ public final class BakeTextures {
         int unchanged = 0;
         for (Path file : graphs) {
             final Path absolute = file.toAbsolutePath().normalize();
-            if (absolute.toString().endsWith(TextureInstance.SUFFIX)) {
-                final Baker.Result baked = TextureInstance.bake(absolute, data);
-                if (!baked.ok()) {
-                    err.println(file + ": " + String.join("; ", baked.problems()));
-                    ++failed;
-                    continue;
-                }
-                for (Path map : baked.written()) {
-                    out.println("Wrote " + map);
-                }
-                warnLeftOver(file, baked, out);
-                written += baked.written().size();
-                unchanged += baked.unchanged().size();
-                continue;
-            }
-            // A library each, as subgraphs are named by paths relative to each graph
-            final TextureGraph graph = new TextureGraph(TextureLibraries.standard());
-            final Baker.Result result;
-            try {
-                final List<String> problems =
-                        graph.read(Files.readString(absolute), absolute.getParent());
-                if (!problems.isEmpty()) {
-                    err.println(file + ": " + String.join("; ", problems));
-                    ++failed;
-                    continue;
-                }
-                result =
-                        Baker.bake(
-                                graph,
-                                new Evaluator(graph.getLibrary()),
-                                absolute.getParent(),
-                                data);
-            } catch (IOException | RuntimeException e) {
-                err.println(file + ": " + e.getMessage());
-                ++failed;
-                continue;
-            }
+            final Baker.Result result =
+                    absolute.toString().endsWith(TextureInstance.SUFFIX)
+                            ? TextureInstance.bake(absolute, data)
+                            : bakeGraph(absolute, data);
             if (!result.ok()) {
                 err.println(file + ": " + String.join("; ", result.problems()));
                 ++failed;
@@ -152,6 +120,20 @@ public final class BakeTextures {
                         + unchanged
                         + " unchanged");
         return failed == 0 ? 0 : 1;
+    }
+
+    /** Bake a graph file, into the content folder it names or the one given. */
+    private static Baker.Result bakeGraph(Path file, @Nullable Path data) {
+        final List<String> problems = new ArrayList<>();
+        try {
+            final TextureGraph graph = TextureGraph.readWhole(file, problems);
+            if (graph != null) {
+                return Baker.bake(graph, new Evaluator(graph.getLibrary()), file.getParent(), data);
+            }
+        } catch (RuntimeException e) {
+            problems.add(e.getMessage());
+        }
+        return new Baker.Result(List.of(), List.of(), problems);
     }
 
     /**

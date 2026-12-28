@@ -1,52 +1,26 @@
 package com.ikalagaming.converter;
 
 import com.ikalagaming.converter.gui.window.MainMenu;
-import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.converter.modelgraph.mesh.BuiltMesh;
-import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.scene.ImportedScene;
 import com.ikalagaming.converter.scene.MeshExport;
 import com.ikalagaming.converter.scene.SceneImporter;
-import com.ikalagaming.converter.workbench.AssetBrowser;
-import com.ikalagaming.converter.workbench.Comparison;
-import com.ikalagaming.converter.workbench.ContainerViewer;
-import com.ikalagaming.converter.workbench.DetailsPanel;
-import com.ikalagaming.converter.workbench.FileChecks;
-import com.ikalagaming.converter.workbench.GraphTool;
-import com.ikalagaming.converter.workbench.LookEditor;
-import com.ikalagaming.converter.workbench.ModelGraphTool;
 import com.ikalagaming.converter.workbench.PreviewHost;
-import com.ikalagaming.converter.workbench.ReferenceViewer;
-import com.ikalagaming.converter.workbench.RenameDialog;
-import com.ikalagaming.converter.workbench.Renames;
-import com.ikalagaming.converter.workbench.SceneView;
-import com.ikalagaming.converter.workbench.Swatch;
-import com.ikalagaming.converter.workbench.TextureViewer;
-import com.ikalagaming.converter.workbench.ValidationLog;
-import com.ikalagaming.converter.workbench.Viewer;
 import com.ikalagaming.converter.workbench.Workbench;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.PreviewView;
-import com.ikalagaming.graphics.asset.MaterialSection;
-import com.ikalagaming.graphics.asset.MeshSection;
 import com.ikalagaming.graphics.scene.Camera;
-import com.ikalagaming.graphics.ui.graph.GraphEditor;
-import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.vulkan.FrameTimings;
 import com.ikalagaming.plugins.PluginInfo;
 import com.ikalagaming.plugins.PluginManager;
 
 import lombok.extern.slf4j.Slf4j;
-import org.joml.Vector3d;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
-import javax.annotation.Nullable;
 
 /**
  * What the converter's scripts can call, through the global {@code converter}, like {@code
@@ -60,7 +34,7 @@ import javax.annotation.Nullable;
 @Slf4j
 public final class ConverterScripts {
     /** Splits a command into words. */
-    private static final String SPACES = "\\s+";
+    static final String SPACES = "\\s+";
 
     /** The name scripts use. */
     public static final String GLOBAL = "converter";
@@ -237,7 +211,7 @@ public final class ConverterScripts {
                 workbench -> {
                     showMenu(false);
                     workbench.setVisible(true);
-                    workbench.openNamed(what);
+                    workbench.getScenes().openNamed(what);
                 });
     }
 
@@ -259,29 +233,7 @@ public final class ConverterScripts {
      * @param label The folder inside it to save them in, made if missing, like "before".
      */
     public static void savePreviews(String folder, String label) {
-        onWorkbench(
-                workbench -> {
-                    final Path target = Path.of(folder, label);
-                    try {
-                        Files.createDirectories(target);
-                    } catch (IOException e) {
-                        log.warn("Script: can't make {}: {}", target, e.getMessage());
-                        return;
-                    }
-                    workbench
-                            .getPreviewPanel()
-                            .save(target)
-                            .whenComplete(
-                                    (done, error) -> {
-                                        if (error == null) {
-                                            log.info("Script: Saved the previews to {}", target);
-                                        } else {
-                                            log.warn(
-                                                    "Script: saving the previews failed: {}",
-                                                    error.getMessage());
-                                        }
-                                    });
-                });
+        ViewScripts.savePreviews(folder, label);
     }
 
     /**
@@ -289,26 +241,7 @@ public final class ConverterScripts {
      * container, also whether it is readable and how many sections it has.
      */
     public static void logViewer() {
-        onWorkbench(
-                workbench -> {
-                    final Viewer viewer = workbench.getHost().getViewer();
-                    if (viewer == null) {
-                        log.info("Script: Viewer shows nothing");
-                        return;
-                    }
-                    final Path file = viewer.file();
-                    final String name = file == null ? "" : " " + file.getFileName();
-                    if (viewer instanceof ContainerViewer container) {
-                        log.info(
-                                "Script: Viewer {}{}: {}, {} sections",
-                                viewer.kind(),
-                                name,
-                                container.getContainer().status(),
-                                container.getContainer().inspection().entries().size());
-                    } else {
-                        log.info("Script: Viewer {}{}", viewer.kind(), name);
-                    }
-                });
+        ViewScripts.logViewer();
     }
 
     /**
@@ -316,28 +249,7 @@ public final class ConverterScripts {
      * "Script: Measured ..." with red, green, blue and luminance.
      */
     public static void measureViewer() {
-        onWorkbench(
-                workbench -> {
-                    final TextureViewer viewer = textureViewer(workbench);
-                    if (viewer == null) {
-                        log.warn("Script: no texture is shown to measure");
-                        return;
-                    }
-                    viewer.measure();
-                    final float[] measured = viewer.getMeasured();
-                    if (measured == null) {
-                        log.warn("Script: the texture can't be measured");
-                        return;
-                    }
-                    log.info(
-                            String.format(
-                                    "Script: Measured %s: R %.4f G %.4f B %.4f luminance %.4f",
-                                    viewer.getImage().path().getFileName(),
-                                    measured[0],
-                                    measured[1],
-                                    measured[2],
-                                    measured[3]));
-                });
+        ViewScripts.measureViewer();
     }
 
     /**
@@ -346,13 +258,7 @@ public final class ConverterScripts {
      * @param tiled Whether to tile it.
      */
     public static void tileViewer(boolean tiled) {
-        onWorkbench(
-                workbench -> {
-                    final TextureViewer viewer = textureViewer(workbench);
-                    if (viewer != null) {
-                        viewer.setTiled(tiled);
-                    }
-                });
+        ViewScripts.tileViewer(tiled);
     }
 
     /**
@@ -373,14 +279,7 @@ public final class ConverterScripts {
      * @param name The preset's name, like "Noon" or "Torch cave".
      */
     public static void lightScene(String name) {
-        onWorkbench(
-                workbench -> {
-                    if (workbench.getSceneView().usePreset(name)) {
-                        log.info("Script: Lit by {}", name);
-                    } else {
-                        log.warn("Script: no scene, or no lighting preset called {}", name);
-                    }
-                });
+        ViewScripts.lightScene(name);
     }
 
     /**
@@ -391,14 +290,7 @@ public final class ConverterScripts {
      * @param mode The mode, like "Lit", "Base color", "Roughness" or "Far flat color".
      */
     public static void showScene(String mode) {
-        onWorkbench(
-                workbench -> {
-                    if (workbench.getSceneView().useViewMode(mode)) {
-                        log.info("Script: Showing {}", mode);
-                    } else {
-                        log.warn("Script: no scene, or no view mode called {}", mode);
-                    }
-                });
+        ViewScripts.showScene(mode);
     }
 
     /**
@@ -423,39 +315,7 @@ public final class ConverterScripts {
      * @param on Whether to draw it.
      */
     public static void overlayScene(String name, boolean on) {
-        onWorkbench(
-                workbench -> {
-                    final SceneView view = workbench.getSceneView();
-                    final PreviewView preview = view.getPreview();
-                    switch (name) {
-                        case "grid" -> view.getOverlays().setGrid(on);
-                        case "bounds" -> view.getOverlays().setBounds(on);
-                        case "offgrid" -> view.getOverlays().setOffGrid(on);
-                        case "normals", "wireframe" -> {
-                            if (preview == null) {
-                                log.warn("Script: no scene for the {} overlay", name);
-                                return;
-                            }
-                            if ("normals".equals(name)) {
-                                preview.getScene().getDebugVisualizers().setNormals(on);
-                            } else {
-                                preview.getScene().getDebugVisualizers().setWireframe(on);
-                            }
-                        }
-                        default -> {
-                            log.warn("Script: no overlay called {}", name);
-                            return;
-                        }
-                    }
-                    log.info("Script: Overlay {} {}", name, on ? "on" : "off");
-                    if ("offgrid".equals(name) && on) {
-                        // Checked now rather than on the next frame the view is drawn
-                        view.getOverlays().update(view.getPlacement(), preview);
-                        log.info(
-                                "Script: {} vertices off the grid",
-                                view.getOverlays().getOffGridCount());
-                    }
-                });
+        ViewScripts.overlayScene(name, on);
     }
 
     /**
@@ -465,23 +325,7 @@ public final class ConverterScripts {
      * @param mode How to show A and B.
      */
     public static void pinScene(String mode) {
-        onWorkbench(
-                workbench -> {
-                    final SceneView view = workbench.getSceneView();
-                    if (view.getPreview() == null) {
-                        log.warn("Script: no scene to pin");
-                        return;
-                    }
-                    if (!view.pinLive()) {
-                        view.getComparison().pin(view.getPreview());
-                    }
-                    view.getComparison()
-                            .setMode(
-                                    "split".equalsIgnoreCase(mode)
-                                            ? Comparison.Mode.SPLIT
-                                            : Comparison.Mode.SIDE_BY_SIDE);
-                    log.info("Script: Pinning as B, {}", mode);
-                });
+        ViewScripts.pinScene(mode);
     }
 
     /**
@@ -492,17 +336,7 @@ public final class ConverterScripts {
      * @param what "mesh" or "material".
      */
     public static void containerInThreeD(String what) {
-        onWorkbench(
-                workbench -> {
-                    final ContainerViewer viewer =
-                            workbench.getHost().viewer(ContainerViewer.class);
-                    final int tag = "material".equals(what) ? MaterialSection.TAG : MeshSection.TAG;
-                    if (viewer != null && viewer.showInThreeD(tag)) {
-                        log.info("Script: Showing the container's {}", what);
-                    } else {
-                        log.warn("Script: no container with a {} is open", what);
-                    }
-                });
+        ViewScripts.containerInThreeD(what);
     }
 
     /**
@@ -513,16 +347,7 @@ public final class ConverterScripts {
      * @param name The scene's name.
      */
     public static void pickScene(String name) {
-        onWorkbench(
-                workbench -> {
-                    showMenu(false);
-                    workbench.setVisible(true);
-                    if (workbench.pickScene(name)) {
-                        log.info("Script: Picked {}", name);
-                    } else {
-                        log.warn("Script: no scene called {}", name);
-                    }
-                });
+        ViewScripts.pickScene(name);
     }
 
     /**
@@ -551,393 +376,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void graph(String command) {
-        onWorkbench(
-                workbench -> {
-                    showMenu(false);
-                    workbench.setVisible(true);
-                    final GraphTool tool = workbench.getGraphTool();
-                    final GraphEditor editor = tool.getEditor();
-                    final String[] words = command.trim().split("\\s+");
-                    switch (words[0]) {
-                        case "new" -> tool.newGraph();
-                        case "add" ->
-                                log.info(
-                                        GRAPH_ADDED,
-                                        editor.addNode(
-                                                words[1],
-                                                Float.parseFloat(words[2]),
-                                                Float.parseFloat(words[3])));
-                        case "link" -> {
-                            final String[] from = words[1].split("\\.");
-                            final String[] to = words[2].split("\\.");
-                            log.info(
-                                    "Script: Graph link {}",
-                                    editor.link(from[0], from[1], to[0], to[1]));
-                        }
-                        case SELECT -> editor.select(List.of(words).subList(1, words.length));
-                        case "delete" -> editor.deleteSelection();
-                        case "duplicate" ->
-                                log.info(
-                                        "Script: Graph duplicated {}", editor.duplicateSelection());
-                            // Through the workbench's stack, which holds the graph's edits
-                        case "undo" -> workbench.undo();
-                        case "redo" -> workbench.redo();
-                        case "set" -> editor.setParam(words[1], words[2], words[3]);
-                        case "save" -> tool.save(Path.of(words[1]));
-                        case "reroute" -> {
-                            final String[] from = words[1].split("\\.");
-                            final String[] to = words[2].split("\\.");
-                            final Graph.Link link =
-                                    tool.getHistory().getGraph().linkInto(to[0], to[1]);
-                            if (link == null
-                                    || !link.fromNode().equals(from[0])
-                                    || !link.fromPin().equals(from[1])) {
-                                log.warn("Script: no graph link {} > {}", words[1], words[2]);
-                            } else {
-                                log.info(
-                                        GRAPH_ADDED,
-                                        editor.insertReroute(
-                                                link,
-                                                Float.parseFloat(words[3]),
-                                                Float.parseFloat(words[4])));
-                            }
-                        }
-                        case "frame" ->
-                                log.info(GRAPH_ADDED, editor.frameSelection(rest(words, 1), 0, 0));
-                        case "collapse", "expand" ->
-                                editor.setCollapsed(
-                                        List.of(words).subList(1, words.length),
-                                        "collapse".equals(words[0]));
-                        case "hide", "show" ->
-                                editor.setHideUnused(
-                                        List.of(words).subList(1, words.length),
-                                        "hide".equals(words[0]));
-                        case "comment" -> editor.setComment(words[1], rest(words, 2));
-                        case "align" ->
-                                editor.align(
-                                        GraphEditor.Align.valueOf(
-                                                words[1].toUpperCase(java.util.Locale.ROOT)));
-                        case "straighten" ->
-                                log.info(
-                                        "Script: Graph straightened {}",
-                                        editor.straighten(words[1]));
-                        case "upstream" -> {
-                            editor.selectUpstream(words[1]);
-                            log.info("Script: Graph selected {}", editor.getSelection());
-                        }
-                        case "downstream" -> {
-                            editor.selectDownstream(words[1]);
-                            log.info("Script: Graph selected {}", editor.getSelection());
-                        }
-                        case "unused" ->
-                                log.info("Script: Graph removed {} unused", editor.removeUnused());
-                        case "find" ->
-                                log.info("Script: Graph found {}", editor.find(rest(words, 1)));
-                        case "focus" -> editor.focus(words[1]);
-                        case "minimap" -> editor.setMinimap("on".equals(words[1]));
-                        case "setting" -> {
-                            final var texture = tool.getTexture();
-                            final String value = rest(words, 2);
-                            switch (words[1]) {
-                                case "width" -> texture.setWidth(Integer.parseInt(value));
-                                case "height" -> texture.setHeight(Integer.parseInt(value));
-                                case "seed" -> texture.setSeed(Long.parseLong(value));
-                                case "data" -> texture.setData(value);
-                                case "texture" -> texture.setTexture(value);
-                                case "model" -> texture.setModel(value);
-                                case "maps" -> texture.setMaps(value);
-                                default -> log.warn("Script: no graph setting {}", words[1]);
-                            }
-                            tool.getHistory().markDirty();
-                        }
-                        case "bake" -> {
-                            final var result = tool.bake();
-                            log.info(
-                                    "Script: Graph baked {}, {} written, {} unchanged, problems {}",
-                                    result.ok(),
-                                    result.written().stream()
-                                            .map(file -> file.getFileName().toString())
-                                            .toList(),
-                                    result.unchanged().size(),
-                                    result.problems());
-                            log.info("Script: Graph status {}", tool.getStatus());
-                        }
-                        case "users" -> {
-                            final int baked = tool.bakeUsers(Path.of(rest(words, 1)));
-                            log.info("Script: Graph baked {} users: {}", baked, tool.getStatus());
-                        }
-                        case "display" -> {
-                            tool.getPreviews().show("none".equals(words[1]) ? null : words[1]);
-                            log.info("Script: Graph shows {}", tool.getPreviews().getShown());
-                        }
-                        case "measure" ->
-                                log.info(
-                                        "Script: Graph measured {}",
-                                        tool.getPreviews().measure(words[1]));
-                        case "pin" ->
-                                log.info(
-                                        "Script: Graph pin {}",
-                                        tool.getPreviews()
-                                                .describePin(
-                                                        words[1], words[2], "in".equals(words[3])));
-                        case "seeds" -> {
-                            final var previews = tool.getPreviews();
-                            switch (words[1]) {
-                                case "on" -> previews.setSeedGrid(true);
-                                case "off" -> previews.setSeedGrid(false);
-                                case "other" -> previews.otherSeeds();
-                                case "pick" ->
-                                        previews.pickSeed(
-                                                previews.seedOf(Integer.parseInt(words[2])));
-                                default -> log.warn("Script: no seeds command {}", words[1]);
-                            }
-                            log.info("Script: Graph seed {}", tool.getTexture().getSeed());
-                        }
-                        case "map" -> tool.getPreviews().showMap(words[1]);
-                        case "shape" -> tool.getPreviews().setOnShape("on".equals(words[1]));
-                        case "param" -> {
-                            final var texture = tool.getTexture();
-                            switch (words[1]) {
-                                case "add" ->
-                                        tool.getParameterPanel()
-                                                .add(
-                                                        words[2],
-                                                        com.ikalagaming.converter.texgraph
-                                                                .GraphParameter.Kind.valueOf(
-                                                                words[3].toUpperCase(
-                                                                        java.util.Locale.ROOT)));
-                                case "set" -> {
-                                    final var parameter = texture.parameter(words[2]);
-                                    if (parameter == null) {
-                                        log.warn("Script: no graph parameter {}", words[2]);
-                                    } else {
-                                        texture.putParameter(parameter.withValue(rest(words, 3)));
-                                        tool.getHistory().markDirty();
-                                    }
-                                }
-                                case "shared" -> {
-                                    texture.setShared(List.of(words).subList(2, words.length));
-                                    tool.getHistory().markDirty();
-                                }
-                                default -> log.warn("Script: no param command {}", words[1]);
-                            }
-                            log.info(
-                                    "Script: Graph parameters {}",
-                                    texture.getParameters().stream()
-                                            .map(p -> p.name() + "=" + p.value())
-                                            .toList());
-                        }
-                        case "view" ->
-                                editor.setView(
-                                        Float.parseFloat(words[1]),
-                                        Float.parseFloat(words[2]),
-                                        Float.parseFloat(words[3]));
-                        case "where" ->
-                                log.info(
-                                        "Script: Graph view at {}, zoom {}, canvas {} x {}",
-                                        editor.getViewCenter(),
-                                        editor.getCanvas().getZoom(),
-                                        editor.getCanvas().getRect().getWidth(),
-                                        editor.getCanvas().getRect().getHeight());
-                        case "starter" ->
-                                tool.starters().stream()
-                                        .filter(
-                                                f ->
-                                                        GraphTool.starterName(f)
-                                                                .equals(rest(words, 1)))
-                                        .findFirst()
-                                        .ifPresentOrElse(
-                                                f ->
-                                                        log.info(
-                                                                "Script: Graph from starter {}",
-                                                                tool.openStarter(f)),
-                                                () ->
-                                                        log.warn(
-                                                                "Script: no starter {} among {}",
-                                                                rest(words, 1),
-                                                                tool.starters().size()));
-                        case "swatches" -> tool.setSwatches("on".equals(words[1]));
-                        case "instance" -> {
-                            switch (words[1]) {
-                                case "new" -> {
-                                    final Path graphFile = tool.getFile();
-                                    log.info(
-                                            "Script: Graph instance made {}",
-                                            graphFile != null
-                                                    && tool.newInstance(
-                                                            graphFile.resolveSibling(words[2]),
-                                                            words.length > 3 ? words[3] : null));
-                                }
-                                case "parent" -> {
-                                    tool.openParent();
-                                    log.info("Script: Graph opened the parent {}", tool.getFile());
-                                }
-                                case "show" -> {
-                                    final Path graphFile = tool.getFile();
-                                    try {
-                                        log.info(
-                                                "Script: Graph instance file {}: {}",
-                                                words[2],
-                                                Files.readString(graphFile.resolveSibling(words[2]))
-                                                        .strip()
-                                                        .replace('\n', '|'));
-                                    } catch (IOException | RuntimeException e) {
-                                        log.warn(
-                                                "Script: can't read {}: {}",
-                                                words[2],
-                                                e.getMessage());
-                                    }
-                                }
-                                default -> log.warn("Script: no instance command {}", words[1]);
-                            }
-                        }
-                        case "instances" -> {
-                            tool.refreshInstances();
-                            final List<String> lines = new java.util.ArrayList<>();
-                            tool.getInstanceSwatches()
-                                    .forEach(
-                                            (file, plane) -> {
-                                                final float[] average =
-                                                        com.ikalagaming.converter.texgraph
-                                                                .PlaneViews.average(plane);
-                                                lines.add(
-                                                        String.format(
-                                                                java.util.Locale.ROOT,
-                                                                "%s r %.3f g %.3f b %.3f",
-                                                                file.getFileName(),
-                                                                average[0],
-                                                                average[1],
-                                                                average[2]));
-                                            });
-                            java.util.Collections.sort(lines);
-                            log.info("Script: Graph instances {}", lines);
-                        }
-                        case "subgraph" -> {
-                            switch (words[1]) {
-                                case "make" -> {
-                                    final Path graphFile = tool.getFile();
-                                    final String made =
-                                            graphFile == null
-                                                    ? null
-                                                    : tool.makeSubgraph(
-                                                            new java.util.LinkedHashSet<>(
-                                                                    List.of(words)
-                                                                            .subList(
-                                                                                    3,
-                                                                                    words.length)),
-                                                            graphFile.resolveSibling(words[2]));
-                                    log.info("Script: Graph subgraph made {}", made);
-                                }
-                                case "open" ->
-                                        log.info(
-                                                "Script: Graph subgraph opened {}",
-                                                tool.openSubgraphOf(words[2]));
-                                case "back" -> {
-                                    tool.back();
-                                    log.info("Script: Graph back to {}", tool.getFile());
-                                }
-                                case "check" -> tool.refreshSubgraphs();
-                                default -> log.warn("Script: no subgraph command {}", words[1]);
-                            }
-                        }
-                        case "previews" ->
-                                log.info(
-                                        "Script: Graph previews {}", tool.getPreviews().describe());
-                        case "overlaps" -> {
-                            // Pairs of nodes whose boxes, as last drawn, overlap
-                            final var graph = tool.getHistory().getGraph();
-                            final List<String> pairs = new java.util.ArrayList<>();
-                            final List<Graph.Node> nodes = List.copyOf(graph.nodes());
-                            int sized = 0;
-                            for (int i = 0; i < nodes.size(); ++i) {
-                                final Graph.Node a = nodes.get(i);
-                                final float[] as = editor.sizeOf(a.getId());
-                                if (as == null) {
-                                    continue;
-                                }
-                                ++sized;
-                                for (int j = i + 1; j < nodes.size(); ++j) {
-                                    final Graph.Node b = nodes.get(j);
-                                    final float[] bs = editor.sizeOf(b.getId());
-                                    if (bs != null
-                                            && a.getX() < b.getX() + bs[0]
-                                            && b.getX() < a.getX() + as[0]
-                                            && a.getY() < b.getY() + bs[1]
-                                            && b.getY() < a.getY() + as[1]) {
-                                        pairs.add(a.getId() + "/" + b.getId());
-                                    }
-                                }
-                            }
-                            log.info(
-                                    "Script: Graph overlaps {} of {} nodes drawn: {}",
-                                    pairs.size(),
-                                    sized,
-                                    pairs);
-                        }
-                        case "sizes" -> {
-                            final var graph = tool.getHistory().getGraph();
-                            final List<String> sizes = new java.util.ArrayList<>();
-                            for (Graph.Node node : graph.nodes()) {
-                                final float[] size = editor.sizeOf(node.getId());
-                                sizes.add(
-                                        node.getId()
-                                                + (size == null
-                                                        ? " ?"
-                                                        : String.format(
-                                                                " %.0fx%.0f", size[0], size[1])));
-                            }
-                            log.info("Script: Graph sizes {}", sizes);
-                        }
-                        case "value" ->
-                                log.info(
-                                        "Script: Graph value {}.{} = {}",
-                                        words[1],
-                                        words[2],
-                                        tool.getHistory().getGraph().param(words[1], words[2]));
-                        case "describe" -> {
-                            final var graph = tool.getHistory().getGraph();
-                            final Graph.Node node = graph.node(words[1]);
-                            final Graph.Frame frame = graph.frame(words[1]);
-                            if (node != null) {
-                                log.info(
-                                        "Script: Graph {} at {}, {} collapsed {}, hide unused {},"
-                                                + " comment '{}', error '{}', selected {}",
-                                        words[1],
-                                        Math.round(node.getX()),
-                                        Math.round(node.getY()),
-                                        node.isCollapsed(),
-                                        node.isHideUnused(),
-                                        node.getComment(),
-                                        editor.errorOf(words[1]),
-                                        editor.getSelection());
-                            } else if (frame != null) {
-                                log.info(
-                                        "Script: Graph {} '{}' at {}, {} holds {}",
-                                        words[1],
-                                        frame.getText(),
-                                        Math.round(frame.getX()),
-                                        Math.round(frame.getY()),
-                                        graph.nodesIn(words[1]));
-                            } else {
-                                log.info(
-                                        "Script: Graph has no {}, selected {}",
-                                        words[1],
-                                        editor.getSelection());
-                            }
-                        }
-                        case "log" -> {
-                            final var graph = tool.getHistory().getGraph();
-                            log.info(
-                                    "Script: Graph has {} nodes, {} links, {} errors",
-                                    graph.nodes().size(),
-                                    graph.links().size(),
-                                    graph.nodes().stream()
-                                            .filter(node -> editor.errorOf(node.getId()) != null)
-                                            .count());
-                        }
-                        default -> log.warn("Script: no graph command {}", words[0]);
-                    }
-                });
+        GraphScripts.graph(command);
     }
 
     /**
@@ -965,123 +404,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void modelGraphIn(String folder, String command) {
-        onWorkbench(
-                workbench -> {
-                    showMenu(false);
-                    workbench.setVisible(true);
-                    final ModelGraphTool tool = workbench.getModelGraphTool();
-                    final GraphEditor editor = tool.getEditor();
-                    final String[] words = command.trim().split("\\s+");
-                    switch (words[0]) {
-                        case "new" -> tool.newGraph();
-                        case "add" ->
-                                log.info(
-                                        "Script: Model graph added {}",
-                                        editor.addNode(
-                                                words[1],
-                                                Float.parseFloat(words[2]),
-                                                Float.parseFloat(words[3])));
-                        case "delete" -> {
-                            editor.select(List.of(words).subList(1, words.length));
-                            editor.deleteSelection();
-                        }
-                        case "view" -> tool.showView();
-                        case "open" -> workbench.open(inFolder(folder, rest(words, 1)));
-                        case "set" -> editor.setParam(words[1], words[2], rest(words, 3));
-                        case "variant" -> tool.showVariant(Integer.parseInt(words[1]));
-                        case "look" ->
-                                tool.pickLook(words[1], "none".equals(words[2]) ? null : words[2]);
-                        case "sketches" -> tool.setSketches("on".equals(words[1]));
-                        case "save" ->
-                                log.info(
-                                        "Script: Model graph saved {}: {}",
-                                        rest(words, 1),
-                                        tool.save(inFolder(folder, rest(words, 1))));
-                        case "undo" -> workbench.undo();
-                        case "redo" -> workbench.redo();
-                        case "select" -> editor.select(List.of(words).subList(1, words.length));
-                        case "full" -> tool.setFullDetail("on".equals(words[1]));
-                        case "send" -> tool.sendToPartgen();
-                        case "drag" -> {
-                            final var handles = workbench.getSceneView().getHandles();
-                            if (handles == null) {
-                                log.warn("Script: Model graph has no points to drag");
-                            } else {
-                                handles.moved(
-                                        Integer.parseInt(words[1]),
-                                        new Vector3d(
-                                                Double.parseDouble(words[2]),
-                                                Double.parseDouble(words[3]),
-                                                Double.parseDouble(words[4])),
-                                        true);
-                            }
-                        }
-                        case "log" -> {
-                            final var graph = tool.getHistory().getGraph();
-                            final BuiltMesh mesh = tool.getMesh();
-                            final var made = tool.getPartResult();
-                            if (tool.isPartGraph()) {
-                                log.info(
-                                        "Script: Model graph part {} triangles, slots {}, full {},"
-                                                + " {} ms, guides {}, problem '{}', handles {}",
-                                        made == null || made.part() == null
-                                                ? -1
-                                                : made.part().mesh().triangles(),
-                                        made == null || made.part() == null
-                                                ? List.of()
-                                                : made.part().slots(),
-                                        made != null && made.full(),
-                                        made == null ? -1 : made.millis(),
-                                        made == null || made.guides() == null
-                                                ? 0
-                                                : made.guides().colors().length,
-                                        tool.getProblem(),
-                                        workbench.getSceneView().getHandles() == null
-                                                ? 0
-                                                : workbench.getSceneView().getHandles().count());
-                            }
-                            log.info(
-                                    "Script: Model graph has nodes {}, {} links, errors {}, models"
-                                            + " {}, variant {}, mesh {} triangles, {} built,"
-                                            + " pictures {}, looks {}, problem '{}', looks problem"
-                                            + " '{}', dirty {}, panel shown {}",
-                                    graph.nodes().stream().map(Graph.Node::getId).toList(),
-                                    graph.links().size(),
-                                    graph.nodes().stream()
-                                            .filter(node -> editor.errorOf(node.getId()) != null)
-                                            .map(
-                                                    node ->
-                                                            node.getId()
-                                                                    + ": "
-                                                                    + editor.errorOf(node.getId()))
-                                            .toList(),
-                                    tool.getModels().stream()
-                                            .map(ModelEvaluator.Model::name)
-                                            .toList(),
-                                    tool.getVariant(),
-                                    mesh == null ? -1 : mesh.triangles(),
-                                    tool.getMeshBuilds(),
-                                    tool.drawAllSketches(),
-                                    tool.lookPicks(),
-                                    tool.getProblem(),
-                                    tool.lookProblem(),
-                                    tool.getHistory().isDirty(),
-                                    workbench.isModelGraphShown());
-                        }
-                        default -> log.warn("Script: no model graph command {}", words[0]);
-                    }
-                });
-    }
-
-    /**
-     * A path in a folder.
-     *
-     * @param folder The folder, or null for the path as given.
-     * @param path The path.
-     * @return The path.
-     */
-    private static Path inFolder(String folder, String path) {
-        return folder == null ? Path.of(path) : Path.of(folder, path);
+        GraphScripts.modelGraphIn(folder, command);
     }
 
     /**
@@ -1091,7 +414,7 @@ public final class ConverterScripts {
      * @param from The first to keep.
      * @return The text, empty if there are none.
      */
-    private static String rest(String[] words, int from) {
+    static String rest(String[] words, int from) {
         return from >= words.length
                 ? ""
                 : String.join(" ", List.of(words).subList(from, words.length));
@@ -1106,70 +429,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces; a path is the rest.
      */
     public static void index(String command) {
-        onWorkbench(
-                workbench -> {
-                    final var assets = workbench.getAssets();
-                    assets.start();
-                    final String[] words = command.trim().split("\\s+");
-                    final String rest = rest(words, 1);
-                    switch (words[0]) {
-                        case "roots" -> log.info("Script: Index roots {}", assets.getRoots());
-                        case "add" ->
-                                log.info("Script: Index added {}", assets.addRoot(Path.of(rest)));
-                        case "remove" ->
-                                log.info(
-                                        "Script: Index removed {}",
-                                        assets.removeRoot(Path.of(rest)));
-                        case "scan" -> {
-                            final var snapshot = assets.scan().join();
-                            log.info(
-                                    "Script: Index read {} files, {} problems",
-                                    snapshot.entries().size(),
-                                    snapshot.problems().size());
-                        }
-                        case "uses" ->
-                                log.info(
-                                        "Script: Index {} uses {}",
-                                        Path.of(rest).getFileName(),
-                                        assets.getSnapshot().uses(Path.of(rest)).stream()
-                                                .map(
-                                                        link ->
-                                                                link.label()
-                                                                        + " "
-                                                                        + link.name()
-                                                                        + (link.file() == null
-                                                                                ? " (missing)"
-                                                                                : ""))
-                                                .toList());
-                        case "usedby" ->
-                                log.info(
-                                        "Script: Index {} is used by {}",
-                                        Path.of(rest).getFileName(),
-                                        assets.getSnapshot().usedBy(Path.of(rest)).stream()
-                                                .map(link -> link.file().getFileName().toString())
-                                                .sorted()
-                                                .toList());
-                        case "problems" ->
-                                log.info(
-                                        "Script: Index problems {}",
-                                        assets.getSnapshot().problems().stream()
-                                                .map(
-                                                        problem ->
-                                                                problem.file().getFileName()
-                                                                        + ": "
-                                                                        + problem.label()
-                                                                        + " "
-                                                                        + problem.name())
-                                                .toList());
-                        case "go" -> {
-                            workbench.showRoot(Integer.parseInt(words[1]));
-                            log.info(
-                                    "Script: Index showing {}",
-                                    workbench.getBrowser().getDirectory());
-                        }
-                        default -> log.warn("Script: no index command {}", words[0]);
-                    }
-                });
+        AssetScripts.index(command);
     }
 
     /**
@@ -1184,76 +444,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces; a name or path is the rest.
      */
     public static void browser(String command) {
-        onWorkbench(
-                workbench -> {
-                    workbench.getAssets().start();
-                    final AssetBrowser assets = workbench.getAssetBrowser();
-                    final String[] words = command.trim().split("\\s+");
-                    final String rest = rest(words, 1);
-                    switch (words[0]) {
-                        case "search" -> assets.search(rest);
-                        case "type" -> assets.setType("any".equals(rest) ? null : rest);
-                        case "folder" ->
-                                assets.setFolder("all".equals(rest) ? null : Path.of(rest));
-                        case "collection" ->
-                                assets.showCollection("none".equals(rest) ? null : rest);
-                        case "mode" -> assets.setListed("list".equals(rest));
-                        case SELECT -> {
-                            final Path file = shownNamed(assets, rest);
-                            assets.select(file);
-                            log.info("Script: Browser selected {}", file);
-                        }
-                        case "save" -> assets.saveSearch(rest);
-                        case "also" -> {
-                            final Path file = shownNamed(assets, rest);
-                            if (file != null) {
-                                assets.toggle(file);
-                            }
-                            log.info("Script: Browser selection {}", assets.getSelection().size());
-                        }
-                        case "pick" -> {
-                            if (assets.getSelected() != null) {
-                                assets.pick(rest, assets.getSelected());
-                            }
-                        }
-                        case "list" ->
-                                log.info(
-                                        "Script: Browser shows {} files: {}",
-                                        assets.getShown().size(),
-                                        assets.getShown().stream()
-                                                .limit(12)
-                                                .map(entry -> entry.file().getFileName().toString())
-                                                .toList());
-                        case "thumbnails" ->
-                                log.info(
-                                        "Script: Browser has {} thumbnails, {} made this run",
-                                        assets.awaitThumbnails(),
-                                        assets.thumbnailsMade());
-                        case "renders" ->
-                                log.info(
-                                        "Script: Browser {} {} files: {} cached, {} renders"
-                                                + " left",
-                                        rest,
-                                        assets.getShown().size(),
-                                        assets.cachedCount(),
-                                        assets.rendersLeft());
-                        case "cached" -> {
-                            final Path file = shownNamed(assets, rest);
-                            log.info(
-                                    "Script: Browser thumbnail of {} cached {}",
-                                    rest,
-                                    file != null && assets.isCached(file));
-                        }
-                        case "uploaded" -> {
-                            final Path file = shownNamed(assets, rest);
-                            log.info(
-                                    "Script: Browser thumbnail of {} shown {}",
-                                    rest,
-                                    file != null && assets.hasThumbnail(file));
-                        }
-                        default -> log.warn("Script: no browser command {}", words[0]);
-                    }
-                });
+        AssetScripts.browser(command);
     }
 
     /**
@@ -1266,25 +457,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces; a name or path is the rest.
      */
     public static void references(String command) {
-        onWorkbench(
-                workbench -> {
-                    workbench.getAssets().start();
-                    final ReferenceViewer viewer = workbench.getReferenceViewer();
-                    final String[] words = command.trim().split("\\s+");
-                    final String rest = rest(words, 1);
-                    switch (words[0]) {
-                        case "show" -> workbench.showReferences(Path.of(rest));
-                        case SELECT ->
-                                log.info(
-                                        "Script: References selected {} {}",
-                                        rest,
-                                        viewer.selectTitled(rest));
-                        case "back" -> viewer.goBack();
-                        case "log" -> logReferences(viewer, rest);
-                        case "grep" -> grepLooks(workbench, viewer);
-                        default -> log.warn("Script: no references command {}", words[0]);
-                    }
-                });
+        AssetScripts.references(command);
     }
 
     /**
@@ -1294,29 +467,7 @@ public final class ConverterScripts {
      * @param action "log".
      */
     public static void slot(String action) {
-        onWorkbench(
-                workbench -> {
-                    if (!"log".equals(action)) {
-                        log.warn("Script: no slot command {}", action);
-                        return;
-                    }
-                    log.info(
-                            "Script: Slots {}",
-                            workbench.getAssetSlots().shown().stream()
-                                    .map(
-                                            shown ->
-                                                    shown.label()
-                                                            + "="
-                                                            + (shown.file() == null
-                                                                    ? (shown.filled()
-                                                                            ? "no file"
-                                                                            : "empty")
-                                                                    : shown.file().getFileName()
-                                                                            + (shown.missing()
-                                                                                    ? " (missing)"
-                                                                                    : "")))
-                                    .toList());
-                });
+        EditScripts.slot(action);
     }
 
     /**
@@ -1328,43 +479,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void look(String command) {
-        onWorkbench(
-                workbench -> {
-                    final LookEditor editor = workbench.getLookEditor();
-                    final String[] words = command.trim().split("\\s+");
-                    final String rest = rest(words, 1);
-                    switch (words[0]) {
-                        case "log" -> {
-                            final var look = editor.getEdited();
-                            final var live = editor.getLive();
-                            log.info(
-                                    "Script: Look {}: {} showing {}, model {}, texture {},"
-                                            + " material {}, changed {}, roughness {}",
-                                    rest,
-                                    look == null ? "none" : look.id(),
-                                    editor.isShowing(),
-                                    look == null ? null : look.model(),
-                                    look == null ? null : look.texture(),
-                                    look == null ? null : look.material(),
-                                    editor.isDirty(),
-                                    live == null ? null : live.getRoughness());
-                        }
-                        case "choose" ->
-                                editor.choose(
-                                        LookEditor.Piece.valueOf(
-                                                rest.toUpperCase(java.util.Locale.ROOT)));
-                        case "roughness" -> {
-                            final var live = editor.getLive();
-                            if (live != null) {
-                                live.setRoughness(Float.parseFloat(rest));
-                            }
-                        }
-                        case "save" -> log.info("Script: Look saved {}", editor.save());
-                        case "files" -> logLookFiles(editor);
-                        case "revert" -> editor.revert();
-                        default -> log.warn("Script: no look command {}", words[0]);
-                    }
-                });
+        EditScripts.look(command);
     }
 
     /**
@@ -1376,49 +491,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void validation(String command) {
-        onWorkbench(
-                workbench -> {
-                    final ValidationLog validation = workbench.getValidationLog();
-                    final String[] words = command.trim().split(SPACES);
-                    switch (words[0]) {
-                        case "log" -> {
-                            final List<FileChecks.Finding> all = validation.findings();
-                            final List<FileChecks.Finding> listed = validation.listed(all);
-                            log.info(
-                                    "Script: Validation {}: running {}, {} errors, {} warnings,"
-                                            + " {} listed",
-                                    rest(words, 1),
-                                    validation.isRunning(),
-                                    all.stream().filter(FileChecks.Finding::error).count(),
-                                    all.stream().filter(finding -> !finding.error()).count(),
-                                    listed.size());
-                            listed.stream()
-                                    .limit(20)
-                                    .forEach(
-                                            finding ->
-                                                    log.info(
-                                                            "Script: Validation   {} {} {}",
-                                                            finding.error() ? "error" : "warning",
-                                                            finding.check(),
-                                                            ValidationLog.line(finding)));
-                        }
-                        case "filter" ->
-                                validation.filter(
-                                        words.length > 1 && Boolean.parseBoolean(words[1]),
-                                        words.length > 2 && Boolean.parseBoolean(words[2]),
-                                        rest(words, 3));
-                        case "pick" -> {
-                            final FileChecks.Finding finding =
-                                    validation.pick(
-                                            words.length > 1 ? Integer.parseInt(words[1]) : 0);
-                            log.info(
-                                    "Script: Validation picked {}, Details marks {}",
-                                    finding == null ? null : ValidationLog.line(finding),
-                                    workbench.getDetailsPanel().getFocusField());
-                        }
-                        default -> log.warn("Script: no validation command {}", words[0]);
-                    }
-                });
+        AssetScripts.validation(command);
     }
 
     /**
@@ -1430,53 +503,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void rename(String command) {
-        onWorkbench(
-                workbench -> {
-                    final RenameDialog dialog = workbench.getRenameDialog();
-                    final String[] words = command.trim().split(SPACES);
-                    switch (words[0]) {
-                        case "start" -> dialog.start(Path.of(rest(words, 1)));
-                        case "name" -> dialog.setName(rest(words, 1));
-                        case "log" -> {
-                            final Renames.Plan plan = dialog.currentPlan();
-                            if (plan == null) {
-                                log.info("Script: Rename {}: closed", rest(words, 1));
-                                return;
-                            }
-                            log.info(
-                                    "Script: Rename {}: can {}, {} moves, {} rewrites",
-                                    rest(words, 1),
-                                    plan.canApply(),
-                                    plan.moves().size(),
-                                    plan.changes().size());
-                            plan.refusals().stream()
-                                    .limit(20)
-                                    .forEach(r -> log.info("Script: Rename   refused: {}", r));
-                            plan.warnings().stream()
-                                    .limit(20)
-                                    .forEach(w -> log.info("Script: Rename   warning: {}", w));
-                            plan.moves().stream()
-                                    .limit(20)
-                                    .forEach(
-                                            m ->
-                                                    log.info(
-                                                            "Script: Rename   move {} to {}",
-                                                            m.from().getFileName(),
-                                                            m.to().getFileName()));
-                            plan.changes().stream()
-                                    .limit(20)
-                                    .forEach(
-                                            c ->
-                                                    log.info(
-                                                            "Script: Rename   rewrite {}: {}",
-                                                            c.file().getFileName(),
-                                                            String.join("; ", c.what())));
-                        }
-                        case "confirm" -> log.info("Script: Rename confirmed {}", dialog.confirm());
-                        case "cancel" -> dialog.cancel();
-                        default -> log.warn("Script: no rename command {}", words[0]);
-                    }
-                });
+        AssetScripts.rename(command);
     }
 
     /**
@@ -1487,36 +514,7 @@ public final class ConverterScripts {
      * @param command The command and the file's path.
      */
     public static void action(String command) {
-        onWorkbench(
-                workbench -> {
-                    final String[] words = command.trim().split(SPACES);
-                    final Path file = Path.of(rest(words, 1));
-                    switch (words[0]) {
-                        case "copyName" ->
-                                log.info(
-                                        "Script: Action copied {}, clipboard {}",
-                                        workbench.copyName(file),
-                                        com.ikalagaming.graphics.gui.IkGui.getClipboardText());
-                        case "look", "duplicate" -> {
-                            final Path made =
-                                    "look".equals(words[0])
-                                            ? workbench.makeLook(file)
-                                            : workbench.duplicate(file);
-                            String text = null;
-                            try {
-                                text = made == null ? null : Files.readString(made);
-                            } catch (IOException e) {
-                                text = e.getMessage();
-                            }
-                            log.info(
-                                    "Script: Action {} made {}: {}",
-                                    words[0],
-                                    made == null ? null : made.getFileName(),
-                                    text == null ? null : text.replace('\n', ' ').trim());
-                        }
-                        default -> log.warn("Script: no action {}", words[0]);
-                    }
-                });
+        AssetScripts.action(command);
     }
 
     /**
@@ -1565,39 +563,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void edits(String command) {
-        onWorkbench(
-                workbench -> {
-                    final String[] words = command.trim().split(SPACES);
-                    switch (words[0]) {
-                        case "undo" -> log.info("Script: Edits undid {}", workbench.undo());
-                        case "redo" -> log.info("Script: Edits redid {}", workbench.redo());
-                        case "saveAll" ->
-                                log.info("Script: Edits saved all {}", workbench.saveAll());
-                        case "back" -> workbench.goBack();
-                        case "discard" -> workbench.discardAll();
-                        case "stay" -> workbench.stay();
-                        case "open" ->
-                                workbench.answerReplacing(
-                                        switch (words.length > 1 ? words[1] : "") {
-                                            case "save" -> Boolean.TRUE;
-                                            case "discard" -> Boolean.FALSE;
-                                            default -> null;
-                                        });
-                        case "log" ->
-                                log.info(
-                                        "Script: Edits {}: undo {}, redo {}, unsaved {}, asking {},"
-                                                + " opening over {}",
-                                        rest(words, 1),
-                                        workbench.getEditHistory().nextUndo(),
-                                        workbench.getEditHistory().nextRedo(),
-                                        workbench.unsaved().stream()
-                                                .map(file -> file.getFileName().toString())
-                                                .toList(),
-                                        workbench.isLeaving(),
-                                        workbench.getReplacing());
-                        default -> log.warn("Script: no edits command {}", words[0]);
-                    }
-                });
+        EditScripts.edits(command);
     }
 
     /**
@@ -1612,42 +578,7 @@ public final class ConverterScripts {
      * @param command The command and its words, separated by spaces.
      */
     public static void details(String command) {
-        onWorkbench(
-                workbench -> {
-                    final DetailsPanel panel = workbench.getDetailsPanel();
-                    final String[] words = command.trim().split(SPACES);
-                    final var shown = panel.shown();
-                    switch (words[0]) {
-                        case "log" -> logDetails(rest(words, 1), shown);
-                        case "set" -> {
-                            if (shown.isEmpty() || words.length < 3) {
-                                log.info("Script: Details set nothing");
-                                return;
-                            }
-                            final var field = shown.getFirst().format().schema().field(words[1]);
-                            log.info(
-                                    "Script: Details set {} {}",
-                                    words[1],
-                                    field != null
-                                            && panel.set(
-                                                    words[1], parseValue(field, rest(words, 2))));
-                        }
-                        case "reset" -> panel.set(rest(words, 1), null);
-                        case "show" -> workbench.showDetails();
-                        case "path", "append" ->
-                                log.info(
-                                        "Script: Details {} {} {}",
-                                        words[0],
-                                        words[1],
-                                        panel.setPath(
-                                                words[1],
-                                                guessValue(rest(words, 2)),
-                                                "append".equals(words[0])));
-                        case "save" -> log.info("Script: Details saved {}", panel.save(shown));
-                        case "revert" -> panel.revert(shown);
-                        default -> log.warn("Script: no details command {}", words[0]);
-                    }
-                });
+        EditScripts.details(command);
     }
 
     /**
@@ -1658,127 +589,7 @@ public final class ConverterScripts {
      * @param name The file's path in it.
      */
     public static void logFile(String folder, String name) {
-        // In turn with the workbench's steps, so it sees what they saved
-        onWorkbench(
-                workbench -> {
-                    try {
-                        log.info(
-                                "Script: File {}: {}",
-                                name,
-                                String.join(" | ", Files.readAllLines(Path.of(folder, name))));
-                    } catch (IOException e) {
-                        log.info("Script: File {} unreadable: {}", name, e.getMessage());
-                    }
-                });
-    }
-
-    /**
-     * Log what the Details panel shows.
-     *
-     * @param label What to call this point in the log.
-     * @param shown The files shown.
-     */
-    private static void logDetails(String label, java.util.List<DetailsPanel.Edited> shown) {
-        if (shown.isEmpty()) {
-            log.info("Script: Details {} shows nothing", label);
-            return;
-        }
-        final var schema = shown.getFirst().format().schema();
-        final java.util.List<String> fields = new java.util.ArrayList<>();
-        for (var field : schema.fields()) {
-            final Object first = shown.getFirst().value(field);
-            final boolean mixed =
-                    shown.stream()
-                            .anyMatch(
-                                    state ->
-                                            !String.valueOf(state.value(field))
-                                                    .equals(String.valueOf(first)));
-            fields.add(field.name() + "=" + (mixed ? "mixed" : first));
-        }
-        log.info(
-                "Script: Details {}: {} {} files, changed {}: {}",
-                label,
-                shown.size(),
-                schema.name(),
-                shown.stream().anyMatch(DetailsPanel.Edited::dirty),
-                fields);
-    }
-
-    /**
-     * A nested value from a script's text, by its look: "none" for none, true or false, a number,
-     * {@code x=2, y=100} for an object of numbers, else text.
-     *
-     * @param text The text.
-     * @return The value.
-     */
-    private static Object guessValue(String text) {
-        if ("none".equals(text)) {
-            return null;
-        }
-        if ("true".equals(text) || "false".equals(text)) {
-            return Boolean.parseBoolean(text);
-        }
-        if (text.contains("=")) {
-            final java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
-            for (String pair : text.split(",")) {
-                final String[] parts = pair.split("=", 2);
-                map.put(parts[0].trim(), guessValue(parts[1].trim()));
-            }
-            return map;
-        }
-        try {
-            return Double.parseDouble(text);
-        } catch (NumberFormatException e) {
-            return text;
-        }
-    }
-
-    /**
-     * A field's value from a script's text.
-     *
-     * @param field The field.
-     * @param text The text.
-     * @return The value, of the field's Java type.
-     */
-    private static Object parseValue(com.ikalagaming.util.schema.Field field, String text) {
-        return switch (field.kind()) {
-            case NUMBER -> Double.parseDouble(text);
-            case INTEGER -> Long.parseLong(text);
-            case FLAG -> Boolean.parseBoolean(text);
-            case TEXT_LIST -> java.util.Arrays.stream(text.split(",")).map(String::trim).toList();
-            case NUMBER_LIST ->
-                    java.util.Arrays.stream(text.split(","))
-                            .map(String::trim)
-                            .map(Double::parseDouble)
-                            .toList();
-            default -> text;
-        };
-    }
-
-    /**
-     * Log the look file's text and its render material file's roughness, as saved.
-     *
-     * @param editor The look editor.
-     */
-    private static void logLookFiles(LookEditor editor) {
-        final Path file = editor.getFile();
-        final var look = editor.getEdited();
-        if (file == null || look == null) {
-            log.info("Script: Look files: none open");
-            return;
-        }
-        try {
-            final Path material =
-                    com.ikalagaming.converter.content.BlockContent.materialFile(look).orElse(null);
-            log.info(
-                    "Script: Look files: {} | material roughness {}",
-                    Files.readString(file).strip(),
-                    material == null
-                            ? null
-                            : AssetConvert.readMaterial(material).material().getRoughness());
-        } catch (IOException | RuntimeException e) {
-            log.info("Script: Look files unreadable: {}", e.getMessage());
-        }
+        EditScripts.logFile(folder, name);
     }
 
     /**
@@ -1823,152 +634,7 @@ public final class ConverterScripts {
      * @param name The file name, ending in .material.yml for text.
      */
     public static void materialSave(String folder, String name) {
-        onWorkbench(
-                workbench -> {
-                    final SceneView view = workbench.getSceneView();
-                    final var placement = view.getPlacement();
-                    final Path file = Path.of(folder, name);
-                    if (placement == null || !view.getMaterials().saveSelected(placement, file)) {
-                        log.info("Script: Material saved nothing, as none is edited");
-                        return;
-                    }
-                    try {
-                        log.info(
-                                "Script: Material saved {}: {}",
-                                name,
-                                java.nio.file.Files.readString(file)
-                                        .replace("\r", "")
-                                        .replace('\n', '|'));
-                    } catch (java.io.IOException e) {
-                        log.info("Script: Material saved {}, unreadable: {}", name, e.getMessage());
-                    }
-                });
-    }
-
-    /**
-     * Log what the References panel shows.
-     *
-     * @param viewer The panel.
-     * @param label What to call this point in the log.
-     */
-    private static void logReferences(ReferenceViewer viewer, String label) {
-        final ReferenceViewer.Around around = viewer.getAround();
-        final ReferenceViewer.Built built = viewer.getBuilt();
-        if (around == null || built == null) {
-            log.info("Script: References {} shows nothing", label);
-            return;
-        }
-        final java.util.List<String> comments = new java.util.ArrayList<>();
-        for (var node : built.graph().nodes()) {
-            if (node.getComment() != null) {
-                comments.add(node.getComment());
-            }
-        }
-        log.info(
-                "Script: References {} of {}: used by {}, uses {}, missing {}, bubbles {}, canvas"
-                        + " {}",
-                label,
-                around.center().getFileName(),
-                names(around.users()),
-                names(around.uses()),
-                built.errors().values(),
-                comments,
-                rectText(viewer.getEditor().getCanvas().getRect()));
-    }
-
-    /**
-     * A rectangle as text, its corners in pixels.
-     *
-     * @param rect The rectangle.
-     * @return The text.
-     */
-    private static String rectText(com.ikalagaming.graphics.gui.util.RectFloat rect) {
-        return String.format(
-                java.util.Locale.ROOT,
-                "(%.0f, %.0f)-(%.0f, %.0f)",
-                rect.getLeft(),
-                rect.getTop(),
-                rect.getRight(),
-                rect.getBottom());
-    }
-
-    /**
-     * The names of the files beside the middle, or what a missing one names.
-     *
-     * @param sides The files.
-     * @return The names.
-     */
-    private static java.util.List<String> names(java.util.List<ReferenceViewer.Side> sides) {
-        return sides.stream()
-                .map(
-                        side ->
-                                side.file() == null
-                                        ? side.name()
-                                        : side.file().getFileName().toString())
-                .toList();
-    }
-
-    /**
-     * Log whether the looks shown using the middle file are the looks, under the asset roots, whose
-     * text names its ID: a search of the looks, as by hand.
-     *
-     * @param workbench The workbench.
-     * @param viewer The References panel.
-     */
-    private static void grepLooks(Workbench workbench, ReferenceViewer viewer) {
-        final ReferenceViewer.Around around = viewer.getAround();
-        final var snapshot = workbench.getAssets().getSnapshot();
-        final var entry = around == null ? null : snapshot.entry(around.center());
-        if (entry == null || entry.id() == null) {
-            log.info("Script: References grep has no ID to search for");
-            return;
-        }
-        final java.util.Set<Path> grep = new java.util.TreeSet<>();
-        for (var other : snapshot.entries()) {
-            if (!other.file().toString().endsWith(".kvt")
-                    || !other.file().toString().replace('\\', '/').contains("/looks/")) {
-                continue;
-            }
-            try {
-                final String text = java.nio.file.Files.readString(other.file());
-                if (text.contains("\"" + entry.id() + "\"")
-                        || text.contains("\"" + entry.id() + "#")) {
-                    grep.add(other.file());
-                }
-            } catch (java.io.IOException e) {
-                log.warn("Script: References grep can't read {}", other.file());
-            }
-        }
-        final java.util.Set<Path> shown = new java.util.TreeSet<>();
-        for (ReferenceViewer.Side side : around.users()) {
-            if (side.file() != null && grep.contains(side.file())) {
-                shown.add(side.file());
-            } else if (side.file() != null
-                    && side.file().toString().replace('\\', '/').contains("/looks/")) {
-                shown.add(side.file());
-            }
-        }
-        log.info(
-                "Script: References grep of {}: {} looks name it, {} shown, same {}",
-                entry.id(),
-                grep.size(),
-                shown.size(),
-                grep.equals(shown));
-    }
-
-    /**
-     * A shown file with a name.
-     *
-     * @param assets The Assets panel.
-     * @param name The file's name.
-     * @return The file, or null if none shown has it.
-     */
-    private static @Nullable Path shownNamed(AssetBrowser assets, String name) {
-        return assets.getShown().stream()
-                .map(AssetIndex.Entry::file)
-                .filter(file -> file.getFileName().toString().equals(name))
-                .findFirst()
-                .orElse(null);
+        EditScripts.materialSave(folder, name);
     }
 
     /**
@@ -2055,7 +721,7 @@ public final class ConverterScripts {
      * @param folder The folder to save in.
      * @param name The file name.
      */
-    private static void capture(PreviewHost host, String folder, String name) {
+    static void capture(PreviewHost host, String folder, String name) {
         host.capture(Path.of(folder, name))
                 .whenComplete(
                         (saved, error) -> {
@@ -2089,21 +755,7 @@ public final class ConverterScripts {
      * @param size The width and height in pixels.
      */
     public static void showSwatch(int size) {
-        final float[] rgba = new float[size * size * 4];
-        for (int y = 0; y < size; ++y) {
-            for (int x = 0; x < size; ++x) {
-                final int first = (y * size + x) * 4;
-                rgba[first] = (x + 0.5f) / size;
-                rgba[first + 1] = (y + 0.5f) / size;
-                rgba[first + 3] = 1;
-            }
-        }
-        onWorkbench(
-                workbench -> {
-                    showMenu(false);
-                    workbench.setVisible(true);
-                    workbench.showSwatch("gradient", rgba, size, size);
-                });
+        ViewScripts.showSwatch(size);
     }
 
     /**
@@ -2199,24 +851,11 @@ public final class ConverterScripts {
     }
 
     /**
-     * The texture viewer the workbench's viewer panel shows, on its own or inside a swatch.
-     *
-     * @param workbench The workbench.
-     * @return The viewer, or null if neither is shown.
-     */
-    private static TextureViewer textureViewer(Workbench workbench) {
-        final Swatch swatch = workbench.getHost().viewer(Swatch.class);
-        return swatch != null
-                ? swatch.getViewer()
-                : workbench.getHost().viewer(TextureViewer.class);
-    }
-
-    /**
      * Run something with the workbench on the render thread, if the plugin is enabled.
      *
      * @param action What to do.
      */
-    private static void onWorkbench(Consumer<Workbench> action) {
+    static void onWorkbench(Consumer<Workbench> action) {
         graphics()
                 .ui()
                 .post(
@@ -2233,7 +872,7 @@ public final class ConverterScripts {
      *
      * @return The context.
      */
-    private static GraphicsContext graphics() {
+    static GraphicsContext graphics() {
         return GraphicsManager.forPlugin(ConverterPlugin.PLUGIN_NAME);
     }
 

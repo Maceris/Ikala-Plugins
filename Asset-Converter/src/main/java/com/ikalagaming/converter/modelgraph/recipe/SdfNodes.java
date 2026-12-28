@@ -441,10 +441,8 @@ public final class SdfNodes {
                                 input.field(ModelLibrary.FIELD),
                                 input.real(AMOUNT),
                                 input.real(SIZE),
-                                input.text(OCTAVES).isEmpty() ? 1 : input.integer(OCTAVES),
-                                input.text(ModelLibrary.SEED).isEmpty()
-                                        ? 0
-                                        : input.integer(ModelLibrary.SEED)));
+                                input.integer(OCTAVES, 1),
+                                input.integer(ModelLibrary.SEED, 0)));
         operation(library, PAINT, "Paint", field, List.of(FORMULA), SdfNodes::paint);
         library.register(
                 VOXELIZE,
@@ -693,20 +691,7 @@ public final class SdfNodes {
             variables.put(place, variables.size());
             constants.add(0.0);
         }
-        input.variables()
-                .forEach(
-                        (name, value) -> {
-                            if (!value.isName() && !variables.containsKey(name)) {
-                                variables.put(name, variables.size());
-                                constants.add(value.asDouble(name));
-                            }
-                        });
-        for (int i = 0; i < input.slots().size(); ++i) {
-            if (!variables.containsKey(input.slots().get(i))) {
-                variables.put(input.slots().get(i), variables.size());
-                constants.add((double) i + 1);
-            }
-        }
+        input.addVariables(variables, constants);
         final Expression.Term formula;
         try {
             formula = Expression.parse(text, variables);
@@ -746,25 +731,11 @@ public final class SdfNodes {
                 () -> {
                     final Sdf field = input.field(ModelLibrary.FIELD);
                     final int resolution = input.resolution();
-                    final Box in;
-                    if (input.text(ShapeNodes.IN).isEmpty()) {
-                        in = around(field.bounds(), resolution);
-                    } else {
-                        final String[] corners = input.text(ShapeNodes.IN).split(">");
-                        if (corners.length != 2) {
-                            throw new GridException(
-                                    "a voxelized box is from > to, not "
-                                            + input.text(ShapeNodes.IN));
-                        }
-                        in =
-                                new Box(
-                                        Vec.of(
-                                                input.units(
-                                                        ShapeNodes.IN, corners[0], 3, resolution)),
-                                        Vec.of(
-                                                input.units(
-                                                        ShapeNodes.IN, corners[1], 3, resolution)));
-                    }
+                    final String box = input.text(ShapeNodes.IN);
+                    final Box in =
+                            box.isEmpty()
+                                    ? around(field.bounds(), resolution)
+                                    : input.box(ShapeNodes.IN, "a voxelized box", box, resolution);
                     final Part template = ModelLibrary.part(input, name, in);
                     final int own = ShapeNodes.slotNumber(input, template);
                     final VoxelGrid grid = new VoxelGrid(in, resolution);

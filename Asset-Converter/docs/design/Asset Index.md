@@ -59,7 +59,7 @@ The Assets panel (`AssetBrowser`) shows the index: the roots and their folders a
 tiles or rows, so only what is in view is made. It finds files by type, namespace, folder and fuzzy text
 (`AssetSearch`: the query's letters in order in the name or ID, runs, word starts and early matches first), and keeps
 collections (`AssetCollections`) in the state folder: saved searches, which find again each time, and hand-picked sets
-of files. If that file can't all be read, the next change first moves it aside with `.unreadable` added to its name, so
+of files. If that file can't all be read, the next change first moves it aside with `.broken` added to its name, so
 nothing in it is lost. A click selects a tile, which is what a slot's "use selected" will take; a double click opens
 it; a drag carries its path as `asset-file`; right-click adds it to a set or takes it out. Tags wait for something to
 give them.
@@ -220,8 +220,8 @@ in, a short name staying short while the namespace doesn't change, and a suffix 
 instances and shared parameter files are rewritten a scalar at a time, keeping their layout and quotes. A reference
 the game makes up (a block's look, a look's default model) has nothing written to rewrite, so the dialog warns that
 the file will lose it instead. `Renames.apply` checks each file is as planned, writes the rewrites, then moves the
-files, putting back what it did if a step fails. A rename isn't on the undo stack (the user chose this): the dialog
-asks first, and the undo history is cleared after, as its steps name files by their old paths. The workbench then
+files, putting back what it did if a step fails. A rename isn't on the undo stack: the dialog asks first, and the
+undo history is cleared after, as its steps name files by their old paths. The workbench then
 forgets what Details read of the touched files, scans again, selects the file at its new path and reopens it if it
 was open.
 

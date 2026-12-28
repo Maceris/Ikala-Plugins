@@ -18,7 +18,7 @@ import java.util.Map;
  * #IntExpression(String, int)}), which is how finer parts read halves and quarters of a step like
  * {@code 7.5}: numbers are then scaled, and a result or step finer than the scale is an error.
  */
-public final class IntExpression {
+public final class IntExpression extends FormulaParser {
     /** Why a formula can't be read or evaluated. */
     public static final class ExpressionException extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -143,42 +143,6 @@ public final class IntExpression {
         }
     }
 
-    /** A parsed part of a formula. */
-    @FunctionalInterface
-    private interface Term {
-        /**
-         * Its value.
-         *
-         * @param variables The parameters, by name.
-         * @return The value.
-         */
-        Value value(Map<String, Value> variables);
-    }
-
-    /** The formula's text. */
-    private final String text;
-
-    /** The parsed formula. */
-    private final Term root;
-
-    /** The words in the formula. */
-    private final List<String> tokens = new ArrayList<>();
-
-    /** Which token parsing is at. */
-    private int at;
-
-    /** Operators two characters long. */
-    private static final List<String> TWO_CHARACTER = List.of("<=", ">=", "==", "!=");
-
-    /** The deepest nesting a formula may have. */
-    private static final int MAX_DEPTH = 100;
-
-    /** How deep parsing is. */
-    private int depth;
-
-    /** How many parts of one each number counts: 1 for whole numbers. */
-    private final int scale;
-
     /**
      * Parse a formula.
      *
@@ -198,20 +162,14 @@ public final class IntExpression {
      * @throws ExpressionException If it isn't one.
      */
     public IntExpression(@NonNull String text, int scale) {
+        super(text, checked(scale));
+    }
+
+    private static int checked(int scale) {
         if (scale < 1) {
             throw new IllegalArgumentException("A scale is at least 1, not " + scale);
         }
-        this.scale = scale;
-        this.text = text.strip();
-        tokenize();
-        if (tokens.isEmpty()) {
-            throw new ExpressionException("a number is missing");
-        }
-        root = ternary();
-        if (at < tokens.size()) {
-            throw new ExpressionException(
-                    "\"" + this.text + "\" has something left over at " + tokens.get(at));
-        }
+        return scale;
     }
 
     /**
@@ -226,112 +184,6 @@ public final class IntExpression {
     }
 
     /**
-     * Evaluate the formula.
-     *
-     * @param variables The parameters, by name.
-     * @return Its value.
-     */
-    public Value evaluate(@NonNull Map<String, Value> variables) {
-        return root.value(variables);
-    }
-
-    /** Split the text into words. */
-    private void tokenize() {
-        int i = 0;
-        while (i < text.length()) {
-            final char c = text.charAt(i);
-            if (Character.isWhitespace(c)) {
-                ++i;
-            } else if (Character.isDigit(c)) {
-                int end = i;
-                while (end < text.length()
-                        && (Character.isDigit(text.charAt(end)) || text.charAt(end) == '.')) {
-                    ++end;
-                }
-                tokens.add(text.substring(i, end));
-                i = end;
-            } else if (Character.isLetter(c) || c == '_') {
-                int end = i;
-                while (end < text.length()
-                        && (Character.isLetterOrDigit(text.charAt(end))
-                                || text.charAt(end) == '_')) {
-                    ++end;
-                }
-                tokens.add(text.substring(i, end));
-                i = end;
-            } else if (i + 1 < text.length() && TWO_CHARACTER.contains(text.substring(i, i + 2))) {
-                tokens.add(text.substring(i, i + 2));
-                i += 2;
-            } else if ("+-*/()<>?:,".indexOf(c) >= 0) {
-                tokens.add(String.valueOf(c));
-                ++i;
-            } else {
-                throw new ExpressionException("\"" + text + "\" has an unexpected " + c);
-            }
-        }
-    }
-
-    /**
-     * The next word, without taking it.
-     *
-     * @return The word, or empty at the end.
-     */
-    private String peek() {
-        return at < tokens.size() ? tokens.get(at) : "";
-    }
-
-    /**
-     * Take a word that must be there.
-     *
-     * @param expected The word.
-     */
-    private void expect(@NonNull String expected) {
-        if (!expected.equals(peek())) {
-            throw new ExpressionException(
-                    "\""
-                            + text
-                            + "\" needs "
-                            + expected
-                            + (peek().isEmpty() ? " at the end" : " before " + peek()));
-        }
-        ++at;
-    }
-
-    /**
-     * {@code test ? a : b}, or what is below it.
-     *
-     * @return The term.
-     */
-    private Term ternary() {
-        enter();
-        final Term test = or();
-        Term result = test;
-        if ("?".equals(peek())) {
-            ++at;
-            final Term yes = ternary();
-            expect(":");
-            final Term no = ternary();
-            result =
-                    variables ->
-                            truth(test.value(variables))
-                                    ? yes.value(variables)
-                                    : no.value(variables);
-        }
-        --depth;
-        return result;
-    }
-
-    /**
-     * Whether a value counts as true.
-     *
-     * @param value The value.
-     * @return True for a number other than 0.
-     */
-    private boolean truth(@NonNull Value value) {
-        return number(value) != 0;
-    }
-
-    /**
      * A value's number.
      *
      * @param value The value.
@@ -339,10 +191,7 @@ public final class IntExpression {
      * @throws ExpressionException If it is a name.
      */
     private long number(@NonNull Value value) {
-        if (value.isName()) {
-            throw new ExpressionException(
-                    "\"" + text + "\" uses " + value.name() + ", which is not a parameter");
-        }
+        checkNumber(value);
         if (value.isReal()) {
             throw new ExpressionException(
                     "\"" + text + "\" uses " + value + ", which isn't a whole number");
@@ -350,256 +199,49 @@ public final class IntExpression {
         return value.number();
     }
 
-    /**
-     * {@code a or b}.
-     *
-     * @return The term.
-     */
-    private Term or() {
-        Term left = and();
-        while ("or".equals(peek())) {
-            ++at;
-            final Term a = left;
-            final Term b = and();
-            left = v -> Value.of(truth(a.value(v)) || truth(b.value(v)) ? scale : 0);
-        }
-        return left;
+    @Override
+    boolean startsNumber(char c) {
+        return Character.isDigit(c);
     }
 
-    /**
-     * {@code a and b}.
-     *
-     * @return The term.
-     */
-    private Term and() {
-        Term left = not();
-        while ("and".equals(peek())) {
-            ++at;
-            final Term a = left;
-            final Term b = not();
-            left = v -> Value.of(truth(a.value(v)) && truth(b.value(v)) ? scale : 0);
+    @Override
+    Value constant(String token) {
+        final BigDecimal scaled;
+        try {
+            scaled = new BigDecimal(token).multiply(BigDecimal.valueOf(one));
+        } catch (NumberFormatException e) {
+            throw new ExpressionException("\"" + text + "\" has a bad number " + token);
         }
-        return left;
+        if (scaled.stripTrailingZeros().scale() > 0) {
+            throw new ExpressionException(
+                    "\""
+                            + text
+                            + "\" has "
+                            + token
+                            + (one == 1
+                                    ? ", but only finer parts take parts of a step"
+                                    : ", which is finer than this part's grid"));
+        }
+        final long value;
+        try {
+            value = scaled.longValueExact();
+        } catch (ArithmeticException e) {
+            throw new ExpressionException("\"" + text + "\" has a number too large");
+        }
+        return Value.of(value);
     }
 
-    /**
-     * Go a level deeper into the formula, refusing one nested too deeply to read without running
-     * out of stack.
-     *
-     * @throws ExpressionException If it is nested too deeply.
-     */
-    private void enter() {
-        if (++depth > MAX_DEPTH) {
-            throw new ExpressionException("\"" + text + "\" is nested too deeply");
+    @Override
+    Value parameter(String name, Value bound) {
+        if (bound.isName()) {
+            return bound;
         }
+        if (bound.isReal()) {
+            return scaled(name, bound.real());
+        }
+        return Value.of(Math.multiplyExact(bound.number(), (long) one));
     }
 
-    /**
-     * {@code not a}.
-     *
-     * @return The term.
-     */
-    private Term not() {
-        if ("not".equals(peek())) {
-            ++at;
-            enter();
-            final Term a = not();
-            --depth;
-            return v -> Value.of(truth(a.value(v)) ? 0 : scale);
-        }
-        return comparison();
-    }
-
-    /**
-     * A comparison.
-     *
-     * @return The term.
-     */
-    private Term comparison() {
-        final Term left = sum();
-        final String op = peek();
-        if (!List.of("<", ">", "<=", ">=", "==", "!=").contains(op)) {
-            return left;
-        }
-        ++at;
-        final Term right = sum();
-        return v -> {
-            final Value a = left.value(v);
-            final Value b = right.value(v);
-            if (a.isName() || b.isName()) {
-                final boolean same = a.equals(b);
-                return switch (op) {
-                    case "==" -> Value.of(same ? scale : 0);
-                    case "!=" -> Value.of(same ? 0 : scale);
-                    default ->
-                            throw new ExpressionException(
-                                    "\"" + text + "\" can only compare names with == and !=");
-                };
-            }
-            final long x = number(a);
-            final long y = number(b);
-            final boolean result =
-                    switch (op) {
-                        case "<" -> x < y;
-                        case ">" -> x > y;
-                        case "<=" -> x <= y;
-                        case ">=" -> x >= y;
-                        case "==" -> x == y;
-                        default -> x != y;
-                    };
-            return Value.of(result ? scale : 0);
-        };
-    }
-
-    /**
-     * Sums and differences.
-     *
-     * @return The term.
-     */
-    private Term sum() {
-        Term left = product();
-        while ("+".equals(peek()) || "-".equals(peek())) {
-            final boolean plus = "+".equals(tokens.get(at++));
-            final Term a = left;
-            final Term b = product();
-            left =
-                    v -> {
-                        final long x = number(a.value(v));
-                        final long y = number(b.value(v));
-                        return Value.of(plus ? Math.addExact(x, y) : Math.subtractExact(x, y));
-                    };
-        }
-        return left;
-    }
-
-    /**
-     * Products and exact quotients.
-     *
-     * @return The term.
-     */
-    private Term product() {
-        Term left = unary();
-        while ("*".equals(peek()) || "/".equals(peek())) {
-            final boolean times = "*".equals(tokens.get(at++));
-            final Term a = left;
-            final Term b = unary();
-            left =
-                    v -> {
-                        final long x = number(a.value(v));
-                        final long y = number(b.value(v));
-                        if (times) {
-                            final long product = Math.multiplyExact(x, y);
-                            if (product % scale != 0) {
-                                throw new ExpressionException(
-                                        "\""
-                                                + text
-                                                + "\" multiplies to "
-                                                + fraction(product, (long) scale * scale)
-                                                + ", which is finer than this part's grid");
-                            }
-                            return Value.of(product / scale);
-                        }
-                        final long scaled = Math.multiplyExact(x, scale);
-                        if (y == 0 || scaled % y != 0) {
-                            throw new ExpressionException(
-                                    "\""
-                                            + text
-                                            + "\" divides "
-                                            + fraction(x, scale)
-                                            + " by "
-                                            + fraction(y, scale)
-                                            + ", which isn't exact");
-                        }
-                        return Value.of(scaled / y);
-                    };
-        }
-        return left;
-    }
-
-    /**
-     * A negated value, or a value.
-     *
-     * @return The term.
-     */
-    private Term unary() {
-        if ("-".equals(peek())) {
-            ++at;
-            enter();
-            final Term a = unary();
-            --depth;
-            return v -> Value.of(Math.negateExact(number(a.value(v))));
-        }
-        return primary();
-    }
-
-    /**
-     * A number, a parameter or name, a function call, or a bracketed formula.
-     *
-     * @return The term.
-     */
-    private Term primary() {
-        final String token = peek();
-        if (token.isEmpty()) {
-            throw new ExpressionException("\"" + text + "\" ends too soon");
-        }
-        ++at;
-        if (Character.isDigit(token.charAt(0))) {
-            final BigDecimal scaled;
-            try {
-                scaled = new BigDecimal(token).multiply(BigDecimal.valueOf(scale));
-            } catch (NumberFormatException e) {
-                throw new ExpressionException("\"" + text + "\" has a bad number " + token);
-            }
-            if (scaled.stripTrailingZeros().scale() > 0) {
-                throw new ExpressionException(
-                        "\""
-                                + text
-                                + "\" has "
-                                + token
-                                + (scale == 1
-                                        ? ", but only finer parts take parts of a step"
-                                        : ", which is finer than this part's grid"));
-            }
-            final long value;
-            try {
-                value = scaled.longValueExact();
-            } catch (ArithmeticException e) {
-                throw new ExpressionException("\"" + text + "\" has a number too large");
-            }
-            return v -> Value.of(value);
-        }
-        if ("(".equals(token)) {
-            final Term inner = ternary();
-            expect(")");
-            return inner;
-        }
-        if (Character.isLetter(token.charAt(0)) || token.charAt(0) == '_') {
-            if ("(".equals(peek())) {
-                return call(token);
-            }
-            return v -> {
-                final Value bound = v.get(token);
-                if (bound == null) {
-                    return Value.name(token);
-                }
-                if (bound.isName()) {
-                    return bound;
-                }
-                if (bound.isReal()) {
-                    return scaled(token, bound.real());
-                }
-                return Value.of(Math.multiplyExact(bound.number(), (long) scale));
-            };
-        }
-        throw new ExpressionException("\"" + text + "\" has an unexpected " + token);
-    }
-
-    /**
-     * A call of min or max.
-     *
-     * @param function The function's name.
-     * @return The term.
-     */
     /**
      * A parameter that isn't a whole number, in this formula's parts of one: a half step is whole
      * in a part of resolution 2.
@@ -610,7 +252,7 @@ public final class IntExpression {
      * @throws ExpressionException If it is finer than those parts.
      */
     private Value scaled(@NonNull String name, double value) {
-        final double parts = value * scale;
+        final double parts = value * one;
         if (parts != Math.rint(parts)) {
             throw new ExpressionException(
                     "\""
@@ -619,31 +261,88 @@ public final class IntExpression {
                             + name
                             + ", which is "
                             + Value.real(value)
-                            + (scale == 1
+                            + (one == 1
                                     ? " and not a whole number"
                                     : ", finer than this part's grid"));
         }
         return Value.of((long) parts);
     }
 
-    private Term call(@NonNull String function) {
+    @Override
+    boolean isTrue(Value value) {
+        return number(value) != 0;
+    }
+
+    @Override
+    int compare(Value a, Value b) {
+        return Long.compare(number(a), number(b));
+    }
+
+    @Override
+    Term negate(Term a) {
+        return v -> Value.of(Math.negateExact(number(a.value(v))));
+    }
+
+    @Override
+    Term calculate(String operator, Term a, Term b) {
+        return v -> {
+            final long x = number(a.value(v));
+            final long y = number(b.value(v));
+            return Value.of(
+                    switch (operator) {
+                        case "+" -> Math.addExact(x, y);
+                        case "-" -> Math.subtractExact(x, y);
+                        case "*" -> times(x, y);
+                        default -> divided(x, y);
+                    });
+        };
+    }
+
+    /** A product, which has to be whole in parts of one. */
+    private long times(long x, long y) {
+        final long product = Math.multiplyExact(x, y);
+        if (product % one != 0) {
+            throw new ExpressionException(
+                    "\""
+                            + text
+                            + "\" multiplies to "
+                            + fraction(product, (long) one * one)
+                            + ", which is finer than this part's grid");
+        }
+        return product / one;
+    }
+
+    /** A quotient, which has to be whole in parts of one. */
+    private long divided(long x, long y) {
+        final long scaled = Math.multiplyExact(x, one);
+        if (y == 0 || scaled % y != 0) {
+            throw new ExpressionException(
+                    "\""
+                            + text
+                            + "\" divides "
+                            + fraction(x, one)
+                            + " by "
+                            + fraction(y, one)
+                            + ", which isn't exact");
+        }
+        return scaled / y;
+    }
+
+    @Override
+    void checkFunction(String function) {
         if (!"min".equals(function) && !"max".equals(function)) {
             throw new ExpressionException(
                     "\"" + text + "\" calls " + function + ", but only min and max are known");
         }
-        expect("(");
-        final List<Term> args = new ArrayList<>();
-        args.add(ternary());
-        while (",".equals(peek())) {
-            ++at;
-            args.add(ternary());
-        }
-        expect(")");
+    }
+
+    @Override
+    Term call(String function, List<Term> arguments) {
         final boolean min = "min".equals(function);
         return v -> {
-            long result = number(args.getFirst().value(v));
-            for (int i = 1; i < args.size(); ++i) {
-                final long next = number(args.get(i).value(v));
+            long result = number(arguments.getFirst().value(v));
+            for (int i = 1; i < arguments.size(); ++i) {
+                final long next = number(arguments.get(i).value(v));
                 result = min ? Math.min(result, next) : Math.max(result, next);
             }
             return Value.of(result);

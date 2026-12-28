@@ -18,11 +18,9 @@ import com.ikalagaming.converter.texture.BuildTextures;
 import com.ikalagaming.graphics.Textures;
 import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
-import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Immediate;
@@ -35,6 +33,7 @@ import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.GraphFile;
 import com.ikalagaming.graphics.ui.graph.model.GraphHistory;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -98,8 +97,8 @@ public class GraphTool {
      */
     @Getter private final GraphHistory history;
 
-    /** The workbench's undo stack, if the graph's edits go on it, else null. */
-    private @Nullable EditHistory shared;
+    /** Undoes the graph's edits. */
+    private final GraphUndo undo;
 
     /**
      * The editor. -- GETTER -- The editor.
@@ -147,10 +146,7 @@ public class GraphTool {
     private final Consumer<Path> show;
 
     /** The parameter fields, by node and parameter, while a node is selected. */
-    private final Map<String, IkString> fields = new HashMap<>();
-
-    /** The field being typed in, which keeps its text until left, or null. */
-    private String activeField;
+    private final EditableFields fields = new EditableFields(256);
 
     /** How long a color's text is: #RRGGBB. */
     private static final int HEX_LENGTH = 7;
@@ -348,6 +344,7 @@ public class GraphTool {
                         .typeTooltips(TextureHelp::node)
                         .nodeKey(Key.D, previews::toggleShown)
                         .nodeMenuItems(this::nodeMenuItems);
+        undo = new GraphUndo(history, editor);
     }
 
     /**
@@ -712,15 +709,7 @@ public class GraphTool {
         }
         IkGui.sameLine();
         // With the workbench's stack, the last edit in any editor
-        final String undo = shared != null ? shared.nextUndo() : history.nextUndo();
-        if (IkGui.button(undo == null ? "Undo" : "Undo " + undo + "###undo")) {
-            frame.fire(shared != null ? shared::undo : editor::undo);
-        }
-        IkGui.sameLine();
-        final String redo = shared != null ? shared.nextRedo() : history.nextRedo();
-        if (IkGui.button(redo == null ? "Redo" : "Redo " + redo + "###redo")) {
-            frame.fire(shared != null ? shared::redo : editor::redo);
-        }
+        undo.drawButtons(frame);
         IkGui.sameLine();
         IkGui.textDisabled(
                 (instanceFile != null
@@ -986,7 +975,7 @@ public class GraphTool {
         }
         instance.setTexture(name);
         try {
-            Files.writeString(absolute, instance.write());
+            SafeFiles.write(absolute, instance.write());
         } catch (IOException e) {
             report.accept("Can't write " + absolute.getFileName() + ": " + e.getMessage());
             return false;
@@ -1197,7 +1186,7 @@ public class GraphTool {
                             }
                         });
         try {
-            Files.writeString(absolute, saved.write());
+            SafeFiles.write(absolute, saved.write());
         } catch (IOException e) {
             status = "Can't save: " + e.getMessage();
             report.accept(status);
@@ -1306,16 +1295,10 @@ public class GraphTool {
      * @return 1 if it baked and shipped, else 0.
      */
     static int bakeUser(@NonNull Path graphFile, @NonNull List<String> problems) {
-        final TextureGraph graph = new TextureGraph(TextureLibraries.standard());
-        try {
-            final List<String> unread =
-                    graph.read(Files.readString(graphFile), graphFile.getParent());
-            if (!unread.isEmpty()) {
-                problems.add(graphFile.getFileName() + ": " + String.join("; ", unread));
-                return 0;
-            }
-        } catch (IOException | RuntimeException e) {
-            problems.add(graphFile.getFileName() + ": " + e.getMessage());
+        final List<String> unread = new java.util.ArrayList<>();
+        final TextureGraph graph = TextureGraph.readWhole(graphFile, unread);
+        if (graph == null) {
+            problems.add(graphFile.getFileName() + ": " + String.join("; ", unread));
             return 0;
         }
         final Baker.Result result =
@@ -1461,11 +1444,7 @@ public class GraphTool {
             String value,
             Consumer<String> edited,
             @Nullable Consumer<String> picked) {
-        IkGui.tableNextRow();
-        IkGui.tableNextColumn();
-        IkGui.textUnformatted(label);
-        GraphEditor.itemTooltip(help);
-        IkGui.tableNextColumn();
+        EditableFields.row(label, help);
         if (picked != null && isHexColor(value)) {
             final String hex = value.trim();
             for (int c = 0; c < 3; ++c) {
@@ -1480,23 +1459,8 @@ public class GraphTool {
             GraphEditor.itemTooltip("Click to pick the color");
             IkGui.sameLine();
         }
-        final IkString text = fields.computeIfAbsent(key, k -> new IkString(256));
-        if (!key.equals(activeField) && !text.get().equals(value)) {
-            // Undo, or another edit, changed it while it wasn't being typed in
-            text.set(value, true);
-        }
-        IkGui.setNextItemWidth(-1);
-        final boolean entered =
-                IkGui.inputText("##" + key, text, InputTextFlags.ENTER_RETURNS_TRUE);
+        fields.draw(key, "", -1, value, false, edited);
         GraphEditor.itemTooltip(help);
-        if (IkGui.isItemActive()) {
-            activeField = key;
-        } else if (key.equals(activeField)) {
-            activeField = null;
-        }
-        if ((entered || IkGui.isItemDeactivatedAfterEdit()) && !text.get().equals(value)) {
-            edited.accept(text.get());
-        }
     }
 
     /**
@@ -1577,36 +1541,8 @@ public class GraphTool {
      * @param shared The workbench's undo stack.
      */
     public void useHistory(@NonNull EditHistory shared) {
-        this.shared = shared;
         parameterPanel.setHistory(shared);
-        history.setOnRecord(name -> shared.push(new GraphStep(name, editor), null, false));
-        editor.setUndoKeys(false);
-    }
-
-    /**
-     * An edit of the graph, undone through its own history, which keeps the graphs.
-     *
-     * @param name What it is called.
-     * @param editor The graph editor.
-     */
-    private record GraphStep(String name, GraphEditor editor) implements EditHistory.Step {
-        @Override
-        public void undo() {
-            editor.undo();
-        }
-
-        @Override
-        public void redo() {
-            editor.redo();
-        }
-    }
-
-    /** Forget the graph's edits, as when another graph is opened. */
-    private void clearHistory() {
-        history.clear();
-        if (shared != null) {
-            shared.forget(GraphStep.class::isInstance);
-        }
+        undo.share(shared);
     }
 
     /**
@@ -1649,7 +1585,7 @@ public class GraphTool {
     public void newGraph() {
         leaveInstance();
         history.getGraph().restore(library.newGraph());
-        clearHistory();
+        undo.clear();
         editor.select(List.of());
         editor.getCanvas().forgetPanned();
         texture.setWidth(TextureGraph.DEFAULT_SIZE);
@@ -1742,7 +1678,7 @@ public class GraphTool {
             return false;
         }
         history.getGraph().restore(read.getGraph());
-        clearHistory();
+        undo.clear();
         editor.getCanvas().forgetPanned();
         texture.setWidth(read.getWidth());
         texture.setHeight(read.getHeight());
@@ -1826,7 +1762,7 @@ public class GraphTool {
             }
         }
         try {
-            Files.writeString(path, text);
+            SafeFiles.write(path, text);
         } catch (IOException e) {
             log.warn("Could not save the texture graph to {}", path, e);
             status = "Can't save: " + e.getMessage();

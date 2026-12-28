@@ -16,6 +16,7 @@ import com.ikalagaming.graphics.scene.ParticleSamples;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.FrameTimings;
 import com.ikalagaming.graphics.vulkan.VulkanInstance;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.Setter;
@@ -381,7 +382,7 @@ public class ParticleViewer {
         final ParticleSamples.Sample sample = ParticleSamples.ALL.get(shown);
         final Path target = freeName(folder.get(), sample.name().toLowerCase(Locale.ROOT));
         try {
-            Files.writeString(target, ParticleEffectLoader.write(sample.effect()));
+            SafeFiles.write(target, ParticleEffectLoader.write(sample.effect()));
         } catch (IOException e) {
             fileError = "can't write " + target.getFileName() + ": " + e.getMessage();
             return;

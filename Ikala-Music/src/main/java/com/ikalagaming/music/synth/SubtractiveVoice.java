@@ -17,7 +17,25 @@ final class SubtractiveVoice extends Voice {
     /** Cents in an octave. */
     private static final double CENTS = 1200;
 
-    private final String wave;
+    /** The shapes of wave there are. */
+    private enum Wave {
+        SAW,
+        SINE,
+        TRIANGLE,
+        SQUARE;
+
+        /** The shape an instrument asks for, a saw if there is none by that name. */
+        static Wave named(String name) {
+            return switch (name) {
+                case "sine" -> SINE;
+                case "triangle" -> TRIANGLE;
+                case "square" -> SQUARE;
+                default -> SAW;
+            };
+        }
+    }
+
+    private final Wave wave;
     private final Envelope envelope;
     private final double[] phase = new double[3];
     private final double[] step = new double[3];
@@ -57,7 +75,7 @@ final class SubtractiveVoice extends Voice {
      */
     SubtractiveVoice(
             Patch patch, double pitch, double seconds, double velocity, double bright, double bpm) {
-        wave = patch.text("wave", "saw");
+        wave = Wave.named(patch.text("wave", ""));
         envelope = new Envelope(patch, seconds);
         final double hertz = hertz(pitch);
         final double detune = Math.pow(2, patch.number("detune", 0) / CENTS);
@@ -117,12 +135,12 @@ final class SubtractiveVoice extends Voice {
         final double by = step[side] * bend;
         return (float)
                 switch (wave) {
-                    case "sine" -> Math.sin(TURN * at);
-                    case "triangle" -> 4 * Math.abs(at - 0.5) - 1;
-                    case "square" ->
+                    case SINE -> Math.sin(TURN * at);
+                    case TRIANGLE -> 4 * Math.abs(at - 0.5) - 1;
+                    case SQUARE ->
                             ((at < 0.5 ? 1 : -1) + smooth(at, by) - smooth((at + 0.5) % 1, by))
                                     * 0.7;
-                    default -> 2 * at - 1 - smooth(at, by);
+                    case SAW -> 2 * at - 1 - smooth(at, by);
                 };
     }
 

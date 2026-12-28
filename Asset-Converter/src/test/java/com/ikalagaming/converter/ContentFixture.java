@@ -143,6 +143,18 @@ public record ContentFixture(@NonNull Path root, @NonNull Path data, @NonNull Pa
     }
 
     /**
+     * Write a file, making its folder if missing.
+     *
+     * @param file The file.
+     * @param text What it holds.
+     * @throws IOException If it can't be written.
+     */
+    public static void write(@NonNull Path file, @NonNull String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text);
+    }
+
+    /**
      * An index of the game's and the editor's types, as the workbench makes.
      *
      * @return The index.

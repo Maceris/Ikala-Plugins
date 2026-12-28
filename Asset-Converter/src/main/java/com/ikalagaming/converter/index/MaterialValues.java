@@ -1,10 +1,10 @@
 package com.ikalagaming.converter.index;
 
 import com.ikalagaming.converter.AssetConvert;
-import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.graphics.asset.MaterialSection;
 import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.graphics.graph.Material;
+import com.ikalagaming.util.SafeFiles;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -98,7 +98,7 @@ public final class MaterialValues implements AssetValues {
     private static void writeOne(Path file, Material material) throws IOException {
         final MaterialSection.Textures textures = AssetConvert.readMaterial(file).textures();
         if (file.getFileName().toString().endsWith(AssetConvert.MATERIAL_TEXT)) {
-            TextFiles.write(file, MaterialText.writeDiffering(material, textures));
+            SafeFiles.write(file, MaterialText.writeDiffering(material, textures));
         } else {
             AssetConvert.writeMaterial(file, material, textures, null);
         }

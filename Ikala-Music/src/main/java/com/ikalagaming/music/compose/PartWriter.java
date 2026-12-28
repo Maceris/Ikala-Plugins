@@ -364,8 +364,12 @@ final class PartWriter {
         // Steps from the layer's first bar, which stretching spreads out or packs in
         final int first = (int) Math.round(bar * steps / layer.stretch());
         final int last = (int) Math.round((bar + 1) * steps / layer.stretch());
+        char[] marks = {};
         for (int at = first; at < last; ++at) {
-            final char mark = grid(part, at / steps)[at % steps];
+            if (at == first || at % steps == 0) {
+                marks = grid(part, at / steps);
+            }
+            final char mark = marks[at % steps];
             final boolean played = mark != 'o' || random.nextDouble() < OPTIONAL;
             if (mark != '.' && played) {
                 hits.add(new Hit(at, (at - first) * length, mark));

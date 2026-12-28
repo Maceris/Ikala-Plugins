@@ -11,6 +11,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -372,6 +373,27 @@ public final class TextureGraph {
         out.append(GraphParameter.writeAll(PARAMETERS, parameters.values()));
         out.append(GraphFile.write(graph));
         return out.toString();
+    }
+
+    /**
+     * Read a graph file that has to be whole, to bake it: what is missing would be missing from its
+     * maps too. It gets a library of its own, as subgraphs are named by paths relative to a graph.
+     *
+     * @param file The file.
+     * @param problems Gets what is wrong.
+     * @return The graph, or null if anything was wrong.
+     */
+    public static @Nullable TextureGraph readWhole(
+            @NonNull Path file, @NonNull List<String> problems) {
+        final TextureGraph graph = new TextureGraph(TextureLibraries.standard());
+        try {
+            final List<String> unread = graph.read(Files.readString(file), file.getParent());
+            problems.addAll(unread);
+            return unread.isEmpty() ? graph : null;
+        } catch (IOException | RuntimeException e) {
+            problems.add(e.getMessage());
+            return null;
+        }
     }
 
     /**

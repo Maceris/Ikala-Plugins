@@ -28,6 +28,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.util.Objects;
+import java.util.function.ObjIntConsumer;
 
 /**
  * The main menu we start up showing. Its layout lives in the spec {@code ui/main-menu.yml} in the
@@ -152,207 +153,142 @@ public class MainMenu {
         scene.getMaterialCache().setDirty(true);
         scene.addModel(ballModel);
 
-        final Instances instances =
-                GraphicsManager.forPlugin(ConverterPlugin.PLUGIN_NAME).instances();
         // Draws the opaque balls through level of detail on request
         final SphereDemoLod demo = new SphereDemoLod(ballModel, material);
-        float zPos = 0;
 
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
+        row(
+                demo,
+                ballModel,
+                0,
+                "Anisotropy 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.0f, 0.90f, 0.60f, 1.0f);
+                    look.setAnisotropic(0.1f * i);
+                    look.setRoughness(0.40f);
+                });
 
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.0f, 0.90f, 0.60f, 1.0f);
-            customMaterial.setAnisotropic(0.1f * i);
-            customMaterial.setRoughness(0.40f);
-            scene.getMaterialCache().addMaterial(customMaterial);
+        row(
+                demo,
+                ballModel,
+                1,
+                "Clearcoat 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.35f, 0.75f, 0.95f, 1.0f);
+                    look.setClearcoat(0.1f * i);
+                });
 
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Anisotropy 0 to 1");
-        zPos += 1;
+        row(
+                demo,
+                ballModel,
+                2,
+                "Clearcoat gloss 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.35f, 0.75f, 0.95f, 1.0f);
+                    look.setClearcoatGloss(0.1f * i);
+                    look.setRoughness(0.40f);
+                });
 
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
+        row(
+                demo,
+                ballModel,
+                3,
+                "Metallic 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(1.0f, 0.95f, 0.f, 1.0f);
+                    look.setMetallic(0.1f * i);
+                });
 
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.35f, 0.75f, 0.95f, 1.0f);
-            customMaterial.setClearcoat(0.1f * i);
-            scene.getMaterialCache().addMaterial(customMaterial);
+        row(
+                demo,
+                ballModel,
+                4,
+                "Roughness 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.10f, 0.10f, 0.95f, 1.0f);
+                    look.setRoughness(0.1f * i);
+                });
 
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Clearcoat 0 to 1");
-        zPos += 1;
+        row(
+                demo,
+                ballModel,
+                5,
+                "Sheen 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.75f, 0.65f, 0.50f, 1.0f);
+                    look.setSheen(0.1f * i);
+                    look.setRoughness(1.0f);
+                });
 
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
+        row(
+                demo,
+                ballModel,
+                6,
+                "Sheen tint 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.75f, 0.65f, 0.50f, 1.0f);
+                    look.setSheenTint(0.1f * i);
+                    look.setRoughness(1.0f);
+                });
 
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.35f, 0.75f, 0.95f, 1.0f);
-            customMaterial.setClearcoatGloss(0.1f * i);
-            customMaterial.setRoughness(0.40f);
-            scene.getMaterialCache().addMaterial(customMaterial);
+        row(
+                demo,
+                ballModel,
+                7,
+                "Specular 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.95f, 0.20f, 0.20f, 1.0f);
+                    look.setSpecular(0.1f * i);
+                    look.setRoughness(0.40f);
+                });
 
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Clearcoat gloss 0 to 1");
-        zPos += 1;
+        row(
+                demo,
+                ballModel,
+                8,
+                "Specular tint 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.95f, 0.20f, 0.20f, 1.0f);
+                    look.setSpecularTint(0.1f * i);
+                    look.setRoughness(0.40f);
+                });
 
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(1.0f, 0.95f, 0.f, 1.0f);
-            customMaterial.setMetallic(0.1f * i);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Metallic 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.10f, 0.10f, 0.95f, 1.0f);
-            customMaterial.setRoughness(0.1f * i);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Roughness 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.75f, 0.65f, 0.50f, 1.0f);
-            customMaterial.setSheen(0.1f * i);
-            customMaterial.setRoughness(1.0f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Sheen 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.75f, 0.65f, 0.50f, 1.0f);
-            customMaterial.setSheenTint(0.1f * i);
-            customMaterial.setRoughness(1.0f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Sheen tint 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.95f, 0.20f, 0.20f, 1.0f);
-            customMaterial.setSpecular(0.1f * i);
-            customMaterial.setRoughness(0.40f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Specular 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.95f, 0.20f, 0.20f, 1.0f);
-            customMaterial.setSpecularTint(0.1f * i);
-            customMaterial.setRoughness(0.40f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "Specular tint 0 to 1");
-        zPos += 1;
-
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(ballModel, new Vector3d(i, 0, zPos), new Quaternionf(), 0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(1.0f, 1.0f, 1.0f, 1.0f);
-            customMaterial.setRoughness(0.40f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, zPos), customMaterial, ball);
-        }
-        demo.nameRow(zPos, "White");
+        row(
+                demo,
+                ballModel,
+                9,
+                "White",
+                (look, i) -> {
+                    look.getBaseColor().set(1.0f, 1.0f, 1.0f, 1.0f);
+                    look.setRoughness(0.40f);
+                });
 
         // Behind the first row, where the camera sees them: fully metallic, from a mirror to fully
         // rough, to check the specular lobes and Fresnel
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(
-                            ballModel,
-                            new Vector3d(i, 0, BEHIND_FIRST_ROW),
-                            new Quaternionf(),
-                            0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(1.0f, 0.95f, 0.f, 1.0f);
-            customMaterial.setMetallic(1.0f);
-            customMaterial.setRoughness(0.1f * i);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, BEHIND_FIRST_ROW), customMaterial, ball);
-        }
-        demo.nameRow(BEHIND_FIRST_ROW, "Metal, roughness 0 to 1");
+        // Behind the first row, where the camera sees them: fully metallic, from a mirror to fully
+        // rough, to check the specular lobes and Fresnel
+        row(
+                demo,
+                ballModel,
+                BEHIND_FIRST_ROW,
+                "Metal, roughness 0 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(1.0f, 0.95f, 0.f, 1.0f);
+                    look.setMetallic(1.0f);
+                    look.setRoughness(0.1f * i);
+                });
 
         // Translucent, from nearly clear to opaque
-        for (int i = 0; i <= 10; ++i) {
-            InstanceHandle ball =
-                    instances.place(
-                            ballModel,
-                            new Vector3d(i, 0, BEHIND_FIRST_ROW - 1),
-                            new Quaternionf(),
-                            0.003f);
-
-            Material customMaterial = new Material();
-            customMaterial.getBaseColor().set(0.35f, 0.75f, 0.95f, (i + 1) / 11.0f);
-            customMaterial.setTransparency(Material.Transparency.TRANSLUCENT);
-            customMaterial.setRoughness(0.20f);
-            scene.getMaterialCache().addMaterial(customMaterial);
-
-            SphereDemoLod.paint(instances, ball, ballModel, customMaterial);
-            demo.add(new Vector3d(i, 0, BEHIND_FIRST_ROW - 1), customMaterial, ball);
-        }
-        demo.nameRow(BEHIND_FIRST_ROW - 1, "Translucent, opacity 1/11 to 1");
+        // From nearly clear to opaque
+        row(
+                demo,
+                ballModel,
+                BEHIND_FIRST_ROW - 1,
+                "Translucent, opacity 1/11 to 1",
+                (look, i) -> {
+                    look.getBaseColor().set(0.35f, 0.75f, 0.95f, (i + 1) / 11.0f);
+                    look.setTransparency(Material.Transparency.TRANSLUCENT);
+                    look.setRoughness(0.20f);
+                });
 
         // Lit by the physical sky, which the demo's window turns the sun and sky in
         scene.getSceneLights()
@@ -399,5 +335,36 @@ public class MainMenu {
                     GraphicsManager.swapPipeline(previousPipeline);
                     ui.setVisible(SURFACE_ID, true);
                 });
+    }
+
+    /**
+     * Place a row of eleven balls.
+     *
+     * @param demo Keeps track of them.
+     * @param ballModel The ball.
+     * @param z Where the row is.
+     * @param label What its balls show.
+     * @param paint Sets up each ball's material, given its place from 0 to 10.
+     */
+    private static void row(
+            SphereDemoLod demo,
+            Model ballModel,
+            int z,
+            String label,
+            ObjIntConsumer<Material> paint) {
+        final Instances instances =
+                GraphicsManager.forPlugin(ConverterPlugin.PLUGIN_NAME).instances();
+        for (int i = 0; i <= 10; ++i) {
+            final Vector3d position = new Vector3d(i, 0, z);
+            final InstanceHandle ball =
+                    instances.place(ballModel, position, new Quaternionf(), 0.003f);
+            final Material look = new Material();
+            paint.accept(look, i);
+            GraphicsManager.getScene().getMaterialCache().addMaterial(look);
+
+            SphereDemoLod.paint(instances, ball, ballModel, look);
+            demo.add(new Vector3d(position), look, ball);
+        }
+        demo.nameRow(z, label);
     }
 }

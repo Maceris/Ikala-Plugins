@@ -243,12 +243,12 @@ public final class Baker {
                 return null;
             }
         }
+        final Evaluator.Settings settings = texture.settings(graphFolder);
         final Bake bake =
                 new Bake(
-                        texture,
-                        evaluator,
                         graph,
-                        texture.settings(graphFolder),
+                        settings,
+                        evaluator.reader(graph, settings),
                         output.getId(),
                         faces,
                         tiles,
@@ -373,20 +373,18 @@ public final class Baker {
     /**
      * One bake's evaluation: reads the Output's faces and lays them out.
      *
-     * @param texture The graph.
-     * @param evaluator The evaluator.
      * @param graph The graph's nodes.
      * @param settings The size, seed and folder.
+     * @param reader Reads the Output's inputs.
      * @param output The Output node.
      * @param faces Its faces.
      * @param tiles Each face's tile.
      * @param problems Gets what went wrong.
      */
     private record Bake(
-            TextureGraph texture,
-            Evaluator evaluator,
             Graph graph,
             Evaluator.Settings settings,
+            Evaluator.Reader reader,
             String output,
             List<Face> faces,
             List<Integer> tiles,
@@ -404,7 +402,7 @@ public final class Baker {
             if (Evaluator.source(graph, output, pin) == null) {
                 return null;
             }
-            final Plane plane = evaluator.input(graph, settings, output, pin);
+            final Plane plane = reader.input(output, pin);
             if (plane == null) {
                 problems.add("The Output's " + pin + " has an error upstream");
             }

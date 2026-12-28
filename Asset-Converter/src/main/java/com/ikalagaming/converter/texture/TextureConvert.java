@@ -3,16 +3,16 @@ package com.ikalagaming.converter.texture;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.AssetMetadata;
 import com.ikalagaming.graphics.asset.TextureSection;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
+import java.nio.channels.Channels;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -79,17 +79,7 @@ public final class TextureConvert {
                         texture,
                         AssetMetadata.of(EXPORTER, version)
                                 .with(AssetMetadata.SOURCE, base.getFileName().toString()));
-        Files.createDirectories(target.toAbsolutePath().getParent());
-        try (FileChannel channel =
-                FileChannel.open(
-                        target,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.TRUNCATE_EXISTING,
-                        StandardOpenOption.WRITE)) {
-            while (bytes.hasRemaining()) {
-                channel.write(bytes);
-            }
-        }
+        SafeFiles.write(target, out -> Channels.newChannel(out).write(bytes));
         return new Converted(base, target, true);
     }
 

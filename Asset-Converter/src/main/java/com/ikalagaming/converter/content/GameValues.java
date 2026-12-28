@@ -12,6 +12,7 @@ import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenFields;
 import com.ikalagaming.factory.world.gen.data.WorldgenSchemas;
 import com.ikalagaming.factory.world.gen.data.WorldgenTypes;
+import com.ikalagaming.util.SafeFiles;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -236,7 +237,7 @@ public final class GameValues implements AssetValues {
         if (!Files.isRegularFile(file)) {
             final String made = KvtSchemas.write(null, schema, values, numbers);
             tree(made, file);
-            TextFiles.write(file, made);
+            SafeFiles.write(file, made);
             return;
         }
         final String original = Files.readString(file, StandardCharsets.UTF_8);
@@ -257,6 +258,6 @@ public final class GameValues implements AssetValues {
         }
         // Never leave a file the game can't read
         tree(edited, file);
-        TextFiles.write(file, edited);
+        SafeFiles.write(file, edited);
     }
 }

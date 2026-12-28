@@ -1,13 +1,12 @@
 package com.ikalagaming.converter.workbench;
 
+import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.converter.index.AssetType;
-import com.ikalagaming.converter.index.EditorTypes;
-import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
 import com.ikalagaming.graphics.ui.graph.model.PinTypes;
@@ -15,9 +14,7 @@ import com.ikalagaming.graphics.ui.graph.model.PinTypes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -25,15 +22,8 @@ import java.util.TreeSet;
 /** The reference viewer's graph: users left, uses right, missing names, overrides. */
 class ReferenceViewerTest {
     private static AssetIndex.Snapshot index(Path base, Path mod) {
-        final List<AssetType> types = new ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types)
+        return ContentFixture.index()
                 .scan(List.of(AssetIndex.Root.of(base), AssetIndex.Root.of(mod)), null);
-    }
-
-    private static void write(Path file, String text) throws Exception {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
     }
 
     private static ReferenceViewer.Built build(AssetIndex.Snapshot snapshot, Path center) {

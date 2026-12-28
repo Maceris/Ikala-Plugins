@@ -13,9 +13,13 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +32,10 @@ import javax.annotation.Nullable;
  * Evaluates model graphs: finds the block output, works out each variant's values, and evaluates
  * the nodes linked into it. Each node's value is cached by a key made from its type, parameters,
  * the recipe's values, the time and size of a reference file it reads and the keys of what is
- * linked into it, so after an edit only the nodes that changed, or lie downstream, run again. A
- * text recipe compiles into the same graph, so this is the only way a model is ever built. Not
- * thread safe; one evaluator per graph being edited.
+ * linked into it, so after an edit only the nodes that changed, or lie downstream, run again. The
+ * keys are hashed, as a node's holds those of what it reads. A text recipe compiles into the same
+ * graph, so this is the only way a model is ever built. Not thread safe; one evaluator per graph
+ * being edited.
  */
 public final class ModelEvaluator {
     /**
@@ -119,10 +124,27 @@ public final class ModelEvaluator {
     /**
      * A node's cached value.
      *
-     * @param key The key it was made with.
+     * @param key The key it was made with, hashed.
      * @param value The value.
      */
     private record Cached(@NonNull String key, @NonNull Geometry value) {}
+
+    /**
+     * One evaluation of a graph.
+     *
+     * @param graph The graph.
+     * @param values The recipe's values.
+     * @param slots The model's slots.
+     * @param footprint The model's cells.
+     * @param done What each node came to, by its ID, so one that several others read is visited
+     *     once.
+     */
+    private record Pass(
+            Graph graph,
+            Map<String, Value> values,
+            List<String> slots,
+            Footprint footprint,
+            Map<String, Cached> done) {}
 
     /**
      * Make an evaluator.
@@ -215,7 +237,8 @@ public final class ModelEvaluator {
                 final Map<String, Value> variant = variants.get(i);
                 final Map<String, Value> values = new LinkedHashMap<>(variant);
                 parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
-                final Geometry value = run(graph, id, values, slots, footprint).value();
+                final Geometry value =
+                        run(new Pass(graph, values, slots, footprint, new HashMap<>()), id).value();
                 if (!(value instanceof Geometry.Mesh mesh) || mesh.grid() == null) {
                     throw new NodeFailure(
                             id,
@@ -283,7 +306,8 @@ public final class ModelEvaluator {
                     PartNodes.colors(settings.getOrDefault(PartNodes.COLORS, ""), slots);
             final Map<String, Value> values = new LinkedHashMap<>();
             parameters(settings.getOrDefault(ModelLibrary.PARAMETERS, ""), values);
-            final Geometry value = run(graph, id, values, slots, Footprint.ONE).value();
+            final Geometry value =
+                    run(new Pass(graph, values, slots, Footprint.ONE, new HashMap<>()), id).value();
             if (!(value instanceof Geometry.Mesh mesh)) {
                 throw new NodeFailure(id, "a part output takes a mesh", null);
             }
@@ -444,21 +468,32 @@ public final class ModelEvaluator {
     }
 
     /**
-     * Evaluate a node, and what is linked into it first, from the cache when nothing changed.
+     * Evaluate a node, and what is linked into it first, unless this pass already did.
      *
-     * @param graph The graph.
+     * @param pass The evaluation.
      * @param id The node's ID.
-     * @param values The recipe's values.
-     * @param slots The model's slots.
-     * @param footprint The model's cells.
      * @return The node's value, with the key it was made with.
      */
-    private Cached run(
-            @NonNull Graph graph,
-            @NonNull String id,
-            @NonNull Map<String, Value> values,
-            @NonNull List<String> slots,
-            @NonNull Footprint footprint) {
+    private Cached run(@NonNull Pass pass, @NonNull String id) {
+        final Cached done = pass.done().get(id);
+        if (done != null) {
+            return done;
+        }
+        final Cached result = evaluate(pass, id);
+        cache.put(id, result);
+        pass.done().put(id, result);
+        return result;
+    }
+
+    /**
+     * Evaluate a node, and what is linked into it first, from the cache when nothing changed.
+     *
+     * @param pass The evaluation.
+     * @param id The node's ID.
+     * @return The node's value, with the key it was made with.
+     */
+    private Cached evaluate(@NonNull Pass pass, @NonNull String id) {
+        final Graph graph = pass.graph();
         final Graph.Node node = graph.node(id);
         final NodeTypes.NodeType type = graph.typeOf(id);
         final GeometryNode work = library.get(node.getType());
@@ -475,25 +510,21 @@ public final class ModelEvaluator {
         key.append('|')
                 .append(params)
                 .append('|')
-                .append(new TreeMap<>(values))
+                .append(new TreeMap<>(pass.values()))
                 .append('|')
-                .append(slots)
+                .append(pass.slots())
                 .append('|')
-                .append(footprint)
+                .append(pass.footprint())
                 .append('|')
                 .append(folder.toAbsolutePath())
                 .append('|')
                 .append(coarsest)
                 .append('|')
                 .append(PartNodes.referenceStamp(params, folder));
-        if (ModelLibrary.CONDITION.equals(node.getType())
-                && !passes(id, params, values, slots, footprint)) {
+        if (ModelLibrary.CONDITION.equals(node.getType()) && !passes(pass, id, params)) {
             // What a failed test would drop isn't evaluated, as it may only make sense when it
             // passes
-            final Cached skipped =
-                    new Cached(key.append("|skipped").toString(), Geometry.Parts.NONE);
-            cache.put(id, skipped);
-            return skipped;
+            return new Cached(hash(key.append("|skipped").toString()), Geometry.Parts.NONE);
         }
         for (NodeTypes.Pin pin : type.inputs()) {
             final Graph.Link link = graph.linkInto(id, pin.name());
@@ -501,11 +532,11 @@ public final class ModelEvaluator {
                 key.append("|-");
                 continue;
             }
-            final Cached from = run(graph, link.fromNode(), values, slots, footprint);
+            final Cached from = run(pass, link.fromNode());
             inputs.put(pin.name(), from.value());
             key.append("|(").append(from.key()).append(')');
         }
-        final String made = key.toString();
+        final String made = hash(key.toString());
         final Cached cached = cache.get(id);
         if (cached != null && cached.key().equals(made)) {
             return cached;
@@ -515,34 +546,56 @@ public final class ModelEvaluator {
             value =
                     work.evaluate(
                             new NodeInput(
-                                    params, values, slots, footprint, inputs, folder, coarsest));
+                                    params,
+                                    pass.values(),
+                                    pass.slots(),
+                                    pass.footprint(),
+                                    inputs,
+                                    folder,
+                                    coarsest));
         } catch (GridException | IntExpression.ExpressionException | ArithmeticException e) {
             throw new NodeFailure(id, e.getMessage(), e);
         }
         ++runs;
-        final Cached result = new Cached(made, value);
-        cache.put(id, result);
-        return result;
+        return new Cached(made, value);
+    }
+
+    /**
+     * A key's hash, long enough that no two keys met in practice share one.
+     *
+     * @param key The key.
+     * @return The hash.
+     */
+    private static String hash(@NonNull String key) {
+        try {
+            return HexFormat.of()
+                    .formatHex(
+                            MessageDigest.getInstance("SHA-256")
+                                    .digest(key.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java has SHA-256", e);
+        }
     }
 
     /**
      * Whether a condition node's test passes.
      *
+     * @param pass The evaluation.
      * @param id The node's ID.
      * @param params Its parameters.
-     * @param values The recipe's values.
-     * @param slots The model's slots.
-     * @param footprint The model's cells.
      * @return True if its parts are kept.
      */
     private static boolean passes(
-            @NonNull String id,
-            @NonNull Map<String, String> params,
-            @NonNull Map<String, Value> values,
-            @NonNull List<String> slots,
-            @NonNull Footprint footprint) {
+            @NonNull Pass pass, @NonNull String id, @NonNull Map<String, String> params) {
         final NodeInput input =
-                new NodeInput(params, values, slots, footprint, Map.of(), Path.of(""), 0);
+                new NodeInput(
+                        params,
+                        pass.values(),
+                        pass.slots(),
+                        pass.footprint(),
+                        Map.of(),
+                        Path.of(""),
+                        0);
         try {
             return ModelLibrary.passes(input);
         } catch (GridException e) {

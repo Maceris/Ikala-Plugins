@@ -17,6 +17,7 @@ import com.ikalagaming.graphics.asset.AssetMetadata;
 import com.ikalagaming.graphics.asset.Section;
 import com.ikalagaming.graphics.asset.SectionTag;
 import com.ikalagaming.graphics.asset.SlotSection;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
@@ -24,11 +25,10 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -352,17 +352,7 @@ public final class BuildModels {
             final ByteBuffer bytes = ModelExport.encode(mesh, where, settings.version());
             final boolean changed = !same(target, bytes);
             if (changed && !settings.check()) {
-                Files.createDirectories(target.getParent());
-                try (FileChannel channel =
-                        FileChannel.open(
-                                target,
-                                StandardOpenOption.CREATE,
-                                StandardOpenOption.TRUNCATE_EXISTING,
-                                StandardOpenOption.WRITE)) {
-                    while (bytes.hasRemaining()) {
-                        channel.write(bytes);
-                    }
-                }
+                SafeFiles.write(target, to -> Channels.newChannel(to).write(bytes));
             }
             if (!settings.check()) {
                 report(

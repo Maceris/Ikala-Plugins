@@ -19,8 +19,6 @@ import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.Textures;
 import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.IkString;
-import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Immediate;
@@ -32,6 +30,7 @@ import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.GraphFile;
 import com.ikalagaming.graphics.ui.graph.model.GraphHistory;
 import com.ikalagaming.graphics.ui.graph.model.NodeTypes;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -144,8 +143,8 @@ public final class ModelGraphTool {
     /** Each slot's look in the 3D view. */
     @Getter private final SlotLooks looks;
 
-    /** The workbench's undo stack, or null when the editor keeps its own. */
-    private @Nullable EditHistory shared;
+    /** Undoes the graph's edits. */
+    private final GraphUndo undo;
 
     /** The graph's file, or null for a graph not saved yet. */
     @Getter private @Nullable Path file;
@@ -224,10 +223,7 @@ public final class ModelGraphTool {
     private int leftOut;
 
     /** Text being edited, by field. */
-    private final Map<String, IkString> fields = new HashMap<>();
-
-    /** The field being typed in. */
-    private @Nullable String activeField;
+    private final EditableFields fields = new EditableFields(1024);
 
     /** Evaluates graphs that make character parts, in the background. */
     private final PartPreview partPreview;
@@ -285,6 +281,7 @@ public final class ModelGraphTool {
                         .validator(this::validate)
                         .previews(id -> sketches ? preview(id) : null)
                         .typeTooltips(ModelHelp::node);
+        undo = new GraphUndo(history, editor);
     }
 
     /**
@@ -747,15 +744,7 @@ public final class ModelGraphTool {
             frame.fire(() -> sketches = !sketches);
         }
         IkGui.sameLine();
-        final String undo = shared != null ? shared.nextUndo() : history.nextUndo();
-        if (IkGui.button(undo == null ? "Undo" : "Undo " + undo + "###undo")) {
-            frame.fire(shared != null ? shared::undo : editor::undo);
-        }
-        IkGui.sameLine();
-        final String redo = shared != null ? shared.nextRedo() : history.nextRedo();
-        if (IkGui.button(redo == null ? "Redo" : "Redo " + redo + "###redo")) {
-            frame.fire(shared != null ? shared::redo : editor::redo);
-        }
+        undo.drawButtons(frame);
         IkGui.sameLine();
         IkGui.textDisabled(
                 (file != null
@@ -970,59 +959,18 @@ public final class ModelGraphTool {
             String value,
             boolean multiline,
             Consumer<String> edited) {
-        IkGui.tableNextRow();
-        IkGui.tableNextColumn();
-        IkGui.textUnformatted(label);
+        EditableFields.row(label, help);
+        fields.draw(key, "", -1, value, multiline, edited);
         GraphEditor.itemTooltip(help);
-        IkGui.tableNextColumn();
-        final IkString text = fields.computeIfAbsent(key, k -> new IkString(1024));
-        if (!key.equals(activeField) && !text.get().equals(value)) {
-            text.set(value, true);
-        }
-        IkGui.setNextItemWidth(-1);
-        final boolean entered =
-                multiline
-                        ? IkGui.inputTextMultiline("##" + key, text, -1, 80)
-                        : IkGui.inputText("##" + key, text, InputTextFlags.ENTER_RETURNS_TRUE);
-        GraphEditor.itemTooltip(help);
-        if (IkGui.isItemActive()) {
-            activeField = key;
-        } else if (key.equals(activeField)) {
-            activeField = null;
-        }
-        if (((entered && !multiline) || IkGui.isItemDeactivatedAfterEdit())
-                && !text.get().equals(value)) {
-            edited.accept(text.get());
-        }
     }
 
     /**
      * Put the graph's edits on the workbench's undo stack among other editors'.
      *
-     * @param undo The workbench's undo stack.
+     * @param shared The workbench's undo stack.
      */
-    public void useHistory(@NonNull EditHistory undo) {
-        shared = undo;
-        history.setOnRecord(name -> undo.push(new ModelGraphStep(name, editor), null, false));
-        editor.setUndoKeys(false);
-    }
-
-    /**
-     * An edit of the model graph, undone through its own history.
-     *
-     * @param name What it is called.
-     * @param editor The graph editor.
-     */
-    private record ModelGraphStep(String name, GraphEditor editor) implements EditHistory.Step {
-        @Override
-        public void undo() {
-            editor.undo();
-        }
-
-        @Override
-        public void redo() {
-            editor.redo();
-        }
+    public void useHistory(@NonNull EditHistory shared) {
+        undo.share(shared);
     }
 
     /**
@@ -1032,10 +980,7 @@ public final class ModelGraphTool {
      */
     private void replace(Graph graph) {
         history.getGraph().restore(graph);
-        history.clear();
-        if (shared != null) {
-            shared.forget(ModelGraphStep.class::isInstance);
-        }
+        undo.clear();
         editor.getCanvas().forgetPanned();
         editor.select(List.of());
         evaluator.clear();
@@ -1162,10 +1107,7 @@ public final class ModelGraphTool {
                             : pick.getValue());
         }
         try {
-            Files.writeString(
-                    absolute,
-                    ModelGraphFile.write(history.getGraph(), picks),
-                    StandardCharsets.UTF_8);
+            SafeFiles.write(absolute, ModelGraphFile.write(history.getGraph(), picks));
         } catch (IOException e) {
             log.warn("Could not save the model graph {}", absolute, e);
             status = "Can't save " + absolute.getFileName() + ": " + e.getMessage();

@@ -1,5 +1,7 @@
 package com.ikalagaming.music.synth;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -125,6 +127,7 @@ final class Measured extends Voice {
      * @param bright How bright the music is.
      * @param bend How far below its pitch it starts, in semitones.
      * @param note A number that differs from note to note.
+     * @param tables The waves worked out for earlier notes.
      */
     Measured(
             Patch patch,
@@ -133,7 +136,8 @@ final class Measured extends Voice {
             double velocity,
             double bright,
             double bend,
-            long note) {
+            long note,
+            Tables tables) {
         random = new Random(note * 7919);
         this.seconds = seconds;
         players = Math.max(1, (int) patch.number("players", 1));
@@ -169,12 +173,7 @@ final class Measured extends Voice {
             toLeft[i] = (float) Math.sqrt((1 - side) / players);
             toRight[i] = (float) Math.sqrt((1 + side) / players);
         }
-        waves =
-                waves(
-                        Spectrum.named(patch.text("spectrum", "")),
-                        pitch,
-                        hertz,
-                        patch.number("shimmer", 0.15));
+        waves = tables.waves(patch.text("spectrum", ""), pitch, patch.number("shimmer", 0.15));
         attack = Math.max(0.005, patch.number("attack", 0.08) * (1.5 - velocity));
         bowed = patch.number("bloom", 0) > 0;
         rough = bowed || patch.number("breathy", 0) > 0;
@@ -208,8 +207,35 @@ final class Measured extends Voice {
         loud = velocity * velocity * (1 + uneven);
     }
 
+    /** The waves of the notes played lately, as music keeps coming back to the same few. */
+    static final class Tables {
+        /** Waves kept, each taking 20 KB. */
+        private static final int KEPT = 128;
+
+        /** What a wave depends on. */
+        private record Kind(String spectrum, double pitch, double shimmer) {}
+
+        /** The waves, the one used longest ago first. */
+        private final Map<Kind, float[]> made = new LinkedHashMap<>(KEPT, 0.75f, true);
+
+        /** One turn of a note's wave, in each version, which nobody may change. */
+        private float[] waves(String spectrum, double pitch, double shimmer) {
+            final Kind kind = new Kind(spectrum, pitch, shimmer);
+            float[] waves = made.get(kind);
+            if (waves == null) {
+                waves = Measured.waves(Spectrum.named(spectrum), pitch, shimmer);
+                made.put(kind, waves);
+                if (made.size() > KEPT) {
+                    made.remove(made.keySet().iterator().next());
+                }
+            }
+            return waves;
+        }
+    }
+
     /** Adds up one turn of the wave, in each version. */
-    private static float[] waves(Spectrum spectrum, double pitch, double hertz, double shimmer) {
+    private static float[] waves(Spectrum spectrum, double pitch, double shimmer) {
+        final double hertz = hertz(pitch);
         final double[] levels = spectrum.levels(pitch);
         final double[] slopes = spectrum.slopes(pitch, STEEPEST);
         final float[] waves = new float[(POINTS + 1) * WAVES];

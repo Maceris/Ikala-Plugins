@@ -1,23 +1,20 @@
 package com.ikalagaming.converter.workbench;
 
+import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.converter.index.AssetIndex;
-import com.ikalagaming.converter.index.AssetType;
-import com.ikalagaming.converter.index.EditorTypes;
-import com.ikalagaming.converter.index.GameTypes;
 import com.ikalagaming.converter.texgraph.TextureInstance;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 /** What a tile's menu makes: names to copy, looks from textures, variants and copies. */
@@ -28,17 +25,10 @@ class AssetActionsTest {
 
     private Path art;
 
-    private static void write(Path file, String text) throws IOException {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
-
     private AssetIndex.Snapshot scan() {
         data = temp.resolve("plugins/Base/data");
         art = temp.resolve("art");
-        final List<AssetType> types = new ArrayList<>(GameTypes.all());
-        types.addAll(EditorTypes.all());
-        return new AssetIndex(types)
+        return ContentFixture.index()
                 .scan(List.of(AssetIndex.Root.of(data), AssetIndex.Root.of(art)), null);
     }
 

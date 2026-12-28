@@ -5,7 +5,6 @@ import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
 
 import lombok.NonNull;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -17,43 +16,7 @@ import java.util.Map;
  * mix(a, b, t)}, and {@code sin} and {@code cos} of an angle in degrees, as turns are given. A
  * result that is a whole number comes out as one, so it can still feed a grid formula.
  */
-public final class RealExpression {
-    /** Operators two characters long. */
-    private static final List<String> TWO_CHARACTER = List.of("<=", ">=", "==", "!=");
-
-    /** Comparison operators. */
-    private static final List<String> COMPARISONS = List.of("<", ">", "<=", ">=", "==", "!=");
-
-    /** The deepest nesting a formula may have. */
-    private static final int MAX_DEPTH = 100;
-
-    /** A parsed part of a formula. */
-    @FunctionalInterface
-    private interface Term {
-        /**
-         * Its value.
-         *
-         * @param variables The parameters, by name.
-         * @return The value: a number, or a name.
-         */
-        Value value(Map<String, Value> variables);
-    }
-
-    /** The formula's text. */
-    private final String text;
-
-    /** The parsed formula. */
-    private final Term root;
-
-    /** The words in the formula. */
-    private final List<String> tokens = new ArrayList<>();
-
-    /** Which token parsing is at. */
-    private int at;
-
-    /** How deep parsing is. */
-    private int depth;
-
+public final class RealExpression extends FormulaParser {
     /**
      * Parse a formula.
      *
@@ -61,16 +24,7 @@ public final class RealExpression {
      * @throws ExpressionException If it isn't one.
      */
     public RealExpression(@NonNull String text) {
-        this.text = text.strip();
-        tokenize();
-        if (tokens.isEmpty()) {
-            throw new ExpressionException("a number is missing");
-        }
-        root = ternary();
-        if (at < tokens.size()) {
-            throw new ExpressionException(
-                    "\"" + this.text + "\" has something left over at " + tokens.get(at));
-        }
+        super(text, 1);
     }
 
     /**
@@ -108,16 +62,6 @@ public final class RealExpression {
     }
 
     /**
-     * Evaluate the formula.
-     *
-     * @param variables The parameters, by name.
-     * @return Its value.
-     */
-    public Value evaluate(@NonNull Map<String, Value> variables) {
-        return root.value(variables);
-    }
-
-    /**
      * Evaluate the formula to a number.
      *
      * @param variables The parameters, by name.
@@ -128,270 +72,98 @@ public final class RealExpression {
         return evaluate(variables).asDouble(text);
     }
 
-    private void tokenize() {
-        int i = 0;
-        while (i < text.length()) {
-            final char c = text.charAt(i);
-            if (Character.isWhitespace(c)) {
-                ++i;
-            } else if (Character.isDigit(c) || c == '.') {
-                int end = i;
-                while (end < text.length()
-                        && (Character.isDigit(text.charAt(end)) || text.charAt(end) == '.')) {
-                    ++end;
-                }
-                tokens.add(text.substring(i, end));
-                i = end;
-            } else if (Character.isLetter(c) || c == '_') {
-                int end = i;
-                while (end < text.length()
-                        && (Character.isLetterOrDigit(text.charAt(end))
-                                || text.charAt(end) == '_')) {
-                    ++end;
-                }
-                tokens.add(text.substring(i, end));
-                i = end;
-            } else if (i + 1 < text.length() && TWO_CHARACTER.contains(text.substring(i, i + 2))) {
-                tokens.add(text.substring(i, i + 2));
-                i += 2;
-            } else if ("+-*/()<>?:,".indexOf(c) >= 0) {
-                tokens.add(String.valueOf(c));
-                ++i;
-            } else {
-                throw new ExpressionException("\"" + text + "\" has an unexpected " + c);
-            }
-        }
-    }
-
-    private String peek() {
-        return at < tokens.size() ? tokens.get(at) : "";
-    }
-
-    private void expect(@NonNull String expected) {
-        if (!expected.equals(peek())) {
-            throw new ExpressionException(
-                    "\""
-                            + text
-                            + "\" needs "
-                            + expected
-                            + (peek().isEmpty() ? " at the end" : " before " + peek()));
-        }
-        ++at;
-    }
-
-    private void enter() {
-        if (++depth > MAX_DEPTH) {
-            throw new ExpressionException("\"" + text + "\" is nested too deeply");
-        }
-    }
-
     private double number(@NonNull Value value) {
-        if (value.isName()) {
-            throw new ExpressionException(
-                    "\"" + text + "\" uses " + value.name() + ", which is not a parameter");
-        }
+        checkNumber(value);
         return value.isReal() ? value.real() : value.number();
     }
 
-    private static Value truth(boolean value) {
-        return Value.of(value ? 1 : 0);
+    @Override
+    boolean startsNumber(char c) {
+        return Character.isDigit(c) || c == '.';
     }
 
-    private Term ternary() {
-        enter();
-        final Term test = or();
-        Term result = test;
-        if ("?".equals(peek())) {
-            ++at;
-            final Term yes = ternary();
-            expect(":");
-            final Term no = ternary();
-            result =
-                    variables ->
-                            number(test.value(variables)) != 0
-                                    ? yes.value(variables)
-                                    : no.value(variables);
+    @Override
+    Value constant(String token) {
+        try {
+            return Value.real(Double.parseDouble(token));
+        } catch (NumberFormatException e) {
+            throw new ExpressionException("\"" + text + "\" has a bad number " + token);
         }
-        --depth;
-        return result;
     }
 
-    private Term or() {
-        Term left = and();
-        while ("or".equals(peek())) {
-            ++at;
-            final Term a = left;
-            final Term b = and();
-            left = v -> truth(number(a.value(v)) != 0 || number(b.value(v)) != 0);
-        }
-        return left;
+    @Override
+    Value parameter(String name, Value bound) {
+        return bound;
     }
 
-    private Term and() {
-        Term left = not();
-        while ("and".equals(peek())) {
-            ++at;
-            final Term a = left;
-            final Term b = not();
-            left = v -> truth(number(a.value(v)) != 0 && number(b.value(v)) != 0);
-        }
-        return left;
+    @Override
+    boolean isTrue(Value value) {
+        return number(value) != 0;
     }
 
-    private Term not() {
-        if ("not".equals(peek())) {
-            ++at;
-            enter();
-            final Term a = not();
-            --depth;
-            return v -> truth(number(a.value(v)) == 0);
-        }
-        return comparison();
+    @Override
+    int compare(Value a, Value b) {
+        return Double.compare(number(a), number(b));
     }
 
-    private Term comparison() {
-        final Term left = sum();
-        final String op = peek();
-        if (!COMPARISONS.contains(op)) {
-            return left;
-        }
-        ++at;
-        final Term right = sum();
+    @Override
+    Term negate(Term a) {
+        return v -> Value.real(-number(a.value(v)));
+    }
+
+    @Override
+    Term calculate(String operator, Term a, Term b) {
         return v -> {
-            final Value a = left.value(v);
-            final Value b = right.value(v);
-            if (a.isName() || b.isName()) {
-                return switch (op) {
-                    case "==" -> truth(a.equals(b));
-                    case "!=" -> truth(!a.equals(b));
-                    default ->
-                            throw new ExpressionException(
-                                    "\"" + text + "\" can only compare names with == and !=");
-                };
-            }
-            final double x = number(a);
-            final double y = number(b);
-            return truth(
-                    switch (op) {
-                        case "<" -> x < y;
-                        case ">" -> x > y;
-                        case "<=" -> x <= y;
-                        case ">=" -> x >= y;
-                        case "==" -> x == y;
-                        default -> x != y;
+            final double x = number(a.value(v));
+            final double y = number(b.value(v));
+            return Value.real(
+                    switch (operator) {
+                        case "+" -> x + y;
+                        case "-" -> x - y;
+                        case "*" -> x * y;
+                        default -> {
+                            if (y == 0) {
+                                throw new ExpressionException("\"" + text + "\" divides by 0");
+                            }
+                            yield x / y;
+                        }
                     });
         };
     }
 
-    private Term sum() {
-        Term left = product();
-        while ("+".equals(peek()) || "-".equals(peek())) {
-            final boolean plus = "+".equals(tokens.get(at++));
-            final Term a = left;
-            final Term b = product();
-            left =
-                    v -> {
-                        final double x = number(a.value(v));
-                        final double y = number(b.value(v));
-                        return Value.real(plus ? x + y : x - y);
-                    };
-        }
-        return left;
+    /** How many numbers a function takes, or -1 for any. */
+    private int count(String function) {
+        return switch (function) {
+            case "min", "max" -> -1;
+            case "abs", "sqrt", "floor", "ceil", "sin", "cos" -> 1;
+            case "clamp", "mix" -> 3;
+            default ->
+                    throw new ExpressionException(
+                            "\""
+                                    + text
+                                    + "\" calls "
+                                    + function
+                                    + ", which isn't one of min, max, abs, sqrt, floor,"
+                                    + " ceil, clamp, mix, sin and cos");
+        };
     }
 
-    private Term product() {
-        Term left = unary();
-        while ("*".equals(peek()) || "/".equals(peek())) {
-            final boolean times = "*".equals(tokens.get(at++));
-            final Term a = left;
-            final Term b = unary();
-            left =
-                    v -> {
-                        final double x = number(a.value(v));
-                        final double y = number(b.value(v));
-                        if (!times && y == 0) {
-                            throw new ExpressionException("\"" + text + "\" divides by 0");
-                        }
-                        return Value.real(times ? x * y : x / y);
-                    };
-        }
-        return left;
+    @Override
+    void checkFunction(String function) {
+        count(function);
     }
 
-    private Term unary() {
-        if ("-".equals(peek())) {
-            ++at;
-            enter();
-            final Term a = unary();
-            --depth;
-            return v -> Value.real(-number(a.value(v)));
-        }
-        return primary();
-    }
-
-    private Term primary() {
-        final String token = peek();
-        if (token.isEmpty()) {
-            throw new ExpressionException("\"" + text + "\" ends too soon");
-        }
-        ++at;
-        if (Character.isDigit(token.charAt(0)) || token.charAt(0) == '.') {
-            final Value value;
-            try {
-                value = Value.real(Double.parseDouble(token));
-            } catch (NumberFormatException e) {
-                throw new ExpressionException("\"" + text + "\" has a bad number " + token);
-            }
-            return v -> value;
-        }
-        if ("(".equals(token)) {
-            final Term inner = ternary();
-            expect(")");
-            return inner;
-        }
-        if (Character.isLetter(token.charAt(0)) || token.charAt(0) == '_') {
-            if ("(".equals(peek())) {
-                return call(token);
-            }
-            return v -> {
-                final Value bound = v.get(token);
-                return bound == null ? Value.name(token) : bound;
-            };
-        }
-        throw new ExpressionException("\"" + text + "\" has an unexpected " + token);
-    }
-
-    private Term call(@NonNull String function) {
-        final int count =
-                switch (function) {
-                    case "min", "max" -> -1;
-                    case "abs", "sqrt", "floor", "ceil", "sin", "cos" -> 1;
-                    case "clamp", "mix" -> 3;
-                    default ->
-                            throw new ExpressionException(
-                                    "\""
-                                            + text
-                                            + "\" calls "
-                                            + function
-                                            + ", which isn't one of min, max, abs, sqrt, floor,"
-                                            + " ceil, clamp, mix, sin and cos");
-                };
-        expect("(");
-        final List<Term> args = new ArrayList<>();
-        args.add(ternary());
-        while (",".equals(peek())) {
-            ++at;
-            args.add(ternary());
-        }
-        expect(")");
-        if (count > 0 && args.size() != count) {
+    @Override
+    Term call(String function, List<Term> arguments) {
+        final int count = count(function);
+        if (count > 0 && arguments.size() != count) {
             throw new ExpressionException(
                     "\"" + text + "\": " + function + " takes " + count + " numbers");
         }
         return v -> {
-            final double[] x = new double[args.size()];
+            final double[] x = new double[arguments.size()];
             for (int i = 0; i < x.length; ++i) {
-                x[i] = number(args.get(i).value(v));
+                x[i] = number(arguments.get(i).value(v));
             }
             return Value.real(apply(function, x));
         };

@@ -2,7 +2,6 @@ package com.ikalagaming.converter.workbench;
 
 import com.ikalagaming.converter.AssetConvert;
 import com.ikalagaming.converter.content.BlockContent;
-import com.ikalagaming.converter.content.TextFiles;
 import com.ikalagaming.converter.index.AssetIndex;
 import com.ikalagaming.converter.index.EditorTypes;
 import com.ikalagaming.converter.scene.BlockScenes;
@@ -13,6 +12,7 @@ import com.ikalagaming.graphics.asset.MaterialText;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.ui.UiFrame;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -59,10 +59,6 @@ public final class LookEditor {
 
     /** The size of the chosen texture's picture in the details. */
     private static final float PICTURE = 128;
-
-    /** A render material with no textures, as looks' are. */
-    private static final MaterialSection.Textures NO_TEXTURES =
-            new MaterialSection.Textures(null, null, null, null);
 
     /** A piece of a look. */
     public enum Piece {
@@ -116,8 +112,8 @@ public final class LookEditor {
     /** The render material file the live material was read from, or null. */
     private @Nullable Path liveFile;
 
-    /** The live material's values as saved, as text, to tell when they changed. */
-    private String savedValues = "";
+    /** A copy of the live material's values as saved, to tell when they changed. */
+    private @Nullable Material savedValues;
 
     /**
      * Whether another editor has unsaved edits of a file, whose own save would then undo these. --
@@ -137,11 +133,11 @@ public final class LookEditor {
     /** The workbench's undo stack, which every edit here goes on. */
     private final EditHistory history;
 
-    /** A copy of the live material's values as of the last step, to undo the next one to. */
+    /**
+     * A copy of the live material's values as of the last step, to undo the next one to, and to
+     * tell when they changed.
+     */
     private @Nullable Material stepped;
-
-    /** {@link #stepped}'s values as text, to tell when the live material changed. */
-    private String steppedValues = "";
 
     /**
      * A change of the look's pieces, undone by putting the look back.
@@ -286,7 +282,6 @@ public final class LookEditor {
         if (live != null && materialFile.equals(liveFile)) {
             live.setValues(values);
             stepped = MaterialEditor.copy(values);
-            steppedValues = valuesOf(stepped);
         } else {
             pending.put(materialFile, MaterialEditor.copy(values));
         }
@@ -322,13 +317,12 @@ public final class LookEditor {
             return;
         }
         // As saved: the file's values, which the scene was built with
-        savedValues = valuesOf(live);
+        savedValues = MaterialEditor.copy(live);
         final Material kept = liveFile == null ? null : pending.remove(liveFile);
         if (kept != null) {
             live.setValues(kept);
         }
         stepped = MaterialEditor.copy(live);
-        steppedValues = valuesOf(live);
     }
 
     /** Note that the 3D view shows something else. */
@@ -376,7 +370,7 @@ public final class LookEditor {
      * @return True if so.
      */
     boolean materialDirty() {
-        return live != null && !valuesOf(live).equals(savedValues);
+        return live != null && !MaterialEditor.sameValues(live, savedValues);
     }
 
     /**
@@ -666,16 +660,16 @@ public final class LookEditor {
         IkGui.pushID("look");
         materials.drawValues(material);
         IkGui.popID();
-        final String values = valuesOf(material);
         final Path materialFile = liveFile;
-        if (!values.equals(steppedValues) && stepped != null && materialFile != null) {
+        if (stepped != null
+                && materialFile != null
+                && !MaterialEditor.sameValues(material, stepped)) {
             final Material now = MaterialEditor.copy(material);
             history.push(
                     new MaterialStep(materialFile, stepped, now, this),
                     materialFile,
                     IkGui.isAnyItemActive());
             stepped = now;
-            steppedValues = values;
         }
     }
 
@@ -694,7 +688,6 @@ public final class LookEditor {
         pending.clear();
         if (live != null) {
             stepped = MaterialEditor.copy(live);
-            steppedValues = valuesOf(live);
         }
         history.forget(step -> step instanceof LookStep || step instanceof MaterialStep);
         if (lookDirty()) {
@@ -729,12 +722,12 @@ public final class LookEditor {
         try {
             if (lookDirty()) {
                 final String text = Files.readString(lookFile, StandardCharsets.UTF_8);
-                TextFiles.write(lookFile, rewrite(text, Objects.requireNonNull(saved), look));
+                SafeFiles.write(lookFile, rewrite(text, Objects.requireNonNull(saved), look));
                 saved = look;
             }
             if (materialDirty()) {
                 saveMaterial(Objects.requireNonNull(live), Objects.requireNonNull(liveFile));
-                savedValues = valuesOf(live);
+                savedValues = MaterialEditor.copy(live);
             }
             // Edited, then the view moved on or the slot changed: the values kept for them
             final var kept = pending.entrySet().iterator();
@@ -773,21 +766,11 @@ public final class LookEditor {
         AssetConvert.writeMaterial(materialFile, material, textures, source);
         if (source != null) {
             try {
-                TextFiles.write(source, MaterialText.writeDiffering(material, textures));
+                SafeFiles.write(source, MaterialText.writeDiffering(material, textures));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
         }
-    }
-
-    /**
-     * A material's values as text, to compare.
-     *
-     * @param material The material.
-     * @return The text.
-     */
-    private static String valuesOf(Material material) {
-        return MaterialText.write(material, NO_TEXTURES);
     }
 
     /**

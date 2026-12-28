@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.workbench;
 
+import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -43,11 +44,6 @@ class FileChecksTest {
     @AfterEach
     void unregisterPlugin() {
         KnownSections.unregister(PLUGIN);
-    }
-
-    private static void write(Path file, String text) throws IOException {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
     }
 
     /**

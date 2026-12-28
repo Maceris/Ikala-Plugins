@@ -305,24 +305,13 @@ final class FieldNode {
                 name,
                 () -> {
                     final int resolution = input.resolution();
-                    final String[] corners = input.text(IN).split(">");
-                    if (corners.length != 2) {
-                        throw new GridException(
-                                "a field's box is from > to, not " + input.text(IN));
-                    }
-                    final Box in =
-                            new Box(
-                                    Vec.of(input.units(IN, corners[0], 3, resolution)),
-                                    Vec.of(input.units(IN, corners[1], 3, resolution)));
+                    final Box in = input.box(IN, "a field's box", input.text(IN), resolution);
                     final String valueText = input.text(VALUE);
                     if (valueText.isEmpty()) {
                         throw new GridException("a field needs a value");
                     }
                     final String paintText = input.text(PAINT);
-                    final long seed =
-                            input.text(ModelLibrary.SEED).isEmpty()
-                                    ? 0
-                                    : input.integer(ModelLibrary.SEED);
+                    final long seed = input.integer(ModelLibrary.SEED, 0);
                     final Voxels.Keep keep =
                             input.text(KEEP).isEmpty()
                                     ? Voxels.Keep.ALL
@@ -346,20 +335,7 @@ final class FieldNode {
                             constants.add(0.0);
                         }
                     }
-                    input.variables()
-                            .forEach(
-                                    (variable, value) -> {
-                                        if (!value.isName() && !slots.containsKey(variable)) {
-                                            slots.put(variable, slots.size());
-                                            constants.add(value.asDouble(variable));
-                                        }
-                                    });
-                    for (int i = 0; i < input.slots().size(); ++i) {
-                        if (!slots.containsKey(input.slots().get(i))) {
-                            slots.put(input.slots().get(i), slots.size());
-                            constants.add((double) i + 1);
-                        }
-                    }
+                    input.addVariables(slots, constants);
                     final Expression.Term value = parse(VALUE, valueText, slots);
                     final Expression.Term paint =
                             paintText.isEmpty() ? null : parse(PAINT, paintText, slots);

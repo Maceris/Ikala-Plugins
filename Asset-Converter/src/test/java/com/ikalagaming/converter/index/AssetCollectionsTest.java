@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.util.SafeFiles;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,7 +31,7 @@ class AssetCollectionsTest {
     }
 
     private Path kept(String ending) {
-        return folder.resolve(file.getFileName() + AssetCollections.UNREADABLE + ending);
+        return folder.resolve(file.getFileName() + SafeFiles.BROKEN + ending);
     }
 
     @ParameterizedTest
@@ -51,7 +53,7 @@ class AssetCollectionsTest {
         assertTrue(collections.add(PICKED, folder.resolve("a.png")));
         assertEquals(text, Files.readString(kept("")));
         assertTrue(collections.add(PICKED, folder.resolve("b.png")));
-        assertFalse(Files.exists(kept("-2")), "Kept once, not with every change");
+        assertFalse(Files.exists(kept("2")), "Kept once, not with every change");
         assertEquals(2, new AssetCollections(file).get(PICKED).files().size());
 
         // Another one goes beside it, not over it
@@ -59,7 +61,7 @@ class AssetCollectionsTest {
         Files.writeString(file, later);
         new AssetCollections(file).add(PICKED, folder.resolve("a.png"));
         assertEquals(text, Files.readString(kept("")));
-        assertEquals(later, Files.readString(kept("-2")));
+        assertEquals(later, Files.readString(kept("2")));
     }
 
     @Test

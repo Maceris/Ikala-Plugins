@@ -65,8 +65,8 @@ the Graph tab beside the Viewer to see both. The panel's pan, zoom and shown nod
   file every run. Textures whose pixels can't be read back, some DDS formats, can't be captured. The 3D view's capture
   is the preview's own image, once it has drawn 16 frames.
 - **Measure is the alpha-weighted average linear color, with its luminance.** sRGB images are decoded first, so the
-  number compares with measured albedos (most real materials lie between 0.04 and 0.9). It replaces the albedo
-  targets and hover checks the plan dropped: a number to read when wanted, not a judgment.
+  number compares with measured albedos (most real materials lie between 0.04 and 0.9). There are no albedo targets or
+  hover checks: it is a number to read when wanted, not a judgment.
 - **Swatches are linear half floats,** so values above 1 and below the 8 bit step survive, and the view encodes them
   to sRGB to show.
 - **The 3D view is drawn every frame it shows,** as the world was: materials, textures and lights change in many

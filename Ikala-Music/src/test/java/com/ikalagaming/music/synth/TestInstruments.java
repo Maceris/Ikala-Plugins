@@ -77,7 +77,9 @@ class TestInstruments {
     @ValueSource(strings = {"violin", "cello", "string_section"})
     void bowsSwell(String name) {
         final float[] samples =
-                render(new Measured(patch(name), PITCH, 2, 0.7, 1, 0, 3), 2 * SECOND / Synth.BLOCK);
+                render(
+                        new Measured(patch(name), PITCH, 2, 0.7, 1, 0, 3, new Measured.Tables()),
+                        2 * SECOND / Synth.BLOCK);
 
         inTune(samples, SECOND / 2);
         final int part = SECOND / 20;
@@ -97,7 +99,9 @@ class TestInstruments {
         final Patch still = new Patch(name, real.kind(), values);
         final double pitch = 64;
         final float[] samples =
-                render(new Measured(still, pitch, 3, 1, 1.2, 0, 3), SECOND * 2 / Synth.BLOCK);
+                render(
+                        new Measured(still, pitch, 3, 1, 1.2, 0, 3, new Measured.Tables()),
+                        SECOND * 2 / Synth.BLOCK);
         final double[] levels = Spectrum.named(name).levels(pitch);
         final double[] heard = new double[6];
         double loudest = 0;
@@ -121,13 +125,17 @@ class TestInstruments {
     void bowedNotesWakeSlowly(String name) {
         final int moment = SECOND / 20;
         final float[] slow =
-                render(new Measured(patch(name), 60, 3, 0.7, 1, 0, 3), SECOND / Synth.BLOCK);
+                render(
+                        new Measured(patch(name), 60, 3, 0.7, 1, 0, 3, new Measured.Tables()),
+                        SECOND / Synth.BLOCK);
         final double settled = loudness(slow, SECOND * 3 / 4, SECOND / 5);
         final double early = loudness(slow, moment, moment) / settled;
         assertTrue(early > 0.08 && early < 0.4, name + " starts at " + early);
 
         final float[] quick =
-                render(new Measured(patch(name), 60, 0.5, 0.7, 1, 0, 3), SECOND / Synth.BLOCK);
+                render(
+                        new Measured(patch(name), 60, 0.5, 0.7, 1, 0, 3, new Measured.Tables()),
+                        SECOND / Synth.BLOCK);
         final double spoken = loudness(quick, SECOND / 10, moment);
         assertTrue(spoken > 0.5 * loudness(quick, SECOND / 4, moment), name + " is late");
     }
@@ -137,7 +145,8 @@ class TestInstruments {
     @ValueSource(strings = {"short_viola", "short_violin", "quick_strings"})
     void shortStrokesAreBowed(String name) {
         final int moment = SECOND / 25;
-        final Voice stroke = new Measured(patch(name), 60, 0.24, 0.7, 1, 0, 3);
+        final Voice stroke =
+                new Measured(patch(name), 60, 0.24, 0.7, 1, 0, 3, new Measured.Tables());
         final float[] samples = render(stroke, SECOND * 7 / 10 / Synth.BLOCK);
         final double early = loudness(samples, moment, moment);
         final double late = loudness(samples, SECOND / 5, moment);
@@ -151,7 +160,10 @@ class TestInstruments {
     void harmonicaBreathesFirst() {
         final double hertz = Voice.hertz(60);
         final float[] samples =
-                render(new Measured(patch("harmonica"), 60, 1, 0.7, 1, 0, 3), SECOND / Synth.BLOCK);
+                render(
+                        new Measured(
+                                patch("harmonica"), 60, 1, 0.7, 1, 0, 3, new Measured.Tables()),
+                        SECOND / Synth.BLOCK);
         final int moment = SECOND / 50;
         final double tone =
                 tone(samples, 0, moment, hertz) / tone(samples, SECOND / 2, moment, hertz);
@@ -165,7 +177,16 @@ class TestInstruments {
         final double hertz = Voice.hertz(55);
         final double[] share = new double[6];
         for (int i = 0; i < share.length; ++i) {
-            final Voice stroke = new Measured(patch("short_viola"), 55, 0.12, 0.7, 1, 0, i + 1L);
+            final Voice stroke =
+                    new Measured(
+                            patch("short_viola"),
+                            55,
+                            0.12,
+                            0.7,
+                            1,
+                            0,
+                            i + 1L,
+                            new Measured.Tables());
             final float[] samples = render(stroke, SECOND / 5 / Synth.BLOCK);
             final int from = SECOND / 25;
             share[i] =
@@ -243,7 +264,11 @@ class TestInstruments {
     @ParameterizedTest
     @ValueSource(strings = {"oboe", "horns", "harmonica"})
     void ensemblesAreInTune(String name) {
-        inTune(render(new Measured(patch(name), PITCH, 2, 0.7, 1, 0, 3), SECOND / 50), SECOND / 2);
+        inTune(
+                render(
+                        new Measured(patch(name), PITCH, 2, 0.7, 1, 0, 3, new Measured.Tables()),
+                        SECOND / 50),
+                SECOND / 2);
     }
 
     /** A bend starts low and arrives. */

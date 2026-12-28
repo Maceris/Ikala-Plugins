@@ -1,10 +1,12 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
 import com.ikalagaming.converter.modelgraph.field.Sdf;
+import com.ikalagaming.converter.modelgraph.grid.Box;
 import com.ikalagaming.converter.modelgraph.grid.Footprint;
 import com.ikalagaming.converter.modelgraph.grid.Grid;
 import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.grid.Part;
+import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.recipe.IntExpression.Value;
 
 import lombok.NonNull;
@@ -73,6 +75,60 @@ public record NodeInput(
             throw new GridException(name + " is missing");
         }
         return evaluate(text).asInt(text);
+    }
+
+    /**
+     * A whole number parameter that may be left empty.
+     *
+     * @param name The parameter.
+     * @param otherwise Its value when empty.
+     * @return Its value.
+     */
+    public int integer(@NonNull String name, int otherwise) {
+        return text(name).isEmpty() ? otherwise : integer(name);
+    }
+
+    /**
+     * A finer part's box, written {@code from > to}.
+     *
+     * @param name The parameter it is in, for errors.
+     * @param what What the box is, for errors, like {@code a field's box}.
+     * @param text The box.
+     * @param resolution The part's voxels per step.
+     * @return The box, in units.
+     * @throws GridException If it isn't one.
+     */
+    public Box box(
+            @NonNull String name, @NonNull String what, @NonNull String text, int resolution) {
+        final String[] corners = text.split(">");
+        if (corners.length != 2) {
+            throw new GridException(what + " is from > to, not " + text);
+        }
+        return new Box(
+                Vec.of(units(name, corners[0], 3, resolution)),
+                Vec.of(units(name, corners[1], 3, resolution)));
+    }
+
+    /**
+     * Give a formula worked out at many places the recipe's numbers and the slots' numbers, from 1,
+     * as variables, after those it has, which hide any of the same name.
+     *
+     * @param variables Each variable's place in the values.
+     * @param values The values.
+     */
+    void addVariables(@NonNull Map<String, Integer> variables, @NonNull List<Double> values) {
+        this.variables.forEach(
+                (name, value) -> {
+                    if (!value.isName() && !variables.containsKey(name)) {
+                        variables.put(name, variables.size());
+                        values.add(value.asDouble(name));
+                    }
+                });
+        for (int i = 0; i < slots.size(); ++i) {
+            if (variables.putIfAbsent(slots.get(i), variables.size()) == null) {
+                values.add((double) i + 1);
+            }
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.workbench;
 
+import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,7 +12,6 @@ import com.ikalagaming.converter.index.EditorTypes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,11 +20,6 @@ import java.util.Set;
 /** What a slot takes, what its picker lists, and texture files' normal map marks. */
 class AssetSlotTest {
     private static final Set<String> TEXTURES = Set.of(EditorTypes.TEXTURE, EditorTypes.IMAGE);
-
-    private static void write(Path file, String text) throws Exception {
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
 
     @Test
     void slotsTakeTheirTypesAndThePickerListsOnlyThose(@TempDir Path temp) throws Exception {

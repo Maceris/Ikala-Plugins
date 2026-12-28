@@ -1,15 +1,9 @@
 package com.ikalagaming.converter.workbench;
 
-import com.ikalagaming.converter.ConverterPlugin;
 import com.ikalagaming.converter.content.BlockContent;
-import com.ikalagaming.converter.content.ContextScene;
-import com.ikalagaming.converter.content.GameContent;
 import com.ikalagaming.converter.inspector.AssetSamples;
 import com.ikalagaming.converter.inspector.ContainerFile;
-import com.ikalagaming.converter.scene.BlockScenes;
 import com.ikalagaming.converter.scene.ImportedScene;
-import com.ikalagaming.converter.scene.PreviewShapes;
-import com.ikalagaming.converter.scene.SceneImporter;
 import com.ikalagaming.converter.scene.ScenePlacement;
 import com.ikalagaming.graphics.ColorSpace;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -18,11 +12,6 @@ import com.ikalagaming.graphics.TextureFilter;
 import com.ikalagaming.graphics.TextureHandle;
 import com.ikalagaming.graphics.TextureWrap;
 import com.ikalagaming.graphics.UI;
-import com.ikalagaming.graphics.asset.AssetFile;
-import com.ikalagaming.graphics.asset.MaterialSection;
-import com.ikalagaming.graphics.asset.MeshSection;
-import com.ikalagaming.graphics.graph.Material;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.HoveredFlags;
@@ -49,14 +38,12 @@ import com.ikalagaming.graphics.ui.TextInput;
 import com.ikalagaming.graphics.ui.UiFrame;
 import com.ikalagaming.graphics.ui.style.Style;
 import com.ikalagaming.graphics.ui.style.StyleKey;
-import com.ikalagaming.launcher.PluginFolder;
 
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -66,7 +53,6 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
@@ -142,10 +128,6 @@ public class Workbench {
     /** The height of the asset roots strip in the files panel. */
     private static final float ROOTS_HEIGHT = 56;
 
-    /** A missing reference's text, if the theme has no {@code converter.error} token. */
-    private static final int MISSING_COLOR =
-            com.ikalagaming.graphics.gui.util.Color.rgba(1.0f, 0.35f, 0.35f, 1.0f);
-
     /** Every surface and panel, for showing and hiding them together. */
     private static final List<String> SURFACES =
             List.of(
@@ -166,9 +148,6 @@ public class Workbench {
 
     /** The height of the top bar: one row, for going back, the layout and the status. */
     private static final float TOP_HEIGHT = 36;
-
-    /** The shader ball model, in the plugin's data folder. */
-    private static final String SHADER_BALL = "models/shader_ball.obj";
 
     /** Where the panels start, before the user moves them. */
     private static final DockLayout LAYOUT =
@@ -211,13 +190,30 @@ public class Workbench {
     }
 
     /** The plugin's graphics context, which owns the textures. */
-    private final GraphicsContext graphics;
+    final GraphicsContext graphics;
 
     /** The UI the workbench is shown through. */
     private final UI ui;
 
     /** Goes back to the menu. */
     private final Runnable back;
+
+    /**
+     * The scenes the 3D view shows. -- GETTER -- The scenes.
+     *
+     * @return The scenes.
+     */
+    @Getter private final WorkbenchScenes scenes;
+
+    /**
+     * The edits not saved, in every editor. -- GETTER -- The edits.
+     *
+     * @return The edits.
+     */
+    @Getter private final UnsavedEdits edits;
+
+    /** What the open file references and what references it. */
+    private final OpenFileReferences references;
 
     /** What is being browsed. */
     @Getter private final FileBrowser browser;
@@ -296,27 +292,6 @@ public class Workbench {
      */
     @Getter private final EditHistory editHistory = new EditHistory();
 
-    /** Whether Back was pressed with files unsaved, so the toolbar asks what to do with them. */
-    @Getter private boolean leaving;
-
-    /**
-     * An open that would drop an editor's edits, waiting while the toolbar asks whether to save
-     * them first.
-     *
-     * @param name What has the edits, for the question.
-     * @param save Saves them, and says whether it could.
-     * @param discard Drops edits kept apart from what the open replaces, like shared values. Only
-     *     this editor's own, since the question names no others.
-     * @param go The open.
-     */
-    private record Replacing(String name, BooleanSupplier save, Runnable discard, Runnable go) {}
-
-    /** The open waiting on what to do with the edits it would drop, or null. */
-    private @Nullable Replacing replacing;
-
-    /** The files not saved, as the toolbar last found them. */
-    private java.util.Set<Path> unsavedShown = java.util.Set.of();
-
     /** The toolbar's width for undo, redo and Save All, or the question asked on Back. */
     private static final float EDITS_WIDTH = 520;
 
@@ -366,15 +341,6 @@ public class Workbench {
     /** The UI frame the graph panel was last drawn in. */
     private int graphDrawn = -2;
 
-    /** The model a texture graph's maps were last put on, or null. */
-    private @Nullable Path graphModel;
-
-    /** The scene showing that model, to tell whether it still shows. */
-    private @Nullable ScenePlacement graphModelPlacement;
-
-    /** The model opened last, which a context scene holding a model shows, or null. */
-    private @Nullable Path subjectModel;
-
     /**
      * The graph panel's tool. -- GETTER -- The graph tool.
      *
@@ -398,11 +364,8 @@ public class Workbench {
     /** The frame the model graph panel last drew in. */
     private int modelGraphDrawn = -2;
 
-    /** The load request that showed the model graph's model, or -1. */
-    private int modelScene = -1;
-
     /** Reads files off the render thread, one at a time. */
-    private final ExecutorService loader =
+    final ExecutorService loader =
             Executors.newSingleThreadExecutor(
                     task -> {
                         Thread thread = new Thread(task, "Workbench loader");
@@ -414,10 +377,7 @@ public class Workbench {
      * Counts files asked for, so a slow load that finishes after a newer one was asked for is
      * dropped.
      */
-    private final AtomicInteger requests = new AtomicInteger();
-
-    /** Counts scenes, so textures still loading for a closed scene stop. */
-    private final AtomicInteger scenes = new AtomicInteger();
+    final AtomicInteger requests = new AtomicInteger();
 
     /** The path of the folder or file being looked at. */
     private final TextInput path;
@@ -432,16 +392,13 @@ public class Workbench {
     private final Label status;
 
     /** The open file, if any. */
-    private @Nullable Path openFile;
+    @Nullable Path openFile;
 
     /** What the middle of the screen shows. */
     private Mode mode = Mode.NONE;
 
     /** Whether the workbench is showing. */
-    private boolean showing;
-
-    /** The environment map lighting the scene, owned here, or null for the plain sky. */
-    private TextureHandle skyTexture;
+    boolean showing;
 
     /**
      * Create the workbench, browsing the working directory.
@@ -454,6 +411,9 @@ public class Workbench {
         this.graphics = graphics;
         this.ui = ui;
         this.back = back;
+        scenes = new WorkbenchScenes(this);
+        edits = new UnsavedEdits(this);
+        references = new OpenFileReferences(this);
         host = new PreviewHost(ui, "Pick an image or a .ika file in the file list to view it");
         sceneHost = new PreviewHost(ui, "Open a model, or try materials on a shape");
         previewPanel = new PreviewPanel(graphics);
@@ -472,11 +432,11 @@ public class Workbench {
                         this::showStatus,
                         editHistory);
         // As the toolbar last found them, so the panel doesn't make the list again each frame
-        assetBrowser.setUnsaved(() -> unsavedShown);
+        assetBrowser.setUnsaved(edits::getUnsavedShown);
         validationLog = new ValidationLog(assets::getSnapshot, detailsPanel, this::pick);
         renameDialog =
                 new RenameDialog(
-                        assets::getSnapshot, file -> unsaved().contains(file), this::renamed);
+                        assets::getSnapshot, file -> edits.unsaved().contains(file), this::renamed);
         assetBrowser.setRename(renameDialog::start);
         assetBrowser.setMoreActions(this::actions);
         assetSlots =
@@ -492,7 +452,7 @@ public class Workbench {
                         assets::getSnapshot,
                         assetBrowser::thumbnail,
                         this::open,
-                        this::rebuildLook,
+                        scenes::rebuildLook,
                         materialEditor,
                         this::showStatus,
                         editHistory);
@@ -516,7 +476,7 @@ public class Workbench {
         path = new TextInput("path", "").onSubmit(this::openPath).width(Sizing.grow());
         files = new Column("files").align(Align.STRETCH);
         filter = new Button("filter", "").onClick(this::toggleFilter);
-        sceneView.setSceneChoices(new Scenes());
+        sceneView.setSceneChoices(scenes.new Scenes());
         // Shown from the start, so its toolbar offers the scenes before one is open
         sceneHost.show(sceneView);
         status = new Label("status", "");
@@ -544,7 +504,7 @@ public class Workbench {
                                     @Nullable TextureHandle color,
                                     @Nullable TextureHandle normal,
                                     @Nullable TextureHandle orm) {
-                                wearGraphMaps(color, normal, orm);
+                                scenes.wearGraphMaps(color, normal, orm);
                             }
 
                             @Override
@@ -553,7 +513,7 @@ public class Workbench {
                                     @Nullable TextureHandle color,
                                     @Nullable TextureHandle normal,
                                     @Nullable TextureHandle orm) {
-                                wearGraphModel(model, color, normal, orm);
+                                scenes.wearGraphModel(model, color, normal, orm);
                             }
 
                             @Override
@@ -569,7 +529,7 @@ public class Workbench {
                         });
         graphTool.useHistory(editHistory);
         graphTool.setIndex(assets::getSnapshot);
-        graphTool.setBeforeReplacing(this::replacingGraph);
+        graphTool.setBeforeReplacing(edits::replacingGraph);
         sceneView.setPinned(hold -> graphTool.getPreviews().setHolding(hold));
         modelGraphTool =
                 new ModelGraphTool(
@@ -583,7 +543,7 @@ public class Workbench {
                                     @NonNull Supplier<ImportedScene> make,
                                     boolean keepView,
                                     Runnable then) {
-                                showModelScene(make, keepView, then);
+                                scenes.showModelScene(make, keepView, then);
                             }
 
                             @Override
@@ -593,7 +553,7 @@ public class Workbench {
 
                             @Override
                             public boolean showsModel() {
-                                return modelScene == requests.get();
+                                return scenes.showsGraphModel();
                             }
 
                             @Override
@@ -607,7 +567,7 @@ public class Workbench {
                             }
                         });
         modelGraphTool.useHistory(editHistory);
-        modelGraphTool.setBeforeReplacing(this::replacingModelGraph);
+        modelGraphTool.setBeforeReplacing(edits::replacingModelGraph);
         refresh();
     }
 
@@ -651,7 +611,7 @@ public class Workbench {
                                 new Row("toolbar")
                                         .gap(8)
                                         .add(
-                                                new Button("back", "Back").onClick(this::goBack),
+                                                new Button("back", "Back").onClick(edits::goBack),
                                                 new Button("reset-layout", "Reset layout")
                                                         .tooltip(
                                                                 "Put every panel back where it"
@@ -879,65 +839,6 @@ public class Workbench {
     }
 
     /**
-     * Show a model graph's model in the 3D view: make and prepare its scene on the loader thread,
-     * then show it, keeping the camera if asked, and run what follows.
-     *
-     * @param make Makes the scene.
-     * @param keepView Whether to keep the camera and lighting.
-     * @param then Run once it shows.
-     */
-    private void showModelScene(Supplier<ImportedScene> make, boolean keepView, Runnable then) {
-        final int request = requests.incrementAndGet();
-        modelScene = request;
-        loader.execute(
-                () -> {
-                    try {
-                        final ScenePlacement placement =
-                                ScenePlacement.prepare(graphics, make.get());
-                        post(
-                                () -> {
-                                    if (request != requests.get()) {
-                                        return;
-                                    }
-                                    if (keepView) {
-                                        sceneView.keepViewOnNextShow();
-                                    }
-                                    // The graph panel stays in front while it is edited
-                                    sceneLoaded(request, placement, false, then);
-                                });
-                    } catch (com.ikalagaming.converter.modelgraph.grid.GridException e) {
-                        // The model's own problem, like having no faces yet: said in the status
-                        log.debug("Could not show the model: {}", e.getMessage());
-                        final String message = "Can't show the model: " + e.getMessage();
-                        post(() -> failed(request, message));
-                    } catch (RuntimeException e) {
-                        log.warn("Could not show the model", e);
-                        final String message = "Can't show the model: " + e.getMessage();
-                        post(() -> failed(request, message));
-                    }
-                });
-    }
-
-    /**
-     * Run an open that replaces the model graph, first asking what to do with its edits.
-     *
-     * @param go The open.
-     */
-    void replacingModelGraph(@NonNull Runnable go) {
-        if (!modelGraphTool.getHistory().isDirty()) {
-            go.run();
-            return;
-        }
-        final Path edited = modelGraphTool.getFile();
-        replacing =
-                new Replacing(
-                        edited == null ? "The new model graph" : edited.getFileName().toString(),
-                        modelGraphTool::saveInPlace,
-                        () -> {},
-                        go);
-    }
-
-    /**
      * Whether the properties are the graph's: when its panel shows and the viewer's and scene's
      * don't, or it was clicked last.
      *
@@ -1006,7 +907,7 @@ public class Workbench {
             previewPanel.open();
         } else {
             previewPanel.close();
-            scenes.incrementAndGet();
+            scenes.stopTextures();
             sceneView.close();
             if (mode == Mode.SCENE) {
                 mode = Mode.NONE;
@@ -1015,235 +916,7 @@ public class Workbench {
         updateSurfaces();
     }
 
-    /**
-     * Run an open that replaces the graph editor's graph or instance, first asking what to do with
-     * its edits and its shared files' unsaved values, if it has any.
-     *
-     * @param go The open.
-     */
-    void replacingGraph(@NonNull Runnable go) {
-        final boolean graphDirty = graphTool.getHistory().isDirty();
-        final boolean sharedDirty = !graphTool.getParameterPanel().unsavedSharedFiles().isEmpty();
-        if (!graphDirty && !sharedDirty) {
-            go.run();
-            return;
-        }
-        final Path edited = graphTool.editedFile();
-        replacing =
-                new Replacing(
-                        !graphDirty
-                                ? "Its shared files"
-                                : edited == null
-                                        ? "The new graph"
-                                        : edited.getFileName().toString(),
-                        () -> {
-                            if (graphDirty && !graphTool.saveInPlace()) {
-                                return false;
-                            }
-                            return graphTool.getParameterPanel().saveShared();
-                        },
-                        graphTool.getParameterPanel()::forgetShared,
-                        go);
-    }
-
-    /**
-     * Run an open that replaces the look being edited, first asking what to do with its edits and
-     * its render material's, if it has any.
-     *
-     * @param go The open.
-     */
-    private void replacingLook(@NonNull Runnable go) {
-        final Path edited = lookEditor.getFile();
-        if (!lookEditor.isDirty() || edited == null) {
-            go.run();
-            return;
-        }
-        replacing = new Replacing(edited.getFileName().toString(), lookEditor::save, () -> {}, go);
-    }
-
-    /**
-     * What the toolbar is asking about before an open, if anything.
-     *
-     * @return What has edits the open would drop, or null.
-     */
-    public @Nullable String getReplacing() {
-        final Replacing waiting = replacing;
-        return waiting == null ? null : waiting.name();
-    }
-
-    /**
-     * Answer the toolbar's question before an open: save the edits and open, drop them and open, or
-     * don't open.
-     *
-     * @param save True to save first, false to drop them, null to stay as it is.
-     */
-    public void answerReplacing(@Nullable Boolean save) {
-        final Replacing waiting = replacing;
-        if (waiting == null) {
-            return;
-        }
-        if (save == null) {
-            replacing = null;
-            showStatus("Kept " + waiting.name() + " open");
-            return;
-        }
-        if (save && !waiting.save().getAsBoolean()) {
-            // The editor said why; the question stays
-            return;
-        }
-        replacing = null;
-        if (!save) {
-            waiting.discard().run();
-        }
-        waiting.go().run();
-    }
-
-    /** Stop asking what to do with unsaved files, and stay in the workbench. */
-    public void stay() {
-        leaving = false;
-    }
-
-    /** Go back to the menu, or first ask what to do with files not saved. */
-    public void goBack() {
-        if (unsaved().isEmpty() && !newGraphUnsaved()) {
-            leave();
-        } else {
-            leaving = true;
-        }
-    }
-
-    /** Hide the workbench and go back to the menu. */
-    private void leave() {
-        leaving = false;
-        setVisible(false);
-        back.run();
-    }
-
-    /**
-     * The files with edits not saved, in any editor: the Details panel's, the look's and its render
-     * material's, and the graph's or instance's.
-     *
-     * @return The files.
-     */
-    public List<Path> unsaved() {
-        final List<Path> details = detailsPanel.unsaved();
-        final Path graph = graphTool.editedFile();
-        final List<Path> shared = graphTool.getParameterPanel().unsavedSharedFiles();
-        // Asked every frame, and mostly nothing is unsaved
-        final Path modelGraph = modelGraphTool.getFile();
-        final boolean modelGraphDirty = modelGraph != null && modelGraphTool.getHistory().isDirty();
-        if (details.isEmpty()
-                && shared.isEmpty()
-                && !(lookEditor.isDirty() && lookEditor.getFile() != null)
-                && !(graph != null && graphTool.getHistory().isDirty())
-                && !modelGraphDirty) {
-            return List.of();
-        }
-        final java.util.Set<Path> files = new java.util.LinkedHashSet<>(details);
-        if (lookEditor.isDirty() && lookEditor.getFile() != null) {
-            files.add(lookEditor.getFile());
-        }
-        if (graph != null && graphTool.getHistory().isDirty()) {
-            files.add(graph.toAbsolutePath().normalize());
-        }
-        if (modelGraphDirty) {
-            files.add(modelGraph);
-        }
-        files.addAll(shared);
-        return List.copyOf(files);
-    }
-
-    /**
-     * Whether a new graph, which has no file yet, has edits.
-     *
-     * @return True if so.
-     */
-    private boolean newGraphUnsaved() {
-        return graphTool.editedFile() == null && graphTool.getHistory().isDirty()
-                || modelGraphTool.getFile() == null && modelGraphTool.getHistory().isDirty();
-    }
-
-    /**
-     * Save every file with edits, in every editor.
-     *
-     * @return Whether all of them were written; a new graph needs a file chosen first.
-     */
-    public boolean saveAll() {
-        // Each writes the whole material, so one would undo the other's edits
-        final java.util.Set<Path> both = new java.util.LinkedHashSet<>(detailsPanel.unsaved());
-        both.retainAll(lookEditor.unsavedMaterials());
-        if (!both.isEmpty()) {
-            showStatus(
-                    both.iterator().next().getFileName()
-                            + " is edited both in Details and in the look; save or revert one of"
-                            + " them first");
-            return false;
-        }
-        final int count = unsaved().size();
-        boolean ok = detailsPanel.saveAll();
-        if (lookEditor.isDirty()) {
-            ok &= lookEditor.save();
-        }
-        if (graphTool.editedFile() != null && graphTool.getHistory().isDirty()) {
-            ok &= graphTool.saveInPlace();
-        }
-        ok &= graphTool.getParameterPanel().saveShared();
-        if (modelGraphTool.getFile() != null && modelGraphTool.getHistory().isDirty()) {
-            ok &= modelGraphTool.saveInPlace();
-        }
-        if (ok) {
-            showStatus(
-                    newGraphUnsaved()
-                            ? "Saved " + count + " files; the new graph needs a file to save to"
-                            : "Saved " + count + (count == 1 ? " file" : " files"));
-        }
-        return ok && !newGraphUnsaved();
-    }
-
-    /** Drop every editor's edits not saved: the files are as saved again. */
-    public void discardAll() {
-        detailsPanel.revertAll();
-        if (lookEditor.isDirty()) {
-            lookEditor.revert();
-        }
-        if (graphTool.getHistory().isDirty()) {
-            graphTool.discard();
-        }
-        graphTool.getParameterPanel().forgetShared();
-        if (modelGraphTool.getHistory().isDirty()) {
-            modelGraphTool.discard();
-        }
-        showStatus("Dropped the edits not saved");
-    }
-
-    /**
-     * Undo the last edit, in whichever editor it was made.
-     *
-     * @return Its name, or null if there was none.
-     */
-    public @Nullable String undo() {
-        final String name = editHistory.undo();
-        showStatus(name == null ? "Nothing to undo" : "Undid " + name);
-        return name;
-    }
-
-    /**
-     * Redo the last edit undone.
-     *
-     * @return Its name, or null if there was none.
-     */
-    public @Nullable String redo() {
-        final String name = editHistory.redo();
-        showStatus(name == null ? "Nothing to redo" : "Redid " + name);
-        return name;
-    }
-
-    /**
-     * Draw undo, redo and Save All in the toolbar, or the question Back asks, and take the
-     * shortcuts every editor shares: Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) and Ctrl+Shift+S. Each frame.
-     *
-     * @param frame The current frame.
-     */
+    /** Keep every editor up to date, and draw undo, redo and Save All in the toolbar. */
     private void drawEdits(UiFrame frame) {
         if (!IkGui.isAnyItemActive()) {
             // A drag ended: the next change is a step of its own
@@ -1254,123 +927,13 @@ public class Workbench {
         // The model is watched in the 3D view while the properties panel edits it
         modelGraphTool.update();
         renameDialog.draw(frame);
-        final com.ikalagaming.graphics.gui.data.IkIO io = IkGui.getIO();
-        if (io.keyCtrl && !io.wantTextInput) {
-            if (IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.Z, false)) {
-                frame.fire(io.keyShift ? this::redo : this::undo);
-            } else if (IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.Y, false)) {
-                frame.fire(this::redo);
-            } else if (io.keyShift
-                    && IkGui.isKeyPressed(com.ikalagaming.graphics.gui.enums.Key.S, false)) {
-                frame.fire(this::saveAll);
-            }
-        }
-        final List<Path> unsaved = unsaved();
-        // Nothing to compare while nothing is unsaved, the usual case, so no iterator is made
-        if (unsavedShown.size() != unsaved.size()
-                || (!unsaved.isEmpty() && !unsavedShown.containsAll(unsaved))) {
-            unsavedShown = java.util.Set.copyOf(unsaved);
-        }
-        final int count = unsaved.size() + (newGraphUnsaved() ? 1 : 0);
-        if (leaving) {
-            if (count == 0) {
-                frame.fire(this::leave);
-                return;
-            }
-            IkGui.alignTextToFramePadding();
-            IkGui.textUnformatted(count + (count == 1 ? " file is" : " files are") + " not saved");
-            drawUnsavedTooltip(unsaved);
-            IkGui.sameLine();
-            if (IkGui.button("Save all and go back")) {
-                frame.fire(
-                        () -> {
-                            if (saveAll()) {
-                                leave();
-                            }
-                        });
-            }
-            IkGui.sameLine();
-            if (IkGui.button("Discard")) {
-                frame.fire(
-                        () -> {
-                            discardAll();
-                            leave();
-                        });
-            }
-            IkGui.sameLine();
-            if (IkGui.button("Stay")) {
-                stay();
-            }
-            return;
-        }
-        final Replacing waiting = replacing;
-        if (waiting != null) {
-            IkGui.alignTextToFramePadding();
-            IkGui.textUnformatted(waiting.name() + " has edits not saved");
-            IkGui.sameLine();
-            if (IkGui.button("Save and open")) {
-                frame.fire(() -> answerReplacing(true));
-            }
-            IkGui.sameLine();
-            if (IkGui.button("Discard and open")) {
-                frame.fire(() -> answerReplacing(false));
-            }
-            IkGui.sameLine();
-            if (IkGui.button("Cancel##replacing")) {
-                frame.fire(() -> answerReplacing(null));
-            }
-            return;
-        }
-        final String undo = editHistory.nextUndo();
-        IkGui.beginDisabled(undo == null);
-        if (IkGui.button("Undo##edits")) {
-            frame.fire(this::undo);
-        }
-        IkGui.endDisabled();
-        if (IkGui.isItemHovered(HoveredFlags.ALLOW_WHEN_DISABLED)) {
-            IkGui.setTooltip(undo == null ? "Nothing to undo" : "Undo " + undo + " (Ctrl+Z)");
-        }
-        IkGui.sameLine();
-        final String redo = editHistory.nextRedo();
-        IkGui.beginDisabled(redo == null);
-        if (IkGui.button("Redo##edits")) {
-            frame.fire(this::redo);
-        }
-        IkGui.endDisabled();
-        if (IkGui.isItemHovered(HoveredFlags.ALLOW_WHEN_DISABLED)) {
-            IkGui.setTooltip(redo == null ? "Nothing to redo" : "Redo " + redo + " (Ctrl+Y)");
-        }
-        IkGui.sameLine();
-        IkGui.beginDisabled(count == 0);
-        if (IkGui.button(
-                count == 0 ? "Save all###saveAll" : "Save all (" + count + ")###saveAll")) {
-            frame.fire(this::saveAll);
-        }
-        IkGui.endDisabled();
-        drawUnsavedTooltip(unsaved);
+        edits.draw(frame);
     }
 
-    /**
-     * List the files not saved in a tooltip, when the last item is hovered.
-     *
-     * @param unsaved The files.
-     */
-    private void drawUnsavedTooltip(List<Path> unsaved) {
-        if (!IkGui.isItemHovered(HoveredFlags.ALLOW_WHEN_DISABLED)) {
-            return;
-        }
-        if (unsaved.isEmpty() && !newGraphUnsaved()) {
-            IkGui.setTooltip("Every file is saved (Ctrl+Shift+S saves all)");
-            return;
-        }
-        final StringBuilder text = new StringBuilder("Not saved (Ctrl+Shift+S saves all):");
-        for (Path file : unsaved) {
-            text.append('\n').append(file.getFileName());
-        }
-        if (newGraphUnsaved()) {
-            text.append("\nthe new texture graph, which needs a file");
-        }
-        IkGui.setTooltip(text.toString());
+    /** Hide the workbench and go back to the menu. */
+    void leave() {
+        setVisible(false);
+        back.run();
     }
 
     /** Show the surfaces, if the workbench is showing. */
@@ -1387,7 +950,7 @@ public class Workbench {
      */
     private void drawProperties(UiFrame frame) {
         drawFileProperties(frame);
-        drawReferences(frame);
+        references.draw(frame);
     }
 
     /**
@@ -1672,85 +1235,6 @@ public class Workbench {
     }
 
     /**
-     * Draw what the open file references and what references it, from the asset index; a click
-     * opens one.
-     *
-     * @param frame The current frame.
-     */
-    private void drawReferences(UiFrame frame) {
-        if (openFile == null) {
-            return;
-        }
-        IkGui.separator();
-        if (!IkGui.collapsingHeader(
-                "References", com.ikalagaming.graphics.gui.flags.TreeNodeFlags.DEFAULT_OPEN)) {
-            return;
-        }
-        final com.ikalagaming.converter.index.AssetIndex.Snapshot snapshot = assets.getSnapshot();
-        final com.ikalagaming.converter.index.AssetIndex.Entry entry = snapshot.entry(openFile);
-        if (entry == null) {
-            IkGui.textDisabled(
-                    assets.isScanning()
-                            ? "Reading the asset roots..."
-                            : "Not under an asset root; add its folder as one to see its"
-                                    + " references.");
-            return;
-        }
-        IkGui.textUnformatted(entry.type() + (entry.id() == null ? "" : ", " + entry.id()));
-        if (IkGui.button("Show references")) {
-            final Path shown = openFile;
-            frame.fire(() -> showReferences(shown));
-        }
-        final List<Path> providers = snapshot.providers(openFile);
-        if (providers.size() > 1) {
-            IkGui.textUnformatted("Provided by " + providers.size() + " folders, the last wins:");
-            for (int i = 0; i < providers.size(); ++i) {
-                final Path provider = providers.get(i);
-                link(
-                        frame,
-                        "provider" + i,
-                        provider,
-                        provider + (i == providers.size() - 1 ? "  (wins)" : ""));
-            }
-        }
-        final List<com.ikalagaming.converter.index.AssetIndex.Link> uses = snapshot.uses(openFile);
-        IkGui.textUnformatted(uses.isEmpty() ? "Uses nothing" : "Uses:");
-        final int missing = frame.theme().color("converter.error", MISSING_COLOR);
-        for (int i = 0; i < uses.size(); ++i) {
-            final com.ikalagaming.converter.index.AssetIndex.Link use = uses.get(i);
-            if (use.file() == null) {
-                IkGui.textColored(missing, "  " + use.label() + ": " + use.name() + " (missing)");
-            } else {
-                link(frame, "use" + i, use.file(), use.label() + ": " + use.name());
-            }
-        }
-        final List<com.ikalagaming.converter.index.AssetIndex.Link> usedBy =
-                snapshot.usedBy(openFile);
-        IkGui.textUnformatted(usedBy.isEmpty() ? "Used by nothing" : "Used by:");
-        for (int i = 0; i < usedBy.size(); ++i) {
-            final com.ikalagaming.converter.index.AssetIndex.Link user = usedBy.get(i);
-            link(frame, "user" + i, user.file(), user.label() + " in " + user.file().getFileName());
-        }
-    }
-
-    /**
-     * A reference as a line that opens its file when clicked.
-     *
-     * @param frame The current frame.
-     * @param id Its ID, unique in the section.
-     * @param file The file.
-     * @param text What it shows.
-     */
-    private void link(UiFrame frame, String id, Path file, String text) {
-        if (IkGui.selectable("  " + text + "##" + id)) {
-            frame.fire(() -> open(file));
-        }
-        if (IkGui.isItemHovered()) {
-            IkGui.setTooltip(file.toString());
-        }
-    }
-
-    /**
      * Draw the open file's own properties, by what shows it.
      *
      * @param frame The current frame.
@@ -1785,7 +1269,7 @@ public class Workbench {
     }
 
     /** Bring the scene panel to the front again, after looking at an image. */
-    private void showScene() {
+    void showScene() {
         mode = Mode.SCENE;
         if (scenePanel != null) {
             scenePanel.bringToFront();
@@ -1802,7 +1286,7 @@ public class Workbench {
 
     /** Close the open scene. */
     private void closeScene() {
-        scenes.incrementAndGet();
+        scenes.stopTextures();
         sceneView.close();
         mode = host.getViewer() != null ? Mode.VIEWER : Mode.NONE;
         status.text("Closed the scene");
@@ -1941,12 +1425,7 @@ public class Workbench {
             final boolean same = open != null && open.equals(absolute);
             final Runnable go =
                     () -> {
-                        openFile = absolute;
-                        final Path folder = absolute.getParent();
-                        if (folder != null && !folder.equals(browser.getDirectory())) {
-                            browser.navigate(folder);
-                        }
-                        refresh();
+                        select(absolute);
                         if (!same) {
                             modelGraphTool.open(absolute);
                         }
@@ -1955,7 +1434,7 @@ public class Workbench {
             if (same) {
                 go.run();
             } else {
-                replacingModelGraph(go);
+                edits.replacingModelGraph(go);
             }
             return;
         }
@@ -1966,12 +1445,7 @@ public class Workbench {
                     () -> {
                         // A scene still loading doesn't take over when it comes
                         requests.incrementAndGet();
-                        openFile = absolute;
-                        final Path folder = absolute.getParent();
-                        if (folder != null && !folder.equals(browser.getDirectory())) {
-                            browser.navigate(folder);
-                        }
-                        refresh();
+                        select(absolute);
                         // Already open: shown as it is, edits and all, rather than read again
                         if (!same) {
                             if (kind == AssetKind.INSTANCE) {
@@ -1985,68 +1459,44 @@ public class Workbench {
             if (same) {
                 go.run();
             } else {
-                replacingGraph(go);
+                edits.replacingGraph(go);
             }
             return;
         }
         if (kind == AssetKind.LOOK) {
             final Runnable go =
                     () -> {
-                        openFile = absolute;
-                        final Path folder = absolute.getParent();
-                        if (folder != null && !folder.equals(browser.getDirectory())) {
-                            browser.navigate(folder);
-                        }
-                        refresh();
-                        openLook(absolute);
+                        select(absolute);
+                        scenes.openLook(absolute);
                     };
             // The same look opens with its edits kept
             if (absolute.equals(lookEditor.getFile())) {
                 go.run();
             } else {
-                replacingLook(go);
+                edits.replacingLook(go);
             }
             return;
         }
         if (kind == AssetKind.MATERIAL) {
-            sceneShown = -1;
-            openFile = absolute;
-            final Path folder = absolute.getParent();
-            if (folder != null && !folder.equals(browser.getDirectory())) {
-                browser.navigate(folder);
-            }
-            refresh();
-            openPreview(PreviewShapes.Shape.SPHERE, () -> wearMaterial(absolute));
+            select(absolute);
+            scenes.openMaterial(absolute);
             return;
         }
         if (kind == AssetKind.PARTICLE_EFFECT) {
-            openFile = absolute;
-            final Path folder = absolute.getParent();
-            if (folder != null && !folder.equals(browser.getDirectory())) {
-                browser.navigate(folder);
-            }
-            refresh();
+            select(absolute);
             if (sceneView.getParticles().isActive()) {
                 requests.incrementAndGet();
                 sceneView.getParticles().openFile(absolute);
             } else {
-                openParticleStage(absolute);
+                scenes.openParticleStage(absolute);
             }
             return;
         }
         final int request = requests.incrementAndGet();
-        openFile = absolute;
-        // List the file's folder, for a file opened by a typed path
-        final Path folder = absolute.getParent();
-        if (folder != null && !folder.equals(browser.getDirectory())) {
-            browser.navigate(folder);
-        }
         status.text("Loading " + absolute.getFileName() + "...");
-        refresh();
+        select(absolute);
         if (kind == AssetKind.MODEL) {
-            sceneShown = -1;
-            subjectModel = absolute;
-            loader.execute(() -> loadScene(absolute, request));
+            scenes.loadScene(absolute, request);
         } else if (kind == AssetKind.CONTAINER) {
             loader.execute(() -> loadContainer(absolute, request));
         } else {
@@ -2054,12 +1504,22 @@ public class Workbench {
         }
     }
 
+    /** Mark a file as the one open, listing its folder, as it may have been a typed path. */
+    private void select(Path file) {
+        openFile = file;
+        final Path folder = file.getParent();
+        if (folder != null && !folder.equals(browser.getDirectory())) {
+            browser.navigate(folder);
+        }
+        refresh();
+    }
+
     /**
      * Post a change to the render thread, unless the plugin unloaded.
      *
      * @param change The change.
      */
-    private void post(Runnable change) {
+    void post(Runnable change) {
         try {
             ui.post(change);
         } catch (IllegalStateException unloaded) {
@@ -2067,463 +1527,13 @@ public class Workbench {
         }
     }
 
-    /** The scenes made in code, first in the 3D view's list, before the context scenes. */
-    private static final List<String> BUILT_IN_SCENES =
-            List.of(
-                    PreviewShapes.Shape.SPHERE.label,
-                    PreviewShapes.Shape.CUBE.label,
-                    PreviewShapes.Shape.PLANE.label,
-                    "Shader ball",
-                    "Particle stage");
-
-    /** The index in the scene list of the particle stage. */
-    private static final int PARTICLE_STAGE_INDEX = 4;
-
-    /** The index in the scene list of the shader ball. */
-    private static final int SHADER_BALL_INDEX = 3;
-
-    /** The context scenes, read the first time the list is shown. */
-    private List<ContextScene> contexts;
-
-    /** The scene list's entry shown, or -1 for a file. */
-    private int sceneShown = -1;
-
-    /** The look of the block context scenes show, or null for gray stand-ins. */
-    private @Nullable Path subjectLook;
-
-    /**
-     * The context scenes in the converter's data folder, read once; none without game content to
-     * draw their blocks with.
-     *
-     * @return The scenes.
-     */
-    private List<ContextScene> contexts() {
-        if (contexts == null) {
-            contexts =
-                    GameContent.available()
-                            ? ContextScene.loadAll(
-                                    PluginFolder.getResource(
-                                                    ConverterPlugin.PLUGIN_NAME,
-                                                    PluginFolder.ResourceType.DATA,
-                                                    ContextScene.FOLDER)
-                                            .toPath())
-                            : List.of();
-        }
-        return contexts;
-    }
-
-    /**
-     * Show a scene from the 3D view's list, by name, as picking it does.
-     *
-     * @param name The scene's name, ignoring case.
-     * @return True if there is one by that name.
-     */
-    public boolean pickScene(@NonNull String name) {
-        final Scenes scenes = new Scenes();
-        final String[] names = scenes.names();
-        for (int i = 0; i < names.length; ++i) {
-            if (names[i].equalsIgnoreCase(name)) {
-                scenes.pick(i);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** The 3D view's scene list: the built-in scenes, then the context scenes. */
-    private final class Scenes implements SceneView.SceneChoices {
-        @Override
-        public String[] names() {
-            final List<String> names = new ArrayList<>(BUILT_IN_SCENES);
-            for (ContextScene context : contexts()) {
-                names.add(context.name());
-            }
-            return names.toArray(new String[0]);
-        }
-
-        @Override
-        public int current() {
-            return sceneShown;
-        }
-
-        @Override
-        public void pick(int index) {
-            if (index < 0) {
-                return;
-            }
-            if (index < SHADER_BALL_INDEX) {
-                sceneShown = index;
-                openPreview(PreviewShapes.Shape.values()[index]);
-            } else if (index == SHADER_BALL_INDEX) {
-                openShaderBall();
-                sceneShown = index;
-            } else if (index == PARTICLE_STAGE_INDEX) {
-                sceneShown = index;
-                openParticleStage(null);
-            } else if (index - BUILT_IN_SCENES.size() < contexts().size()) {
-                sceneShown = index;
-                final ContextScene context = contexts().get(index - BUILT_IN_SCENES.size());
-                if (context.holdsModel()) {
-                    openPlacedModel(context);
-                } else {
-                    openContext(context);
-                }
-            }
-        }
-    }
-
-    /**
-     * Show a context scene around the block whose look was opened last, building it in the
-     * background from the game's content.
-     *
-     * @param context The scene.
-     */
-    private void openContext(ContextScene context) {
-        final int request = requests.incrementAndGet();
-        final Path look = subjectLook;
-        // The look as edited, if the look editor has it, so changes show before they are saved
-        final var subject = lookEditor.editedFor(look);
-        status.text("Making " + context.name() + "...");
-        loader.execute(
-                () -> {
-                    try {
-                        final BlockScenes.Built built =
-                                subject != null
-                                        ? BlockScenes.build(context.name(), context, subject)
-                                        : BlockScenes.build(context, look);
-                        final ScenePlacement placement =
-                                ScenePlacement.prepare(graphics, built.scene());
-                        post(
-                                () -> {
-                                    sceneLoaded(request, placement);
-                                    if (request != requests.get()) {
-                                        return;
-                                    }
-                                    // The render materials' own values, over the plain ones the
-                                    // scene was placed with; the textures come from the scene
-                                    final List<Material> materials = placement.getMaterials();
-                                    for (int i = 0; i < built.values().size(); ++i) {
-                                        final Material values = built.values().get(i);
-                                        if (values != null && i < materials.size()) {
-                                            materials.get(i).setValues(values);
-                                        }
-                                    }
-                                    if (subject != null) {
-                                        lookEditor.shown(placement, built);
-                                    }
-                                    status.text(
-                                            built.missing().isEmpty()
-                                                    ? SHOWING + context.name()
-                                                    : SHOWING
-                                                            + context.name()
-                                                            + "; not found, drawn gray: "
-                                                            + String.join(", ", built.missing()));
-                                });
-                    } catch (RuntimeException e) {
-                        log.warn("Could not make the scene {}", context.name(), e);
-                        final String message =
-                                "Can't make " + context.name() + ": " + e.getMessage();
-                        post(() -> failed(request, message));
-                    }
-                });
-    }
-
-    /**
-     * Show a context scene that holds a model: the model opened last standing on its blocks.
-     *
-     * @param context The scene.
-     */
-    private void openPlacedModel(ContextScene context) {
-        final Path model = subjectModel;
-        if (model == null) {
-            status.text("Open a model first, to place it in " + context.name());
-            return;
-        }
-        if (!GameContent.available()) {
-            status.text(
-                    context.name() + " needs " + GameContent.CORE_PLUGIN + ", which isn't loaded");
-            return;
-        }
-        final int request = requests.incrementAndGet();
-        status.text("Making " + context.name() + "...");
-        loader.execute(
-                () -> {
-                    try {
-                        final BlockScenes.Built built =
-                                BlockScenes.withModel(
-                                        BlockScenes.build(context, null), readModel(model));
-                        final ScenePlacement placement =
-                                ScenePlacement.prepare(graphics, built.scene());
-                        post(
-                                () -> {
-                                    sceneLoaded(request, placement);
-                                    if (request != requests.get()) {
-                                        return;
-                                    }
-                                    final List<Material> materials = placement.getMaterials();
-                                    for (int i = 0; i < built.values().size(); ++i) {
-                                        final Material values = built.values().get(i);
-                                        if (values != null && i < materials.size()) {
-                                            materials.get(i).setValues(values);
-                                        }
-                                    }
-                                    status.text(
-                                            SHOWING
-                                                    + model.getFileName()
-                                                    + " in "
-                                                    + context.name()
-                                                    + (built.missing().isEmpty()
-                                                            ? ""
-                                                            : "; not found, drawn gray: "
-                                                                    + String.join(
-                                                                            ", ",
-                                                                            built.missing())));
-                                });
-                    } catch (IOException | RuntimeException e) {
-                        log.warn("Could not make the scene {}", context.name(), e);
-                        final String message =
-                                "Can't make " + context.name() + ": " + e.getMessage();
-                        post(() -> failed(request, message));
-                    }
-                });
-    }
-
-    /**
-     * Read a model on its own: a shipped .ika's mesh, or a model source through the importer. On
-     * the loader thread.
-     *
-     * @param file The model.
-     * @return Its scene.
-     * @throws IOException If it can't be read.
-     */
-    private static ImportedScene readModel(Path file) throws IOException {
-        if (file.getFileName().toString().endsWith(".ika")) {
-            final MeshData mesh =
-                    MeshSection.decode(
-                            AssetFile.open(file)
-                                    .section(MeshSection.TAG)
-                                    .orElseThrow(() -> new IOException("it has no mesh")));
-            return PreviewShapes.modelScene(PreviewHost.stem(file.getFileName().toString()), mesh);
-        }
-        return SceneImporter.read(file, message -> {});
-    }
-
     /**
      * Say something in the status line.
      *
      * @param text What to say.
      */
-    private void showStatus(String text) {
+    void showStatus(String text) {
         status.text(text);
-    }
-
-    /**
-     * Build the context scene shown again from the look as edited, keeping the camera and lighting.
-     */
-    private void rebuildLook() {
-        final int context = sceneShown - BUILT_IN_SCENES.size();
-        final List<ContextScene> all = contexts();
-        if (context < 0 || context >= all.size()) {
-            return;
-        }
-        sceneView.keepViewOnNextShow();
-        openContext(all.get(context));
-    }
-
-    /**
-     * Open a block's look: show it in the first context scene that has a place for it.
-     *
-     * @param file The look file.
-     */
-    private void openLook(Path file) {
-        if (!GameContent.available()) {
-            status.text("Looks need " + GameContent.CORE_PLUGIN + ", which isn't loaded");
-            return;
-        }
-        if (BlockScenes.blockId(file).isEmpty()) {
-            status.text(
-                    file.getFileName()
-                            + " isn't a block's look: those are in a content folder's"
-                            + " looks/block folder");
-            return;
-        }
-        // The index's content roots, so a look's IDs resolve in any of them
-        for (var root : assets.getSnapshot().roots()) {
-            if (root.content()) {
-                BlockContent.learn(root.folder());
-            }
-        }
-        if (!lookEditor.open(file)) {
-            status.text("Can't read the look " + file.getFileName());
-            return;
-        }
-        subjectLook = file;
-        final List<ContextScene> all = contexts();
-        for (int i = 0; i < all.size(); ++i) {
-            if (all.get(i).hasSubject()) {
-                sceneShown = BUILT_IN_SCENES.size() + i;
-                openContext(all.get(i));
-                return;
-            }
-        }
-        status.text("No context scene has a place for the block; add one to the data folder");
-    }
-
-    /**
-     * What a name starts with to open a preview shape instead of a file, as in "preview:sphere".
-     */
-    static final String PREVIEW_PREFIX = "preview:";
-
-    /** The name after {@link #PREVIEW_PREFIX} that opens the particle stage. */
-    static final String PARTICLE_PREVIEW = "particles";
-
-    /**
-     * Open what a script names: a file, a preview shape as "preview:sphere", "preview:cube" or
-     * "preview:plane", or the particle stage as "preview:particles".
-     *
-     * @param what The file or preview.
-     */
-    public void openNamed(@NonNull String what) {
-        if (what.equals(PREVIEW_PREFIX + PARTICLE_PREVIEW)) {
-            sceneShown = PARTICLE_STAGE_INDEX;
-            openParticleStage(null);
-            return;
-        }
-        if (what.startsWith(PREVIEW_PREFIX)) {
-            final String name = what.substring(PREVIEW_PREFIX.length()).toUpperCase(Locale.ROOT);
-            try {
-                final PreviewShapes.Shape shape = PreviewShapes.Shape.valueOf(name);
-                sceneShown = shape.ordinal();
-                openPreview(shape);
-            } catch (IllegalArgumentException e) {
-                status.text("No preview shape called " + name.toLowerCase(Locale.ROOT));
-            }
-            return;
-        }
-        open(Path.of(what));
-    }
-
-    /**
-     * Show a preview shape on a floor, to try materials on.
-     *
-     * @param shape The shape.
-     */
-    private void openPreview(PreviewShapes.Shape shape) {
-        openPreview(shape, () -> {});
-    }
-
-    /**
-     * Show a preview shape on a floor, then do something with it, like put a material on it.
-     *
-     * @param shape The shape.
-     * @param then Run on the render thread once the shape shows.
-     */
-    private void openPreview(PreviewShapes.Shape shape, Runnable then) {
-        final int request = requests.incrementAndGet();
-        status.text("Making a " + shape.label.toLowerCase(Locale.ROOT) + "...");
-        loader.execute(
-                () -> {
-                    final ScenePlacement placement =
-                            ScenePlacement.prepare(graphics, PreviewShapes.scene(shape));
-                    post(
-                            () -> {
-                                sceneLoaded(request, placement);
-                                if (request == requests.get() && showing) {
-                                    then.run();
-                                }
-                            });
-                });
-    }
-
-    /**
-     * Show a container's mesh in the 3D viewer, standing on a floor, or its material on a sphere.
-     *
-     * @param file The container.
-     * @param tag {@code MeshSection.TAG} or {@code MaterialSection.TAG}.
-     */
-    private void containerInThreeD(Path file, int tag) {
-        if (tag == MaterialSection.TAG) {
-            openPreview(PreviewShapes.Shape.SPHERE, () -> wearMaterial(file));
-            return;
-        }
-        final int request = requests.incrementAndGet();
-        subjectModel = file.toAbsolutePath().normalize();
-        status.text("Reading the mesh in " + file.getFileName() + "...");
-        loader.execute(() -> loadMesh(file, request, null));
-    }
-
-    /**
-     * Read the mesh in a container and show it in the 3D view. On the loader thread.
-     *
-     * @param file The container.
-     * @param request Which request this is, to drop it if a newer one was made.
-     * @param then Run on the render thread once the mesh shows, or null for nothing.
-     */
-    private void loadMesh(Path file, int request, @Nullable Runnable then) {
-        try {
-            final MeshData mesh =
-                    MeshSection.decode(
-                            AssetFile.open(file)
-                                    .section(MeshSection.TAG)
-                                    .orElseThrow(
-                                            () -> new IllegalArgumentException("it has no mesh")));
-            final String name = PreviewHost.stem(file.getFileName().toString());
-            final ScenePlacement placement =
-                    ScenePlacement.prepare(graphics, PreviewShapes.meshScene(name, mesh));
-            post(() -> sceneLoaded(request, placement, true, then));
-        } catch (RuntimeException e) {
-            log.warn("Could not show the mesh in {}", file, e);
-            final String message =
-                    "Can't show the mesh in " + file.getFileName() + ": " + e.getMessage();
-            post(() -> failed(request, message));
-        }
-    }
-
-    /**
-     * Put a material file on the shape shown, saying how it went.
-     *
-     * @param file The material.
-     */
-    private void wearMaterial(Path file) {
-        if (sceneView.wearMaterial(file)) {
-            status.text(SHOWING + file.getFileName() + " on a sphere");
-        } else {
-            status.text("Can't show " + file.getFileName());
-        }
-    }
-
-    /**
-     * Show the stage particles are watched on, with the particle viewer.
-     *
-     * @param effectFile An effect file to show on it, or null for the first sample.
-     */
-    private void openParticleStage(@Nullable Path effectFile) {
-        final int request = requests.incrementAndGet();
-        status.text("Making the particle stage...");
-        loader.execute(
-                () -> {
-                    final ScenePlacement placement =
-                            ScenePlacement.prepare(graphics, PreviewShapes.particleStage());
-                    post(
-                            () -> {
-                                sceneLoaded(request, placement);
-                                if (effectFile != null
-                                        && request == requests.get()
-                                        && sceneView.getParticles().isActive()) {
-                                    sceneView.getParticles().openFile(effectFile);
-                                }
-                            });
-                });
-    }
-
-    /** Show the shader ball model the plugin ships, to try materials on. */
-    private void openShaderBall() {
-        open(
-                PluginFolder.getResource(
-                                ConverterPlugin.PLUGIN_NAME,
-                                PluginFolder.ResourceType.DATA,
-                                SHADER_BALL)
-                        .toPath());
     }
 
     /**
@@ -2619,93 +1629,6 @@ public class Workbench {
     static final int PIXEL_ART_MAX = 128;
 
     /**
-     * Read a model and work out how to place it. On the loader thread.
-     *
-     * @param file The model.
-     * @param request Which request this is, to drop it if a newer one was made.
-     */
-    private void loadScene(Path file, int request) {
-        if (request != requests.get()) {
-            return;
-        }
-        try {
-            final ImportedScene imported =
-                    SceneImporter.read(
-                            file,
-                            message -> {
-                                if (request == requests.get()) {
-                                    post(() -> status.text(message));
-                                }
-                            });
-            final ScenePlacement placement = ScenePlacement.prepare(graphics, imported);
-            post(() -> sceneLoaded(request, placement));
-        } catch (IOException | RuntimeException e) {
-            log.warn(COULD_NOT_OPEN, file, e);
-            final String message = CANT_OPEN + file.getFileName() + ": " + e.getMessage();
-            post(() -> failed(request, message));
-        }
-    }
-
-    /**
-     * Show a read scene in the scene panel, unless a newer file was asked for, bringing the panel
-     * to the front, then start loading its textures. Render thread.
-     *
-     * @param request Which request this was.
-     * @param placement The scene, ready to place.
-     */
-    private void sceneLoaded(int request, ScenePlacement placement) {
-        sceneLoaded(request, placement, true, null);
-    }
-
-    /**
-     * Show a read scene in the scene panel, unless a newer file was asked for, then start loading
-     * its textures. Render thread.
-     *
-     * @param request Which request this was.
-     * @param placement The scene, ready to place.
-     * @param front Whether to bring the scene panel to the front and say what opened; false for a
-     *     model graph's model, which changes with each edit while its panel is in front.
-     * @param then Run once it shows, like putting a graph's maps on it, or null for nothing. Not
-     *     run when it doesn't show, so it never reaches another scene.
-     */
-    private void sceneLoaded(
-            int request, ScenePlacement placement, boolean front, @Nullable Runnable then) {
-        if (request != requests.get() || !showing) {
-            return;
-        }
-        final int scene = scenes.incrementAndGet();
-        // Told again if this is the look, once its material is known
-        lookEditor.hidden();
-        sceneView.show(placement);
-        sceneHost.show(sceneView);
-        if (front) {
-            showScene();
-            final ImportedScene imported = placement.getImported();
-            status.text(
-                    String.format(
-                            "Opened %s in %,d ms: %,d triangles",
-                            imported.file().getFileName(),
-                            imported.readMillis(),
-                            imported.drawnTriangles()));
-        }
-        loader.execute(
-                () ->
-                        placement.loadTextures(
-                                this::post,
-                                () -> scene != scenes.get(),
-                                progress ->
-                                        post(
-                                                () -> {
-                                                    if (scene == scenes.get()) {
-                                                        sceneView.setTextureProgress(progress);
-                                                    }
-                                                })));
-        if (then != null) {
-            then.run();
-        }
-    }
-
-    /**
      * Read and inspect a container. On the loader thread.
      *
      * @param file The container.
@@ -2722,7 +1645,7 @@ public class Workbench {
                         if (request != requests.get()) {
                             return;
                         }
-                        showViewer(new ContainerViewer(container, this::containerInThreeD));
+                        showViewer(new ContainerViewer(container, scenes::containerInThreeD));
                         status.text("Opened " + file.getFileName() + ": " + container.status());
                     });
         } catch (IOException | RuntimeException e) {
@@ -2744,55 +1667,6 @@ public class Workbench {
         if (viewerPanel != null) {
             viewerPanel.bringToFront();
         }
-    }
-
-    /**
-     * Put a texture graph's maps on its model in the 3D view, loading the model first if another
-     * scene is shown, so each face shows its own tile.
-     *
-     * @param model The model file.
-     * @param color Base color, sRGB, or null.
-     * @param normal The normal map, or null.
-     * @param orm Occlusion, roughness and metallic, or null.
-     */
-    private void wearGraphModel(
-            Path model,
-            @Nullable TextureHandle color,
-            @Nullable TextureHandle normal,
-            @Nullable TextureHandle orm) {
-        final ScenePlacement shown = sceneView.getPlacement();
-        if (shown != null && shown == graphModelPlacement && model.equals(graphModel)) {
-            sceneView.wearTextures(color, normal, orm);
-            return;
-        }
-        final Runnable wear =
-                () -> {
-                    graphModel = model;
-                    graphModelPlacement = sceneView.getPlacement();
-                    sceneView.wearTextures(color, normal, orm);
-                };
-        final int request = requests.incrementAndGet();
-        sceneShown = -1;
-        loader.execute(() -> loadMesh(model, request, wear));
-    }
-
-    /**
-     * Put a texture graph's maps on the 3D view's preview shape, showing a cube first if no scene
-     * is shown.
-     *
-     * @param color Base color, sRGB, or null.
-     * @param normal The normal map, or null.
-     * @param orm Occlusion, roughness and metallic, or null.
-     */
-    private void wearGraphMaps(
-            @Nullable TextureHandle color,
-            @Nullable TextureHandle normal,
-            @Nullable TextureHandle orm) {
-        if (sceneView.getPlacement() != null) {
-            sceneView.wearTextures(color, normal, orm);
-            return;
-        }
-        openPreview(PreviewShapes.Shape.CUBE, () -> sceneView.wearTextures(color, normal, orm));
     }
 
     /**
@@ -2891,7 +1765,7 @@ public class Workbench {
         }
         showViewer(
                 new TextureViewer(
-                        graphics.textures(), loader, image, texture, colorSpace, this::useAsSky));
+                        graphics.textures(), loader, image, texture, colorSpace, scenes::useAsSky));
         status.text(String.format("Opened %s in %d ms", image.path().getFileName(), millis));
     }
 
@@ -2901,50 +1775,9 @@ public class Workbench {
      * @param request Which request this was.
      * @param message What went wrong.
      */
-    private void failed(int request, String message) {
+    void failed(int request, String message) {
         if (request == requests.get()) {
             status.text(message);
-        }
-    }
-
-    /**
-     * Light the scene by an environment map: load its pixels again as the sky's own texture, which
-     * outlives the image shown, and show the scene with it. Render thread.
-     *
-     * @param image The equirectangular image, decoded to half floats.
-     */
-    private void useAsSky(ImageFile image) {
-        final ByteBuffer pixels = image.pixels();
-        if (pixels == null) {
-            return;
-        }
-        final TextureHandle texture =
-                graphics.textures()
-                        .load(
-                                pixels.duplicate().rewind(),
-                                image.format(),
-                                image.width(),
-                                image.height(),
-                                TextureWrap.REPEAT);
-        final TextureHandle old = skyTexture;
-        skyTexture = texture;
-        sceneView.setSky(texture, image.path().getFileName().toString(), this::clearSky);
-        if (old != null) {
-            graphics.textures().release(old);
-        }
-        status.text("Lighting by " + image.path().getFileName());
-        if (sceneView.getPlacement() != null) {
-            showScene();
-        }
-    }
-
-    /** Go back to the plain sky, releasing the environment map's texture. Render thread. */
-    private void clearSky() {
-        final TextureHandle old = skyTexture;
-        skyTexture = null;
-        sceneView.setSky(null, "", this::clearSky);
-        if (old != null) {
-            graphics.textures().release(old);
         }
     }
 
@@ -2958,7 +1791,7 @@ public class Workbench {
         assets.close();
         assetBrowser.close();
         requests.incrementAndGet();
-        scenes.incrementAndGet();
+        scenes.stopTextures();
         loader.shutdownNow();
         GraphicsManager.getUiManager()
                 .post(

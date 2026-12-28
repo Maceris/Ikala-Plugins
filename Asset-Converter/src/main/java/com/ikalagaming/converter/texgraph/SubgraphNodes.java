@@ -900,9 +900,10 @@ public final class SubgraphNodes {
                             fed);
             final Evaluator inner = new Evaluator(innerLibrary(graph));
             final Graph innerGraph = graph.getGraph();
+            final Evaluator.Reader reader = inner.reader(innerGraph, settings);
             for (NodeTypes.Pin output : face.outputs()) {
                 final Graph.Node node = outputNode(innerGraph, output.name());
-                Plane plane = inner.input(innerGraph, settings, node.getId(), OUTPUT_IN);
+                Plane plane = reader.input(node.getId(), OUTPUT_IN);
                 if (plane == null) {
                     if (!inner.getErrors().isEmpty()) {
                         final Map.Entry<String, String> first =

@@ -16,6 +16,7 @@ import lombok.NonNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Operations on planes, coordinates and channels: curves, remap, threshold, blur, edge detect,
@@ -680,42 +681,55 @@ public final class OperationNodes {
                 OFFSET_TYPE,
                 "Offset Coordinates",
                 List.of(param("x", "0"), param("y", "0")),
-                (context, u, v, out) -> {
-                    out[0] = u + context.number("x");
-                    out[1] = v + context.number("y");
+                context -> {
+                    final float x = context.number("x");
+                    final float y = context.number("y");
+                    return (u, v, out) -> {
+                        out[0] = u + x;
+                        out[1] = v + y;
+                    };
                 });
         coordinate(
                 library,
                 "coords/rotate",
                 "Rotate Coordinates",
                 List.of(param("degrees", "0")),
-                (context, u, v, out) -> {
+                context -> {
                     final double angle = Math.toRadians(context.number("degrees"));
-                    final float du = u - 0.5f;
-                    final float dv = v - 0.5f;
-                    out[0] = (float) (du * Math.cos(angle) - dv * Math.sin(angle)) + 0.5f;
-                    out[1] = (float) (du * Math.sin(angle) + dv * Math.cos(angle)) + 0.5f;
+                    final double cos = Math.cos(angle);
+                    final double sin = Math.sin(angle);
+                    return (u, v, out) -> {
+                        final float du = u - 0.5f;
+                        final float dv = v - 0.5f;
+                        out[0] = (float) (du * cos - dv * sin) + 0.5f;
+                        out[1] = (float) (du * sin + dv * cos) + 0.5f;
+                    };
                 });
         coordinate(
                 library,
                 SCALE_TYPE,
                 "Scale Coordinates",
                 List.of(param("x", "1"), param("y", "1")),
-                (context, u, v, out) -> {
-                    out[0] = (u - 0.5f) * context.number("x") + 0.5f;
-                    out[1] = (v - 0.5f) * context.number("y") + 0.5f;
+                context -> {
+                    final float x = context.number("x");
+                    final float y = context.number("y");
+                    return (u, v, out) -> {
+                        out[0] = (u - 0.5f) * x + 0.5f;
+                        out[1] = (v - 0.5f) * y + 0.5f;
+                    };
                 });
         coordinate(
                 library,
                 "coords/polar",
                 "Polar Coordinates",
                 List.of(),
-                (context, u, v, out) -> {
-                    final float du = u - 0.5f;
-                    final float dv = v - 0.5f;
-                    out[0] = (float) ((Math.atan2(dv, du) / (2 * Math.PI) + 1) % 1);
-                    out[1] = (float) Math.hypot(du, dv) * 2;
-                });
+                context ->
+                        (u, v, out) -> {
+                            final float du = u - 0.5f;
+                            final float dv = v - 0.5f;
+                            out[0] = (float) ((Math.atan2(dv, du) / (2 * Math.PI) + 1) % 1);
+                            out[1] = (float) Math.hypot(du, dv) * 2;
+                        });
         library.register(
                 type(
                         CELLS_TYPE,
@@ -761,12 +775,11 @@ public final class OperationNodes {
         /**
          * Move a pair.
          *
-         * @param context The node's context.
          * @param u Across, as a part of the tile.
          * @param v Down.
          * @param out Gets the new pair.
          */
-        void apply(NodeContext context, float u, float v, float[] out);
+        void apply(float u, float v, float[] out);
     }
 
     /**
@@ -776,14 +789,14 @@ public final class OperationNodes {
      * @param id Its ID.
      * @param title Its title.
      * @param params Its parameters.
-     * @param map What it does to each pair.
+     * @param mapper Reads the node's parameters once and gives what it does to each pair.
      */
     private static void coordinate(
             TextureLibrary library,
             String id,
             String title,
             List<NodeTypes.Param> params,
-            CoordinateMap map) {
+            Function<NodeContext, CoordinateMap> mapper) {
         library.register(
                 type(
                         id,
@@ -797,11 +810,12 @@ public final class OperationNodes {
                             context.linked(COORDINATES_PIN)
                                     ? context.input(COORDINATES_PIN)
                                     : CoreNodes.tileCoordinates(context);
+                    final CoordinateMap map = mapper.apply(context);
                     final Plane out = context.plane(2);
                     final float[] pair = new float[2];
                     for (int y = 0; y < context.getHeight(); ++y) {
                         for (int x = 0; x < context.getWidth(); ++x) {
-                            map.apply(context, in.get(x, y, 0), in.get(x, y, 1), pair);
+                            map.apply(in.get(x, y, 0), in.get(x, y, 1), pair);
                             out.set(x, y, 0, pair[0]);
                             out.set(x, y, 1, pair[1]);
                         }

@@ -6,7 +6,6 @@ import com.ikalagaming.converter.texgraph.Evaluator;
 import com.ikalagaming.converter.texgraph.SubgraphNodes;
 import com.ikalagaming.converter.texgraph.TextureGraph;
 import com.ikalagaming.converter.texgraph.TextureInstance;
-import com.ikalagaming.converter.texgraph.TextureLibraries;
 
 import lombok.NonNull;
 
@@ -115,26 +114,35 @@ public final class BuildTextures {
             return 1;
         }
         final java.util.Set<Path> bakedGraphs = new java.util.HashSet<>();
-        for (Path file : graphs) {
-            // A library each, as subgraphs are named by paths relative to each graph
-            final TextureGraph graph = new TextureGraph(TextureLibraries.standard());
-            try {
-                final List<String> problems = graph.read(Files.readString(file), file.getParent());
-                if (!problems.isEmpty()) {
+        final List<Path> bakes = new ArrayList<>(graphs);
+        bakes.addAll(instances);
+        for (Path file : bakes) {
+            TextureGraph graph = null;
+            final Baker.Result result;
+            if (file.toString().endsWith(TextureInstance.SUFFIX)) {
+                // With --uses, those whose graph baked
+                if (uses != null) {
+                    final TextureInstance.Chain chain = TextureInstance.chain(file);
+                    if (chain.graph() == null || !bakedGraphs.contains(chain.graph())) {
+                        continue;
+                    }
+                }
+                result = TextureInstance.bake(file);
+            } else {
+                final List<String> problems = new ArrayList<>();
+                graph = TextureGraph.readWhole(file, problems);
+                if (graph == null) {
                     err.println(file + ": " + String.join("; ", problems));
                     ++failed;
                     continue;
                 }
-            } catch (IOException | RuntimeException e) {
-                err.println(file + ": " + e.getMessage());
-                ++failed;
-                continue;
+                if (uses != null && !reads(graph, file.getParent(), uses)) {
+                    continue;
+                }
+                result =
+                        Baker.bake(
+                                graph, new Evaluator(graph.getLibrary()), file.getParent(), null);
             }
-            if (uses != null && !reads(graph, file.getParent(), uses)) {
-                continue;
-            }
-            final Baker.Result result =
-                    Baker.bake(graph, new Evaluator(graph.getLibrary()), file.getParent(), null);
             if (!result.ok()) {
                 err.println(file + ": " + String.join("; ", result.problems()));
                 ++failed;
@@ -153,36 +161,11 @@ public final class BuildTextures {
             albedo(
                     file,
                     result,
-                    graph.getAlbedo(),
-                    graph.getAlbedoTolerance(),
+                    graph == null ? null : graph.getAlbedo(),
+                    graph == null ? null : graph.getAlbedoTolerance(),
                     report,
                     sources,
                     out);
-        }
-        for (Path file : instances) {
-            // With --uses, those whose graph baked
-            if (uses != null) {
-                final TextureInstance.Chain chain = TextureInstance.chain(file);
-                if (chain.graph() == null || !bakedGraphs.contains(chain.graph())) {
-                    continue;
-                }
-            }
-            final Baker.Result result = TextureInstance.bake(file);
-            if (!result.ok()) {
-                err.println(file + ": " + String.join("; ", result.problems()));
-                ++failed;
-                continue;
-            }
-            ++baked;
-            written += result.written().size();
-            unchanged += result.unchanged().size();
-            for (Path map : result.written()) {
-                out.println(BAKED + sources.relativize(map));
-            }
-            bakedMaps.addAll(result.written());
-            bakedMaps.addAll(result.unchanged());
-            warnLeftOver(file, result, sources, out);
-            albedo(file, result, null, null, report, sources, out);
         }
         try {
             ignoreBaked(bakedMaps);
