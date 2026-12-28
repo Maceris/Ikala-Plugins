@@ -47,9 +47,10 @@ public final class Media {
      *
      * @param volume The volume.
      * @return Its handle, or null if the scene already holds {@link MediumRegistry#MAX_VOLUMES}.
-     * @throws IllegalStateException If graphics isn't running.
+     * @throws IllegalStateException If the plugin was unloaded, or graphics isn't running.
      */
     public @Nullable MediumHandle add(@NonNull MediumVolume volume) {
+        context.checkOpen();
         final MediumHandle handle = registry().add(owner(), volume);
         if (handle == null) {
             log.warn(

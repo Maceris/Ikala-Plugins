@@ -3,9 +3,11 @@ package com.ikalagaming.graphics;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
@@ -14,6 +16,7 @@ import com.ikalagaming.graphics.ui.Button;
 import com.ikalagaming.graphics.ui.Canvas;
 import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Dropdown;
+import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Layer;
 import com.ikalagaming.graphics.ui.Node;
@@ -360,6 +363,103 @@ class UiAutomationTest {
         CompletionException thrown = assertThrows(CompletionException.class, run::join);
         assertEquals("Test-Plugin has unloaded", thrown.getCause().getMessage());
         assertFalse(manager.getAutomation().isDriving());
+    }
+
+    /** Unloading a plugin stops drawing its surfaces, not only listing them. */
+    @Test
+    void unloadingStopsDrawingTheOwnersSurfaces() {
+        int[] draws = new int[1];
+        show(
+                "drawn",
+                new Immediate("content", frame -> ++draws[0])
+                        .width(Sizing.fixed(20))
+                        .height(Sizing.fixed(20)));
+        // Another plugin's, as nothing is drawn at all once no surface is left
+        manager.add(
+                new GraphicsContext("Other-Plugin", null),
+                new Surface("other").content(new Label("label", "Still here")));
+        driver.frames(2);
+        assertTrue(draws[0] > 0);
+        manager.removeAllOwnedBy(owner);
+        driver.frame();
+        int before = draws[0];
+        driver.frames(2);
+        assertEquals(before, draws[0]);
+        assertEquals(1, manager.surfaceCount());
+    }
+
+    /** A failed run lets go of the keys it held, or whatever runs next would see them down. */
+    @Test
+    void failedRunLetsGoOfKeys() {
+        showMenu();
+        failure(steps -> steps.keyDown(Key.LEFT_SHIFT).keyDown(Key.W).click("menu//nope"));
+        driver.frames(3);
+        assertFalse(IkGui.isKeyDown(Key.LEFT_SHIFT));
+        assertFalse(IkGui.isKeyDown(Key.W));
+    }
+
+    /** So does one that is canceled, by its plugin unloading. */
+    @Test
+    void canceledRunLetsGoOfKeys() {
+        showMenu();
+        manager.getAutomation().run(owner, steps -> steps.keyDown(Key.W).waitForVisible("never"));
+        driver.frames(4);
+        assertTrue(IkGui.isKeyDown(Key.W));
+        manager.removeAllOwnedBy(owner);
+        driver.frames(3);
+        assertFalse(IkGui.isKeyDown(Key.W));
+    }
+
+    /** A run that finishes leaves held what it didn't let go of, for the next to go on with. */
+    @Test
+    void finishedRunKeepsKeysHeld() {
+        showMenu();
+        driver.run(steps -> steps.keyDown(Key.W));
+        driver.frames(3);
+        assertTrue(IkGui.isKeyDown(Key.W));
+        driver.run(steps -> steps.keyUp(Key.W));
+        driver.frames(3);
+        assertFalse(IkGui.isKeyDown(Key.W));
+    }
+
+    /** Whatever a step throws fails the run, rather than the frame it ran in. */
+    @Test
+    void anythingAStepThrowsFailsTheRun() {
+        showMenu();
+        IllegalStateException problem = new IllegalStateException("broken check");
+        UiAutomationException thrown =
+                assertThrows(
+                        UiAutomationException.class,
+                        () ->
+                                driver.run(
+                                        steps ->
+                                                steps.exists(
+                                                        "menu",
+                                                        found -> {
+                                                            throw problem;
+                                                        })));
+        assertTrue(thrown.getMessage().contains("broken check"), thrown.getMessage());
+        assertSame(problem, thrown.getCause());
+        assertFalse(manager.getAutomation().isDriving());
+        driver.run(steps -> steps.click("menu//play"));
+        assertEquals(List.of("play"), clicks);
+    }
+
+    /** Text set after a submit, like clearing the field, makes typing the same again a change. */
+    @Test
+    void sameTextIsSubmittedAgainAfterBeingCleared() {
+        List<String> submitted = new ArrayList<>();
+        TextInput input = new TextInput("name", "");
+        input.onSubmit(
+                text -> {
+                    submitted.add(text);
+                    input.text("");
+                });
+        show("form", new Column("root").add(input, button("other", "Other")));
+        driver.run(steps -> steps.type("form//name", "hello").click("form//other"));
+        assertEquals(List.of("hello"), submitted);
+        driver.run(steps -> steps.type("form//name", "hello").click("form//other"));
+        assertEquals(List.of("hello", "hello"), submitted);
     }
 
     @Test

@@ -290,6 +290,9 @@ public class SectionManager {
          */
         boolean restoring;
 
+        /** How many times baking the current bake again failed, see {@link #MAX_RESTORE_TRIES}. */
+        int restoreFailures;
+
         /** Whether its brick is being voxelized again, for a material it met too early. */
         boolean rebricking;
 
@@ -1616,6 +1619,7 @@ public class SectionManager {
                 waiting.remove();
                 section.pendingBrick = null;
                 section.restoring = false;
+                section.restoreFailures = 0;
                 section.rebricking = false;
                 setPlaced(section);
                 if (section.position != null) {
@@ -2512,10 +2516,57 @@ public class SectionManager {
         // level of detail
         final Set<Material.Transparency> only = Set.copyOf(kinds);
         try {
-            workers.execute(
-                    () -> restored.add(new Restored(id, generation, kinds, request.bake(only))));
+            workers.execute(() -> bakeAgain(id, generation, kinds, only, request));
         } catch (RejectedExecutionException e) {
             section.restoring = false;
+        }
+    }
+
+    /**
+     * How many times a bake is done again to put its meshes back if doing it fails: a section
+     * waiting for them is checked every frame, so one that always fails has to stop.
+     */
+    private static final int MAX_RESTORE_TRIES = 3;
+
+    /**
+     * Bake some of a section's buckets again on a worker thread, for the render thread to put back.
+     * If that fails, the section stops counting as being restored, so it is tried again rather than
+     * left without those meshes, up to {@link #MAX_RESTORE_TRIES} times until its next bake.
+     *
+     * @param id The section.
+     * @param generation The bake being done again.
+     * @param kinds The buckets to put back.
+     * @param only The same, for the baker to keep.
+     * @param request What to bake.
+     */
+    private void bakeAgain(
+            long id,
+            long generation,
+            @NonNull Set<Material.Transparency> kinds,
+            @NonNull Set<Material.Transparency> only,
+            @NonNull Request request) {
+        boolean done = false;
+        try {
+            restored.add(new Restored(id, generation, kinds, request.bake(only)));
+            done = true;
+        } catch (RuntimeException e) {
+            log.error("Baking section {} again failed", id, e);
+        } finally {
+            if (!done) {
+                lock.lock();
+                try {
+                    final Section section = sections.get(id);
+                    // A newer bake drawn since has started over
+                    if (section != null
+                            && section.current != null
+                            && section.current.generation() == generation
+                            && ++section.restoreFailures < MAX_RESTORE_TRIES) {
+                        section.restoring = false;
+                    }
+                } finally {
+                    lock.unlock();
+                }
+            }
         }
     }
 
@@ -2604,6 +2655,7 @@ public class SectionManager {
                 }
             }
             section.restoring = false;
+            section.restoreFailures = 0;
             updateStandIn(section);
             queueCheck(section, travel);
         } finally {

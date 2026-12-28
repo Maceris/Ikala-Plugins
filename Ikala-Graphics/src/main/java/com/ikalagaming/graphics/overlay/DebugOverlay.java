@@ -215,7 +215,11 @@ public final class DebugOverlay {
         }
         if (!visible) {
             if (shown) {
-                graphics.ui().setVisible(SURFACE_ID, false);
+                // Removed rather than hidden, as its nodes and these hold plugins' callbacks, which
+                // would keep a plugin alive after it unloads; showing the panel builds it again
+                graphics.ui().remove(SURFACE_ID);
+                lines.clear();
+                toggles.clear();
                 shown = false;
             }
             return;

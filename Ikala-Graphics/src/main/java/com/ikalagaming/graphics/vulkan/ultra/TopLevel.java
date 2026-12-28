@@ -279,7 +279,11 @@ public class TopLevel implements RenderStage {
 
         final int lodCount = lods.instanceCount(state.frameIndex);
         final int slots = state.instances.getOverrideCapacity() == 0 ? 0 : frameData.instanceCount;
-        if (slots == 0 && lodCount == 0 && mediaStructure == 0 && bricksStructure == 0) {
+        if (slots == 0
+                && lodCount == 0
+                && skinnedStructure == 0
+                && mediaStructure == 0
+                && bricksStructure == 0) {
             frame.address = 0;
             return;
         }
@@ -303,6 +307,13 @@ public class TopLevel implements RenderStage {
                     VK_ACCESS_2_TRANSFER_WRITE_BIT);
             vkCmdFillBuffer(
                     commandBuffer, frame.instances.buffer, 0, (long) lodSlot * INSTANCE_SIZE, 0);
+            // The instances written next replace some of what was just cleared
+            Commands.memoryBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT);
             lods.copyInstances(
                     commandBuffer,
                     state.frameIndex,

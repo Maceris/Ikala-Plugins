@@ -117,6 +117,28 @@ class DeformMathTest {
         return new SurfaceColumns(16, tops, depths, new int[SurfaceColumns.COLUMNS]);
     }
 
+    /** Putting in the same layer again changes nothing, so it doesn't count as a new version. */
+    @Test
+    void testSameLayerKeepsTheVersion() {
+        final SurfaceRegistry registry = new SurfaceRegistry();
+        final Vector3d origin = new Vector3d(16, 32, -16);
+        final int[][] columns = {{2, 3, 20, 4}};
+        registry.put(1, "a", origin, layer(columns));
+        final long version = registry.version();
+        registry.put(1, "a", origin, layer(columns));
+        registry.put(2, "a", origin, null);
+        assertEquals(version, registry.version());
+        // Any difference does
+        registry.put(1, "a", origin, layer(new int[][] {{2, 3, 20, 5}}));
+        assertEquals(version + 1, registry.version());
+        registry.put(1, "a", new Vector3d(32, 32, -16), layer(new int[][] {{2, 3, 20, 5}}));
+        assertEquals(version + 2, registry.version());
+        registry.put(1, "a", origin, null);
+        assertEquals(version + 3, registry.version());
+        registry.put(1, "a", origin, null);
+        assertEquals(version + 3, registry.version());
+    }
+
     /** A footprint is flat in its middle, eases to nothing at its edge, then rises in a rim. */
     @Test
     void testProfile() {

@@ -77,10 +77,11 @@ public final class Particles {
      * @param effect What it spawns.
      * @param position Where it is, in the world.
      * @return Its handle, or null if the scene already holds {@link EmitterRegistry#MAX_EMITTERS}.
-     * @throws IllegalStateException If graphics isn't running.
+     * @throws IllegalStateException If the plugin was unloaded, or graphics isn't running.
      */
     public @Nullable EmitterHandle spawn(
             @NonNull ParticleEffect effect, @NonNull Vector3dc position) {
+        context.checkOpen();
         final EmitterHandle handle = registry().add(owner(), effect, position);
         if (handle == null) {
             log.warn(
@@ -98,10 +99,11 @@ public final class Particles {
      * @param position Where it is, in the world.
      * @return Its handle, or null if the effect handle is stale or another plugin's, or the scene
      *     already holds {@link EmitterRegistry#MAX_EMITTERS}.
-     * @throws IllegalStateException If graphics isn't running.
+     * @throws IllegalStateException If the plugin was unloaded, or graphics isn't running.
      */
     public @Nullable EmitterHandle spawn(
             @Nullable EffectHandle effect, @NonNull Vector3dc position) {
+        context.checkOpen();
         final EffectSource source = scene().getEffectLibrary().sourceFor(owner(), effect);
         if (source == null) {
             log.warn("{} tried to spawn from a stale or unowned particle effect", owner());

@@ -59,7 +59,8 @@ public class TextInput extends Node<TextInput> {
             };
 
     /**
-     * The text last handed to {@link #onSubmit}, so leaving the field after Enter doesn't repeat.
+     * The text last handed to {@link #onSubmit}, or set since, so leaving the field after Enter
+     * doesn't repeat.
      */
     private String lastSubmitted;
 
@@ -97,6 +98,8 @@ public class TextInput extends Node<TextInput> {
      */
     public TextInput text(@NonNull String text) {
         buffer.set(text, true);
+        // What was submitted before is gone, so typing it again is a change
+        lastSubmitted = text;
         return this;
     }
 

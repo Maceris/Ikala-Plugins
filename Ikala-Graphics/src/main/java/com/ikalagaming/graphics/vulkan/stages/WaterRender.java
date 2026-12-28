@@ -1626,7 +1626,8 @@ public class WaterRender implements RenderStage {
     }
 
     /**
-     * A buffer of at least a size, made or grown as needed.
+     * A buffer of at least a size, made or grown as needed, in the same kind of memory. What it
+     * held is lost when it grows.
      *
      * @param state The Vulkan state.
      * @param buffer The buffer so far, or null.
@@ -1642,8 +1643,30 @@ public class WaterRender implements RenderStage {
                             bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
                     : SharedBuffer.allocate(bytes, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
-        buffer.ensureCapacity(bytes, state);
-        return buffer;
+        if (!deviceLocal) {
+            buffer.ensureCapacity(bytes, state);
+            return buffer;
+        }
+        return bytes <= buffer.allocationInfo.size()
+                ? buffer
+                : grownDeviceLocal(state, buffer, bytes);
+    }
+
+    /**
+     * Replace a buffer only the GPU uses with a bigger one, a power of two in size so it settles
+     * quickly. Growing it as a shared buffer would move it to memory the CPU can map, which is
+     * slower for the GPU.
+     *
+     * @param state The Vulkan state.
+     * @param buffer The buffer, freed once frames in flight are done with it.
+     * @param bytes The size needed.
+     * @return The new buffer.
+     */
+    private static SharedBuffer grownDeviceLocal(
+            @NonNull VulkanState state, @NonNull SharedBuffer buffer, long bytes) {
+        state.deferFree(() -> SharedBuffer.free(buffer, state));
+        return SharedBuffer.allocateDeviceLocal(
+                Long.highestOneBit(bytes - 1) << 1, state, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     }
 
     /**

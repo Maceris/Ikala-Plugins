@@ -27,6 +27,13 @@ float sliceCoordinate(float depth, float logScale) {
     return min(log(max(depth, FIRST_DEPTH) / FIRST_DEPTH) * logScale, float(SLICES));
 }
 
+// The middle of a tile in the drawn area's pixels, for a shader drawing at one pixel per tile that
+// reads full resolution images. The last tiles may reach past the area's edge, so it is kept
+// inside. tileCoord is gl_FragCoord's, whose pixels' centers are at + 0.5.
+vec2 tileMiddle(vec2 tileCoord, vec2 drawnSize) {
+    return min(tileCoord * float(TILE_SIZE), drawnSize - 0.5);
+}
+
 #ifdef OIT_VOLUME_SET
 // How much light gets through up to the far end of each slice of each tile
 layout(set = OIT_VOLUME_SET, binding = 0) uniform sampler3D transmittanceVolume;

@@ -410,6 +410,19 @@ public final class LodStore implements AutoCloseable {
      */
     private final SortedSet<CellKey> unparented = new TreeSet<>();
 
+    /**
+     * How many times building a cell is tried before it is left as it is until a section under it
+     * changes: a failure may pass, as running out of memory does, but one that doesn't would be
+     * tried forever.
+     */
+    static final int MAX_ATTEMPTS = 3;
+
+    /**
+     * How many times in a row building each cell failed, for cells it failed for. A changed section
+     * forgets the failures of the cells over it.
+     */
+    private final Map<CellKey, Integer> failures = new HashMap<>();
+
     /** How many sections each level 0 cell holds, for cells holding any. */
     private final Map<CellKey, Integer> sectionCounts = new HashMap<>();
 
@@ -423,12 +436,24 @@ public final class LodStore implements AutoCloseable {
      *     cell that is still there.
      * @param emptied Level 0 cells whose sections all went before they were ever built, so there
      *     was nothing to take out: their sections' removals are done with all the same.
+     * @param failed The cells that couldn't be built, which are left as they were.
      */
     public record Rebuilt(
             @NonNull List<CellKey> built,
             @NonNull List<CellKey> removed,
             @NonNull SortedSet<CellKey> stale,
-            @NonNull List<CellKey> emptied) {}
+            @NonNull List<CellKey> emptied,
+            @NonNull List<Failure> failed) {}
+
+    /**
+     * A cell that couldn't be built.
+     *
+     * @param key The cell.
+     * @param cause What went wrong.
+     * @param retried Whether a later rebuild tries again, or it is left as it is until a section
+     *     under it changes.
+     */
+    public record Failure(@NonNull CellKey key, @NonNull Throwable cause, boolean retried) {}
 
     /**
      * One of a cell's own clusters, as the GPU takes it: what it gives way to, and which section a
@@ -575,6 +600,7 @@ public final class LodStore implements AutoCloseable {
         if (sections.put(position, leaves) == null) {
             sectionCounts.merge(cell, 1, Integer::sum);
         }
+        forgetFailures(cell);
         dirty.add(cell);
     }
 
@@ -590,8 +616,96 @@ public final class LodStore implements AutoCloseable {
         }
         final CellKey cell = cellOf(position);
         sectionCounts.computeIfPresent(cell, (key, count) -> count > 1 ? count - 1 : null);
+        forgetFailures(cell);
         dirty.add(cell);
         return true;
+    }
+
+    /**
+     * Forget that building a level 0 cell and those above it failed, as what they are built from
+     * changed.
+     *
+     * @param cell The level 0 cell.
+     */
+    private void forgetFailures(@NonNull CellKey cell) {
+        if (failures.isEmpty()) {
+            return;
+        }
+        for (CellKey up = cell; up.level() <= MAX_LEVELS; up = up.parent()) {
+            failures.remove(up);
+        }
+    }
+
+    /**
+     * Count a failure to build a cell.
+     *
+     * @param failure Which cell, and why.
+     * @param failed Receives the failure, with whether the cell is tried again.
+     * @return True if it is.
+     */
+    private boolean countFailure(@NonNull Outcome failure, @NonNull List<Failure> failed) {
+        final boolean retried = failures.merge(failure.key(), 1, Integer::sum) < MAX_ATTEMPTS;
+        failed.add(new Failure(failure.key(), failure.problem(), retried));
+        return retried;
+    }
+
+    /**
+     * Take a cell out, with everything kept about it.
+     *
+     * @param key The cell.
+     * @return True if it was built.
+     */
+    private boolean drop(@NonNull CellKey key) {
+        keys.remove(key);
+        // Pieces handed out already read their triangles without this, see ClusterFile
+        pages.remove(key);
+        return cells.remove(key) != null;
+    }
+
+    /**
+     * Put a cell just built in, in place of any there.
+     *
+     * @param key The cell.
+     * @param cell What was built.
+     * @param cacheKey Its cache key, or null without one.
+     */
+    private void keep(@NonNull CellKey key, @NonNull Cell cell, String cacheKey) {
+        cells.put(key, cell);
+        // Of the cell that was there before
+        pages.remove(key);
+        failures.remove(key);
+        if (cacheKey != null) {
+            keys.put(key, cacheKey);
+        }
+    }
+
+    /**
+     * The parents that failed to build too often and every cell above them, which can't be built
+     * without them.
+     *
+     * @return The cells, which may be added to.
+     */
+    private Set<CellKey> givenUp() {
+        final Set<CellKey> out = new HashSet<>();
+        for (Map.Entry<CellKey, Integer> failure : failures.entrySet()) {
+            if (failure.getKey().level() > 0 && failure.getValue() >= MAX_ATTEMPTS) {
+                addWithAbove(out, failure.getKey());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Add a cell and every one a rebuild may build above it.
+     *
+     * @param out Receives the cells; one already there has those above it there too.
+     * @param key The cell.
+     */
+    private static void addWithAbove(@NonNull Set<CellKey> out, @NonNull CellKey key) {
+        // Every level a rebuild may build, not only those built so far, as on a first load
+        for (CellKey up = key; up.level() <= MAX_LEVELS && out.add(up); up = up.parent()) {
+            // Added by the condition
+        }
     }
 
     /**
@@ -650,7 +764,7 @@ public final class LodStore implements AutoCloseable {
      */
     public boolean hasWork(@NonNull Predicate<CellKey> ready, boolean parentsReady) {
         if (dirty.isEmpty()) {
-            return parentsReady && !unparented.isEmpty();
+            return parentsReady && hasParentsToBuild(Set.of());
         }
         for (CellKey key : dirty) {
             if (ready.test(key)) {
@@ -680,12 +794,20 @@ public final class LodStore implements AutoCloseable {
                 return true;
             }
         }
-        if (unparented.isEmpty()) {
-            return false;
-        }
-        final Set<CellKey> held = heldBack(holds, waiting);
+        return !unparented.isEmpty() && hasParentsToBuild(heldBack(holds, waiting));
+    }
+
+    /**
+     * Whether any parent above a changed cell may be built now.
+     *
+     * @param held Cells that wait.
+     * @return True if one may, neither waiting nor given up on.
+     */
+    private boolean hasParentsToBuild(@NonNull Set<CellKey> held) {
+        final Set<CellKey> givenUp = givenUp();
         for (CellKey key : unparented) {
-            if (!held.contains(key.parent())) {
+            final CellKey parent = key.parent();
+            if (!held.contains(parent) && !givenUp.contains(parent)) {
                 return true;
             }
         }
@@ -710,13 +832,7 @@ public final class LodStore implements AutoCloseable {
             }
         }
         for (CellKey key : from) {
-            // Every level a rebuild may build, not only those built so far, as on a first load
-            for (CellKey up = key.parent(); up.level() <= MAX_LEVELS; up = up.parent()) {
-                if (!held.add(up)) {
-                    // Everything above was added from another cell
-                    break;
-                }
-            }
+            addWithAbove(held, key.parent());
         }
         return held;
     }
@@ -751,9 +867,15 @@ public final class LodStore implements AutoCloseable {
      * Build every dirty cell, then every parent above a rebuilt or vanished cell, up to the root.
      *
      * @return The keys of the cells built, bottom up.
+     * @throws IllegalStateException If a cell failed to build. The others are built all the same.
      */
     public List<CellKey> rebuild() {
-        return rebuild(Integer.MAX_VALUE, new double[AXES]).built();
+        final Rebuilt rebuilt = rebuild(Integer.MAX_VALUE, new double[AXES]);
+        if (!rebuilt.failed().isEmpty()) {
+            throw new IllegalStateException(
+                    "A level of detail cell failed to build", rebuilt.failed().getFirst().cause());
+        }
+        return rebuilt.built();
     }
 
     /**
@@ -797,6 +919,9 @@ public final class LodStore implements AutoCloseable {
      * such as one streamed around a moving camera, still has its parents built everywhere else.
      * Cells that aren't ready stay dirty.
      *
+     * <p>A cell that fails to build is left as it was and doesn't hold up the others. The next
+     * rebuilds try it again, up to {@link #MAX_ATTEMPTS} times in all.
+     *
      * @param maxCells The most level 0 cells to build.
      * @param near The point to build nearest to, in the world.
      * @param ready Which dirty level 0 cells may be built now.
@@ -837,6 +962,7 @@ public final class LodStore implements AutoCloseable {
         final List<CellKey> built = new ArrayList<>();
         final List<CellKey> removed = new ArrayList<>();
         final List<CellKey> emptied = new ArrayList<>();
+        final List<Failure> failed = new ArrayList<>();
         final List<CellKey> order = new ArrayList<>();
         for (CellKey key : dirty) {
             if (ready.test(key)) {
@@ -859,8 +985,7 @@ public final class LodStore implements AutoCloseable {
             final List<LodMesh> inside = empty ? List.of() : sectionsIn(key, positions);
             if (inside.isEmpty()) {
                 sectionCounts.remove(key);
-                if (cells.remove(key) != null) {
-                    keys.remove(key);
+                if (drop(key)) {
                     unparented.add(key);
                     removed.add(key);
                 } else {
@@ -871,18 +996,19 @@ public final class LodStore implements AutoCloseable {
             final String cacheKey = cache == null ? null : leafKey(key, inside, positions);
             jobs.add(new LeafJob(key, inside, List.copyOf(positions), cacheKey, box(key)));
         }
-        final List<Cell> leaves = buildAll(jobs, this::buildLeaf);
-        for (int i = 0; i < jobs.size(); ++i) {
-            final LeafJob job = jobs.get(i);
-            cells.put(job.key(), leaves.get(i));
-            if (job.cacheKey() != null) {
-                keys.put(job.key(), job.cacheKey());
+        for (Outcome leaf : buildAll(jobs, this::buildLeaf)) {
+            if (leaf.cell() == null) {
+                if (countFailure(leaf, failed)) {
+                    dirty.add(leaf.key());
+                }
+                continue;
             }
-            unparented.add(job.key());
-            built.add(job.key());
+            keep(leaf.key(), leaf.cell(), leaf.cacheKey());
+            unparented.add(leaf.key());
+            built.add(leaf.key());
         }
         if (holds != null && !unparented.isEmpty() && (!wholeLevels || dirty.isEmpty())) {
-            buildParents(built, removed, heldBack(holds, waiting));
+            buildParents(built, removed, failed, heldBack(holds, waiting));
         }
         final SortedSet<CellKey> stale = new TreeSet<>();
         for (CellKey key : unparented) {
@@ -890,7 +1016,7 @@ public final class LodStore implements AutoCloseable {
                 stale.add(up);
             }
         }
-        return new Rebuilt(built, removed, stale, emptied);
+        return new Rebuilt(built, removed, stale, emptied, failed);
     }
 
     /**
@@ -916,22 +1042,29 @@ public final class LodStore implements AutoCloseable {
      *
      * @param built Receives the cells built.
      * @param removed Receives the cells taken out.
+     * @param failed Receives the cells that couldn't be built. Those above them wait, and the cells
+     *     under them stay unparented, so the next rebuild tries them again.
      * @param held Cells that wait: they aren't built, and the cells changed under them stay
      *     unparented.
      */
     private void buildParents(
             @NonNull List<CellKey> built,
             @NonNull List<CellKey> removed,
+            @NonNull List<Failure> failed,
             @NonNull Set<CellKey> held) {
         final SortedSet<CellKey> changed = new TreeSet<>(unparented);
         final SortedSet<CellKey> waiting = new TreeSet<>();
+        // What failed to build and all above it, which is left as it is
+        final Set<CellKey> blocked = givenUp();
+        // Whether a cell of a level so far failed and isn't there, so one cell needn't be the root
+        boolean lacking = false;
         for (int level = 0; ; ++level) {
             final List<CellKey> atLevel = keysAt(level);
             if (atLevel.isEmpty() && level > 0) {
                 // Every parent of the level below waits: the cells above wait with them
                 break;
             }
-            if (atLevel.size() <= 1) {
+            if (atLevel.size() <= 1 && !lacking) {
                 // This is the root, or there is nothing: no cell above it is needed any more
                 final int root = atLevel.isEmpty() ? -1 : level;
                 final Iterator<CellKey> it = cells.keySet().iterator();
@@ -941,9 +1074,21 @@ public final class LodStore implements AutoCloseable {
                     if (key.level() > root && !held.contains(key)) {
                         it.remove();
                         keys.remove(key);
+                        pages.remove(key);
                         removed.add(key);
                     }
                 }
+                // One that failed and also waits stays, so what changed under it is kept in mind
+                for (CellKey key : changed) {
+                    if (key.level() == level
+                            && blocked.contains(key.parent())
+                            && held.contains(key.parent())) {
+                        waiting.add(key);
+                    }
+                }
+                // The others that failed above the root aren't needed any more either
+                failures.keySet()
+                        .removeIf(key -> key.level() > Math.max(root, 0) && !held.contains(key));
                 break;
             }
             final SortedSet<CellKey> parents = new TreeSet<>();
@@ -955,7 +1100,7 @@ public final class LodStore implements AutoCloseable {
                 if (key.level() != level) {
                     continue;
                 }
-                if (held.contains(key.parent())) {
+                if (held.contains(key.parent()) || blocked.contains(key.parent())) {
                     waiting.add(key);
                 } else {
                     nextChanged.add(key.parent());
@@ -964,8 +1109,7 @@ public final class LodStore implements AutoCloseable {
             // Parents no child needs any more, whose own parents then change
             for (CellKey key : keysAt(level + 1)) {
                 if (!parents.contains(key)) {
-                    cells.remove(key);
-                    keys.remove(key);
+                    drop(key);
                     removed.add(key);
                     changed.add(key);
                 }
@@ -973,18 +1117,31 @@ public final class LodStore implements AutoCloseable {
             final List<ParentJob> jobs = new ArrayList<>();
             for (CellKey parent : parents) {
                 if (held.contains(parent)
+                        || blocked.contains(parent)
                         || (cells.containsKey(parent) && !nextChanged.contains(parent))) {
                     continue;
                 }
                 jobs.add(parentJob(parent));
             }
             // The parents of a level stand on the level below, done, and not on each other
-            final List<Cell> builtParents = buildAll(jobs, this::buildParent);
-            for (int i = 0; i < jobs.size(); ++i) {
-                final CellKey parent = jobs.get(i).key();
-                cells.put(parent, builtParents.get(i));
+            for (Outcome outcome : buildAll(jobs, this::buildParent)) {
+                final CellKey parent = outcome.key();
+                if (outcome.cell() == null) {
+                    countFailure(outcome, failed);
+                    addWithAbove(blocked, parent);
+                    for (CellKey key : atLevel) {
+                        if (key.parent().equals(parent)) {
+                            waiting.add(key);
+                        }
+                    }
+                    continue;
+                }
+                keep(parent, outcome.cell(), outcome.cacheKey());
                 changed.add(parent);
                 built.add(parent);
+            }
+            for (CellKey parent : parents) {
+                lacking |= blocked.contains(parent) && !cells.containsKey(parent);
             }
         }
         unparented.clear();
@@ -1257,6 +1414,15 @@ public final class LodStore implements AutoCloseable {
     }
 
     /**
+     * How many cells it keeps the paging of, see {@link #page}, for tests.
+     *
+     * @return The count.
+     */
+    int pageCount() {
+        return pages.size();
+    }
+
+    /**
      * A cell's paging, if it is the cell paged.
      *
      * @param key The cell.
@@ -1342,6 +1508,33 @@ public final class LodStore implements AutoCloseable {
         }
     }
 
+    /** What a cell is built from. */
+    private interface Job {
+        /**
+         * The cell.
+         *
+         * @return Its key.
+         */
+        CellKey key();
+
+        /**
+         * The cell's cache key.
+         *
+         * @return The key, or null without a cache.
+         */
+        String cacheKey();
+    }
+
+    /**
+     * What came of building a cell.
+     *
+     * @param key The cell.
+     * @param cacheKey Its cache key, or null without a cache.
+     * @param cell The cell, or null if it failed.
+     * @param problem Why it failed, or null if it didn't.
+     */
+    private record Outcome(@NonNull CellKey key, String cacheKey, Cell cell, Throwable problem) {}
+
     /**
      * What a level 0 cell is built from.
      *
@@ -1356,7 +1549,8 @@ public final class LodStore implements AutoCloseable {
             @NonNull List<LodMesh> inside,
             @NonNull List<SectionPos> positions,
             String cacheKey,
-            double @NonNull [] @NonNull [] box) {}
+            double @NonNull [] @NonNull [] box)
+            implements Job {}
 
     /**
      * What a parent cell is built from.
@@ -1375,28 +1569,36 @@ public final class LodStore implements AutoCloseable {
             @NonNull List<Input> inputs,
             double leafEdge,
             String cacheKey,
-            double @NonNull [] @NonNull [] box) {}
+            double @NonNull [] @NonNull [] box)
+            implements Job {}
 
     /**
      * Build cells, several at once on workers of their own when there is more than one, the results
-     * in the same order. Interrupting the calling thread stops them.
+     * in the same order. One that fails doesn't stop the others. Interrupting the calling thread
+     * stops them all.
      *
      * @param jobs What each cell is built from.
      * @param build Builds one cell on the workers given, and must not touch the store's state.
      * @param <J> The kind of job.
-     * @return The cells.
+     * @return What came of each.
      * @throws CancellationException If the calling thread was interrupted.
-     * @throws IllegalStateException If a cell failed to build.
      */
-    private <J> List<Cell> buildAll(
+    private <J extends Job> List<Outcome> buildAll(
             @NonNull List<J> jobs, @NonNull BiFunction<J, Workers, Cell> build) {
-        final List<Cell> out = new ArrayList<>(jobs.size());
+        final List<Outcome> out = new ArrayList<>(jobs.size());
         // Every cell's groups go to one pool of all the threads, so the cells still building when
         // others are done get their workers, rather than each keeping its share to the end
         final Workers each = new Workers(options, groupWorkers);
         if (jobs.size() <= 1 || cellsAtOnce <= 1) {
             for (J job : jobs) {
-                out.add(build.apply(job, each));
+                try {
+                    out.add(outcome(job, build.apply(job, each), null));
+                } catch (RuntimeException e) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw interrupted();
+                    }
+                    out.add(outcome(job, null, e));
+                }
             }
             return out;
         }
@@ -1405,20 +1607,43 @@ public final class LodStore implements AutoCloseable {
             for (J job : jobs) {
                 futures.add(cellWorkers.submit(() -> build.apply(job, each)));
             }
-            for (Future<Cell> future : futures) {
-                out.add(future.get());
+            for (int i = 0; i < futures.size(); ++i) {
+                try {
+                    out.add(outcome(jobs.get(i), futures.get(i).get(), null));
+                } catch (ExecutionException e) {
+                    out.add(outcome(jobs.get(i), null, e.getCause()));
+                }
             }
             return out;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new CancellationException("Building level of detail cells was interrupted");
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("A level of detail cell failed to build", e.getCause());
+            throw interrupted();
         } finally {
-            // Interrupts the cells still building if one failed or this thread was interrupted;
-            // each cancels its own groups, see DagBuilder.cancelAll
+            // Interrupts the cells still building if this thread was interrupted; each cancels its
+            // own groups, see DagBuilder.cancelAll
             DagBuilder.cancelAll(futures);
         }
+    }
+
+    /**
+     * What came of a job.
+     *
+     * @param job The job.
+     * @param cell The cell, or null if it failed.
+     * @param problem Why it failed, or null if it didn't.
+     * @return The outcome.
+     */
+    private static Outcome outcome(@NonNull Job job, Cell cell, Throwable problem) {
+        return new Outcome(job.key(), job.cacheKey(), cell, problem);
+    }
+
+    /**
+     * What building throws when its thread was interrupted, which is no cell's failure.
+     *
+     * @return The exception.
+     */
+    private static CancellationException interrupted() {
+        return new CancellationException("Building level of detail cells was interrupted");
     }
 
     /**
@@ -1493,9 +1718,6 @@ public final class LodStore implements AutoCloseable {
      */
     private ParentJob parentJob(@NonNull CellKey key) {
         final String cacheKey = cache == null ? null : parentKey(key);
-        if (cacheKey != null) {
-            keys.put(key, cacheKey);
-        }
         final List<LodDag.Cluster> tops = new ArrayList<>();
         final List<CoverageVolume> volumes = new ArrayList<>();
         final List<Input> inputs = new ArrayList<>();

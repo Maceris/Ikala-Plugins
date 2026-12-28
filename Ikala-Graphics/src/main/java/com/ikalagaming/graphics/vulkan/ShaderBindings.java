@@ -992,9 +992,13 @@ public class ShaderBindings {
         public static final int PUSH_CONSTANT_FRAME_OFFSET =
                 PUSH_CONSTANT_VOLUME_FADE_OFFSET + 2 * Float.BYTES;
 
+        /** The size of the area drawn, in pixels, two floats, splatting only. */
+        public static final int PUSH_CONSTANT_SCREEN_SIZE_OFFSET =
+                PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
+
         /** The size of the splat's push constants in bytes. */
         public static final int SPLAT_PUSH_CONSTANTS_SIZE =
-                PUSH_CONSTANT_FRAME_OFFSET + Integer.BYTES;
+                PUSH_CONSTANT_SCREEN_SIZE_OFFSET + 2 * Float.BYTES;
 
         /** Device address of each tile's zero slice, integration only. */
         public static final int PUSH_CONSTANT_ZERO_SLICES_OFFSET =

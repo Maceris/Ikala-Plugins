@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.ui.automation;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.IkIO;
+import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiManager;
@@ -138,6 +139,10 @@ public final class UiAutomation {
         if (current.advance(shown)) {
             finished.add(current);
             releaseButtons();
+            if (current.hasFailed()) {
+                // A run that finishes may leave a key held on purpose, see Steps.keyDown
+                releaseKeys();
+            }
             current = null;
         }
     }
@@ -153,6 +158,20 @@ public final class UiAutomation {
         IkGui.getIO().addMouseButtonEvent(MouseButton.LEFT, false);
         IkGui.getIO().addMouseButtonEvent(MouseButton.RIGHT, false);
         IkGui.getIO().addMouseButtonEvent(MouseButton.MIDDLE, false);
+    }
+
+    /**
+     * Leave no key held down after a run stopped partway, which won't get to letting go of what it
+     * pressed. Keys that aren't down queue nothing.
+     */
+    private static void releaseKeys() {
+        final IkIO io = IkGui.getIO();
+        for (int ordinal = 0; ordinal < Key.COUNT; ++ordinal) {
+            final Key key = Key.byOrdinal(ordinal);
+            if (key != Key.NONE && !key.isMouseKey()) {
+                io.addKeyEvent(key, false);
+            }
+        }
     }
 
     /**
@@ -190,6 +209,7 @@ public final class UiAutomation {
             log.debug("Cancelled the UI automation run from {}", owner.getOwner());
             current.cancel(reason);
             releaseButtons();
+            releaseKeys();
             current = null;
         }
     }

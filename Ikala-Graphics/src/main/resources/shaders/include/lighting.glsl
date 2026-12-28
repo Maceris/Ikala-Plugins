@@ -53,9 +53,11 @@ float sqr(float x) {
     return x * x;
 }
 
+// The clearcoat's distribution of microfacets, Burley's generalized Trowbridge-Reitz with an exponent
+// of 1. Its log is the natural one, which makes the facets' projected area come to 1
 float generalizedTrowbridgeReitz1(float angleHalf, float a) {
     float a2 = a * a;
-    return (a2 - 1) / (PI * log2(a2) * (1 + (a2 - 1) * sqr(angleHalf)));
+    return (a2 - 1) / (PI * log(a2) * (1 + (a2 - 1) * sqr(angleHalf)));
 }
 
 float generalizedTrowbridgeReitzAnisotropic(float angleHalf, float HdotX, float HdotY, float ax, float ay) {

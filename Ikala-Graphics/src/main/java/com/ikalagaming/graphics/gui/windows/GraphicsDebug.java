@@ -1571,14 +1571,14 @@ public class GraphicsDebug extends GuiWindow {
         IkGui.sliderInt("Lights##benchmark", benchmarkLights, 0, MAX_BENCHMARK_LIGHTS);
         IkGui.setItemTooltip("Torches scattered over the ground, to measure many lights.");
         IkGui.checkbox("Keep world", benchmarkKeepWorld);
+        IkGui.setItemTooltip(
+                "Leave the world in place when the run finishes, to fly around it with the debug"
+                        + " views and a frozen observer.");
         IkGui.sameLine();
         final boolean uiHidden = GraphicsManager.getUiManager().isSurfacesHidden();
         if (IkGui.checkbox("Hide plugin UI", uiHidden)) {
             GraphicsManager.getUiManager().setSurfacesHidden(!uiHidden);
         }
-        IkGui.setItemTooltip(
-                "Leave the world in place when the run finishes, to fly around it with the debug"
-                        + " views and a frozen observer.");
         IkGui.checkbox("Level of detail##benchmark", benchmarkLod);
         IkGui.setItemTooltip(
                 "Draw the world's opaque blocks with live level of detail built from its"

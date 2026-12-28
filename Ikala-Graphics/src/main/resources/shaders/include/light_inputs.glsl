@@ -215,7 +215,8 @@ layout(set = 1, binding = 0) uniform usampler2D bindlessUintTextures[];
 // Whether a transparent fragment is in front of the water gate, which it is left out for: the
 // transparent stages draw twice where there is water, first what lies behind it, the gate holding
 // the water's depth, before the water copies the scene to see through; then, the gate 0, what is
-// in front of it, which the water's own depth leaves to them. See WaterRender.
+// in front of it, which the water's own depth leaves to them. See WaterRender. The gate is as large
+// as the scene, so shaders drawing at another size pass the full resolution pixel they stand for.
 bool inFrontOfWaterGate(vec4 fragCoord) {
     return fragCoord.z < texelFetch(bindlessTextures[waterGateIndex], ivec2(fragCoord.xy), 0).x;
 }

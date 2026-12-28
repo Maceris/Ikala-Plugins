@@ -195,6 +195,10 @@ public class OitSplat implements RenderStage {
                     (float) VolumeMath.FADE_LENGTH);
             constants.putInt(
                     ShaderBindings.OitVolume.PUSH_CONSTANT_FRAME_OFFSET, (int) state.frameNumber);
+            constants.putFloat(ShaderBindings.OitVolume.PUSH_CONSTANT_SCREEN_SIZE_OFFSET, width);
+            constants.putFloat(
+                    ShaderBindings.OitVolume.PUSH_CONSTANT_SCREEN_SIZE_OFFSET + Float.BYTES,
+                    height);
             vkCmdPushConstants(
                     commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constants);
             TranslucentRender.drawList(

@@ -86,6 +86,29 @@ class LodPagingTest {
         }
     }
 
+    /** Paging is forgotten with a cell taken out or built again. */
+    @Test
+    void testPagingGoesWithItsCell(@TempDir Path folder) {
+        final List<LodMesh> sections = LodFixtures.terrain(2);
+        final LodStore store = LodFixtures.store(sections, new LodCache(folder, NO_CAP));
+        store.rebuild();
+        for (LodStore.CellKey key : store.cellKeys()) {
+            assertTrue(store.page(key), "" + key);
+        }
+        assertEquals(store.cellKeys().size(), store.pageCount());
+        final LodMesh first = sections.getFirst();
+        store.put(LodFixtures.position(first), first);
+        final int rebuilt = store.rebuild().size();
+        assertTrue(rebuilt > 0);
+        assertEquals(store.cellKeys().size() - rebuilt, store.pageCount());
+        for (LodMesh mesh : sections) {
+            store.remove(LodFixtures.position(mesh));
+        }
+        store.rebuild();
+        assertTrue(store.cellKeys().isEmpty());
+        assertEquals(0, store.pageCount());
+    }
+
     /** A paged store rebuilt after an edit has the same DAG as one built from the edit. */
     @Test
     void testRebuildAfterPaging(@TempDir Path paging, @TempDir Path fresh) {

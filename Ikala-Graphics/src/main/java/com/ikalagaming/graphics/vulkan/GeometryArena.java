@@ -603,8 +603,21 @@ public class GeometryArena {
                     VK_PIPELINE_STAGE_2_COPY_BIT,
                     VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                     stack);
+            final SharedBuffer oldVertices = vertices;
+            final SharedBuffer oldIndices = indices;
             vertices = grown(state, commandBuffer, vertices, vertexBytes(), stack);
             indices = grown(state, commandBuffer, indices, indexBytes(), stack);
+            if (vertices != oldVertices || indices != oldIndices) {
+                // The old contents are copied over whole, so without this an upload into space that
+                // was free could land first and be written over with what was there before
+                memoryBarrier(
+                        commandBuffer,
+                        VK_PIPELINE_STAGE_2_COPY_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_COPY_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                        stack);
+            }
 
             long bytes = 0;
             Upload upload;

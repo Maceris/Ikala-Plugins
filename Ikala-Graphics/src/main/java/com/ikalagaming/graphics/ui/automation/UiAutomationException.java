@@ -12,4 +12,14 @@ public class UiAutomationException extends RuntimeException {
     public UiAutomationException(@NonNull String message) {
         super(message);
     }
+
+    /**
+     * Create the exception for a step that threw something else.
+     *
+     * @param message What went wrong, including the step.
+     * @param cause What the step threw.
+     */
+    public UiAutomationException(@NonNull String message, @NonNull Throwable cause) {
+        super(message, cause);
+    }
 }

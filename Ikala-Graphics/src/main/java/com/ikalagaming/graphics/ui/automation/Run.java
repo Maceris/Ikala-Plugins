@@ -93,8 +93,21 @@ final class Run {
         } catch (UiAutomationException e) {
             failure = new UiAutomationException(step.describe() + ": " + e.getMessage());
             return true;
+        } catch (RuntimeException e) {
+            // Steps run other code, like a scripted check, which mustn't end the frame by throwing
+            failure = new UiAutomationException(step.describe() + ": " + e, e);
+            return true;
         }
         return index >= steps.size();
+    }
+
+    /**
+     * Whether a step failed, which ends the run.
+     *
+     * @return True if one did.
+     */
+    boolean hasFailed() {
+        return failure != null;
     }
 
     /**

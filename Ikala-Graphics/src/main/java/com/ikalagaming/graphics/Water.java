@@ -52,9 +52,10 @@ public final class Water {
      *
      * @param tile The tile.
      * @return Its handle, or null if the scene already holds {@link WaterRegistry#MAX_TILES}.
-     * @throws IllegalStateException If graphics isn't running.
+     * @throws IllegalStateException If the plugin was unloaded, or graphics isn't running.
      */
     public @Nullable WaterHandle add(@NonNull WaterTile tile) {
+        context.checkOpen();
         final WaterHandle handle = registry().add(owner(), tile);
         if (handle == null) {
             log.warn(

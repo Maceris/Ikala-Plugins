@@ -35,13 +35,16 @@ layout(push_constant) uniform Constants {
     float volumeFadeLength;
     // The frame number, for the hand over's dither
     uint frame;
+    // The size of the area drawn, in pixels
+    vec2 screenSize;
 };
 
 // Opacity is kept below 1, so the extinction stays finite. Matches OitMath.MAX_OPACITY.
 const float MAX_OPACITY = 0.999;
 
 void main() {
-    if (inFrontOfWaterGate(gl_FragCoord)) {
+    // The gate is in full resolution pixels, so it is read at the tile's middle
+    if (inFrontOfWaterGate(vec4(tileMiddle(gl_FragCoord.xy, screenSize), gl_FragCoord.zw))) {
         discard;
     }
     Material material = materials[outMaterialIdx];

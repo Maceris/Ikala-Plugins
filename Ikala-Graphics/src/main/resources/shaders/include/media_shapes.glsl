@@ -140,8 +140,19 @@ float mediumNoise(vec3 p) {
     return (valueNoise(p) * 2.0 + valueNoise(p * 2.03 + 17.0)) / 3.0;
 }
 
-// A medium volume's density at a point offset from its middle in render space: soft at its edge,
-// broken up by noise fixed in the world, drifting with the wind; 0 outside
+// A medium volume's density at a point offset from its middle in render space, given how far inside
+// its soft edge that is, 0 to 1: broken up by noise fixed in the world, drifting with the wind.
+// Without noise its feature size isn't read, as it may be too small to divide by.
+float mediumDensityInside(MediumVolume medium, vec3 offset, float inside) {
+    float strength = medium.noiseOffsetStrength.w;
+    float noise = strength > 0.0
+        ? mediumNoise((offset + medium.noiseOffsetStrength.xyz) / medium.emissionNoiseScale.w)
+        : 1.0;
+    return medium.albedoDensity.w * inside * (1.0 - strength * (1.0 - noise));
+}
+
+// A medium volume's density at a point offset from its middle in render space: soft at its edge and
+// broken up by its noise; 0 outside
 float mediumDensity(MediumVolume medium, vec3 offset) {
     vec3 local = rotateBy(medium.toLocal, offset);
     int shape = int(medium.centerShape.w);
@@ -150,11 +161,7 @@ float mediumDensity(MediumVolume medium, vec3 offset) {
     if (inside <= 0.0) {
         return 0.0;
     }
-    float strength = medium.noiseOffsetStrength.w;
-    float noise = strength > 0.0
-        ? mediumNoise((offset + medium.noiseOffsetStrength.xyz) / medium.emissionNoiseScale.w)
-        : 1.0;
-    return medium.albedoDensity.w * inside * (1.0 - strength * (1.0 - noise));
+    return mediumDensityInside(medium, offset, inside);
 }
 
 #endif

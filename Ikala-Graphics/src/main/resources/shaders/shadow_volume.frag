@@ -90,7 +90,9 @@ void main()
 
     vec3 point = localOrigin + localDirection * enter;
     ivec3 voxel = clamp(ivec3(floor(point)), ivec3(0), ivec3(SIDE - 1));
-    ivec3 step = ivec3(sign(localDirection));
+    // An axis the ray doesn't move along steps as its divisor does, so its next plane is far ahead: a
+    // step of 0 would put it behind, and the walk would leave the first voxel out
+    ivec3 step = ivec3(sign(safe));
     vec3 delta = abs(inverse);
     vec3 next = (vec3(voxel) + max(vec3(step), vec3(0.0)) - localOrigin) * inverse;
     vec3 modelDirection = unrotate(outTurn, direction);

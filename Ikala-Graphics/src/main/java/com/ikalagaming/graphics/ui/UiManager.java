@@ -588,6 +588,7 @@ public class UiManager {
                                     });
                     int removed = before - surfaces.size();
                     if (removed > 0) {
+                        surfaceArray = null;
                         log.debug("Removed {} surfaces owned by {}", removed, owner.getOwnerKey());
                     }
                 });

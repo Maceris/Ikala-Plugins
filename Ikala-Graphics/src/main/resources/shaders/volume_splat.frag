@@ -54,7 +54,9 @@ vec3 renderToView(vec3 renderPoint) {
 }
 
 void main() {
-    if (inFrontOfWaterGate(gl_FragCoord)) {
+    vec2 middle = tileMiddle(gl_FragCoord.xy, screenSize);
+    // The gate is in full resolution pixels, so it is read at the tile's middle
+    if (inFrontOfWaterGate(vec4(middle, gl_FragCoord.zw))) {
         discard;
     }
     VolumeDraw draw = draws.volumeDraws[outDraw];
@@ -69,7 +71,6 @@ void main() {
     float start = max(span.x, max(fadeStart, 0.0) / scale);
     float end = span.y;
     uvec2 tile = uvec2(gl_FragCoord.xy);
-    vec2 middle = min((vec2(tile) + 0.5) * float(TILE_SIZE), screenSize - 0.5);
     ivec2 pixel = ivec2(middle);
     float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
     if (depth < 1.0) {

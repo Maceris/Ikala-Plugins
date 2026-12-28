@@ -6,6 +6,7 @@ import lombok.NonNull;
 import org.joml.Vector3dc;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,7 +122,8 @@ public final class SurfaceRegistry {
     private long version;
 
     /**
-     * Set or replace a section's layer, or forget it with null.
+     * Set or replace a section's layer, or forget it with null. The version only counts up if that
+     * changes something: sections are baked again for changes to blocks under the same layer.
      *
      * @param id The section.
      * @param owner Its owner's key.
@@ -132,15 +134,20 @@ public final class SurfaceRegistry {
             long id, @NonNull String owner, @NonNull Vector3dc origin, SurfaceColumns columns) {
         lock.lock();
         try {
+            final Entry entry =
+                    columns == null
+                            ? null
+                            : new Entry(
+                                    owner,
+                                    (int) Math.floor(origin.x()),
+                                    origin.y(),
+                                    (int) Math.floor(origin.z()),
+                                    columns);
+            if (isSame(byId.get(id), entry)) {
+                return;
+            }
             final Entry old = removeLocked(id);
-            if (columns != null) {
-                final Entry entry =
-                        new Entry(
-                                owner,
-                                (int) Math.floor(origin.x()),
-                                origin.y(),
-                                (int) Math.floor(origin.z()),
-                                columns);
+            if (entry != null) {
                 byId.put(id, entry);
                 for (long key : chunks(entry)) {
                     byChunk.computeIfAbsent(key, k -> new ArrayList<>()).add(entry);
@@ -153,6 +160,31 @@ public final class SurfaceRegistry {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Whether two layers are the same in everything.
+     *
+     * @param a One, or null for none.
+     * @param b The other, or null for none.
+     * @return True if they are.
+     */
+    private static boolean isSame(Entry a, Entry b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        final SurfaceColumns one = a.columns();
+        final SurfaceColumns other = b.columns();
+        return a.owner().equals(b.owner())
+                && a.x() == b.x()
+                && a.y() == b.y()
+                && a.z() == b.z()
+                && one.stepsPerMeter() == other.stepsPerMeter()
+                && Arrays.equals(one.tops(), other.tops())
+                && Arrays.equals(one.depths(), other.depths())
+                && Arrays.equals(one.materials(), other.materials())
+                && Arrays.equals(one.refillRates(), other.refillRates())
+                && Arrays.equals(one.flags(), other.flags());
     }
 
     /**

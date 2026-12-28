@@ -1418,6 +1418,7 @@ public class LodRenderer {
             if (model.test(instance.model)) {
                 removedInstances.add(instance);
                 it.remove();
+                instanceSnapshot = null;
             }
         }
     }
@@ -2194,6 +2195,7 @@ public class LodRenderer {
                 if (world.owner.equals(owner)) {
                     removedWorlds.add(world);
                     it.remove();
+                    worldSnapshot = null;
                     ++count;
                 }
             }
@@ -2204,6 +2206,7 @@ public class LodRenderer {
                 if (instance.owner.equals(owner) || instance.model.owner.equals(owner)) {
                     removedInstances.add(instance);
                     placed.remove();
+                    instanceSnapshot = null;
                 }
             }
         } finally {

@@ -425,7 +425,8 @@ class ShaderBindingsTest {
                         Set.of(
                                 "PUSH_CONSTANT_LOG_SCALE_OFFSET",
                                 "PUSH_CONSTANT_VOLUME_FADE_OFFSET",
-                                "PUSH_CONSTANT_FRAME_OFFSET"),
+                                "PUSH_CONSTANT_FRAME_OFFSET",
+                                "PUSH_CONSTANT_SCREEN_SIZE_OFFSET"),
                         "INTEGRATE_PUSH_CONSTANTS_SIZE",
                         end("oit_integrate.comp"),
                         true),

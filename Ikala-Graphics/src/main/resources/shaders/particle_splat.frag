@@ -12,7 +12,8 @@
 #include "particle_fragment.glsl"
 
 void main() {
-    if (inFrontOfWaterGate(gl_FragCoord)) {
+    // The gate is in full resolution pixels, so it is read at the tile's middle
+    if (inFrontOfWaterGate(vec4(tileMiddle(gl_FragCoord.xy, screenSize), gl_FragCoord.zw))) {
         discard;
     }
     float shapeAlpha = particleShapeAlpha();

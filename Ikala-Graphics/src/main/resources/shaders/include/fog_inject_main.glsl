@@ -265,18 +265,14 @@ void main() {
         if (inside <= 0.0) {
             continue;
         }
-        // Broken up by noise fixed in the world, drifting with the wind
-        float strength = medium.noiseOffsetStrength.w;
-        float noise = mediumNoise(offset / medium.emissionNoiseScale.w + medium.noiseOffsetStrength.xyz
-            / medium.emissionNoiseScale.w);
-        float density = medium.albedoDensity.w * inside * (1.0 - strength * (1.0 - noise));
+        float density = mediumDensityInside(medium, offset, inside);
         extinction += density;
         scattering += density * medium.albedoDensity.rgb;
         weightedAnisotropy += density * dot(medium.albedoDensity.rgb, vec3(1.0 / 3.0))
             * medium.phase.x;
         emitted += density * medium.emissionNoiseScale.rgb;
         // Its shade, from its average density toward the sun and to its nearest edge
-        float average = medium.albedoDensity.w * (1.0 - 0.5 * strength);
+        float average = medium.albedoDensity.w * (1.0 - 0.5 * medium.noiseOffsetStrength.w);
         towardSun += average * shapeChord(shape, local, rotateBy(medium.toLocal, renderSun),
             medium.halfSizeEdge.xyz);
         sheltered += average * max(0.0, -distance);

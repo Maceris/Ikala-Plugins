@@ -513,6 +513,15 @@ public final class LiveLod implements AutoCloseable {
                         ready,
                         holds,
                         waiting);
+        for (LodStore.Failure failure : rebuilt.failed()) {
+            log.error(
+                    "Building level of detail cell {} failed, {}",
+                    failure.key(),
+                    failure.retried()
+                            ? "trying again"
+                            : "leaving it as it is until something under it changes",
+                    failure.cause());
+        }
         rebuilt.built().forEach(lastChange::remove);
         rebuilt.removed().forEach(lastChange::remove);
         final Map<LodStore.SectionPos, Long> covered = new HashMap<>(coveredAsIs);
