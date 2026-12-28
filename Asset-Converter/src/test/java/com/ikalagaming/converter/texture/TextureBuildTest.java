@@ -152,6 +152,51 @@ class TextureBuildTest {
     }
 
     @Test
+    void mapsAGraphNoLongerMakesAreNamedButNeverDeleted(@TempDir Path temp) throws Exception {
+        final Path sources = temp.resolve("art");
+        final String shipped = temp.resolve("data").toString();
+        final TextureGraph texture = new TextureGraph(TextureLibraries.standard());
+        texture.setMaps(".");
+        texture.setTexture("made");
+        final Graph graph = texture.getGraph();
+        final String noise = graph.add("noise/white", 0, 0).getId();
+        final String output = graph.add(OutputNodes.ALL, 200, 0).getId();
+        graph.link(noise, "value", output, "color");
+        graph.link(noise, "value", output, "height");
+        graph.link(noise, "value", output, "roughness");
+        final Path file = sources.resolve("made" + TextureGraph.SUFFIX);
+        Files.createDirectories(sources);
+        Files.writeString(file, texture.write());
+        assertEquals(0, build(sources.toString(), shipped), err.toString());
+        assertFalse(said().contains(BuildTextures.WARNING), said());
+
+        // A map painted beside the baked ones is meant to be there
+        png(sources.resolve("made.emissive.png"), 16, 0xFF203040);
+        graph.unlink(graph.linkInto(output, "roughness"));
+        Files.writeString(file, texture.write());
+        assertEquals(0, build(sources.toString(), shipped), err.toString());
+        assertTrue(said().contains(BuildTextures.WARNING + file.getFileName()), said());
+        assertTrue(said().contains("made.orm.png was baked before"), said());
+        assertFalse(said().contains("made.emissive.png"), said());
+        assertTrue(Files.exists(sources.resolve("made.orm.png")), "It may be painted by now");
+        assertTrue(Files.exists(sources.resolve("made.emissive.png")));
+
+        // Said again until something is done about it
+        assertEquals(0, build(sources.toString(), shipped));
+        assertTrue(said().contains("made.orm.png"), said());
+
+        // Without the list of baked maps, nothing says which were painted
+        Files.delete(sources.resolve(".gitignore"));
+        assertEquals(0, build(sources.toString(), shipped));
+        assertTrue(said().contains("made.orm.png ships"), said());
+        assertTrue(said().contains("made.emissive.png ships"), said());
+    }
+
+    private String said() {
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
     void aLookFindsItsTextureFileAndTheNormalMapInIt(@TempDir Path root) throws Exception {
         final Path data = root.resolve("plugins/Texmod/data");
         final Path look = data.resolve("looks/block/rock.kvt");

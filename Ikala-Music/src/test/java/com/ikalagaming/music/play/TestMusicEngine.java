@@ -1,6 +1,7 @@
 package com.ikalagaming.music.play;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.music.compose.Controls;
@@ -23,6 +24,9 @@ import java.util.stream.Stream;
 /** Tests the sound that comes out. */
 class TestMusicEngine {
     private static final GenreLibrary LIBRARY = GenreLibrary.load(null);
+
+    /** Seconds of sound to measure at once. */
+    private static final double MOMENT = 0.05;
 
     private static Stream<String> genres() {
         return LIBRARY.genres().keySet().stream();
@@ -71,6 +75,49 @@ class TestMusicEngine {
         final float[] rest = Recorder.record(engine, List.of(), 10);
         assertTrue(loudness(rest) > -42);
         assertTrue(!engine.getView().fading());
+    }
+
+    /** Music still fading out when yet another genre comes in fades on, instead of clicking off. */
+    @Test
+    void interruptedCrossfadesFadeOut(@TempDir Path folder) throws IOException {
+        // Only the first genre can be heard, so all that sounds later is it fading
+        for (String genre : List.of("loud", "faint", "fainter")) {
+            Files.writeString(
+                    folder.resolve(genre + GenreLibrary.GENRE_SUFFIX),
+                            """
+                    tempo: [80, 90]
+                    volume: %d
+                    scales: [minor]
+                    parts: {pad: {patch: warm_pad, range: [50, 70]}}
+                    """
+                            .formatted("loud".equals(genre) ? 0 : -80));
+        }
+        final GenreLibrary library = GenreLibrary.load(folder);
+        assertEquals(List.of(), library.problems());
+        final MusicEngine engine = new MusicEngine(library, 3, new Target("loud", 4, 2, false));
+        engine.setControls(Controls.DEFAULT.withWay(Way.CROSSFADE));
+        Recorder.record(engine, List.of(), 10);
+        renderUntil(engine, "faint");
+        final double before = loudness(renderUntil(engine, "fainter"));
+
+        assertTrue(engine.getView().fading());
+        assertEquals(before, loudness(Recorder.record(engine, List.of(), MOMENT)), 3);
+        Recorder.record(engine, List.of(), 1);
+        final double after = loudness(Recorder.record(engine, List.of(), MOMENT));
+        assertTrue(after < before - 40, "It has to be gone soon, but went from " + before);
+
+        Recorder.record(engine, List.of(), 16);
+        assertFalse(engine.getView().fading(), "Every older one has to go in the end");
+    }
+
+    /** Ask for a genre, and play until it comes in. Returns the last sound made. */
+    private static float[] renderUntil(MusicEngine engine, String genre) {
+        engine.setTarget(new Target(genre, 4, 2, false));
+        float[] sound = new float[0];
+        while (!genre.equals(engine.getView().genre())) {
+            sound = Recorder.record(engine, List.of(), MOMENT);
+        }
+        return sound;
     }
 
     /** A genre picked before anything is heard is where it starts, not somewhere to change to. */

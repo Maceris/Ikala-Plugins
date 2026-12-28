@@ -205,32 +205,11 @@ public class MaterialEditor {
      * @return The copy.
      */
     static Material copy(@NonNull Material source) {
-        Material material = new Material();
-        material.getBaseColor().set(source.getBaseColor());
-        material.setAnisotropic(source.getAnisotropic());
-        material.setClearcoat(source.getClearcoat());
-        material.setClearcoatGloss(source.getClearcoatGloss());
-        material.setMetallic(source.getMetallic());
-        material.setRoughness(source.getRoughness());
-        material.setSheen(source.getSheen());
-        material.setSheenTint(source.getSheenTint());
-        material.setSpecular(source.getSpecular());
-        material.setSpecularTint(source.getSpecularTint());
-        material.setSubsurface(source.getSubsurface());
+        final Material material = new Material().setValues(source);
         material.setTexture(source.getTexture());
         material.setNormalMap(source.getNormalMap());
         material.setOcclusionRoughnessMetal(source.getOcclusionRoughnessMetal());
-        material.setPackedOcclusion(source.isPackedOcclusion());
         material.setEmissiveMap(source.getEmissiveMap());
-        material.getEmissive().set(source.getEmissive());
-        material.setNormalGreenDown(source.isNormalGreenDown());
-        material.setTransparency(source.getTransparency());
-        material.getPressedTint().set(source.getPressedTint());
-        material.setPressedSmoothing(source.getPressedSmoothing());
-        material.setPressedDepth(source.getPressedDepth());
-        material.setGlint(source.getGlint());
-        material.setGlintDensity(source.getGlintDensity());
-        material.getScatterDistance().set(source.getScatterDistance());
         return material;
     }
 

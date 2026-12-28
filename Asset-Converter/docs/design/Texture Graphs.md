@@ -203,6 +203,10 @@ for the open graph: it bakes the maps, lists them as baked in their folder's `.g
 `textures/<texture>.ika` in the graph's content folder (`Baker.shipped`), so nothing else needs running before the
 game sees the change.
 
+A map the graph no longer makes stays in the source folder, and ships as long as it is there. The bakes never delete
+it, since someone may have painted over it, but warn of it by name. The `.gitignore` list tells it from a map painted
+beside the baked ones, which isn't listed and gets no warning; in a folder without the list, both get one.
+
 `--report` prints each texture's average linear color (`Albedo`, over pixels at least half opaque) after it bakes.
 A graph may set `albedo: [r, g, b]`, a measured linear albedo, and `albedo tolerance` (0.15 unless set, relative per
 channel); the report then warns when the bake is off and says by how much to scale the color to match its

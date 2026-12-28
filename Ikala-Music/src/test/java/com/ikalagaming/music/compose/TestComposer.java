@@ -4,16 +4,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.music.genre.GenreLibrary;
 import com.ikalagaming.music.genre.Role;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -54,6 +60,34 @@ class TestComposer {
 
         assertEquals(first, bars(new Composer(LIBRARY, 5, target(genre, 5)), 40));
         assertNotEquals(first, bars(new Composer(LIBRARY, 6, target(genre, 5)), 40));
+    }
+
+    /** Bars too short for many rhythms still get new themes, instead of searching forever. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void findsThemesForShortBars(int beats, @TempDir Path folder) throws IOException {
+        Files.writeString(
+                folder.resolve("short" + GenreLibrary.GENRE_SUFFIX),
+                        """
+                tempo: [80, 90]
+                beats: %d
+                scales: [minor]
+                parts: {pad: {patch: upright, range: [50, 70]}}
+                """
+                        .formatted(beats));
+        final GenreLibrary library = GenreLibrary.load(folder);
+        assertEquals(List.of(), library.problems());
+        final Composer composer = new Composer(library, 1, target("short", 5));
+
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(20),
+                () -> {
+                    for (int i = 0; i < 30; ++i) {
+                        composer.next();
+                        composer.askForContrast();
+                    }
+                });
+        assertTrue(composer.getThemes().size() > 4, "More themes than there are rhythms");
     }
 
     /** Notes fit their bars and are playable, at every energy and tension. */

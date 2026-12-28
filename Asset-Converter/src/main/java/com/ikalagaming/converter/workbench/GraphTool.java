@@ -14,6 +14,7 @@ import com.ikalagaming.converter.texgraph.TextureInstance;
 import com.ikalagaming.converter.texgraph.TextureLibraries;
 import com.ikalagaming.converter.texgraph.TextureLibrary;
 import com.ikalagaming.converter.texgraph.TexturePins;
+import com.ikalagaming.converter.texture.BuildTextures;
 import com.ikalagaming.graphics.Textures;
 import com.ikalagaming.graphics.UI;
 import com.ikalagaming.graphics.gui.IkGui;
@@ -1265,17 +1266,7 @@ public class GraphTool {
         }
         int baked = 0;
         for (Path graphFile : graphs.stream().sorted().toList()) {
-            final TextureGraph other = new TextureGraph(TextureLibraries.standard());
-            try {
-                other.read(Files.readString(graphFile), graphFile.getParent());
-            } catch (IOException | RuntimeException e) {
-                problems.add(graphFile.getFileName() + ": " + e.getMessage());
-                continue;
-            }
-            final Baker.Result result =
-                    Baker.bake(
-                            other, new Evaluator(other.getLibrary()), graphFile.getParent(), null);
-            baked += shipped(graphFile, result, other, graphFile.getParent(), problems);
+            baked += bakeUser(graphFile, problems);
         }
         for (Path instance : instances.stream().sorted().toList()) {
             final TextureInstance.Chain chain = TextureInstance.chain(instance);
@@ -1304,6 +1295,32 @@ public class GraphTool {
                         + (problems.isEmpty() ? "" : ", problems: " + String.join("; ", problems));
         report.accept(status);
         return baked;
+    }
+
+    /**
+     * Bake a graph file and ship what it made. A graph that can't all be read isn't baked, since
+     * what is missing would be missing from its maps too.
+     *
+     * @param graphFile The graph.
+     * @param problems Gets what went wrong.
+     * @return 1 if it baked and shipped, else 0.
+     */
+    static int bakeUser(@NonNull Path graphFile, @NonNull List<String> problems) {
+        final TextureGraph graph = new TextureGraph(TextureLibraries.standard());
+        try {
+            final List<String> unread =
+                    graph.read(Files.readString(graphFile), graphFile.getParent());
+            if (!unread.isEmpty()) {
+                problems.add(graphFile.getFileName() + ": " + String.join("; ", unread));
+                return 0;
+            }
+        } catch (IOException | RuntimeException e) {
+            problems.add(graphFile.getFileName() + ": " + e.getMessage());
+            return 0;
+        }
+        final Baker.Result result =
+                Baker.bake(graph, new Evaluator(graph.getLibrary()), graphFile.getParent(), null);
+        return shipped(graphFile, result, graph, graphFile.getParent(), problems);
     }
 
     /**
@@ -1338,7 +1355,7 @@ public class GraphTool {
      * @param result The bake.
      * @param texture The graph with its values, for where it ships.
      * @param graphFolder The graph's folder.
-     * @param problems Gets what went wrong.
+     * @param problems Gets what went wrong, and maps left over from earlier bakes.
      * @return 1 if it baked and shipped, else 0.
      */
     private static int shipped(
@@ -1350,6 +1367,9 @@ public class GraphTool {
         if (!result.ok()) {
             problems.add(source.getFileName() + ": " + String.join("; ", result.problems()));
             return 0;
+        }
+        for (String leftOver : BuildTextures.leftOver(result)) {
+            problems.add(source.getFileName() + ": " + leftOver);
         }
         final List<Path> maps = new java.util.ArrayList<>(result.written());
         maps.addAll(result.unchanged());
@@ -1843,7 +1863,7 @@ public class GraphTool {
     private static String ship(
             TextureGraph texture, @Nullable Path folder, @Nullable Path base, List<Path> maps) {
         try {
-            com.ikalagaming.converter.texture.BuildTextures.ignoreBaked(maps);
+            BuildTextures.ignoreBaked(maps);
         } catch (IOException e) {
             return "; can't list the baked maps to ignore: " + e.getMessage();
         }
@@ -1896,13 +1916,16 @@ public class GraphTool {
         final List<Path> files = new java.util.ArrayList<>(result.written());
         files.addAll(result.unchanged());
         final Path base = baseOf(files);
+        // Asked before shipping, which starts the list of baked maps it goes by
+        final List<String> leftOver = BuildTextures.leftOver(result);
         status =
                 "Baked: "
                         + result.written().size()
                         + " written, "
                         + result.unchanged().size()
                         + " unchanged"
-                        + ship(texture, file.getParent(), base, files);
+                        + ship(texture, file.getParent(), base, files)
+                        + (leftOver.isEmpty() ? "" : "; " + String.join("; ", leftOver));
         report.accept(status);
         if (base != null) {
             show.accept(base);

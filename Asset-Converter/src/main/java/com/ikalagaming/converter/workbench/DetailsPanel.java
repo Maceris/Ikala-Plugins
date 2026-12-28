@@ -121,6 +121,9 @@ public final class DetailsPanel {
     /** Scratch for number lists. */
     private final float[] floats = new float[4];
 
+    /** How much a number in a list changes for each pixel it is dragged. */
+    private static final float DRAG_SPEED = 0.01f;
+
     /** Scratch for a number. */
     private final double[] number = new double[1];
 
@@ -1075,12 +1078,7 @@ public final class DetailsPanel {
                 for (int i = 0; i < size && i < floats.length; ++i) {
                     floats[i] = i < list.size() ? ((Number) list.get(i)).floatValue() : 0;
                 }
-                final boolean changed =
-                        switch (size) {
-                            case 3 -> IkGui.dragFloat3(label, floats, 0.01f);
-                            case 4 -> IkGui.dragFloat4(label, floats, 0.01f);
-                            default -> IkGui.dragFloat(label, floats, 0.01f);
-                        };
+                final boolean changed = dragNumbers(label, floats, size);
                 if (changed) {
                     final List<Double> numbers = new ArrayList<>();
                     for (int i = 0; i < size && i < floats.length; ++i) {
@@ -1092,6 +1090,23 @@ public final class DetailsPanel {
             }
         }
         return false;
+    }
+
+    /**
+     * Draw a box to drag for each of a few numbers, on one line.
+     *
+     * @param label The label.
+     * @param values The numbers, changed in place.
+     * @param count How many there are, up to 4.
+     * @return Whether one was changed.
+     */
+    static boolean dragNumbers(String label, float[] values, int count) {
+        return switch (count) {
+            case 2 -> IkGui.dragFloat2(label, values, DRAG_SPEED);
+            case 3 -> IkGui.dragFloat3(label, values, DRAG_SPEED);
+            case 4 -> IkGui.dragFloat4(label, values, DRAG_SPEED);
+            default -> IkGui.dragFloat(label, values, DRAG_SPEED);
+        };
     }
 
     /**

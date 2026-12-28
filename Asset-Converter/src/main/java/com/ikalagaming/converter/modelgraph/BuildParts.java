@@ -109,14 +109,15 @@ public final class BuildParts {
      * @param graph The graph's file.
      * @return The part's file.
      * @throws IOException If the graph can't be read or the part written.
+     * @throws IllegalArgumentException If part of the graph can't be read, like a node of an
+     *     unknown type.
      */
     public static Path build(@NonNull ModelLibrary library, @NonNull Path graph)
             throws IOException {
-        final ModelGraphFile.Read read =
-                ModelGraphFile.read(library, Files.readString(graph, StandardCharsets.UTF_8));
+        final Graph read = read(library, graph);
         final ModelEvaluator evaluator = new ModelEvaluator(library);
         evaluator.setFolder(graph.getParent());
-        final ModelEvaluator.PartModel part = evaluator.part(read.graph());
+        final ModelEvaluator.PartModel part = evaluator.part(read);
         final String name = name(graph);
         final Path file = graph.resolveSibling(name + GLB);
         Files.write(file, PartExport.glb(part, name));
@@ -133,15 +134,31 @@ public final class BuildParts {
      */
     public static String brief(@NonNull ModelLibrary library, @NonNull Path graph)
             throws IOException {
-        final Graph read =
-                ModelGraphFile.read(library, Files.readString(graph, StandardCharsets.UTF_8))
-                        .graph();
+        final Graph read = read(library, graph);
         for (Graph.Node node : read.nodes()) {
             if (PartNodes.PART.equals(node.getType())) {
                 return PartNodes.brief(node.getParams(), name(graph), graph);
             }
         }
         throw new IllegalArgumentException("the graph has no part output");
+    }
+
+    /**
+     * Read a graph, all of it: a part made without what couldn't be read would be wrong.
+     *
+     * @param library The node types.
+     * @param graph The graph's file.
+     * @return The graph.
+     * @throws IOException If the file can't be read.
+     * @throws IllegalArgumentException If the file isn't a graph, or part of it can't be read.
+     */
+    private static Graph read(ModelLibrary library, Path graph) throws IOException {
+        final ModelGraphFile.Read read =
+                ModelGraphFile.read(library, Files.readString(graph, StandardCharsets.UTF_8));
+        if (!read.problems().isEmpty()) {
+            throw new IllegalArgumentException(String.join("; ", read.problems()));
+        }
+        return read.graph();
     }
 
     /**

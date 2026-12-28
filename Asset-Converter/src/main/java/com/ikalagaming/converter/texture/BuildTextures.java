@@ -30,7 +30,9 @@ import java.util.stream.Stream;
  * </pre>
  *
  * A graph that sets an {@code albedo} gets a warning when its base color's average, in linear
- * light, is off it; {@code --report} also prints every baked base color's average.
+ * light, is off it; {@code --report} also prints every baked base color's average. A map an earlier
+ * bake wrote but the graph no longer makes gets a warning too, since it still ships; it is never
+ * deleted, as someone may have painted over it.
  *
  * <p>With {@code --uses}, only graphs reading that shared parameter file bake, but every texture is
  * still converted. The baked maps are listed in a {@code .gitignore} beside them, as build output,
@@ -147,6 +149,7 @@ public final class BuildTextures {
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
+            warnLeftOver(file, result, sources, out);
             albedo(
                     file,
                     result,
@@ -178,6 +181,7 @@ public final class BuildTextures {
             }
             bakedMaps.addAll(result.written());
             bakedMaps.addAll(result.unchanged());
+            warnLeftOver(file, result, sources, out);
             albedo(file, result, null, null, report, sources, out);
         }
         try {
@@ -289,6 +293,9 @@ public final class BuildTextures {
         return null;
     }
 
+    /** The file listing the maps baked to its folder. */
+    private static final String IGNORE = ".gitignore";
+
     /** What heads a {@code .gitignore} this keeps, so a hand-written one is never touched. */
     static final String IGNORE_HEADER =
             "# Maps baked from texture graphs by bin/buildTextures, which keeps this list;"
@@ -311,7 +318,7 @@ public final class BuildTextures {
                     .add(absolute.getFileName().toString());
         }
         for (java.util.Map.Entry<Path, java.util.SortedSet<String>> folder : byFolder.entrySet()) {
-            final Path ignore = folder.getKey().resolve(".gitignore");
+            final Path ignore = folder.getKey().resolve(IGNORE);
             final java.util.SortedSet<String> names = folder.getValue();
             String old = "";
             if (Files.isRegularFile(ignore)) {
@@ -319,16 +326,76 @@ public final class BuildTextures {
                 if (!old.startsWith(IGNORE_HEADER)) {
                     continue;
                 }
-                for (String line : old.split("\n")) {
-                    if (!line.isBlank() && !line.startsWith("#")) {
-                        names.add(line.trim());
-                    }
-                }
+                names.addAll(listed(old));
             }
             final String text = IGNORE_HEADER + "\n" + String.join("\n", names) + "\n";
             if (!text.equals(old)) {
                 Files.writeString(ignore, text);
             }
+        }
+    }
+
+    /**
+     * The maps a {@code .gitignore} lists.
+     *
+     * @param text Its text.
+     * @return Their file names.
+     */
+    private static List<String> listed(String text) {
+        return text.lines()
+                .filter(line -> !line.isBlank() && !line.startsWith("#"))
+                .map(String::trim)
+                .toList();
+    }
+
+    /**
+     * What to tell people about the maps that ship with a texture though its graph doesn't make
+     * them. The list {@link #ignoreBaked} keeps says which of them were baked once; those it leaves
+     * out are painted, which is fine. In a folder without a list there is no telling, so all of
+     * them are named. Ask before {@link #ignoreBaked} makes the list for this bake.
+     *
+     * @param result The bake.
+     * @return A warning for each map, or none.
+     */
+    public static List<String> leftOver(@NonNull Baker.Result result) {
+        final List<String> warnings = new ArrayList<>();
+        for (Path map : result.unmade()) {
+            final String name = map.getFileName().toString();
+            final Path ignore = map.resolveSibling(IGNORE);
+            String text = "";
+            try {
+                text = Files.isRegularFile(ignore) ? Files.readString(ignore) : "";
+            } catch (IOException e) {
+                // As good as no list
+            }
+            if (!text.startsWith(IGNORE_HEADER)) {
+                warnings.add(
+                        name
+                                + " ships but the graph doesn't make it; delete it unless it is"
+                                + " painted");
+            } else if (listed(text).contains(name)) {
+                warnings.add(
+                        name
+                                + " was baked before and still ships, but the graph no longer makes"
+                                + " it; delete it, or if it is painted now, take it out of "
+                                + IGNORE);
+            }
+        }
+        return warnings;
+    }
+
+    /**
+     * Warn of maps that ship with a texture though its graph doesn't make them.
+     *
+     * @param file The graph or instance.
+     * @param result What its bake did.
+     * @param sources The sources folder, for shorter names.
+     * @param out Where to print.
+     */
+    private static void warnLeftOver(
+            Path file, Baker.Result result, Path sources, PrintStream out) {
+        for (String leftOver : leftOver(result)) {
+            out.println(WARNING + sources.relativize(file) + ": " + leftOver);
         }
     }
 

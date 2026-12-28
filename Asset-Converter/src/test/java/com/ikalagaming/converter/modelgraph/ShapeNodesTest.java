@@ -491,6 +491,26 @@ parts:
         assertEquals(2 + 4 * 0.125 + 4 * 0.25 * 0.5, area(mesh.mesh()), AREA_ERROR);
     }
 
+    /** Finer voxels get a texel per voxel, unless their texture is asked to keep to meters. */
+    @Test
+    void testVoxelUvMeters() {
+        final String text =
+                HEAD
+                        +
+                        """
+                        parts:
+                          - name: post
+                            voxels:
+                              resolution: 2
+                              boxes:
+                                - {from: [0, 0, 0], to: [4.5, 4, 4]}
+                        """;
+        assertEquals(2, model(text).parts().get("post").uvScale());
+        final Part meters = model(text + "    uv: part, meters\n").parts().get("post");
+        assertEquals(1, meters.uvScale());
+        assertTrue(meters.uvFromPart());
+    }
+
     /**
      * The {@code CubeRotations} index that turns +x to +z and keeps +y.
      *

@@ -325,7 +325,7 @@ public record GraphParameter(
         final StringBuilder out = new StringBuilder(key).append(":\n");
         for (GraphParameter parameter : sorted.values()) {
             out.append("  ")
-                    .append(parameter.name())
+                    .append(key(parameter.name()))
                     .append(": ")
                     .append(parameter.write())
                     .append('\n');
@@ -364,6 +364,21 @@ public record GraphParameter(
         return value == Math.rint(value) && Math.abs(value) < 1e7
                 ? Long.toString((long) value)
                 : Float.toString(value).toLowerCase(Locale.ROOT);
+    }
+
+    /** Names that YAML reads as something other than text unless they are quoted. */
+    private static final Pattern RESERVED =
+            Pattern.compile("true|false|yes|no|on|off|null", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A parameter's name as a YAML key, quoted only when it has to be, so files that need no quotes
+     * stay as they are.
+     *
+     * @param name The name.
+     * @return The key.
+     */
+    static String key(@NonNull String name) {
+        return RESERVED.matcher(name).matches() ? quote(name) : name;
     }
 
     /**

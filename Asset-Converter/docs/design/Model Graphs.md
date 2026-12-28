@@ -223,7 +223,8 @@ and turn nodes, `if` is a condition node, and every part feeds one Merge on grid
 eight inputs, whose mesh goes to the Block output. The evaluator only ever runs
 graphs, so a text recipe and a graph saved from the editor can't build differently; each example recipe, opened as
 a graph and saved, builds byte for byte the meshes its text did. The evaluator caches each node's parts by its type,
-settings and inputs, so a change runs again only the nodes below it.
+settings and inputs, and by the time and size of a reference file it reads, so a change runs again only the nodes
+below it.
 
 Graph files of format 1 ended in a Model output that took parts and meshed them itself. They are read as format 2
 has them, with a Merge on grid node where the output was and the output moved right, and saved as format 2; the

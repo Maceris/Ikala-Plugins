@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.audio.AudioMixer;
 import com.ikalagaming.audio.AudioPlugin;
 import com.ikalagaming.music.compose.Target;
+import com.ikalagaming.music.compose.Way;
 import com.ikalagaming.music.genre.GenreLibrary;
 import com.ikalagaming.plugins.Plugin;
 
@@ -83,6 +84,25 @@ class TestMusicPlayer {
             assertEquals(1, player.getSeed());
             player.restart(7);
             assertEquals(7, player.getSeed());
+        }
+    }
+
+    /** What people change while music is paused shows at once, instead of with the next bar. */
+    @Test
+    void showsChangesWhilePaused() throws InterruptedException {
+        try (MusicPlayer player = new MusicPlayer(mixer, owner, folder, 1)) {
+            player.changeControls(old -> old.withWay(Way.CUT));
+            await(
+                    () -> player.getView().controls().way() == Way.CUT,
+                    "The view should show the new settings before anything plays");
+
+            player.setPlaying(true);
+            awaitProgress(player);
+            player.setPlaying(false);
+            player.changeTarget(old -> new Target(MusicPlayer.FIRST_GENRE, 7, 2, false));
+            await(
+                    () -> player.getView().target().energy() == 7,
+                    "The view should show the new target while paused");
         }
     }
 

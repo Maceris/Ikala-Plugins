@@ -52,6 +52,28 @@ class TestGenreLibrary {
         assertEquals(1, library.problems().size());
     }
 
+    /** Chords a scale doesn't have are caught while reading, wherever a harmony table has them. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1: {8: 1}", "1: {0: 1}", "8: {1: 1}"})
+    void refusesHarmonyOutsideTheScale(String row, @TempDir Path folder) throws IOException {
+        final Path harmony = folder.resolve(GenreLibrary.HARMONY);
+        Files.writeString(
+                folder.resolve("mine" + GenreLibrary.GENRE_SUFFIX),
+                """
+                tempo: [80, 90]
+                scales: [minor]
+                harmony: odd
+                parts: {bass: {patch: upright}}
+                """);
+        Files.writeString(harmony, "odd: {1: {7: 1}, 7: {1: 1}}");
+        assertEquals(List.of(), GenreLibrary.load(folder).problems());
+
+        Files.writeString(harmony, "odd: {" + row + "}");
+        final GenreLibrary library = GenreLibrary.load(folder);
+        assertFalse(library.genres().containsKey("mine"));
+        assertEquals(1, library.problems().size());
+    }
+
     /** Mistakes that would only show once the music got there are caught while reading. */
     @ParameterizedTest
     @ValueSource(

@@ -313,6 +313,8 @@ public final class MusicPlayer implements AutoCloseable {
                 attempt(command);
             }
             if (!playing) {
+                // No audio is made that would show what the commands changed
+                attempt(MusicEngine::refresh);
                 stream.finish();
             }
             if (!playing || stream.room() < BLOCK) {

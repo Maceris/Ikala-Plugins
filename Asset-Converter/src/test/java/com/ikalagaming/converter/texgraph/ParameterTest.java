@@ -11,6 +11,8 @@ import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,6 +80,24 @@ class ParameterTest {
         assertEquals(List.of("smooth", "rough"), read.parameter("style").choices());
         assertEquals(texture.getShared(), read.getShared());
         assertEquals(text, read.write(), "Written the same way again");
+    }
+
+    /** YAML reads some words as true, false or nothing, which are fine names all the same. */
+    @ParameterizedTest
+    @ValueSource(strings = {"on", "Off", "yes", "NO", "true", "false", "null"})
+    void namesThatMeanSomethingToYamlSurviveTheFiles(String name) {
+        final TextureGraph texture = new TextureGraph(library);
+        texture.putParameter(GraphParameter.of(name, GraphParameter.Kind.SWITCH));
+        final TextureGraph read = new TextureGraph(library);
+        assertEquals(List.of(), read.read(texture.write()));
+        assertEquals(texture.parameter(name), read.parameter(name));
+
+        final TextureInstance instance = new TextureInstance();
+        instance.setParent("base" + TextureGraph.SUFFIX);
+        instance.setValue(name, "true");
+        final TextureInstance readInstance = new TextureInstance();
+        assertEquals(List.of(), readInstance.read(instance.write()));
+        assertEquals(Map.of(name, "true"), readInstance.getValues());
     }
 
     @Test

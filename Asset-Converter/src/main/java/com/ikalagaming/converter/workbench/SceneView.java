@@ -1016,7 +1016,6 @@ public class SceneView implements Viewer {
         final PreviewView view = graphics.previews().create((int) viewSize.x, (int) viewSize.y);
         // The debug stage draws the selection's outline, which thumbnails leave out
         view.setDrawsDebug(!thumbnails);
-        view.setFilterView(VIEW_MODES.get(viewMode.get()));
         view.setSupersampled(supersample);
         previewLights = graphics.previews().lights(view);
         final Scene scene = view.getScene();
@@ -1040,6 +1039,8 @@ public class SceneView implements Viewer {
         scene.getSceneLights()
                 .setAmbientLight(new AmbientLight(new Vector3f(1, 1, 1), AMBIENT_INTENSITY));
         preview = view;
+        // The mode chosen for the last preview, which may be a map mode rather than a filter view
+        applyViewMode();
         return view;
     }
 

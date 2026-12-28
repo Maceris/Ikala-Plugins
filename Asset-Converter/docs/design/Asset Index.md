@@ -59,8 +59,10 @@ The Assets panel (`AssetBrowser`) shows the index: the roots and their folders a
 tiles or rows, so only what is in view is made. It finds files by type, namespace, folder and fuzzy text
 (`AssetSearch`: the query's letters in order in the name or ID, runs, word starts and early matches first), and keeps
 collections (`AssetCollections`) in the state folder: saved searches, which find again each time, and hand-picked sets
-of files. A click selects a tile, which is what a slot's "use selected" will take; a double click opens it; a drag
-carries its path as `asset-file`; right-click adds it to a set or takes it out. Tags wait for something to give them.
+of files. If that file can't all be read, the next change first moves it aside with `.unreadable` added to its name, so
+nothing in it is lost. A click selects a tile, which is what a slot's "use selected" will take; a double click opens
+it; a drag carries its path as `asset-file`; right-click adds it to a set or takes it out. Tags wait for something to
+give them.
 
 Textures and images have thumbnails (`Thumbnails`), made on the CPU in the background as their tiles are shown: tiled
 3x3 at a whole-number scale, pixel-sharp, so seams show, or one tile shrunk when that is too big. A thumbnail's file

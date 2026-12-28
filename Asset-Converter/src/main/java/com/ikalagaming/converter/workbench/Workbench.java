@@ -305,9 +305,11 @@ public class Workbench {
      *
      * @param name What has the edits, for the question.
      * @param save Saves them, and says whether it could.
+     * @param discard Drops edits kept apart from what the open replaces, like shared values. Only
+     *     this editor's own, since the question names no others.
      * @param go The open.
      */
-    private record Replacing(String name, BooleanSupplier save, Runnable go) {}
+    private record Replacing(String name, BooleanSupplier save, Runnable discard, Runnable go) {}
 
     /** The open waiting on what to do with the edits it would drop, or null. */
     private @Nullable Replacing replacing;
@@ -372,9 +374,6 @@ public class Workbench {
 
     /** The model opened last, which a context scene holding a model shows, or null. */
     private @Nullable Path subjectModel;
-
-    /** What to do once the scene being loaded is shown, like putting a graph's maps on it. */
-    private @Nullable Runnable afterScene;
 
     /**
      * The graph panel's tool. -- GETTER -- The graph tool.
@@ -903,9 +902,8 @@ public class Workbench {
                                     if (keepView) {
                                         sceneView.keepViewOnNextShow();
                                     }
-                                    afterScene = then;
                                     // The graph panel stays in front while it is edited
-                                    sceneLoaded(request, placement, false);
+                                    sceneLoaded(request, placement, false, then);
                                 });
                     } catch (com.ikalagaming.converter.modelgraph.grid.GridException e) {
                         // The model's own problem, like having no faces yet: said in the status
@@ -935,6 +933,7 @@ public class Workbench {
                 new Replacing(
                         edited == null ? "The new model graph" : edited.getFileName().toString(),
                         modelGraphTool::saveInPlace,
+                        () -> {},
                         go);
     }
 
@@ -1043,6 +1042,7 @@ public class Workbench {
                             }
                             return graphTool.getParameterPanel().saveShared();
                         },
+                        graphTool.getParameterPanel()::forgetShared,
                         go);
     }
 
@@ -1058,7 +1058,7 @@ public class Workbench {
             go.run();
             return;
         }
-        replacing = new Replacing(edited.getFileName().toString(), lookEditor::save, go);
+        replacing = new Replacing(edited.getFileName().toString(), lookEditor::save, () -> {}, go);
     }
 
     /**
@@ -1093,7 +1093,7 @@ public class Workbench {
         }
         replacing = null;
         if (!save) {
-            graphTool.getParameterPanel().forgetShared();
+            waiting.discard().run();
         }
         waiting.go().run();
     }
@@ -2449,7 +2449,7 @@ public class Workbench {
         final int request = requests.incrementAndGet();
         subjectModel = file.toAbsolutePath().normalize();
         status.text("Reading the mesh in " + file.getFileName() + "...");
-        loader.execute(() -> loadMesh(file, request));
+        loader.execute(() -> loadMesh(file, request, null));
     }
 
     /**
@@ -2457,8 +2457,9 @@ public class Workbench {
      *
      * @param file The container.
      * @param request Which request this is, to drop it if a newer one was made.
+     * @param then Run on the render thread once the mesh shows, or null for nothing.
      */
-    private void loadMesh(Path file, int request) {
+    private void loadMesh(Path file, int request, @Nullable Runnable then) {
         try {
             final MeshData mesh =
                     MeshSection.decode(
@@ -2469,7 +2470,7 @@ public class Workbench {
             final String name = PreviewHost.stem(file.getFileName().toString());
             final ScenePlacement placement =
                     ScenePlacement.prepare(graphics, PreviewShapes.meshScene(name, mesh));
-            post(() -> sceneLoaded(request, placement));
+            post(() -> sceneLoaded(request, placement, true, then));
         } catch (RuntimeException e) {
             log.warn("Could not show the mesh in {}", file, e);
             final String message =
@@ -2653,7 +2654,7 @@ public class Workbench {
      * @param placement The scene, ready to place.
      */
     private void sceneLoaded(int request, ScenePlacement placement) {
-        sceneLoaded(request, placement, true);
+        sceneLoaded(request, placement, true, null);
     }
 
     /**
@@ -2664,8 +2665,11 @@ public class Workbench {
      * @param placement The scene, ready to place.
      * @param front Whether to bring the scene panel to the front and say what opened; false for a
      *     model graph's model, which changes with each edit while its panel is in front.
+     * @param then Run once it shows, like putting a graph's maps on it, or null for nothing. Not
+     *     run when it doesn't show, so it never reaches another scene.
      */
-    private void sceneLoaded(int request, ScenePlacement placement, boolean front) {
+    private void sceneLoaded(
+            int request, ScenePlacement placement, boolean front, @Nullable Runnable then) {
         if (request != requests.get() || !showing) {
             return;
         }
@@ -2696,8 +2700,6 @@ public class Workbench {
                                                         sceneView.setTextureProgress(progress);
                                                     }
                                                 })));
-        final Runnable then = afterScene;
-        afterScene = null;
         if (then != null) {
             then.run();
         }
@@ -2763,7 +2765,7 @@ public class Workbench {
             sceneView.wearTextures(color, normal, orm);
             return;
         }
-        afterScene =
+        final Runnable wear =
                 () -> {
                     graphModel = model;
                     graphModelPlacement = sceneView.getPlacement();
@@ -2771,7 +2773,7 @@ public class Workbench {
                 };
         final int request = requests.incrementAndGet();
         sceneShown = -1;
-        loader.execute(() -> loadMesh(model, request));
+        loader.execute(() -> loadMesh(model, request, wear));
     }
 
     /**

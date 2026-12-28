@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.texgraph;
 
+import com.ikalagaming.converter.texture.BuildTextures;
+
 import lombok.NonNull;
 
 import java.io.IOException;
@@ -100,6 +102,7 @@ public final class BakeTextures {
                 for (Path map : baked.written()) {
                     out.println("Wrote " + map);
                 }
+                warnLeftOver(file, baked, out);
                 written += baked.written().size();
                 unchanged += baked.unchanged().size();
                 continue;
@@ -134,6 +137,7 @@ public final class BakeTextures {
             for (Path map : result.written()) {
                 out.println("Wrote " + map);
             }
+            warnLeftOver(file, result, out);
             written += result.written().size();
             unchanged += result.unchanged().size();
         }
@@ -148,6 +152,19 @@ public final class BakeTextures {
                         + unchanged
                         + " unchanged");
         return failed == 0 ? 0 : 1;
+    }
+
+    /**
+     * Warn of maps that ship with a texture though its graph doesn't make them.
+     *
+     * @param file The graph or instance.
+     * @param result What its bake did.
+     * @param out Where.
+     */
+    private static void warnLeftOver(Path file, Baker.Result result, PrintStream out) {
+        for (String leftOver : BuildTextures.leftOver(result)) {
+            out.println(BuildTextures.WARNING + file + ": " + leftOver);
+        }
     }
 
     /**

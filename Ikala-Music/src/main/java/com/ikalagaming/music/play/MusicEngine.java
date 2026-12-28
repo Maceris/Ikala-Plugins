@@ -37,6 +37,9 @@ public final class MusicEngine {
     /** Seconds the echoes of music that has ended may take. */
     private static final double TAIL = 6;
 
+    /** The most seconds music already fading out takes once yet other music comes in over it. */
+    private static final double QUICK_FADE = 1;
+
     /** How much louder the target's energy has to be for a hit on the next beat. */
     private static final double HIT = Composer.JUMP;
 
@@ -46,7 +49,7 @@ public final class MusicEngine {
     /** The level from which peaks are squeezed, so a crowded moment can't crackle. */
     private static final float SQUEEZED = 0.8f;
 
-    /** One composer with its instruments. There are two only while crossfading. */
+    /** One composer with its instruments. There is more than one only while crossfading. */
     private static final class Deck {
         final Composer composer;
         final Synth synth;
@@ -68,8 +71,8 @@ public final class MusicEngine {
     /** The music playing. */
     private Deck current;
 
-    /** Older music fading out, or null. */
-    private Deck old;
+    /** Older music fading out, oldest first. Usually one, unless a change interrupts another. */
+    private final List<Deck> old = new ArrayList<>();
 
     /** What the music should be. */
     private Target target;
@@ -114,7 +117,7 @@ public final class MusicEngine {
         final Composer composer = new Composer(library, seed, target);
         composer.setControls(controls);
         current = new Deck(composer, new Synth(library.patches()));
-        old = null;
+        old.clear();
         hitAt = -1;
         heard = false;
         played.clear();
@@ -219,11 +222,14 @@ public final class MusicEngine {
         Arrays.fill(out, 0, frames * 2, 0);
         for (int done = 0; done < frames; ) {
             final int block = Math.min(Synth.BLOCK, frames - done);
-            if (old != null) {
-                play(old, out, done, block);
-                if (old.gain <= 0) {
-                    old = null;
+            for (int i = 0; i < old.size(); ) {
+                final Deck fading = old.get(i);
+                play(fading, out, done, block);
+                if (fading.gain <= 0) {
+                    old.remove(i);
                     changed = true;
+                } else {
+                    ++i;
                 }
             }
             play(current, out, done, block);
@@ -232,6 +238,14 @@ public final class MusicEngine {
         for (int i = 0; i < frames * 2; ++i) {
             out[i] = squeezed(out[i]);
         }
+        refresh();
+    }
+
+    /**
+     * Bring the view up to date with changes made since the last audio. Making audio does this too,
+     * so it is only needed while none is being made.
+     */
+    public void refresh() {
         if (changed) {
             look();
         }
@@ -318,8 +332,11 @@ public final class MusicEngine {
             final Genre before = deck.composer.getGenre();
             final boolean clash = before != null && before.drummed() && next.getGenre().drummed();
             final double seconds = next.isEntrance() ? TAIL : clash ? SHORT_FADE : FADE;
-            old = deck;
-            old.fade = (float) (-1 / (seconds * Synth.SAMPLE_RATE));
+            // Cutting off what still fades would click, and letting many play on would be slow
+            final float quick = (float) (-1 / (QUICK_FADE * Synth.SAMPLE_RATE));
+            old.forEach(fading -> fading.fade = Math.min(fading.fade, quick));
+            deck.fade = (float) (-1 / (seconds * Synth.SAMPLE_RATE));
+            old.add(deck);
             current = new Deck(next, new Synth(library.patches()));
             if (!next.isEntrance()) {
                 current.gain = 0.05f;
@@ -342,7 +359,7 @@ public final class MusicEngine {
                         target,
                         controls,
                         composer.describeBlend(),
-                        old != null,
+                        !old.isEmpty(),
                         composer.isResting(),
                         composer.getSeed(),
                         new ArrayList<>(played),

@@ -79,6 +79,12 @@ public final class Composer {
     /** Motifs tried for each theme. */
     private static final int TRIES = 40;
 
+    /**
+     * Motifs made at most while looking for new rhythms. Far more than it takes when there are any
+     * left, but bars of a beat or two only have a few.
+     */
+    private static final int SEARCHES = 100 * TRIES;
+
     /** Bars in a phrase while the genre is changing. */
     private static final int BLEND_BARS = 4;
 
@@ -1308,7 +1314,7 @@ public final class Composer {
                         .count()
                 >= SHARED_RHYTHM) {
             // Tunes that all move alike are heard as one tune
-            while (tries.size() < TRIES) {
+            for (int i = 0; i < SEARCHES && tries.size() < TRIES; ++i) {
                 final Motif tried = Motif.invent(random, slots);
                 if (themes.stream()
                         .noneMatch(known -> known.motif.starts().equals(tried.starts()))) {
@@ -1316,7 +1322,9 @@ public final class Composer {
                 }
             }
             origin = "with a new rhythm";
-        } else {
+        }
+        if (tries.isEmpty()) {
+            // Also when every rhythm is taken: sharing one is better than no new tune
             tries.add(parent.motif.inverted());
             tries.add(parent.reply);
             for (int i = 0; i < TRIES / 2; ++i) {

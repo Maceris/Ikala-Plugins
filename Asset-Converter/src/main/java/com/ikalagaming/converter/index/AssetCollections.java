@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.index;
 
+import com.ikalagaming.converter.content.TextFiles;
+
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.yaml.snakeyaml.DumperOptions;
@@ -9,6 +11,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -57,11 +60,17 @@ public final class AssetCollections {
         }
     }
 
+    /** What is added to the name of a file that couldn't all be read, to keep it. */
+    static final String UNREADABLE = ".unreadable";
+
     /** Where they are kept. */
     private final Path file;
 
     /** The collections, by name, in the order made. */
     private final Map<String, Collection> collections = new LinkedHashMap<>();
+
+    /** Whether the file holds something that couldn't be read, so writing would lose it. */
+    private boolean damaged;
 
     /**
      * Read the collections from a file, or start with none.
@@ -150,7 +159,7 @@ public final class AssetCollections {
         }
     }
 
-    /** Read the file, if there is one. */
+    /** Read the file, if there is one, noting whether all of it could be read. */
     private void read() {
         if (!Files.isRegularFile(file)) {
             return;
@@ -158,39 +167,105 @@ public final class AssetCollections {
         try {
             final Object document =
                     new Yaml(new SafeConstructor(new LoaderOptions())).load(Files.readString(file));
+            if (document == null) {
+                // An empty file, which has nothing to lose
+                return;
+            }
             if (!(document instanceof Map<?, ?> root)
                     || !(root.get("collections") instanceof List<?> list)) {
+                damaged = true;
+                log.warn("{} doesn't hold asset collections", file);
                 return;
             }
             for (Object item : list) {
-                if (!(item instanceof Map<?, ?> map) || map.get("name") == null) {
-                    continue;
+                if (!read(item)) {
+                    damaged = true;
+                    log.warn("Could not read all of an asset collection in {}: {}", file, item);
                 }
-                final String name = String.valueOf(map.get("name"));
-                AssetSearch.Query search = null;
-                if (map.get("search") instanceof Map<?, ?> query) {
-                    search =
-                            new AssetSearch.Query(
-                                    query.get("text") == null
-                                            ? ""
-                                            : String.valueOf(query.get("text")),
-                                    text(query.get("type")),
-                                    query.get(NAMESPACE_KEY) == null
-                                            ? null
-                                            : String.valueOf(query.get(NAMESPACE_KEY)),
-                                    query.get(FOLDER_KEY) == null
-                                            ? null
-                                            : Path.of(String.valueOf(query.get(FOLDER_KEY))));
-                }
-                final Set<Path> files = new LinkedHashSet<>();
-                if (map.get("files") instanceof List<?> paths) {
-                    paths.forEach(path -> files.add(Path.of(String.valueOf(path))));
-                }
-                collections.put(name, new Collection(name, search, files));
             }
         } catch (IOException | RuntimeException e) {
+            damaged = true;
             log.warn("Could not read the asset collections {}: {}", file, e.getMessage());
         }
+    }
+
+    /**
+     * Read one collection, as much of it as makes sense.
+     *
+     * @param item Its YAML.
+     * @return Whether nothing was left out.
+     */
+    private boolean read(@Nullable Object item) {
+        if (!(item instanceof Map<?, ?> map) || map.get("name") == null) {
+            return false;
+        }
+        final String name = String.valueOf(map.get("name"));
+        final Object searched = map.get("search");
+        final Object picked = map.get("files");
+        boolean whole =
+                (searched == null || searched instanceof Map<?, ?>)
+                        && (picked == null || picked instanceof List<?>);
+        AssetSearch.Query search = null;
+        if (searched instanceof Map<?, ?> query) {
+            final Object folder = query.get(FOLDER_KEY);
+            final Path within = folder == null ? null : path(folder);
+            if (folder != null && within == null) {
+                // Without its folder it would find other things
+                return false;
+            }
+            search =
+                    new AssetSearch.Query(
+                            query.get("text") == null ? "" : String.valueOf(query.get("text")),
+                            text(query.get("type")),
+                            query.get(NAMESPACE_KEY) == null
+                                    ? null
+                                    : String.valueOf(query.get(NAMESPACE_KEY)),
+                            within);
+        }
+        final Set<Path> files = new LinkedHashSet<>();
+        if (picked instanceof List<?> paths) {
+            for (Object entry : paths) {
+                final Path path = path(entry);
+                if (path == null) {
+                    whole = false;
+                } else {
+                    files.add(path);
+                }
+            }
+        }
+        // A second one of the same name takes the first one's place
+        return collections.put(name, new Collection(name, search, files)) == null && whole;
+    }
+
+    /**
+     * A YAML value as a path.
+     *
+     * @param value The value.
+     * @return The path, or null if it can't be one.
+     */
+    private static @Nullable Path path(@Nullable Object value) {
+        try {
+            return value == null ? null : Path.of(String.valueOf(value));
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Move the file aside, under a name no file has yet, so that what couldn't be read in it can be
+     * recovered by hand.
+     *
+     * @throws IOException If it can't be moved.
+     */
+    private void keepAside() throws IOException {
+        final String name = file.getFileName() + UNREADABLE;
+        Path kept = file.resolveSibling(name);
+        for (int i = 2; Files.exists(kept); ++i) {
+            kept = file.resolveSibling(name + "-" + i);
+        }
+        // Without replacing, so this fails rather than lose a file made since the check
+        Files.move(file, kept);
+        log.warn("Kept the asset collections that could not be read as {}", kept);
     }
 
     /**
@@ -203,7 +278,7 @@ public final class AssetCollections {
         return value == null || String.valueOf(value).isBlank() ? null : String.valueOf(value);
     }
 
-    /** Write the file. */
+    /** Write the file, first keeping one that couldn't all be read. */
     private void write() {
         final List<Map<String, Object>> list = new ArrayList<>();
         for (Collection collection : collections.values()) {
@@ -234,7 +309,11 @@ public final class AssetCollections {
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
-            Files.writeString(file, new Yaml(options).dump(root));
+            if (damaged && Files.exists(file)) {
+                keepAside();
+            }
+            damaged = false;
+            TextFiles.write(file, new Yaml(options).dump(root));
         } catch (IOException e) {
             log.warn("Could not save the asset collections {}: {}", file, e.getMessage());
         }

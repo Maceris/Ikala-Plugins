@@ -27,9 +27,10 @@ import javax.annotation.Nullable;
 /**
  * Evaluates model graphs: finds the block output, works out each variant's values, and evaluates
  * the nodes linked into it. Each node's value is cached by a key made from its type, parameters,
- * the recipe's values and the keys of what is linked into it, so after an edit only the nodes that
- * changed, or lie downstream, run again. A text recipe compiles into the same graph, so this is the
- * only way a model is ever built. Not thread safe; one evaluator per graph being edited.
+ * the recipe's values, the time and size of a reference file it reads and the keys of what is
+ * linked into it, so after an edit only the nodes that changed, or lie downstream, run again. A
+ * text recipe compiles into the same graph, so this is the only way a model is ever built. Not
+ * thread safe; one evaluator per graph being edited.
  */
 public final class ModelEvaluator {
     /**
@@ -482,7 +483,9 @@ public final class ModelEvaluator {
                 .append('|')
                 .append(folder.toAbsolutePath())
                 .append('|')
-                .append(coarsest);
+                .append(coarsest)
+                .append('|')
+                .append(PartNodes.referenceStamp(params, folder));
         if (ModelLibrary.CONDITION.equals(node.getType())
                 && !passes(id, params, values, slots, footprint)) {
             // What a failed test would drop isn't evaluated, as it may only make sense when it

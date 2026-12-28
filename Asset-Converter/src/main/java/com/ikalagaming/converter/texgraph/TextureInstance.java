@@ -163,7 +163,7 @@ public final class TextureInstance {
             out.append(PARAMETERS).append(":\n");
             for (Map.Entry<String, String> value : values.entrySet()) {
                 out.append("  ")
-                        .append(value.getKey())
+                        .append(GraphParameter.key(value.getKey()))
                         .append(": ")
                         .append(GraphParameter.quote(value.getValue()))
                         .append('\n');

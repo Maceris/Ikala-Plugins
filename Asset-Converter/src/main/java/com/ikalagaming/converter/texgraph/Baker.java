@@ -56,9 +56,24 @@ public final class Baker {
      *
      * @param written Files written.
      * @param unchanged Files whose pixels were already right, left alone.
+     * @param unmade Files that ship with the texture though the graph doesn't make them: painted
+     *     beside what it bakes, or left from when it made them. The bake can't tell which, so it
+     *     leaves them alone.
      * @param problems Why it couldn't bake, empty when it did.
      */
-    public record Result(List<Path> written, List<Path> unchanged, List<String> problems) {
+    public record Result(
+            List<Path> written, List<Path> unchanged, List<Path> unmade, List<String> problems) {
+        /**
+         * What a bake did that found no files it doesn't make.
+         *
+         * @param written Files written.
+         * @param unchanged Files whose pixels were already right, left alone.
+         * @param problems Why it couldn't bake, empty when it did.
+         */
+        public Result(List<Path> written, List<Path> unchanged, List<String> problems) {
+            this(written, unchanged, List.of(), problems);
+        }
+
         /**
          * Whether the bake went through.
          *
@@ -141,21 +156,24 @@ public final class Baker {
             return new Result(written, unchanged, problems);
         }
         final Path base = mapsFolder.resolve(texture.getTexture());
+        final List<Path> unmade = new ArrayList<>();
         try {
-            save(maps.color(), file(base, ""), written, unchanged);
+            save(maps.color(), file(base, ""), written, unchanged, unmade);
             save(
                     maps.heightFile() ? maps.height() : null,
                     file(base, HEIGHT_SUFFIX),
                     written,
-                    unchanged);
-            save(maps.normal(), file(base, NORMAL_SUFFIX), written, unchanged);
-            save(maps.orm(), file(base, ORM_SUFFIX), written, unchanged);
-            save(maps.emissive(), file(base, EMISSIVE_SUFFIX), written, unchanged);
-            save(maps.mask(), file(base, MASK_SUFFIX), written, unchanged);
+                    unchanged,
+                    // Height maps don't ship, so one left over does no harm
+                    null);
+            save(maps.normal(), file(base, NORMAL_SUFFIX), written, unchanged, unmade);
+            save(maps.orm(), file(base, ORM_SUFFIX), written, unchanged, unmade);
+            save(maps.emissive(), file(base, EMISSIVE_SUFFIX), written, unchanged, unmade);
+            save(maps.mask(), file(base, MASK_SUFFIX), written, unchanged, unmade);
         } catch (IOException e) {
             problems.add("Couldn't write the maps: " + e.getMessage());
         }
-        return new Result(written, unchanged, problems);
+        return new Result(written, unchanged, unmade, problems);
     }
 
     /**
@@ -293,12 +311,20 @@ public final class Baker {
      * @param file Where.
      * @param written Gets the file if written.
      * @param unchanged Gets the file if left alone.
+     * @param unmade Gets the file if it is there without an image, or null if that doesn't matter.
      * @throws IOException If it can't be written.
      */
     private static void save(
-            @Nullable BufferedImage image, Path file, List<Path> written, List<Path> unchanged)
+            @Nullable BufferedImage image,
+            Path file,
+            List<Path> written,
+            List<Path> unchanged,
+            @Nullable List<Path> unmade)
             throws IOException {
         if (image == null) {
+            if (unmade != null && Files.isRegularFile(file)) {
+                unmade.add(file);
+            }
             return;
         }
         if (Files.isRegularFile(file) && samePixels(image, ImageIO.read(file.toFile()))) {

@@ -729,14 +729,7 @@ public final class ModelLibrary {
                     for (Box box : boxes) {
                         grid.fill(box, slot);
                     }
-                    return List.of(
-                            new Part(
-                                    name,
-                                    grid,
-                                    template.slot(),
-                                    template.faceSlots(),
-                                    template.hides(),
-                                    template.uvFromPart()));
+                    return List.of(template.withShape(name, grid));
                 });
     }
 

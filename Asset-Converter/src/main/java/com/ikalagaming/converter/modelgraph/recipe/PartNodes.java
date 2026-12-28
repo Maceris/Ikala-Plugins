@@ -164,6 +164,38 @@ public final class PartNodes {
     }
 
     /**
+     * What tells one version of a reference from the next without reading it: its time and size.
+     *
+     * @param file The reference.
+     * @return Its stamp.
+     * @throws IOException If the file can't be looked at.
+     */
+    private static String stamp(Path file) throws IOException {
+        return Files.getLastModifiedTime(file) + "|" + Files.size(file);
+    }
+
+    /**
+     * What a node's cache key needs to hold for the reference it reads, so that it runs again when
+     * the file changes.
+     *
+     * @param params The node's parameters.
+     * @param folder The folder the reference is relative to.
+     * @return The reference's stamp, or empty for a node without one or whose file can't be looked
+     *     at, which fails when it runs.
+     */
+    static String referenceStamp(@NonNull Map<String, String> params, @NonNull Path folder) {
+        final String name = params.getOrDefault(REFERENCE, "").strip();
+        if (name.isEmpty()) {
+            return "";
+        }
+        try {
+            return stamp(folder.resolve(name).normalize());
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /**
      * Read slots' meshes from a reference, closed and ready, reusing what was read before while the
      * file is unchanged.
      *
@@ -175,7 +207,7 @@ public final class PartNodes {
     private static List<MeshField.Surface> surfaces(Path file, List<String> names, String form) {
         final String stamp;
         try {
-            stamp = Files.getLastModifiedTime(file) + "|" + Files.size(file);
+            stamp = stamp(file);
         } catch (IOException e) {
             throw new GridException("can't read the reference " + file + ": " + e.getMessage());
         }

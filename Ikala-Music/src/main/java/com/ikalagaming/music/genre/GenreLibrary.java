@@ -265,11 +265,20 @@ public record GenreLibrary(
                                     .forEach(
                                             (to, weight) ->
                                                     next.put(
-                                                            Integer.valueOf(to),
+                                                            degree(to),
                                                             ((Number) weight).doubleValue()));
-                            odds.put(Integer.valueOf(from), next);
+                            odds.put(degree(from), next);
                         });
         return odds;
+    }
+
+    /** Reads a chord of a harmony table, which counts degrees from 1. */
+    private static Integer degree(String chord) {
+        final Integer degree = Integer.valueOf(chord);
+        if (degree < 1 || degree > Scale.SEVEN) {
+            throw new IllegalArgumentException("harmony has chords 1 to 7, not " + chord);
+        }
+        return degree;
     }
 
     private static Part part(Role role, Fields file, int stepsPerBar) {

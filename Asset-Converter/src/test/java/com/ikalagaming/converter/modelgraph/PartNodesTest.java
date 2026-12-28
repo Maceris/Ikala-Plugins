@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +43,18 @@ class PartNodesTest {
      * @throws IOException If it can't be written.
      */
     private static void reference(Path folder) throws IOException {
-        final MeshField.Triangles tube = tubeOf(RING, 0.05, 0.5);
+        reference(folder, 0.5);
+    }
+
+    /**
+     * Write a mannequin reference with a leg of some height.
+     *
+     * @param folder Where.
+     * @param height The height.
+     * @throws IOException If it can't be written.
+     */
+    private static void reference(Path folder, double height) throws IOException {
+        final MeshField.Triangles tube = tubeOf(RING, 0.05, height);
         final float[] positions = new float[tube.positions().length];
         for (int i = 0; i < positions.length; ++i) {
             positions[i] = (float) tube.positions()[i];
@@ -215,6 +227,57 @@ class PartNodesTest {
         final String json = json(bytes);
         assertTrue(json.contains("\"name\":\"fur\"") && json.contains("\"name\":\"claw\""), json);
         assertTrue(json.contains("seam_knee.L"), json);
+    }
+
+    /** A reference exported again is read again, by the body and by the output's seam rings. */
+    @Test
+    void testChangedReference(@TempDir Path folder) throws IOException {
+        reference(folder);
+        final Graph graph = legGraph();
+        final ModelEvaluator evaluator = new ModelEvaluator(library);
+        evaluator.setFolder(folder);
+        evaluator.part(graph);
+        final long runs = evaluator.getRuns();
+        evaluator.part(graph);
+        assertEquals(runs, evaluator.getRuns(), "Unchanged, so cached");
+
+        reference(folder, 0.4);
+        // As long as before, and maybe written within the same tick of the clock
+        final Path file = folder.resolve(REFERENCE);
+        Files.setLastModifiedTime(
+                file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 10_000));
+        final ModelEvaluator.PartModel part = evaluator.part(graph);
+        assertEquals(0.4, part.mesh().groups().get("seam_knee.L")[1], 1e-6);
+        final float[] v = part.mesh().data().getVertexData();
+        float top = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < part.mesh().data().getVertexCount(); ++i) {
+            top = Math.max(top, v[i * 14 + 1]);
+        }
+        assertEquals(0.4, top, 0.004);
+
+        Files.delete(file);
+        assertThrows(ModelEvaluator.NodeFailure.class, () -> evaluator.part(graph));
+    }
+
+    /** A graph with a node of a type that doesn't exist isn't built without it. */
+    @Test
+    void testUnreadableNodesAreRefused(@TempDir Path folder) throws IOException {
+        reference(folder);
+        final Path graph = folder.resolve("leg" + ModelGraphFile.SUFFIX);
+        Files.writeString(
+                graph,
+                ModelGraphFile.write(legGraph(), Map.of()).replace(SdfNodes.CONE, "field/gone"));
+        final java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+        assertEquals(
+                1,
+                BuildParts.run(
+                        List.of(graph.toString()),
+                        new java.io.PrintStream(java.io.OutputStream.nullOutputStream()),
+                        new java.io.PrintStream(err, true, StandardCharsets.UTF_8)));
+        final String said = err.toString(StandardCharsets.UTF_8);
+        assertTrue(said.contains("field/gone"), said);
+        assertTrue(Files.notExists(folder.resolve("leg.glb")));
+        assertThrows(IllegalArgumentException.class, () -> BuildParts.brief(library, graph));
     }
 
     /** buildParts writes the part beside its graph, and reports failures by node. */
