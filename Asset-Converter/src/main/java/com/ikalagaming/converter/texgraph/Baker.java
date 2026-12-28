@@ -6,6 +6,7 @@ import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.MeshSection;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
@@ -332,10 +333,13 @@ public final class Baker {
             unchanged.add(file);
             return;
         }
-        Files.createDirectories(file.getParent());
-        if (!ImageIO.write(image, "png", file.toFile())) {
-            throw new IOException("No PNG writer for " + file);
-        }
+        SafeFiles.write(
+                file,
+                out -> {
+                    if (!ImageIO.write(image, "png", out)) {
+                        throw new IOException("No PNG writer for " + file);
+                    }
+                });
         written.add(file);
     }
 

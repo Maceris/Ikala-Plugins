@@ -5,6 +5,7 @@ import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.PartNodes;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
@@ -88,7 +89,7 @@ public final class BuildParts {
                 final Path made = build(library, graph);
                 out.println("Built " + made);
                 if (briefFile != null) {
-                    Files.writeString(briefFile, brief(library, graph), StandardCharsets.UTF_8);
+                    SafeFiles.write(briefFile, brief(library, graph));
                     out.println("Wrote the brief " + briefFile);
                 }
             } catch (IOException | IllegalArgumentException e) {
@@ -120,7 +121,8 @@ public final class BuildParts {
         final ModelEvaluator.PartModel part = evaluator.part(read);
         final String name = name(graph);
         final Path file = graph.resolveSibling(name + GLB);
-        Files.write(file, PartExport.glb(part, name));
+        final byte[] glb = PartExport.glb(part, name);
+        SafeFiles.write(file, out -> out.write(glb));
         return file;
     }
 

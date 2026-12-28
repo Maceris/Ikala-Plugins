@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.texgraph;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -14,6 +15,7 @@ import com.ikalagaming.graphics.Srgb;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.TextureSection;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.util.SafeFiles;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -354,5 +356,26 @@ class TextureGraphTest {
 
     private static BufferedImage read(Path file) throws IOException {
         return ImageIO.read(file.toFile());
+    }
+
+    /** A map that can't be written is a problem, and leaves the one that was there. */
+    @Test
+    void aFailedBakeLeavesTheOldMap(@TempDir Path data) throws IOException {
+        TextureGraph texture = new TextureGraph(library);
+        texture.setTexture("plain");
+        Graph graph = texture.getGraph();
+        String color = graph.add(CoreNodes.COLOR_INPUT, 0, 0).getId();
+        graph.setParam(color, "color", "#4a4038");
+        String output = graph.add(OutputNodes.ALL, 200, 0).getId();
+        graph.link(color, "color", output, "color");
+        Path map = data.resolve("textures").resolve("plain" + Baker.PNG);
+        assertTrue(Baker.bake(texture, new Evaluator(library), data, data).ok());
+        byte[] before = Files.readAllBytes(map);
+        graph.setParam(color, "color", "#9a8f80");
+        // A folder where the new map would go first makes the write fail
+        Path inTheWay = map.resolveSibling(map.getFileName() + SafeFiles.TEMPORARY);
+        Files.createDirectories(inTheWay.resolve("full"));
+        assertFalse(Baker.bake(texture, new Evaluator(library), data, data).ok());
+        assertArrayEquals(before, Files.readAllBytes(map));
     }
 }

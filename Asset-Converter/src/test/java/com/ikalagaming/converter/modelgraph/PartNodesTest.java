@@ -12,6 +12,7 @@ import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.PartNodes;
 import com.ikalagaming.converter.modelgraph.recipe.SdfNodes;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
+import com.ikalagaming.util.SafeFiles;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -300,6 +301,20 @@ class PartNodesTest {
                 assertThrows(
                         ModelEvaluator.NodeFailure.class, () -> BuildParts.build(library, graph));
         assertTrue(failure.getMessage().contains("form_bulky_lowerLeg.L"), failure.getMessage());
+    }
+
+    /** A part that can't be written leaves the one that was there. */
+    @Test
+    void testFailedWriteLeavesTheOldPart(@TempDir Path folder) throws IOException {
+        reference(folder);
+        final Path graph = folder.resolve("leg" + ModelGraphFile.SUFFIX);
+        Files.writeString(graph, ModelGraphFile.write(legGraph(), Map.of()));
+        final Path made = folder.resolve("leg.glb");
+        Files.writeString(made, "an older part");
+        // A folder where the new part would go first makes the write fail
+        Files.createDirectories(folder.resolve("leg.glb" + SafeFiles.TEMPORARY).resolve("full"));
+        assertThrows(IOException.class, () -> BuildParts.build(library, graph));
+        assertEquals("an older part", Files.readString(made));
     }
 
     /** A quick preview meshes no finer than it says, leaving out finer boxes. */
