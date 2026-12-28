@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,10 +60,6 @@ class TestClinging {
     /** The ceiling room with a wall along z = -3. */
     private static final BlockView CORNER =
             BlockView.where((x, y, z) -> y < 0 || y == 1 || z == -3 && y < 1);
-
-    /** Standing on the floor in the middle of a block. */
-    private static final Movement STANDING =
-            new Movement(MoveMode.WALKING, Fixed.ONE / 2, 0, Fixed.ONE / 2, 0, 0, 0, 0, 0, true);
 
     /**
      * A view of the same blocks where nothing can be held.

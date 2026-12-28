@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Random;
+import java.util.TreeSet;
 
 /** Tests for entities, components, queries and schedules. */
 class TestWorld {
@@ -161,6 +164,81 @@ class TestWorld {
         assertEquals(List.of(a, c), seen);
         assertEquals(new Position(1, 1), world.get(POSITION, c));
         assertEquals(3, world.count(POSITION));
+    }
+
+    /**
+     * Walks inside walks, with entities made, changed and destroyed on the way, visit just what was
+     * there when each started and still is.
+     */
+    @Test
+    void testWalksWithinWalks() {
+        final Random random = new Random(11);
+        for (int round = 0; round < 50; ++round) {
+            final World world = new World();
+            final TreeSet<Long> alive = new TreeSet<>();
+            for (int i = 0; i < 12; ++i) {
+                spawn(world, alive);
+            }
+            final Snapshot before = world.snapshot();
+            final List<Long> first = List.copyOf(alive);
+            walk(world, alive, random, 0);
+            final List<Long> left = new ArrayList<>();
+            world.each(Query.of(POSITION), left::add);
+            assertEquals(List.copyOf(alive), left);
+            world.restore(before);
+            final List<Long> restored = new ArrayList<>();
+            world.each(Query.of(POSITION), restored::add);
+            assertEquals(first, restored);
+        }
+    }
+
+    /**
+     * Make an entity with a position.
+     *
+     * @param world The world.
+     * @param alive The entities there are, which it joins.
+     */
+    private static void spawn(World world, TreeSet<Long> alive) {
+        final long entity = world.create();
+        world.set(POSITION, entity, new Position(entity, 0));
+        alive.add(entity);
+    }
+
+    /**
+     * Walk the entities, changing them at random and starting more walks.
+     *
+     * @param world The world.
+     * @param alive The entities there are.
+     * @param random Where the changes come from.
+     * @param depth How many walks this one is inside.
+     */
+    private static void walk(World world, TreeSet<Long> alive, Random random, int depth) {
+        final Iterator<Long> expected = List.copyOf(alive).iterator();
+        world.each(
+                Query.of(POSITION),
+                entity -> {
+                    long next = expected.next();
+                    while (!alive.contains(next)) {
+                        next = expected.next();
+                    }
+                    assertEquals(next, entity);
+                    switch (random.nextInt(6)) {
+                        case 0 -> spawn(world, alive);
+                        case 1 -> {
+                            final long gone = List.copyOf(alive).get(random.nextInt(alive.size()));
+                            world.destroy(gone);
+                            alive.remove(gone);
+                        }
+                        case 2 -> {
+                            if (depth < 2) {
+                                walk(world, alive, random, depth + 1);
+                            }
+                        }
+                        case 3 -> world.snapshot();
+                        default -> world.set(POSITION, entity, new Position(entity, depth));
+                    }
+                });
+        expected.forEachRemaining(entity -> assertFalse(alive.contains(entity)));
     }
 
     /** Systems run in the order they were added, and names must be unique. */

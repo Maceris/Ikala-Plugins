@@ -1,5 +1,8 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
+import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
+import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,19 +23,9 @@ class TestBodies {
      */
     private static final long PLAYER_COURSE = -1871720341633689452L;
 
-    /** Ground below y = 0. */
-    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 0);
-
     /** Ground, with a row of blocks at y = 1 over z = -3, leaving a 1 m gap under them. */
     private static final BlockView LOW_GAP =
             BlockView.where((x, y, z) -> y < 0 || y == 1 && z == -3);
-
-    /** Standing on the floor in the middle of a block. */
-    private static final Movement STANDING =
-            new Movement(MoveMode.WALKING, Fixed.ONE / 2, 0, Fixed.ONE / 2, 0, 0, 0, 0, 0, true);
-
-    /** Walking forward, toward -z. */
-    private static final PlayerInput FORWARD = new PlayerInput(PlayerInput.FORWARD, 0, 0);
 
     /** A body 0.5 m across and 0.8 m tall. */
     private static final Body SMALL = Meters.body(0.5, 0.8, 0.6);

@@ -527,11 +527,11 @@ public final class WorldgenSchemas {
                             FIELD_TEMPLATE, Kind.TEMPLATE, "What it is, its back to the north"),
                     Field.choice(
                             "place",
-                            WorldgenCompiler.PLACE_WALL,
+                            StructureCompiler.PLACE_WALL,
                             "Where in the room it goes",
-                            WorldgenCompiler.PLACE_WALL,
-                            WorldgenCompiler.PLACE_CORNER,
-                            WorldgenCompiler.PLACE_MIDDLE),
+                            StructureCompiler.PLACE_WALL,
+                            StructureCompiler.PLACE_CORNER,
+                            StructureCompiler.PLACE_MIDDLE),
                     Field.numbers(
                             FIELD_COUNT, List.of(1.0, 1.0), "How many of it, fewest and most"));
 
@@ -1044,12 +1044,12 @@ public final class WorldgenSchemas {
                     "structure",
                     Field.choice(
                                     "type",
-                                    WorldgenCompiler.STRUCTURE_TEMPLATE,
+                                    StructureCompiler.STRUCTURE_TEMPLATE,
                                     "What builds it",
-                                    WorldgenCompiler.STRUCTURE_TEMPLATE,
-                                    WorldgenCompiler.STRUCTURE_BUILDING,
-                                    WorldgenCompiler.STRUCTURE_GROUP,
-                                    WorldgenCompiler.STRUCTURE_VILLAGE)
+                                    StructureCompiler.STRUCTURE_TEMPLATE,
+                                    StructureCompiler.STRUCTURE_BUILDING,
+                                    StructureCompiler.STRUCTURE_GROUP,
+                                    StructureCompiler.STRUCTURE_VILLAGE)
                             .asRequired(),
                     WorldgenFields.optional(
                             WorldgenFields.id(FIELD_TEMPLATE, Kind.TEMPLATE, "Its template")),
@@ -1060,10 +1060,10 @@ public final class WorldgenSchemas {
                     Field.object("village", VILLAGE, "The village it lays out"),
                     Field.choice(
                             "rotation",
-                            WorldgenCompiler.ROTATION_RANDOM,
+                            StructureCompiler.ROTATION_RANDOM,
                             "Whether it turns a random quarter turn",
-                            WorldgenCompiler.ROTATION_RANDOM,
-                            WorldgenCompiler.ROTATION_NONE),
+                            StructureCompiler.ROTATION_RANDOM,
+                            StructureCompiler.ROTATION_NONE),
                     Field.object(FIELD_ANCHOR, STRUCTURE_ANCHOR, "The ground it needs"),
                     Field.object("adapt", ADAPT, "How it fits itself to the ground"),
                     Field.integer(

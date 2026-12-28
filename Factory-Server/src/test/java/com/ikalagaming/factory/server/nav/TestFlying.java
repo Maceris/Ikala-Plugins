@@ -14,7 +14,6 @@ import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -81,7 +80,7 @@ class TestFlying {
     private final Navigation navigation = TestHierarchy.navigation(world);
 
     /** The blocks, for movement. */
-    private final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+    private final BlockView blocks = NavFixtures.blocks(world);
 
     /**
      * The moves of a kind out of a place.

@@ -24,6 +24,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,6 +37,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Tests for identities, host keys, sign-in proofs, accounts and player files. */
@@ -119,6 +124,43 @@ class TestAuth {
                         made.getHostKey().getPublic(),
                         data,
                         Ed25519.sign(loaded.getHostKey().getPrivate(), data)));
+    }
+
+    /**
+     * Files holding secrets can be read by their owner alone, where the file system can say so.
+     *
+     * @param folder A scratch folder.
+     */
+    @Test
+    void testPrivateFiles(@TempDir Path folder) throws Exception {
+        final Path file = folder.resolve("identity.key");
+        Identity.loadOrCreate(file);
+        HostIdentity.loadOrCreate(folder);
+        for (Path secret :
+                List.of(file, folder.resolve(HostIdentity.FOLDER).resolve(HostIdentity.KEY_FILE))) {
+            final PosixFileAttributeView posix =
+                    Files.getFileAttributeView(secret, PosixFileAttributeView.class);
+            if (posix != null) {
+                assertEquals(
+                        "rw-------",
+                        PosixFilePermissions.toString(posix.readAttributes().permissions()));
+                continue;
+            }
+            final AclFileAttributeView acl =
+                    Files.getFileAttributeView(secret, AclFileAttributeView.class);
+            if (acl != null) {
+                final String user = System.getProperty("user.name").toLowerCase(Locale.ROOT);
+                for (AclEntry entry : acl.getAcl()) {
+                    assertTrue(
+                            entry.principal().equals(acl.getOwner())
+                                    || entry.principal()
+                                            .getName()
+                                            .toLowerCase(Locale.ROOT)
+                                            .endsWith(user),
+                            entry.toString());
+                }
+            }
+        }
     }
 
     /** Proofs differ when any field moves between fields, so they can't be spliced. */

@@ -136,6 +136,52 @@ final class BoxSweep {
     }
 
     /**
+     * Move a box along an axis as far as the blocks let it.
+     *
+     * @param blocks The blocks.
+     * @param min The box's low corner, moved.
+     * @param max The box's high corner, moved.
+     * @param axis The axis.
+     * @param distance How far to try.
+     * @return How far it went.
+     */
+    static long slide(
+            @NonNull BlockView blocks,
+            long @NonNull [] min,
+            long @NonNull [] max,
+            int axis,
+            long distance) {
+        final long moved = move(blocks, min, max, axis, distance);
+        min[axis] += moved;
+        max[axis] += moved;
+        return moved;
+    }
+
+    /**
+     * Whether a box overlaps any block's shape, strictly, so touching doesn't count.
+     *
+     * @param blocks The blocks.
+     * @param min The box's low corner.
+     * @param max The box's high corner.
+     * @return True if it is inside something.
+     */
+    static boolean inside(BlockView blocks, long[] min, long[] max) {
+        for (long bx = Fixed.block(min[0]); bx <= Fixed.block(max[0] - 1); ++bx) {
+            for (long by = Fixed.block(min[1]); by <= Fixed.block(max[1] - 1); ++by) {
+                for (long bz = Fixed.block(min[2]); bz <= Fixed.block(max[2] - 1); ++bz) {
+                    final BlockShape shape = blocks.shape((int) bx, (int) by, (int) bz);
+                    for (int box = 0; box < shape.boxCount(); ++box) {
+                        if (overlaps(shape, box, bx, by, bz, min, max)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * The shape of the block at a layer across an axis and a place on the other two.
      *
      * @param view The blocks.
@@ -151,6 +197,26 @@ final class BoxSweep {
             case Y -> view.shape((int) j, (int) layer, (int) i);
             default -> view.shape((int) i, (int) j, (int) layer);
         };
+    }
+
+    /**
+     * Whether one box of a block's shape overlaps another box, strictly, so boxes that only touch
+     * don't.
+     *
+     * @param shape The shape.
+     * @param box Which of its boxes.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param min The other box's low corner.
+     * @param max The other box's high corner.
+     * @return True if they overlap.
+     */
+    static boolean overlaps(
+            BlockShape shape, int box, long x, long y, long z, long[] min, long[] max) {
+        return overlaps(shape, box, X, x, min, max)
+                && overlaps(shape, box, Y, y, min, max)
+                && overlaps(shape, box, Z, z, min, max);
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.auth;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
@@ -99,14 +101,24 @@ public final class Identity {
      * @throws IOException If it can't be written.
      */
     void write(@NonNull Path file) throws IOException {
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(
-                temporary,
-                HEADER + "\n" + Base64.getEncoder().encodeToString(secret) + "\n",
-                StandardCharsets.US_ASCII);
-        restrictToOwner(temporary);
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        writePrivate(file, HEADER + "\n" + Base64.getEncoder().encodeToString(secret) + "\n");
+    }
+
+    /**
+     * Write a small text file, whole or not at all, that only its owner can read, where the file
+     * system allows. It is limited before the text goes in.
+     *
+     * @param file The file.
+     * @param text Its text, in ASCII.
+     * @throws IOException If it can't be written.
+     */
+    static void writePrivate(@NonNull Path file, @NonNull String text) throws IOException {
+        SafeFiles.write(
+                file,
+                out -> {
+                    restrictToOwner(file.resolveSibling(file.getFileName() + SafeFiles.TEMPORARY));
+                    out.write(text.getBytes(StandardCharsets.US_ASCII));
+                });
     }
 
     /**
@@ -115,7 +127,7 @@ public final class Identity {
      *
      * @param file The file.
      */
-    static void restrictToOwner(@NonNull Path file) {
+    private static void restrictToOwner(@NonNull Path file) {
         try {
             if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
                 Files.setPosixFilePermissions(

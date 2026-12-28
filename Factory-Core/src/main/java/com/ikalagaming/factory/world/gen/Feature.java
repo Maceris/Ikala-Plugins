@@ -54,18 +54,7 @@ public sealed interface Feature {
          * @return The block whose share of the total weight the roll falls in.
          */
         public Block pick(double roll) {
-            double total = 0;
-            for (double weight : weights) {
-                total += weight;
-            }
-            double at = roll * total;
-            for (int i = 0; i < weights.length; ++i) {
-                at -= weights[i];
-                if (at < 0) {
-                    return blocks.get(i);
-                }
-            }
-            return blocks.getLast();
+            return Weights.pick(blocks, weights, roll);
         }
 
         @Override

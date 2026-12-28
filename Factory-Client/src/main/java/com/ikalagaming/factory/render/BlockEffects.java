@@ -20,6 +20,7 @@ import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -69,6 +70,12 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
 
     /** The lights shown, by source. */
     private final Map<EffectSources.Source, LightHandle> lights = new HashMap<>();
+
+    /** The sources whose lights flicker, among {@link #lights}, to walk every frame. */
+    private final List<EffectSources.Source> flickering = new ArrayList<>();
+
+    /** Those sources' lights, in the same order. */
+    private final List<LightHandle> flickeringLights = new ArrayList<>();
 
     /** The emitters shown, by source. */
     private final Map<EffectSources.Source, EmitterHandle> emitters = new HashMap<>();
@@ -156,19 +163,16 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
             chosenAt = nanos;
         }
         final double seconds = nanos / NANOS_PER_SECOND;
-        for (Map.Entry<EffectSources.Source, LightHandle> entry : lights.entrySet()) {
-            final BlockLook.Light light = entry.getKey().light();
-            if (light.flicker() > 0) {
-                graphics.lights()
-                        .setIntensity(
-                                entry.getValue(),
-                                (float)
-                                        (light.intensity()
-                                                * EffectSources.flicker(
-                                                        seconds,
-                                                        entry.getKey().seed(),
-                                                        light.flicker())));
-            }
+        for (int i = 0; i < flickering.size(); ++i) {
+            final EffectSources.Source source = flickering.get(i);
+            final BlockLook.Light light = source.light();
+            graphics.lights()
+                    .setIntensity(
+                            flickeringLights.get(i),
+                            (float)
+                                    (light.intensity()
+                                            * EffectSources.flicker(
+                                                    seconds, source.seed(), light.flicker())));
         }
     }
 
@@ -197,8 +201,14 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
                             graphics.lights().remove(entry.getValue());
                             return true;
                         });
+        flickering.clear();
+        flickeringLights.clear();
         for (EffectSources.Source source : nearLights) {
-            lights.computeIfAbsent(source, this::place);
+            final LightHandle light = lights.computeIfAbsent(source, this::place);
+            if (source.light().flicker() > 0) {
+                flickering.add(source);
+                flickeringLights.add(light);
+            }
         }
 
         final List<EffectSources.Source> nearEffects =
@@ -312,6 +322,8 @@ public final class BlockEffects implements ClientWorld.Listener, AutoCloseable {
             effects.values().forEach(found -> found.ifPresent(graphics.particles()::unloadEffect));
         }
         lights.clear();
+        flickering.clear();
+        flickeringLights.clear();
         emitters.clear();
         effects.clear();
     }

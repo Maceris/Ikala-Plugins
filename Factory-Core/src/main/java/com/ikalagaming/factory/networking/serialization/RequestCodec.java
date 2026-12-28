@@ -1,94 +1,135 @@
 package com.ikalagaming.factory.networking.serialization;
 
+import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.FactoryStrings;
+import com.ikalagaming.factory.networking.RequestRegistry;
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;
 import com.ikalagaming.util.SafeResourceLoader;
 
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.channel.ChannelPipeline;
-import io.netty.handler.codec.DecoderException;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufInputStream;
+import io.netty.buffer.ByteBufOutputStream;
+import io.netty.handler.codec.EncoderException;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Optional;
+
 /**
- * Sets up a channel to send and receive requests. On the wire, each request is one frame: a 4 byte
- * big-endian length, then that many bytes holding a 4 byte request ID and the request as a binary
- * KVT tree. Frames above {@link #MAX_FRAME_BYTES} are refused before any of them is buffered, and a
- * frame that can't be decoded closes the connection.
+ * Turns requests into bytes and back, for sending them over the network: a 4 byte request ID, then
+ * the request as a binary KVT tree.
  *
  * @author Ches Burks
  */
 @Slf4j
 public final class RequestCodec {
     /**
-     * The largest frame, not counting its length field. Each connection may buffer up to this much
-     * while a frame arrives, so it bounds the memory a peer can make us hold. Data bigger than
-     * this, like world chunks, should be split across requests.
+     * The largest encoded request, in bytes. Data bigger than this, like world chunks, should be
+     * split across requests.
      */
     public static final int MAX_FRAME_BYTES = 4 << 20;
 
-    /** The size of the length field in front of each frame. */
-    static final int LENGTH_BYTES = 4;
-
-    /** Pipeline name of the frame decoder. */
-    public static final String FRAME_DECODER = "requestFrames";
-
-    /** Pipeline name of the length prepender. */
-    public static final String FRAME_ENCODER = "requestLengths";
-
-    /** Pipeline name of the request decoder. */
-    public static final String REQUEST_DECODER = "requestDecoder";
-
-    /** Pipeline name of the request encoder. */
-    public static final String REQUEST_ENCODER = "requestEncoder";
-
-    /** Pipeline name of the handler that closes the connection on bad frames. */
-    public static final String DECODE_ERRORS = "requestDecodeErrors";
-
     /**
-     * Closes the connection when a frame is malformed or too long. Later frames can't be trusted to
-     * line up after one, and a peer sending them is broken or hostile.
+     * Encode one request.
+     *
+     * @param request The request.
+     * @param direction The direction it travels.
+     * @param out Where to write it.
+     * @throws EncoderException If it isn't registered, can't be serialized, or is too big for a
+     *     frame.
      */
-    static final class DecodeErrors extends ChannelInboundHandlerAdapter {
-        @Override
-        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
-            if (cause instanceof DecoderException) {
-                log.warn(
-                        SafeResourceLoader.getStringFormatted(
-                                "REQUEST_BAD_FRAME",
-                                FactoryStrings.bundle(),
-                                String.valueOf(ctx.channel().remoteAddress()),
-                                String.valueOf(cause.getMessage())));
-                ctx.close();
-                return;
+    public static void encode(
+            @NonNull Request request, @NonNull RequestDirection direction, @NonNull ByteBuf out) {
+        final int id = RequestRegistry.getID(direction, request.getClass());
+        if (id == -1) {
+            throw new EncoderException(
+                    SafeResourceLoader.getStringFormatted(
+                            "UNSUPPORTED_REQUEST_TYPE",
+                            FactoryStrings.bundle(),
+                            request.getClass().getSimpleName()));
+        }
+        Node tree = TreeRequestSerialization.fromObject(request).orElseThrow(() -> failed(id));
+        final int start = out.writerIndex();
+        out.writeInt(id);
+        try (OutputStream output = new ByteBufOutputStream(out)) {
+            if (!TreeBinarySerialization.write(tree, output)) {
+                throw failed(id);
             }
-            ctx.fireExceptionCaught(cause);
+        } catch (IOException e) {
+            throw new EncoderException(e);
+        }
+        final int size = out.writerIndex() - start;
+        if (size > MAX_FRAME_BYTES) {
+            out.writerIndex(start);
+            throw new EncoderException(
+                    SafeResourceLoader.getStringFormatted(
+                            "REQUEST_TOO_BIG",
+                            FactoryStrings.bundle(),
+                            Integer.toString(id),
+                            Integer.toString(size),
+                            Integer.toString(MAX_FRAME_BYTES)));
         }
     }
 
     /**
-     * Add the request codec to the end of a pipeline. Handlers that process requests go after it.
+     * The exception for a request that couldn't be serialized.
      *
-     * @param pipeline The channel's pipeline.
-     * @param incoming The direction of requests this end receives, like {@link
-     *     RequestDirection#SERVER_BOUND} on a server.
-     * @param outgoing The direction of requests this end sends.
+     * @param id The request ID.
+     * @return The exception.
      */
-    public static void addTo(
-            @NonNull ChannelPipeline pipeline,
-            @NonNull RequestDirection incoming,
-            @NonNull RequestDirection outgoing) {
-        pipeline.addLast(
-                FRAME_DECODER,
-                new LengthFieldBasedFrameDecoder(
-                        MAX_FRAME_BYTES + LENGTH_BYTES, 0, LENGTH_BYTES, 0, LENGTH_BYTES));
-        pipeline.addLast(FRAME_ENCODER, new LengthFieldPrepender(LENGTH_BYTES));
-        pipeline.addLast(REQUEST_DECODER, new RequestDecoder(incoming));
-        pipeline.addLast(REQUEST_ENCODER, new RequestEncoder(outgoing));
-        pipeline.addLast(DECODE_ERRORS, new DecodeErrors());
+    private static EncoderException failed(int id) {
+        return new EncoderException(
+                SafeResourceLoader.getStringFormatted(
+                        "ERROR_ENCODING_REQUEST", FactoryStrings.bundle(), Integer.toString(id)));
+    }
+
+    /**
+     * Decode one whole frame.
+     *
+     * @param frame The frame, which this reads all of.
+     * @param direction The direction the request travels.
+     * @return The request, or empty if the frame isn't a valid request (which is logged).
+     */
+    public static Optional<Request> decode(
+            @NonNull ByteBuf frame, @NonNull RequestDirection direction) {
+        if (frame.readableBytes() < Integer.BYTES) {
+            log.warn(
+                    SafeResourceLoader.getStringFormatted(
+                            "REQUEST_TOO_SHORT",
+                            FactoryStrings.bundle(),
+                            Integer.toString(frame.readableBytes())));
+            return Optional.empty();
+        }
+        final int id = frame.readInt();
+        Class<? extends Request> type = RequestRegistry.getType(direction, id);
+        if (type == null) {
+            log.warn(
+                    SafeResourceLoader.getStringFormatted(
+                            "UNKNOWN_REQUEST_ID", FactoryStrings.bundle(), Integer.toString(id)));
+            return Optional.empty();
+        }
+        try (InputStream input = new ByteBufInputStream(frame)) {
+            Optional<Node> contents = TreeBinarySerialization.read(input);
+            // Leftover bytes mean the sizes inside don't match the frame
+            if (contents.isPresent() && !frame.isReadable()) {
+                Optional<? extends Request> request =
+                        TreeRequestSerialization.toObject(contents.get(), type);
+                if (request.isPresent()) {
+                    return Optional.of(request.get());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            log.debug("Decoding request {} failed", id, e);
+        }
+        log.warn(
+                SafeResourceLoader.getStringFormatted(
+                        "ERROR_DECODING_REQUEST", FactoryStrings.bundle(), Integer.toString(id)));
+        return Optional.empty();
     }
 
     /** Static helpers only. */

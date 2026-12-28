@@ -231,7 +231,7 @@ public record StructureVillage(
      * @return The house.
      */
     public Structure pickHouse(double roll) {
-        return pick(houses, houseWeights, roll);
+        return Weights.pick(houses, houseWeights, roll);
     }
 
     /**
@@ -241,7 +241,7 @@ public record StructureVillage(
      * @return The house.
      */
     public Structure pickCore(double roll) {
-        return pick(core, coreWeights, roll);
+        return Weights.pick(core, coreWeights, roll);
     }
 
     /**
@@ -251,30 +251,7 @@ public record StructureVillage(
      * @return The outskirt.
      */
     public Structure pickOutskirt(double roll) {
-        return pick(outskirts, outskirtWeights, roll);
-    }
-
-    /**
-     * Choose by weight.
-     *
-     * @param from What to choose from.
-     * @param weights Their weights.
-     * @param roll A roll from 0 up to 1.
-     * @return The choice.
-     */
-    private static Structure pick(List<Structure> from, double[] weights, double roll) {
-        double total = 0;
-        for (double weight : weights) {
-            total += weight;
-        }
-        double left = roll * total;
-        for (int i = 0; i < weights.length; ++i) {
-            left -= weights[i];
-            if (left < 0) {
-                return from.get(i);
-            }
-        }
-        return from.getLast();
+        return Weights.pick(outskirts, outskirtWeights, roll);
     }
 
     /**

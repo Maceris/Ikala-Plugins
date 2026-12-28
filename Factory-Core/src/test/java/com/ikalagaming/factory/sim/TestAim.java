@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,15 +10,12 @@ import org.junit.jupiter.api.Test;
 /** Tests for {@link Aim}. */
 class TestAim {
 
-    /** Ground at y below 0, nothing above. */
-    private static final BlockView GROUND = BlockView.where((x, y, z) -> y < 0);
-
     /** Looking straight down from 1.62 m above the ground hits the block below, on its top. */
     @Test
     void testDown() {
         final Aim.Hit hit =
                 Aim.from(
-                        GROUND,
+                        FLOOR,
                         new Movement(
                                 MoveMode.WALKING,
                                 Fixed.ONE / 2,

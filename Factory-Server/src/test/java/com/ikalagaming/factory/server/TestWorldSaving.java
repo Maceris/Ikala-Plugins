@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.content.kvt.Node;
@@ -19,16 +21,22 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
+import com.ikalagaming.factory.world.gen.WorldType;
+import com.ikalagaming.factory.world.gen.density.DensityNode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 /** Tests for saving changed chunks and item entities. */
@@ -55,7 +63,7 @@ class TestWorldSaving {
     private static void load(ServerWorld world, ChunkPos pos) throws Exception {
         world.chunk(pos).get(30, TimeUnit.SECONDS);
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (!world.entitiesReady(pos)) {
+        while (!world.itemEntities().isReady(pos)) {
             if (System.nanoTime() > deadline) {
                 throw new AssertionError("The chunk's entities never loaded");
             }
@@ -176,16 +184,16 @@ class TestWorldSaving {
         final ChunkPos pos = new ChunkPos(1, 0, 0);
         try (ServerWorld world = open()) {
             load(world, pos);
-            world.dropBlock(APPLE, 20, 4, 5);
-            world.dropBlock(APPLE, 21, 4, 5);
+            world.itemEntities().drop(APPLE, 20, 4, 5);
+            world.itemEntities().drop(APPLE, 21, 4, 5);
         }
         assertEquals(1, files(folder(ChunkStore.ENTITIES_FOLDER)));
         try (ServerWorld world = open()) {
-            assertEquals(List.of(), world.itemEntities());
+            assertEquals(List.of(), world.itemEntities().items());
             load(world, pos);
             assertEquals(
                     List.of(new ItemEntities.Item(APPLE, 1), new ItemEntities.Item(APPLE, 1)),
-                    world.itemEntities());
+                    world.itemEntities().items());
         }
     }
 
@@ -194,11 +202,11 @@ class TestWorldSaving {
         final ChunkPos pos = new ChunkPos(0, 0, 0);
         try (ServerWorld world = open()) {
             load(world, pos);
-            world.dropBlock(APPLE, 1, 4, 5);
+            world.itemEntities().drop(APPLE, 1, 4, 5);
             assertTrue(world.unload(pos));
-            assertEquals(List.of(), world.itemEntities());
+            assertEquals(List.of(), world.itemEntities().items());
             load(world, pos);
-            assertEquals(List.of(new ItemEntities.Item(APPLE, 1)), world.itemEntities());
+            assertEquals(List.of(new ItemEntities.Item(APPLE, 1)), world.itemEntities().items());
         }
     }
 
@@ -208,17 +216,17 @@ class TestWorldSaving {
         final ChunkPos away = new ChunkPos(10, 0, 0);
         try (ServerWorld world = open()) {
             load(world, loaded);
-            world.dropBlock(APPLE, 1, 1, 1);
-            world.dropBlock("t:pear", 165, 1, 1);
+            world.itemEntities().drop(APPLE, 1, 1, 1);
+            world.itemEntities().drop("t:pear", 165, 1, 1);
         }
         try (ServerWorld world = open()) {
             load(world, away);
-            assertEquals(List.of(new ItemEntities.Item("t:pear", 1)), world.itemEntities());
+            assertEquals(List.of(new ItemEntities.Item("t:pear", 1)), world.itemEntities().items());
         }
         try (ServerWorld world = open()) {
             load(world, loaded);
             load(world, away);
-            assertEquals(2, world.itemEntities().size(), "Nothing was lost or doubled");
+            assertEquals(2, world.itemEntities().items().size(), "Nothing was lost or doubled");
         }
     }
 
@@ -283,5 +291,68 @@ class TestWorldSaving {
         }
         assertArrayEquals(broken, Files.readAllBytes(region));
         assertFalse(Files.exists(region.resolveSibling(RegionFile.name(0, 0, 0) + ".tmp")));
+    }
+
+    /**
+     * A world whose terrain can't be worked out while something is wrong.
+     *
+     * @param broken Whether something is.
+     * @return The generator.
+     */
+    private static WorldGenerator failingWorld(AtomicBoolean broken) {
+        final WorldType type = TestServerWorld.emptyWorld().getWorldType();
+        final DensityNode density =
+                (DensityNode)
+                        Proxy.newProxyInstance(
+                                DensityNode.class.getClassLoader(),
+                                new Class<?>[] {DensityNode.class},
+                                (proxy, method, arguments) -> {
+                                    if (broken.get()) {
+                                        throw new IllegalStateException("Broken for a test");
+                                    }
+                                    return method.invoke(type.density(), arguments);
+                                });
+        return new WorldGenerator(
+                new WorldType(
+                        type.id(),
+                        density,
+                        type.interpolation(),
+                        type.border(),
+                        type.killDistance(),
+                        type.defaultBlock(),
+                        type.parameters(),
+                        type.biomes(),
+                        type.fallbackBiome(),
+                        type.fluids(),
+                        type.climates(),
+                        type.spawn(),
+                        type.features(),
+                        type.structureSets(),
+                        type.roads(),
+                        type.styles()),
+                1);
+    }
+
+    /** A chunk that failed to load is tried again after a while, and not at once. */
+    @Test
+    void testFailedChunkIsTriedAgain() throws Exception {
+        final ChunkPos pos = new ChunkPos(0, 0, 0);
+        final AtomicBoolean broken = new AtomicBoolean();
+        final WorldGenerator generator = failingWorld(broken);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", generator, SPAWN, 1, 0)) {
+            broken.set(true);
+            final CompletableFuture<Chunk> failed = world.chunk(pos);
+            assertThrows(ExecutionException.class, () -> failed.get(30, TimeUnit.SECONDS));
+            broken.set(false);
+            assertSame(failed, world.chunk(pos), "Not tried again at once");
+            // The world hears of the failure on another thread, so this may take a few more
+            for (int i = 0; world.chunk(pos) == failed; ++i) {
+                assertTrue(i < 100 * WorldChunks.CHUNK_RETRY_TICKS, "Never tried again");
+                world.runTasks();
+                world.upkeep();
+            }
+            load(world, pos);
+            assertEquals(World.AIR, blockAt(world, pos, 1, 2, 3));
+        }
     }
 }

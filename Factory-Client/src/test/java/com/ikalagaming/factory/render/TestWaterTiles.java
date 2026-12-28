@@ -18,9 +18,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 /** Tests for turning water blocks into water tiles, and water looks. */
 class TestWaterTiles {
@@ -163,5 +165,71 @@ class TestWaterTiles {
         assertEquals(2, withDefault.bodyFor("lotomation:plains").chlorophyll());
         assertEquals(Float.POSITIVE_INFINITY, withDefault.bodyFor("lotomation:plains").fetch());
         assertTrue(TreeStringSerialization.fromString("{a:1}").isPresent());
+    }
+
+    /** A change the tiles are said not to need leaves them just as they were. */
+    @Test
+    void testChanged() {
+        final Block[] blocks = {STONE, WATER, World.AIR, new Block("t:dirt", null)};
+        final Random random = new Random(3);
+        final Map<ChunkPos, Chunk> chunks = world();
+        int same = 0;
+        int changed = 0;
+        for (int i = 0; i < 400; ++i) {
+            // Around the sea's surface and the pond
+            final int y = random.nextInt(-7, 8);
+            final int x = random.nextInt(18, 24);
+            final int z = random.nextInt(18, 24);
+            final ChunkPos pos = ChunkPos.containing(x, y, z);
+            final Chunk before = chunks.get(pos);
+            final List<String> tiles = describe(chunks);
+            final Chunk after = before.copy();
+            after.setBlock(
+                    Math.floorMod(x, World.CHUNK_SIZE),
+                    Math.floorMod(y, World.CHUNK_SIZE),
+                    Math.floorMod(z, World.CHUNK_SIZE),
+                    blocks[random.nextInt(blocks.length)]);
+            chunks.put(pos, after);
+            if (WaterTiles.changed(before, after, "t:water"::equals)) {
+                ++changed;
+            } else {
+                ++same;
+                assertEquals(tiles, describe(chunks), "change " + i);
+            }
+        }
+        assertTrue(same > 100 && changed > 100, same + " same, " + changed + " changed");
+        final Chunk plains = new Chunk(WATER, "t:plains");
+        assertFalse(WaterTiles.changed(plains, plains.copy(), "t:water"::equals));
+        assertTrue(WaterTiles.changed(plains, new Chunk(WATER, "t:ocean"), "t:water"::equals));
+    }
+
+    /**
+     * The tiles of the square at the origin, as text that differs when they do.
+     *
+     * @param chunks The chunks.
+     * @return Each tile.
+     */
+    private static List<String> describe(Map<ChunkPos, Chunk> chunks) {
+        final List<String> tiles = new ArrayList<>();
+        for (WaterTile tile :
+                WaterTiles.build(
+                        new WaterTiles.Square(0, 0),
+                        chunks::get,
+                        new int[] {-1, 0, 1},
+                        "t:water"::equals,
+                        biome -> "t:ocean".equals(biome) ? SEA : LAKE)) {
+            final StringBuilder text =
+                    new StringBuilder().append(tile.origin()).append(tile.body());
+            for (int z = 0; z <= WaterTiles.SIZE; ++z) {
+                for (int x = 0; x <= WaterTiles.SIZE; ++x) {
+                    text.append(' ').append(tile.bottomAt(x, z));
+                    if (x < WaterTiles.SIZE && z < WaterTiles.SIZE && tile.isWater(x, z)) {
+                        text.append('w');
+                    }
+                }
+            }
+            tiles.add(text.toString());
+        }
+        return tiles;
     }
 }

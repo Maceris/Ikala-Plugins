@@ -13,11 +13,8 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The other players the server says are near, kept as entities in a world of their own for drawing:
@@ -25,16 +22,13 @@ import java.util.Set;
  * around that time, and an {@link Appearance} once the server sent how they look. They are never
  * simulated here. Main thread only.
  *
- * <p>The time drawn trails the newest state by {@link #DELAY_FRAMES}, measured against the client's
- * own frames so it moves smoothly even when states arrive in bunches. A player new to the client,
- * or one who moved too far in one step to have walked it, is placed rather than slid.
+ * <p>The time drawn trails the newest state by {@link DrawClock#DELAY_FRAMES}, measured against the
+ * client's own frames so it moves smoothly even when states arrive in bunches. A player new to the
+ * client, or one who moved too far in one step to have walked it, is placed rather than slid.
  *
  * @author Ches Burks
  */
 public final class OtherPlayers {
-
-    /** How many frames behind the newest state players are drawn. */
-    static final double DELAY_FRAMES = 2;
 
     /** How many states each player keeps to draw between. */
     static final int SAMPLES = 16;
@@ -42,14 +36,11 @@ public final class OtherPlayers {
     /** How far a player may move between two states, in meters, before being placed, not slid. */
     static final double SNAP_METERS = 4;
 
-    /** How quickly the measured lead of the client's frames over the server's follows changes. */
-    private static final double LEAD_SMOOTHING = 0.05;
-
-    /** How far the measured lead may be from a new measure before it is taken whole. */
-    private static final double LEAD_RESET_FRAMES = 8;
-
     /** One player's recent states, oldest first, in a ring. */
-    private static final class Remote {
+    private static final class Remote implements EntityList.Entry {
+        /** Their entity on the server. */
+        final long id;
+
         /** Their entity in {@link #world}. */
         final long local;
 
@@ -68,10 +59,17 @@ public final class OtherPlayers {
         /**
          * A player not seen in any state yet.
          *
+         * @param id Their entity on the server.
          * @param local Their entity in the drawing world.
          */
-        Remote(long local) {
+        Remote(long id, long local) {
+            this.id = id;
             this.local = local;
+        }
+
+        @Override
+        public long id() {
+            return id;
         }
 
         /**
@@ -94,6 +92,15 @@ public final class OtherPlayers {
         }
 
         /**
+         * The newest kept state's frame.
+         *
+         * @return The frame.
+         */
+        long newestFrame() {
+            return frames[slot(count - 1)];
+        }
+
+        /**
          * The kept state at an index.
          *
          * @param index From 0, the oldest.
@@ -112,7 +119,7 @@ public final class OtherPlayers {
     @Getter private final World world = new World();
 
     /** The players, by their entity on the server. */
-    private final Map<Long, Remote> remotes = new HashMap<>();
+    private final EntityList<Remote> remotes = new EntityList<>();
 
     /** The looks the server sent for players not here yet, by their entity on the server. */
     private final Map<Long, Appearance> looks = new HashMap<>();
@@ -120,11 +127,8 @@ public final class OtherPlayers {
     /** The newest state's frame; -1 for none. */
     private long newest = -1;
 
-    /** How many frames the client's are ahead of the server's states, smoothed; NaN before any. */
-    private double lead = Double.NaN;
-
-    /** The frame last drawn, so drawing never goes back in time. */
-    private double drawn = Double.NEGATIVE_INFINITY;
+    /** When they are drawn. */
+    private final DrawClock clock = new DrawClock();
 
     /** The player's own entity on the server; -1 before joining. */
     private long self = -1;
@@ -163,19 +167,12 @@ public final class OtherPlayers {
             return;
         }
         newest = frame;
-        final double measured = (double) clientFrame - frame;
-        if (Double.isNaN(lead) || Math.abs(measured - lead) > LEAD_RESET_FRAMES) {
-            lead = measured;
-        } else {
-            lead += (measured - lead) * LEAD_SMOOTHING;
-        }
-        final Set<Long> present = new HashSet<>();
+        clock.onUpdate(frame, clientFrame);
         for (PlayerState.Other other : others) {
-            present.add(other.entity());
-            Remote remote = remotes.get(other.entity());
+            Remote remote = remotes.find(other.entity());
             if (remote == null) {
-                remote = new Remote(world.create());
-                remotes.put(other.entity(), remote);
+                remote = new Remote(other.entity(), world.create());
+                remotes.put(remote);
                 world.set(PlayerSimulation.MOVEMENT, remote.local, other.movement());
                 final Appearance look = looks.get(other.entity());
                 if (look != null) {
@@ -184,13 +181,12 @@ public final class OtherPlayers {
             }
             remote.add(frame, other.movement());
         }
-        final Iterator<Map.Entry<Long, Remote>> each = remotes.entrySet().iterator();
-        while (each.hasNext()) {
-            final Map.Entry<Long, Remote> entry = each.next();
-            if (!present.contains(entry.getKey())) {
-                world.destroy(entry.getValue().local);
-                looks.remove(entry.getKey());
-                each.remove();
+        for (int i = remotes.size() - 1; i >= 0; --i) {
+            final Remote remote = remotes.get(i);
+            if (remote.newestFrame() != frame) {
+                world.destroy(remote.local);
+                looks.remove(remote.id);
+                remotes.remove(i);
             }
         }
     }
@@ -206,7 +202,7 @@ public final class OtherPlayers {
         if (entity == self && selfLocal >= 0) {
             world.set(Appearance.COMPONENT, selfLocal, appearance);
         }
-        final Remote remote = remotes.get(entity);
+        final Remote remote = remotes.find(entity);
         if (remote != null) {
             world.set(Appearance.COMPONENT, remote.local, appearance);
         }
@@ -218,12 +214,12 @@ public final class OtherPlayers {
      * @param clientFrame The client's frame being drawn, with how far into the next one it is.
      */
     public void update(double clientFrame) {
-        if (Double.isNaN(lead)) {
+        if (!clock.isKnown()) {
             return;
         }
-        final double at = Math.max(drawn, clientFrame - lead - DELAY_FRAMES);
-        drawn = at;
-        for (Remote remote : remotes.values()) {
+        final double at = clock.advance(clientFrame);
+        for (int i = 0; i < remotes.size(); ++i) {
+            final Remote remote = remotes.get(i);
             world.set(PlayerSimulation.MOVEMENT, remote.local, movementAt(remote, at));
         }
     }
@@ -254,8 +250,7 @@ public final class OtherPlayers {
      * @return The entity, or -1 if there's no such player.
      */
     public long drawnEntity(int index) {
-        final List<Long> entities = remotes.keySet().stream().sorted().toList();
-        return index >= 0 && index < entities.size() ? remotes.get(entities.get(index)).local : -1;
+        return index >= 0 && index < remotes.size() ? remotes.get(index).local : -1;
     }
 
     /**
@@ -283,7 +278,7 @@ public final class OtherPlayers {
      * @return Their movement, or null if they aren't near.
      */
     public Movement drawnMovement(long entity) {
-        final Remote remote = remotes.get(entity);
+        final Remote remote = remotes.find(entity);
         return remote == null ? null : world.get(PlayerSimulation.MOVEMENT, remote.local);
     }
 
@@ -305,14 +300,9 @@ public final class OtherPlayers {
      */
     public List<Movement> drawn() {
         final List<Movement> movements = new ArrayList<>();
-        remotes.keySet().stream()
-                .sorted()
-                .forEach(
-                        entity ->
-                                movements.add(
-                                        world.get(
-                                                PlayerSimulation.MOVEMENT,
-                                                remotes.get(entity).local)));
+        for (int i = 0; i < remotes.size(); ++i) {
+            movements.add(world.get(PlayerSimulation.MOVEMENT, remotes.get(i).local));
+        }
         return movements;
     }
 
@@ -394,8 +384,8 @@ public final class OtherPlayers {
 
     /** Forget every player, as when leaving the game. */
     public void clear() {
-        for (Remote remote : remotes.values()) {
-            world.destroy(remote.local);
+        for (int i = 0; i < remotes.size(); ++i) {
+            world.destroy(remotes.get(i).local);
         }
         remotes.clear();
         if (selfLocal >= 0) {
@@ -404,7 +394,6 @@ public final class OtherPlayers {
         }
         looks.clear();
         newest = -1;
-        lead = Double.NaN;
-        drawn = Double.NEGATIVE_INFINITY;
+        clock.reset();
     }
 }

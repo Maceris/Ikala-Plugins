@@ -156,7 +156,7 @@ class TestRoads {
      */
     private static List<Roads.RoadKey> keys(Roads roads, int kind) {
         final List<Roads.RoadKey> out = new ArrayList<>();
-        for (Roads.RoadKey key : roads.roadsFrom(-AREA, -AREA, AREA, AREA)) {
+        for (Roads.RoadKey key : roads.links().roadsFrom(-AREA, -AREA, AREA, AREA)) {
             if (key.kind() == kind) {
                 out.add(key);
             }
@@ -193,15 +193,15 @@ class TestRoads {
         final List<Roads.Site> sites = new ArrayList<>();
         for (long cz = -4; cz <= 4; ++cz) {
             for (long cx = -4; cx <= 4; ++cx) {
-                final Roads.Site site = roads.site(posts(roads), cx, cz);
+                final Roads.Site site = roads.links().site(posts(roads), cx, cz);
                 if (site != null) {
                     sites.add(site);
                 }
             }
         }
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
-            final Roads.Site a = roads.site(key.setA(), key.ax(), key.az());
-            final Roads.Site b = roads.site(key.setB(), key.bx(), key.bz());
+            final Roads.Site a = roads.links().site(key.setA(), key.ax(), key.az());
+            final Roads.Site b = roads.links().site(key.setB(), key.bx(), key.bz());
             final double length = Math.hypot(a.x() - b.x(), a.z() - b.z());
             assertTrue(length <= roads.kinds().get(ROAD_KIND).maxLength());
             for (Roads.Site c : sites) {
@@ -223,17 +223,17 @@ class TestRoads {
             final boolean postFirst = key.setA() == posts;
             final Roads.Site small =
                     postFirst
-                            ? roads.site(key.setB(), key.bx(), key.bz())
-                            : roads.site(key.setA(), key.ax(), key.az());
+                            ? roads.links().site(key.setB(), key.bx(), key.bz())
+                            : roads.links().site(key.setA(), key.ax(), key.az());
             final Roads.Site post =
                     postFirst
-                            ? roads.site(key.setA(), key.ax(), key.az())
-                            : roads.site(key.setB(), key.bx(), key.bz());
+                            ? roads.links().site(key.setA(), key.ax(), key.az())
+                            : roads.links().site(key.setB(), key.bx(), key.bz());
             assertTrue(post.set() == posts && small.set() != posts, "A path joins two of a kind");
             final double length = Math.hypot(post.x() - small.x(), post.z() - small.z());
             for (long cz = -6; cz <= 6; ++cz) {
                 for (long cx = -6; cx <= 6; ++cx) {
-                    final Roads.Site other = roads.site(posts, cx, cz);
+                    final Roads.Site other = roads.links().site(posts, cx, cz);
                     if (other != null) {
                         assertTrue(
                                 Math.hypot(other.x() - small.x(), other.z() - small.z())
@@ -433,8 +433,8 @@ class TestRoads {
         final int last = built.xs().length - 1;
         final long[] from = {Math.round(built.xs()[0]), Math.round(built.zs()[0])};
         final long[] to = {Math.round(built.xs()[last]), Math.round(built.zs()[last])};
-        final RoadRouter.Area corridor =
-                new RoadRouter.Area(
+        final Footprint corridor =
+                Footprint.area(
                         Math.min(from[0], to[0]) - AREA,
                         Math.min(from[1], to[1]) - AREA,
                         Math.max(from[0], to[0]) + AREA,
@@ -442,50 +442,52 @@ class TestRoads {
         final TerrainProbe probe =
                 new TerrainProbe(type.density(), type.fluids(), PROBE_TOP, PROBE_BOTTOM);
         final RoadRouter.Result open =
-                RoadRouter.route(
-                        probe,
-                        from,
-                        to,
-                        corridor,
-                        RoadRouter.Obstacles.NONE,
-                        ROAD_GRADE,
-                        false,
-                        SPAN);
+                new RoadRouter(
+                                probe,
+                                from,
+                                to,
+                                corridor,
+                                RoadRouter.Obstacles.NONE,
+                                ROAD_GRADE,
+                                false,
+                                SPAN)
+                        .route();
         assertNotNull(open.points(), "Without the wall the ends are joined: " + open.reason());
 
         // A square ring around the goal, thicker than the longest step
-        final List<RoadRouter.Area> wall =
+        final List<Footprint> wall =
                 List.of(
-                        new RoadRouter.Area(
+                        Footprint.area(
                                 to[0] - WALL_OUT,
                                 to[1] - WALL_OUT,
                                 to[0] + WALL_OUT,
                                 to[1] - WALL_IN),
-                        new RoadRouter.Area(
+                        Footprint.area(
                                 to[0] - WALL_OUT,
                                 to[1] + WALL_IN,
                                 to[0] + WALL_OUT,
                                 to[1] + WALL_OUT),
-                        new RoadRouter.Area(
+                        Footprint.area(
                                 to[0] - WALL_OUT,
                                 to[1] - WALL_IN,
                                 to[0] - WALL_IN,
                                 to[1] + WALL_IN),
-                        new RoadRouter.Area(
+                        Footprint.area(
                                 to[0] + WALL_IN,
                                 to[1] - WALL_IN,
                                 to[0] + WALL_OUT,
                                 to[1] + WALL_IN));
         final RoadRouter.Result walled =
-                RoadRouter.route(
-                        probe,
-                        from,
-                        to,
-                        corridor,
-                        RoadRouter.Obstacles.of(wall),
-                        ROAD_GRADE,
-                        false,
-                        SPAN);
+                new RoadRouter(
+                                probe,
+                                from,
+                                to,
+                                corridor,
+                                RoadRouter.Obstacles.of(wall),
+                                ROAD_GRADE,
+                                false,
+                                SPAN)
+                        .route();
         assertEquals(RoadRouter.NO_WAY, walled.reason());
         assertTrue(
                 walled.visits() <= RoadRouter.CUT_OFF_VISITS,
@@ -529,23 +531,25 @@ class TestRoads {
         for (int i = 10; i < 30; ++i) {
             ground[i] = deep;
         }
-        for (int i = 30 + Roads.TUNNEL_JOIN - 1; i < 50; ++i) {
+        for (int i = 30 + RoadBeds.TUNNEL_JOIN - 1; i < 50; ++i) {
             ground[i] = deep;
         }
-        for (int i = 50 + Roads.TUNNEL_JOIN; i < 50 + Roads.TUNNEL_JOIN + Roads.TUNNEL_MIN; ++i) {
+        for (int i = 50 + RoadBeds.TUNNEL_JOIN;
+                i < 50 + RoadBeds.TUNNEL_JOIN + RoadBeds.TUNNEL_MIN;
+                ++i) {
             ground[i] = deep;
         }
         bridges[51] = true;
-        for (int i = 90; i < 90 + Roads.TUNNEL_MIN - 1; ++i) {
+        for (int i = 90; i < 90 + RoadBeds.TUNNEL_MIN - 1; ++i) {
             ground[i] = deep;
         }
-        final boolean[] tunnels = Roads.tunnels(beds, ground, bridges);
+        final boolean[] tunnels = RoadBeds.tunnels(beds, ground, bridges);
         for (int i = 10; i < 50; ++i) {
             assertTrue(tunnels[i], "The gap before " + i + " should be closed");
         }
         assertFalse(tunnels[51], "A bridge isn't a tunnel");
         assertFalse(tunnels[55], "A gap with a bridge in it isn't closed");
-        assertTrue(tunnels[50 + Roads.TUNNEL_JOIN], "A run as long as the least is a tunnel");
+        assertTrue(tunnels[50 + RoadBeds.TUNNEL_JOIN], "A run as long as the least is a tunnel");
         assertFalse(tunnels[90], "A short run stays a cutting");
         assertFalse(tunnels[5], "Shallow ground isn't a tunnel");
     }
@@ -602,7 +606,12 @@ class TestRoads {
                         final long wz = acrossX ? z : z + side * k;
                         wall = LINING.equals(block(generator, chunks, wx, bed, wz).getName());
                         final Block light =
-                                block(generator, chunks, wx, (long) bed + Roads.LIGHT_HEIGHT, wz);
+                                block(
+                                        generator,
+                                        chunks,
+                                        wx,
+                                        (long) bed + RoadLayer.LIGHT_HEIGHT,
+                                        wz);
                         if (LAMP.equals(light.getName())) {
                             assertEquals(
                                     LINING,
@@ -610,7 +619,7 @@ class TestRoads {
                                                     generator,
                                                     chunks,
                                                     acrossX ? wx + side : wx,
-                                                    (long) bed + Roads.LIGHT_HEIGHT,
+                                                    (long) bed + RoadLayer.LIGHT_HEIGHT,
                                                     acrossX ? wz : wz + side)
                                             .getName(),
                                     "A light should hang on the wall at " + wx + " " + wz);
@@ -652,8 +661,8 @@ class TestRoads {
                 }
                 final long bx = Math.round(x);
                 final long bz = Math.round(z);
-                for (Structures.Footprint piece :
-                        structures.pieceBounds(new Structures.Footprint(bx, 0, bz, bx, 0, bz))) {
+                for (Footprint piece :
+                        structures.pieceBounds(new Footprint(bx, 0, bz, bx, 0, bz))) {
                     assertFalse(
                             bx >= piece.minX()
                                     && bx <= piece.maxX()
@@ -692,7 +701,7 @@ class TestRoads {
                     "More stops than the road's length allows");
             for (Structures.Placement stop : stops) {
                 final Structures.Instance piece = stop.instance();
-                final Structures.Footprint keep = piece.footprint();
+                final Footprint keep = piece.footprint();
                 final long midX = piece.x() + piece.sizeX() / 2;
                 final long midZ = piece.z() + piece.sizeZ() / 2;
                 double nearest = Double.MAX_VALUE;
@@ -893,8 +902,8 @@ class TestRoads {
         final Roads roads = TestStructures.generator("roads", "sea").getStructures().roads();
         int cut = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
-            final Roads.Site a = roads.site(key.setA(), key.ax(), key.az());
-            final Roads.Site b = roads.site(key.setB(), key.bx(), key.bz());
+            final Roads.Site a = roads.links().site(key.setA(), key.ax(), key.az());
+            final Roads.Site b = roads.links().site(key.setB(), key.bx(), key.bz());
             final Roads.Route route = roads.routeOf(key);
             if ((a.x() < SEA) == (b.x() < SEA)) {
                 continue;

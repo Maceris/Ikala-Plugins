@@ -17,7 +17,6 @@ import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -309,7 +308,7 @@ class TestDoorsAndHarm {
     void testBotOpensDoor() {
         final Map<ChunkPos, Chunk> world = doors(false);
         final Navigation navigation = TestHierarchy.navigation(world);
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final GoTo goTo = new GoTo(navigation, MovementProfile.PLAYER, 5, 1, 8);
         final int[] presses = {0};
         run(goTo, world, navigation, blocks, presses);
@@ -326,12 +325,7 @@ class TestDoorsAndHarm {
         final Navigation again = TestHierarchy.navigation(shut);
         final GoTo walker = new GoTo(again, WALKER, 5, 1, 8);
         presses[0] = 0;
-        run(
-                walker,
-                shut,
-                again,
-                new ChunkBlockView(shut::get, NavFixtures.BLOCKS.shapes()),
-                presses);
+        run(walker, shut, again, NavFixtures.blocks(shut), presses);
         assertNotEquals(GoTo.Status.ARRIVED, walker.status());
         assertEquals(0, presses[0]);
     }

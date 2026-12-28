@@ -1,13 +1,10 @@
 package com.ikalagaming.factory;
 
-import com.ikalagaming.factory.client.BlockCollisions;
 import com.ikalagaming.factory.client.ClientInventory;
 import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.client.Definitions;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.GameControls;
-import com.ikalagaming.factory.client.OtherPlayers;
-import com.ikalagaming.factory.client.PlacePresses;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.gui.AimOutline;
 import com.ikalagaming.factory.gui.ChatBox;
@@ -17,43 +14,27 @@ import com.ikalagaming.factory.gui.HotbarHud;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.gui.InventorySettings;
 import com.ikalagaming.factory.gui.ItemCatalog;
-import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.udp.PacketEndpoint;
 import com.ikalagaming.factory.networking.udp.UdpClient;
-import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.networking.udp.UdpServer;
 import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.CreatureRenderer;
-import com.ikalagaming.factory.render.Footprints;
-import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
-import com.ikalagaming.factory.render.PlayerSplashes;
 import com.ikalagaming.factory.render.SkyLight;
-import com.ikalagaming.factory.render.WaterRenderer;
-import com.ikalagaming.factory.render.WeatherLook;
 import com.ikalagaming.factory.render.WorldRenderer;
-import com.ikalagaming.factory.render.looks.BlockLooks;
-import com.ikalagaming.factory.render.looks.WaterLooks;
 import com.ikalagaming.factory.save.SaveSummary;
 import com.ikalagaming.factory.saves.SaveUtil;
 import com.ikalagaming.factory.saves.UserDataUtil;
-import com.ikalagaming.factory.sim.Angle;
-import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
-import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
-import com.ikalagaming.factory.sim.PlayerSimulation;
-import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.graphics.CameraManager;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.TextureHandle;
-import com.ikalagaming.graphics.Window;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.input.Controls;
@@ -65,12 +46,8 @@ import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.joml.Vector3d;
 
 import java.net.InetSocketAddress;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -98,20 +75,17 @@ public final class SinglePlayerGame {
     /** The name joined as without {@value #USERNAME_PROPERTY}. */
     private static final String PLAYER_NAME = "Player";
 
-    /** How often the client's chunk count is logged when it changes, in milliseconds. */
-    private static final long REPORT_INTERVAL_MILLIS = 5000;
-
-    /** How often the client's state is logged when nothing changes, in milliseconds. */
-    private static final long IDLE_REPORT_MILLIS = 30_000;
-
     /** The most command frames run in one drawn frame; any more wait for the next one. */
     private static final int MAX_FRAMES_PER_UPDATE = 8;
 
-    /** Radians in a turn. */
-    private static final double TURN_RADIANS = 2 * Math.PI;
-
     /** The session of the game being played, or null. Main thread only. */
     private static ClientSession session;
+
+    /** The world of that session and what draws it, or null. Main thread only. */
+    private static PlayedWorld played;
+
+    /** What the player is doing in that session, or null. Main thread only. */
+    private static InputSampler sampler;
 
     /** Whether the game being played is on the local server, which can pause. */
     private static boolean local;
@@ -131,70 +105,14 @@ public final class SinglePlayerGame {
     /** The inventory screen, made with the first game. Main thread only. */
     private static InventoryScreen inventoryScreen;
 
-    /**
-     * Whether the player has creative flight on, toggled by tapping jump twice. Main thread only.
-     */
-    private static boolean flying;
-
-    /** Whether jump was down when the last input was sampled, to see presses. */
-    private static boolean jumpWasDown;
-
-    /** When holding the place button places. Main thread only. */
-    private static PlacePresses placePresses = new PlacePresses();
-
-    /** The command frame jump was last pressed on, to see double taps. */
-    private static long lastJumpPress = Long.MIN_VALUE / 2;
-
-    /** How many command frames apart two jump presses can be to toggle flight: about 0.3 s. */
-    private static final int DOUBLE_TAP_FRAMES = 18;
-
-    /** Draws the chunks the server sends, or null. */
-    private static WorldRenderer renderer;
-
-    /** Draws item entities, while playing. */
-    private static ItemRenderer itemRenderer;
-
-    /** Draws the creatures. Render thread only. */
-    private static CreatureRenderer creatureRenderer;
-
-    /** Whether a throw key was down when input was last sampled, so holding throws once. */
-    private static boolean dropWasDown;
-
-    /** Ripples and splashes from the player in water. Main thread only. */
-    private static PlayerSplashes splashes = new PlayerSplashes();
-
-    /** Draws the water the server sends, or null. */
-    private static WaterRenderer water;
-
-    /** The lights and particle effects of blocks like fire, or null. */
-    private static BlockEffects blockEffects;
-
-    /** Draws the other players, or null when not playing or without Ikala-Characters. */
-    private static PlayerCharacters characters;
-
     /** Lights the world by its clock, or null. */
     private static SkyLight sky;
-
-    /** Shows the world's weather, or null. */
-    private static WeatherLook weatherLook;
-
-    /** Presses footprints into snow, or null. */
-    private static Footprints footprints;
 
     /** The save last asked for, until the game is left, or null. Main thread only. */
     private static SaveSummary opening;
 
     /** The main loop stage that plays, or null. */
     private static UUID playStage;
-
-    /** When the chunk count was last logged, in milliseconds. */
-    private static long lastReportMillis;
-
-    /** The chunk count last logged. */
-    private static int lastReported = -1;
-
-    /** The player's movement last logged, or null. */
-    private static Movement lastReportedMovement;
 
     /**
      * Start playing a save.
@@ -275,6 +193,7 @@ public final class SinglePlayerGame {
      * @return The count.
      */
     static int shownCharacters() {
+        final PlayerCharacters characters = characters();
         if (characters == null) {
             return 0;
         }
@@ -288,7 +207,8 @@ public final class SinglePlayerGame {
      * @return The description, or an empty string if they aren't drawn.
      */
     static String characterFingerprint(int index) {
-        if (characters == null || session == null) {
+        final PlayerCharacters characters = characters();
+        if (characters == null) {
             return "";
         }
         final long entity =
@@ -304,9 +224,17 @@ public final class SinglePlayerGame {
      * @return True once its look is shown.
      */
     static boolean ownCharacterShown() {
-        return characters != null
-                && session != null
-                && characters.isShown(session.getOthers().selfEntity());
+        final PlayerCharacters characters = characters();
+        return characters != null && characters.isShown(session.getOthers().selfEntity());
+    }
+
+    /**
+     * What draws the players of the game being played.
+     *
+     * @return It, or null when not playing or without Ikala-Characters.
+     */
+    private static PlayerCharacters characters() {
+        return played == null ? null : played.getCharacters();
     }
 
     /**
@@ -386,13 +314,7 @@ public final class SinglePlayerGame {
     public static void stop() {
         unpause();
         local = false;
-        flying = false;
-        jumpWasDown = false;
-        dropWasDown = false;
         opening = null;
-        // The next game's frames start over
-        placePresses = new PlacePresses();
-        lastJumpPress = Long.MIN_VALUE / 2;
         if (playStage != null) {
             Launcher.removeMainThreadStage(playStage);
             playStage = null;
@@ -402,17 +324,12 @@ public final class SinglePlayerGame {
             cameras.setMoving(true);
             cameras.setMouseLook(false);
         }
-        if (characters != null) {
-            characters.close();
-            characters = null;
-        }
-        if (session != null) {
-            session.getOthers().clear();
-            session.close();
+        if (played != null) {
+            played.close();
+            played = null;
             session = null;
+            sampler = null;
         }
-        lastReportedMovement = null;
-        lastReported = -1;
         if (chat != null) {
             chat.clear();
         }
@@ -422,32 +339,6 @@ public final class SinglePlayerGame {
         if (hotbar != null) {
             hotbar.setShown(false);
         }
-        if (itemRenderer != null) {
-            itemRenderer.close();
-            itemRenderer = null;
-        }
-        if (creatureRenderer != null) {
-            creatureRenderer.close();
-            creatureRenderer = null;
-        }
-        if (renderer != null) {
-            renderer.close();
-            renderer = null;
-        }
-        if (weatherLook != null) {
-            weatherLook.close();
-            weatherLook = null;
-        }
-        footprints = null;
-        if (water != null) {
-            water.close();
-            water = null;
-        }
-        if (blockEffects != null) {
-            blockEffects.close();
-            blockEffects = null;
-        }
-        splashes = new PlayerSplashes();
         // Its sections are about the game, which is gone
         GraphicsManager.getDebugOverlay().setVisible(false);
         if (sky != null) {
@@ -462,8 +353,7 @@ public final class SinglePlayerGame {
      * @return The count, 0 when not playing.
      */
     public static long footprintsPressed() {
-        final Footprints prints = footprints;
-        return prints == null ? 0 : prints.pressed();
+        return played == null ? 0 : played.getFootprints().pressed();
     }
 
     /**
@@ -472,7 +362,7 @@ public final class SinglePlayerGame {
      * @return They, or null when not playing.
      */
     public static BlockEffects getBlockEffects() {
-        return blockEffects;
+        return played == null ? null : played.getBlockEffects();
     }
 
     /**
@@ -481,7 +371,7 @@ public final class SinglePlayerGame {
      * @return It, or null when not playing.
      */
     public static CreatureRenderer getCreatureRenderer() {
-        return creatureRenderer;
+        return played == null ? null : played.getCreatureRenderer();
     }
 
     /**
@@ -490,7 +380,7 @@ public final class SinglePlayerGame {
      * @return The renderer, or null when not playing.
      */
     public static WorldRenderer getRenderer() {
-        return renderer;
+        return played == null ? null : played.getRenderer();
     }
 
     /**
@@ -508,7 +398,7 @@ public final class SinglePlayerGame {
      * @return True while flying.
      */
     public static boolean isFlying() {
-        return flying;
+        return sampler != null && sampler.isFlying();
     }
 
     /**
@@ -609,7 +499,7 @@ public final class SinglePlayerGame {
                             InventorySettings.load(
                                     AppPaths.settings().resolve(InventorySettings.FILE)));
             final Function<String, TextureHandle> icons =
-                    item -> renderer == null ? null : renderer.icon(item);
+                    item -> played == null ? null : played.getRenderer().icon(item);
             hotbar.setIcons(icons);
             inventoryScreen.setIcons(icons);
         }
@@ -618,39 +508,8 @@ public final class SinglePlayerGame {
                     chat.add(text);
                     GameScripts.heard(text.plain());
                 });
-        renderer =
-                new WorldRenderer(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
-                        BlockCollisions.states());
-        joining.getWorld().addListener(renderer);
-        itemRenderer =
-                new ItemRenderer(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME), renderer);
-        creatureRenderer =
-                new CreatureRenderer(GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME));
-        water =
-                new WaterRenderer(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
-                        renderer::isFluid,
-                        new WaterLooks(BlockLooks.defaultRoots()));
-        joining.getWorld().addListener(water);
-        weatherLook =
-                new WeatherLook(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
-                        GraphicsManager.getScene(),
-                        water,
-                        renderer::snowMaterial);
-        footprints =
-                new Footprints(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
-                        joining.getWorld()::snow);
-        blockEffects =
-                new BlockEffects(
-                        GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME),
-                        renderer.looks(),
-                        BlockCollisions.states());
-        joining.getWorld().addListener(blockEffects);
-        characters = PlayerCharacters.open();
+        played = new PlayedWorld(joining);
+        sampler = new InputSampler(joining);
         session = joining;
         playStage = Launcher.addMainThreadStage(SinglePlayerGame::play);
         return joining;
@@ -730,7 +589,7 @@ public final class SinglePlayerGame {
         }
         if (sky != null && playing.getClock().isKnown()) {
             sky.update(playing.getClock().now());
-            updateWeather(playing);
+            played.updateWeather();
         }
         handleMenuKeys();
         if (session != playing) {
@@ -747,215 +606,25 @@ public final class SinglePlayerGame {
                         || (inventoryScreen != null && inventoryScreen.isOpen());
         updateMouseLook(inMenu);
         if (paused) {
-            placeCamera(prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
-            drawPlayers(
-                    playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
-            drawItems(playing, prediction, clock, clock.frameStartNanos() + clock.getFrameNanos());
-            updateBlockEffects(now);
+            played.draw(clock.frameStartNanos() + clock.getFrameNanos());
+            played.updateBlockEffects(now);
             return 0;
         }
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
         for (int i = 0; i < due; ++i) {
-            final PlayerInput input = inMenu ? stillInput() : sampleInput();
+            final PlayerInput input = inMenu ? sampler.still() : sampler.sample();
             final long frame = prediction.step(input);
             playing.predictPlace(frame, input);
             playing.predictBreak(frame);
-            splash(playing, prediction.movement(frame - 1), prediction.movement(frame));
+            played.splash(prediction.movement(frame - 1), prediction.movement(frame));
         }
         if (due > 0) {
             playing.sendInputs();
         }
-        placeCamera(prediction, clock, now);
-        drawPlayers(playing, prediction, clock, now);
-        drawItems(playing, prediction, clock, now);
-        updateBlockEffects(now);
-        report(playing);
+        played.draw(now);
+        played.updateBlockEffects(now);
+        played.report();
         return 0;
-    }
-
-    /**
-     * Show the lights and particle effects of the blocks nearest the camera, and flicker them.
-     *
-     * @param now The time, from {@link System#nanoTime()}.
-     */
-    private static void updateBlockEffects(long now) {
-        if (blockEffects != null) {
-            blockEffects.update(GraphicsManager.getScene().getCamera().getPosition(), now);
-        }
-    }
-
-    /**
-     * Place the other players where they were a little before the drawn frame, and the player where
-     * the camera is, and draw them.
-     *
-     * @param playing The session.
-     * @param prediction The prediction.
-     * @param clock When frames run.
-     * @param now The time, from {@link System#nanoTime()}.
-     */
-    private static void drawPlayers(
-            @NonNull ClientSession playing,
-            @NonNull Prediction prediction,
-            @NonNull FrameClock clock,
-            long now) {
-        if (characters == null) {
-            return;
-        }
-        final double t =
-                Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
-        playing.getOthers().update(prediction.getFrame() - 1 + t);
-        // The player's own character goes where the camera is, its head seen only in shadows
-        final long frame = prediction.getFrame();
-        final long self =
-                playing.getOthers()
-                        .placeSelf(
-                                OtherPlayers.between(
-                                        prediction.movement(frame - 1),
-                                        prediction.movement(frame),
-                                        t));
-        characters.setFirstPerson(self);
-        characters.update(playing.getOthers().getWorld());
-        pressFootprints(playing, prediction, t);
-    }
-
-    /**
-     * Show the weather at the world's time, with rain or snow by what falls where the camera is.
-     *
-     * @param playing The session.
-     */
-    private static void updateWeather(@NonNull ClientSession playing) {
-        if (weatherLook == null) {
-            return;
-        }
-        final Vector3d camera = GraphicsManager.getScene().getCamera().getPosition();
-        final String biome =
-                playing.getWorld()
-                        .biome(
-                                (long) Math.floor(camera.x),
-                                (long) Math.floor(camera.y),
-                                (long) Math.floor(camera.z));
-        final Weather.Falling here =
-                biome == null ? Weather.Falling.RAIN : playing.getClimates().in(biome);
-        weatherLook.update(playing.getWeather().at(playing.getClock().now()), here);
-    }
-
-    /**
-     * Press the footprints of the player and the others drawn, where they walk on snow.
-     *
-     * @param playing The session.
-     * @param prediction The prediction.
-     * @param t How far the drawn frame is between the last two, 0 to 1.
-     */
-    private static void pressFootprints(
-            @NonNull ClientSession playing, @NonNull Prediction prediction, double t) {
-        if (footprints == null) {
-            return;
-        }
-        final OtherPlayers others = playing.getOthers();
-        final long frame = prediction.getFrame();
-        final Set<Long> present = new HashSet<>();
-        final Movement own =
-                OtherPlayers.between(prediction.movement(frame - 1), prediction.movement(frame), t);
-        walk(others.selfEntity(), own, present);
-        for (int i = 0; i < others.count(); ++i) {
-            final long entity = others.drawnEntity(i);
-            final Movement at = others.getWorld().get(PlayerSimulation.MOVEMENT, entity);
-            if (at != null) {
-                walk(entity, at, present);
-            }
-        }
-        footprints.keepOnly(present);
-    }
-
-    /**
-     * Follow one walker for footprints.
-     *
-     * @param entity The walker.
-     * @param at Where it is.
-     * @param present The walkers seen this frame, which it joins.
-     */
-    private static void walk(long entity, @NonNull Movement at, @NonNull Set<Long> present) {
-        present.add(entity);
-        footprints.walk(
-                entity,
-                (double) at.x() / Fixed.ONE,
-                (double) at.y() / Fixed.ONE,
-                (double) at.z() / Fixed.ONE,
-                at.onGround() && at.mode() == MoveMode.WALKING);
-    }
-
-    /**
-     * Draw the item entities and creatures a little in the past, flying picked up items to whoever
-     * took them.
-     *
-     * @param playing The session.
-     * @param prediction The prediction.
-     * @param clock When frames run.
-     * @param now The time, from {@link System#nanoTime()}.
-     */
-    private static void drawItems(
-            @NonNull ClientSession playing,
-            @NonNull Prediction prediction,
-            @NonNull FrameClock clock,
-            long now) {
-        if (itemRenderer == null) {
-            return;
-        }
-        final double t =
-                Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
-        final long frame = prediction.getFrame();
-        if (creatureRenderer != null) {
-            creatureRenderer.update(playing.getCreatures(), frame - 1 + t);
-        }
-        final Movement own =
-                OtherPlayers.between(prediction.movement(frame - 1), prediction.movement(frame), t);
-        itemRenderer.update(
-                playing.getItems(),
-                frame - 1 + t,
-                entity -> {
-                    final Movement at = playing.getOthers().drawnMovement(entity, own);
-                    return at == null
-                            ? null
-                            : new Vector3d(
-                                    (double) at.x() / Fixed.ONE,
-                                    (double) at.y() / Fixed.ONE,
-                                    (double) at.z() / Fixed.ONE);
-                });
-    }
-
-    /**
-     * Ripple and splash the water where one frame took the player.
-     *
-     * @param playing The session.
-     * @param before The movement before the frame.
-     * @param after The movement after it.
-     */
-    private static void splash(
-            @NonNull ClientSession playing, @NonNull Movement before, @NonNull Movement after) {
-        final WorldRenderer blocks = renderer;
-        if (blocks == null) {
-            return;
-        }
-        final List<PlayerSplashes.Splash> made =
-                splashes.step(
-                        before,
-                        after,
-                        (x, y, z) -> {
-                            final String block = playing.getWorld().blockName(x, y, z);
-                            return block != null && blocks.isFluid(block);
-                        });
-        if (made.isEmpty()) {
-            return;
-        }
-        final GraphicsContext graphics = GraphicsManager.forPlugin(FactoryClientPlugin.PLUGIN_NAME);
-        for (PlayerSplashes.Splash splash : made) {
-            log.trace(
-                    "Splash at {}, {} m across, {} m high",
-                    splash.position(),
-                    splash.radius() * 2,
-                    splash.strength());
-            graphics.water().disturb(splash.position(), splash.radius(), splash.strength());
-        }
     }
 
     /**
@@ -1122,186 +791,6 @@ public final class SinglePlayerGame {
             return binding.shift() ? letter.toUpperCase(java.util.Locale.ROOT) : letter;
         }
         return binding.key() == Key.FORWARD_SLASH ? "/" : "";
-    }
-
-    /**
-     * No buttons, looking where the camera looks, for frames while a menu has the keys.
-     *
-     * @return The input.
-     */
-    private static PlayerInput stillInput() {
-        // Flight stays as it was, so a flying player doesn't drop while in a menu
-        return sampleLook(flying ? PlayerInput.FLY : 0);
-    }
-
-    /**
-     * What the player is doing now: the keys held in the scene window, unless a window is taking
-     * the keyboard, and where the camera looks.
-     *
-     * @return The input.
-     */
-    private static PlayerInput sampleInput() {
-        int buttons = 0;
-        final Window window = GraphicsManager.getSceneWindow();
-        if (window != null && !IkGui.getIO().wantCaptureKeyboard) {
-            final Controls controls = GraphicsManager.getControls();
-            buttons |= controls.isDown(GameControls.FORWARD) ? PlayerInput.FORWARD : 0;
-            buttons |= controls.isDown(GameControls.BACK) ? PlayerInput.BACK : 0;
-            buttons |= controls.isDown(GameControls.LEFT) ? PlayerInput.LEFT : 0;
-            buttons |= controls.isDown(GameControls.RIGHT) ? PlayerInput.RIGHT : 0;
-            buttons |= controls.isDown(GameControls.JUMP) ? PlayerInput.UP : 0;
-            buttons |= controls.isDown(GameControls.SNEAK) ? PlayerInput.DOWN : 0;
-            buttons |= controls.isDown(GameControls.SPRINT) ? PlayerInput.SPRINT : 0;
-            updateFlight(controls.isDown(GameControls.JUMP));
-            final boolean aiming =
-                    !controls.isDown(GameControls.FREE_MOUSE) && !IkGui.getIO().wantCaptureMouse;
-            final boolean place = controls.isDown(GameControls.PLACE) && aiming;
-            buttons |= placePresses.press(place, nextFrame()) ? PlayerInput.PLACE : 0;
-            buttons |= controls.isDown(GameControls.USE) && aiming ? PlayerInput.USE : 0;
-            // Ctrl+Q holds only the throw-all binding, which outranks plain Q
-            final boolean dropAll = controls.isDown(GameControls.DROP_ALL);
-            final boolean drop = dropAll || controls.isDown(GameControls.DROP);
-            if (drop && !dropWasDown) {
-                buttons |= PlayerInput.DROP | (dropAll ? PlayerInput.DROP_ALL : 0);
-            }
-            dropWasDown = drop;
-        }
-        buttons |= flying ? PlayerInput.FLY : 0;
-        return sampleLook(buttons);
-    }
-
-    /**
-     * Toggle creative flight on a double tap of jump, and let go of it on landing or outside
-     * creative, from the predicted state before the frame being sampled.
-     *
-     * @param jump Whether jump is held.
-     */
-    private static void updateFlight(boolean jump) {
-        final Prediction prediction = session == null ? null : session.getPrediction();
-        if (prediction == null) {
-            return;
-        }
-        final long frame = prediction.getFrame() + 1;
-        final boolean creative = prediction.gameMode() == GameMode.CREATIVE;
-        if (jump && !jumpWasDown) {
-            if (creative && frame - lastJumpPress <= DOUBLE_TAP_FRAMES) {
-                flying = !flying;
-                lastJumpPress = Long.MIN_VALUE / 2;
-            } else {
-                lastJumpPress = frame;
-            }
-        }
-        jumpWasDown = jump;
-        final Movement now = prediction.movement(prediction.getFrame());
-        if (!creative || (flying && now.mode() == MoveMode.FLYING && now.onGround())) {
-            flying = false;
-        }
-    }
-
-    /**
-     * The frame the input being sampled is for.
-     *
-     * @return The frame, or 0 before joining.
-     */
-    private static long nextFrame() {
-        final Prediction prediction = session == null ? null : session.getPrediction();
-        return prediction == null ? 0 : prediction.getFrame() + 1;
-    }
-
-    /**
-     * An input with buttons, looking where the camera looks.
-     *
-     * @param buttons The buttons held.
-     * @return The input.
-     */
-    private static PlayerInput sampleLook(int buttons) {
-        final Camera camera = GraphicsManager.getScene().getCamera();
-        final int yaw = Angle.wrap(Math.round(camera.getRotation().y / TURN_RADIANS * Angle.TURN));
-        final int pitch =
-                Math.clamp(
-                        Math.round(camera.getRotation().x / TURN_RADIANS * Angle.TURN),
-                        -Angle.QUARTER,
-                        Angle.QUARTER);
-        final ClientInventory inventory = session == null ? null : session.getInventory();
-        final int slot =
-                inventory == null
-                        ? 0
-                        : inventory.getShownBar() * Hotbars.SLOTS + inventory.getSelectedSlot();
-        return new PlayerInput(buttons, yaw, pitch, slot);
-    }
-
-    /**
-     * Put the camera at the player's eye, between the last two frames by how far the clock is into
-     * the next one, so it moves smoothly at any drawing rate.
-     *
-     * @param prediction The prediction.
-     * @param clock When frames run.
-     * @param now The time, from {@link System#nanoTime()}.
-     */
-    private static void placeCamera(
-            @NonNull Prediction prediction, @NonNull FrameClock clock, long now) {
-        final long frame = prediction.getFrame();
-        final Movement before = prediction.movement(frame - 1);
-        final Movement after = prediction.movement(frame);
-        final double t =
-                Math.clamp((double) (now - clock.frameStartNanos()) / clock.getFrameNanos(), 0, 1);
-        final double x = (before.x() + (after.x() - before.x()) * t) / Fixed.ONE;
-        final double y = (before.y() + (after.y() - before.y()) * t) / Fixed.ONE;
-        final double z = (before.z() + (after.z() - before.z()) * t) / Fixed.ONE;
-        GraphicsManager.getScene().getCamera().setPosition(x, y + EYE_HEIGHT, z);
-    }
-
-    /**
-     * Log the client's chunks, the time and the player now and then, when the count changes or the
-     * player moved.
-     *
-     * @param playing The session.
-     */
-    private static void report(@NonNull ClientSession playing) {
-        final long nowMillis = System.currentTimeMillis();
-        final int chunks = playing.getWorld().size();
-        final Prediction prediction = playing.getPrediction();
-        final Movement movement = prediction.movement(prediction.getFrame());
-        final boolean moved =
-                lastReportedMovement == null
-                        || movement.x() != lastReportedMovement.x()
-                        || movement.y() != lastReportedMovement.y()
-                        || movement.z() != lastReportedMovement.z();
-        final long since = nowMillis - lastReportMillis;
-        if (since < REPORT_INTERVAL_MILLIS
-                || (chunks == lastReported && !moved && since < IDLE_REPORT_MILLIS)) {
-            return;
-        }
-        lastReported = chunks;
-        lastReportMillis = nowMillis;
-        lastReportedMovement = movement;
-        // The debug overlay shows these all the time; the log has them for headless checks
-        log.trace(
-                "The client has {} chunks, {} with sections; it is {} o'clock; the player is at"
-                        + " {}, {}, {} on frame {}, {} mispredicts, server holds {} inputs and"
-                        + " missed {}; round trip {} ms, {} frames ahead, aiming for {}, rate {}%,"
-                        + " {} resyncs",
-                chunks,
-                renderer == null ? 0 : renderer.sectionCount(),
-                String.format("%.2f", WorldTime.hour(playing.getClock().now())),
-                String.format("%.2f", (double) movement.x() / Fixed.ONE),
-                String.format("%.2f", (double) movement.y() / Fixed.ONE),
-                String.format("%.2f", (double) movement.z() / Fixed.ONE),
-                prediction.getFrame(),
-                prediction.getMispredicts(),
-                prediction.getServerBuffered(),
-                prediction.getServerMisses(),
-                String.format("%.1f", playing.getFrameClock().roundTripMillis()),
-                prediction.getFrame() - prediction.getAcknowledged(),
-                playing.getFrameClock().getTarget(),
-                String.format("%.1f", playing.getFrameClock().rate() * 100),
-                playing.getFrameClock().getResyncs());
-        if (playing.getConnection() instanceof UdpConnection udp) {
-            log.trace(
-                    "UDP traffic: {} B/s up, {} B/s down",
-                    Math.round(udp.sendRate()),
-                    Math.round(udp.receiveRate()));
-        }
     }
 
     /** Light the scene by the world's clock and switch to drawing the world. */

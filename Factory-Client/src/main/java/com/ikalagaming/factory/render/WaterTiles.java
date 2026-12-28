@@ -102,6 +102,42 @@ public final class WaterTiles {
     }
 
     /**
+     * Whether a changed chunk may change its square's tiles: water came or went, air over water
+     * did, or the biomes differ.
+     *
+     * @param before The chunk as it was.
+     * @param after The chunk now.
+     * @param isWater Whether a block, by name, is water.
+     * @return False if the tiles are sure to come out the same.
+     */
+    static boolean changed(
+            @NonNull Chunk before, @NonNull Chunk after, @NonNull Predicate<String> isWater) {
+        for (int y = 0; y < World.CHUNK_SIZE; ++y) {
+            for (int z = 0; z < World.CHUNK_SIZE; ++z) {
+                for (int x = 0; x < World.CHUNK_SIZE; ++x) {
+                    if (!before.getBiome(x, y, z).equals(after.getBiome(x, y, z))) {
+                        return true;
+                    }
+                    final String was = before.getBlock(x, y, z).getName();
+                    final String is = after.getBlock(x, y, z).getName();
+                    if (was.equals(is)) {
+                        continue;
+                    }
+                    if (isWater.test(was) != isWater.test(is)) {
+                        return true;
+                    }
+                    // Under the lowest blocks is another chunk, which may have water at its top
+                    if (World.AIR_NAME.equals(was) != World.AIR_NAME.equals(is)
+                            && (y == 0 || isWater.test(after.getBlock(x, y - 1, z).getName()))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Find every surface in one column, from the top down.
      *
      * @param chunks Finds a loaded chunk.

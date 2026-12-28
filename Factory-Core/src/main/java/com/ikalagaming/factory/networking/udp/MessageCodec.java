@@ -4,8 +4,7 @@ import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.serverbound.PlayerInputs;
-import com.ikalagaming.factory.networking.serialization.RequestDecoder;
-import com.ikalagaming.factory.networking.serialization.RequestEncoder;
+import com.ikalagaming.factory.networking.serialization.RequestCodec;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -76,7 +75,7 @@ public final class MessageCodec {
         final ByteBuf buffer = Unpooled.buffer();
         try {
             buffer.writeByte(GENERAL);
-            RequestEncoder.encode(request, direction, buffer);
+            RequestCodec.encode(request, direction, buffer);
             final byte[] out = new byte[buffer.readableBytes()];
             buffer.readBytes(out);
             return out.length - 1 >= COMPRESS_FROM ? compressed(out) : out;
@@ -172,7 +171,7 @@ public final class MessageCodec {
                 case GENERAL -> {
                     final ByteBuf buffer = Unpooled.wrappedBuffer(data, 1, data.length - 1);
                     try {
-                        yield RequestDecoder.decode(buffer, direction);
+                        yield RequestCodec.decode(buffer, direction);
                     } finally {
                         buffer.release();
                     }
@@ -180,7 +179,7 @@ public final class MessageCodec {
                 case DEFLATED -> {
                     final ByteBuf buffer = Unpooled.wrappedBuffer(inflated(data));
                     try {
-                        yield RequestDecoder.decode(buffer, direction);
+                        yield RequestCodec.decode(buffer, direction);
                     } finally {
                         buffer.release();
                     }

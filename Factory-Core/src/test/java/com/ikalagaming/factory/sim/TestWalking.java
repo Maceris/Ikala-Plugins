@@ -1,5 +1,8 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
+import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
+import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,16 +20,6 @@ import java.util.Map;
 
 /** Tests for walking: gravity, jumping and the box against small built worlds. */
 class TestWalking {
-
-    /** Ground below y = 0. */
-    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 0);
-
-    /** Standing on {@link #FLOOR} in the middle of a block. */
-    private static final Movement STANDING =
-            new Movement(MoveMode.WALKING, Fixed.ONE / 2, 0, Fixed.ONE / 2, 0, 0, 0, 0, 0, true);
-
-    /** Walking forward, which is toward -z at yaw 0. */
-    private static final PlayerInput FORWARD = new PlayerInput(PlayerInput.FORWARD, 0, 0);
 
     /** Holding jump. */
     private static final PlayerInput JUMP = new PlayerInput(PlayerInput.UP, 0, 0);

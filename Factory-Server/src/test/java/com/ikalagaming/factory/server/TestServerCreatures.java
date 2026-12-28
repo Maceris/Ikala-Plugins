@@ -108,7 +108,7 @@ class TestServerCreatures {
         final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
         try (ServerWorld world =
                 new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
-            world.setCreatureKinds(List.of(RAT));
+            world.creatures().setKinds(List.of(RAT));
             final Accounts.Account ownerAccount =
                     world.getAccess()
                             .accounts()
@@ -136,9 +136,9 @@ class TestServerCreatures {
                     ADDED.matcher(say(world, owner, "/creature add rat 0 64 0", ownerClient));
             assertTrue(added.matches(), added.toString());
             final long rat = Long.parseLong(added.group(1));
-            assertEquals(List.of(rat), world.creatures());
+            assertEquals(List.of(rat), world.creatures().entities());
             frames(world, 10);
-            final Movement settled = world.creatureMovement(rat);
+            final Movement settled = world.creatures().movement(rat);
             assertEquals(Fixed.ONE / 2, settled.x());
             assertEquals(Fixed.ofMeters(64), settled.y(), "stands on the spawn platform");
             assertEquals(
@@ -155,17 +155,17 @@ class TestServerCreatures {
 
             say(world, owner, "/creature do " + rat + " walk forward", ownerClient);
             frames(world, 30);
-            final Movement walked = world.creatureMovement(rat);
+            final Movement walked = world.creatures().movement(rat);
             assertEquals(-RAT.movement().gait().walkSpeed(), walked.vz(), "at its own speed");
             assertTrue(walked.z() < settled.z() - Fixed.ONE / 2, "walked toward -z");
 
             say(world, owner, "/tick freeze", ownerClient);
-            final Movement frozen = world.creatureMovement(rat);
+            final Movement frozen = world.creatures().movement(rat);
             frames(world, 10);
-            assertEquals(frozen, world.creatureMovement(rat), "a frozen world holds creatures");
+            assertEquals(frozen, world.creatures().movement(rat), "a frozen world holds creatures");
             say(world, owner, "/tick unfreeze", ownerClient);
             frames(world, 5);
-            assertNotEquals(frozen, world.creatureMovement(rat));
+            assertNotEquals(frozen, world.creatures().movement(rat));
 
             assertEquals(
                     "There's no creature 99999.",
@@ -175,7 +175,7 @@ class TestServerCreatures {
             assertEquals("", moves.getLast().getKinds().getFirst(), "a known one comes without");
             assertEquals(
                     "Removed 1 creature.", say(world, owner, "/creature remove all", ownerClient));
-            assertTrue(world.creatures().isEmpty());
+            assertTrue(world.creatures().entities().isEmpty());
             assertEquals(List.of(rat), updates(ownerClient).getLast().getGone());
         }
     }

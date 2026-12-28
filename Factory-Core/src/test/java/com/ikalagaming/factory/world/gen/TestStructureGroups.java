@@ -74,7 +74,7 @@ class TestStructureGroups {
             for (int i = 1; i < pieces.size(); ++i) {
                 final Structures.Instance house = pieces.get(i);
                 assertEquals(
-                        Structures.facing(
+                        StructurePlanner.facing(
                                 midX - (house.x() + house.sizeX() / 2),
                                 midZ - (house.z() + house.sizeZ() / 2)),
                         house.turns(),
@@ -82,8 +82,8 @@ class TestStructureGroups {
                 final long ground = house.y() + house.structure().ground();
                 assertTrue(Math.abs(ground - anchor) <= MAX_STEP, "A house is too far up or down");
                 for (int j = 0; j < i; ++j) {
-                    final Structures.Footprint a = house.bounds();
-                    final Structures.Footprint b = pieces.get(j).bounds();
+                    final Footprint a = house.bounds();
+                    final Footprint b = pieces.get(j).bounds();
                     assertTrue(
                             a.minX() - GAP > b.maxX()
                                     || a.maxX() + GAP < b.minX()
@@ -108,7 +108,7 @@ class TestStructureGroups {
         final Map<ChunkPos, Chunk> chunks = new HashMap<>();
         int paths = 0;
         for (Structures.Placement hamlet : groups(structures, 0)) {
-            final Structures.Footprint bounds = hamlet.bounds();
+            final Footprint bounds = hamlet.bounds();
             for (long y = bounds.minY(); y <= bounds.maxY(); ++y) {
                 for (long z = bounds.minZ(); z <= bounds.maxZ(); ++z) {
                     for (long x = bounds.minX(); x <= bounds.maxX(); ++x) {
@@ -118,7 +118,7 @@ class TestStructureGroups {
                         ++paths;
                         assertEquals(World.AIR, blockAt(generator, chunks, x, y + 1, z));
                         for (Structures.Instance piece : hamlet.pieces()) {
-                            final Structures.Footprint in = piece.bounds();
+                            final Footprint in = piece.bounds();
                             assertFalse(
                                     x >= in.minX()
                                             && x <= in.maxX()
@@ -149,7 +149,7 @@ class TestStructureGroups {
      */
     private static boolean pathNear(
             WorldGenerator generator, Map<ChunkPos, Chunk> chunks, Structures.Instance piece) {
-        final Structures.Footprint in = piece.bounds();
+        final Footprint in = piece.bounds();
         for (long z = in.minZ() - 1; z <= in.maxZ() + 1; ++z) {
             for (long x = in.minX() - 1; x <= in.maxX() + 1; ++x) {
                 final boolean inside =
@@ -185,8 +185,8 @@ class TestStructureGroups {
                     continue;
                 }
                 for (Structures.Placement hamlet : hamlets) {
-                    final Structures.Footprint a = hut.footprint();
-                    final Structures.Footprint b = hamlet.footprint();
+                    final Footprint a = hut.footprint();
+                    final Footprint b = hamlet.footprint();
                     assertFalse(
                             a.minX() <= b.maxX()
                                     && a.maxX() >= b.minX()

@@ -12,7 +12,6 @@ import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -73,7 +72,7 @@ class TestWallClimbs {
             new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
 
     /** The blocks, for movement. */
-    private final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+    private final BlockView blocks = NavFixtures.blocks(world);
 
     /** Load the world. */
     TestWallClimbs() {

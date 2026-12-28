@@ -3,11 +3,13 @@ package com.ikalagaming.factory.server.nav;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.BreakRule;
 import com.ikalagaming.factory.world.Chunk;
+import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.OrientKind;
@@ -393,5 +395,15 @@ final class NavFixtures {
     static NavView view(Map<ChunkPos, Chunk> chunks) {
         final NavChunk origin = build(chunks);
         return new NavView(pos -> pos.equals(origin.pos()) ? origin : null);
+    }
+
+    /**
+     * A world as movement sees it, changing as its chunks do.
+     *
+     * @param chunks The chunks.
+     * @return The blocks.
+     */
+    static BlockView blocks(Map<ChunkPos, Chunk> chunks) {
+        return new ChunkBlockView(chunks::get, BLOCKS.shapes());
     }
 }

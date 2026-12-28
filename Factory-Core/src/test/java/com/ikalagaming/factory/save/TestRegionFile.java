@@ -199,6 +199,24 @@ class TestRegionFile {
         }
     }
 
+    /** Data compressed beforehand is written exactly as data compressed while writing. */
+    @Test
+    void testCompressedBeforehand() throws IOException {
+        final ChunkPos pos = new ChunkPos(2, 1, 0);
+        final byte[] data = text("compressed", 5000);
+        final Path file = folder.resolve(RegionFile.name(0, 0, 0));
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            region.write(pos, data, 7, 3);
+        }
+        final byte[] expected = Files.readAllBytes(file);
+        Files.delete(file);
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            region.writeCompressed(pos, RegionFile.compress(data), 7, 3);
+            assertArrayEquals(data, region.read(pos).orElseThrow());
+        }
+        assertArrayEquals(expected, Files.readAllBytes(file));
+    }
+
     @Test
     void testRemove() throws IOException {
         final ChunkPos pos = new ChunkPos(1, 1, 1);

@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -14,9 +15,6 @@ import java.util.List;
 /** Tests for {@link ItemEntities}. */
 class TestItemEntities {
 
-    /** Ground below y 0, nothing above. */
-    private static final BlockView GROUND = BlockView.where((x, y, z) -> y < 0);
-
     /** Everywhere is simulated. */
     private static final ItemEntities.Simulated EVERYWHERE = (x, y, z) -> true;
 
@@ -26,7 +24,7 @@ class TestItemEntities {
         ItemEntities.Body body = ItemEntities.Body.at(Fixed.ONE / 2, 2 * Fixed.ONE, Fixed.ONE / 2);
         int frames = 0;
         while (!body.resting() && frames < 200) {
-            body = ItemEntities.move(body, GROUND);
+            body = ItemEntities.move(body, FLOOR);
             ++frames;
         }
         assertTrue(body.resting());
@@ -40,7 +38,7 @@ class TestItemEntities {
         ItemEntities.Body body =
                 new ItemEntities.Body(0, 0, 0, Fixed.perFrame(4, 1), 0, 0, true, false);
         for (int i = 0; i < 200 && !body.resting(); ++i) {
-            body = ItemEntities.move(body, GROUND);
+            body = ItemEntities.move(body, FLOOR);
         }
         assertTrue(body.resting());
         assertTrue(body.x() > Fixed.ONE / 10 && body.x() < Fixed.ONE, "x " + body.x());
@@ -50,7 +48,7 @@ class TestItemEntities {
     @Test
     void testPushedOut() {
         ItemEntities.Body body = ItemEntities.Body.at(Fixed.ONE / 2, -Fixed.ONE / 4, Fixed.ONE / 2);
-        body = ItemEntities.move(body, GROUND);
+        body = ItemEntities.move(body, FLOOR);
         assertEquals(-Fixed.ONE / 4 + ItemEntities.PUSH_SPEED, body.y());
         assertEquals(Fixed.ONE / 2, body.x());
     }
@@ -169,12 +167,12 @@ class TestItemEntities {
                         1);
         final ItemEntities.Simulated nearOrigin = (x, y, z) -> x < 50;
         final long last = ItemEntities.DESPAWN_FRAMES;
-        assertTrue(ItemEntities.step(world, GROUND, nearOrigin, last - 1).isEmpty());
-        assertEquals(List.of(here), ItemEntities.step(world, GROUND, nearOrigin, last));
+        assertTrue(ItemEntities.step(world, FLOOR, nearOrigin, last - 1).isEmpty());
+        assertEquals(List.of(here), ItemEntities.step(world, FLOOR, nearOrigin, last));
         assertTrue(world.isAlive(away));
         assertEquals(last + 2, world.get(ItemEntities.TIMES, away).despawnFrame());
-        assertTrue(ItemEntities.step(world, GROUND, EVERYWHERE, last + 1).isEmpty());
-        assertEquals(List.of(away), ItemEntities.step(world, GROUND, EVERYWHERE, last + 2));
+        assertTrue(ItemEntities.step(world, FLOOR, EVERYWHERE, last + 1).isEmpty());
+        assertEquals(List.of(away), ItemEntities.step(world, FLOOR, EVERYWHERE, last + 2));
     }
 
     /** The same entity, frame and salt toss the same way; another salt differently. */

@@ -3,6 +3,7 @@ package com.ikalagaming.factory.lab;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.world.gen.debug.WorldgenDebug;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -63,6 +64,9 @@ public final class Bookmarks {
     /** The bookmarks, in the order added. */
     private final List<Bookmark> entries = new ArrayList<>();
 
+    /** Whether the file couldn't all be read, so that it is kept before saving in its place. */
+    private boolean damaged;
+
     /**
      * Read bookmarks from a file, if it exists.
      *
@@ -111,7 +115,12 @@ public final class Bookmarks {
             final Optional<Node> root =
                     TreeStringSerialization.fromString(
                             Files.readString(file, StandardCharsets.UTF_8));
-            if (root.isEmpty() || !root.get().hasChild(BOOKMARKS)) {
+            if (root.isEmpty()) {
+                damaged = true;
+                log.warn("Could not read the Worldgen Lab bookmarks from {}", file);
+                return;
+            }
+            if (!root.get().hasChild(BOOKMARKS)) {
                 return;
             }
             for (Node node : root.get().getNodeArray(BOOKMARKS)) {
@@ -126,6 +135,7 @@ public final class Bookmarks {
                                 node.getDouble(SCALE)));
             }
         } catch (IOException | RuntimeException e) {
+            damaged = true;
             log.warn("Could not read the Worldgen Lab bookmarks from {}", file, e);
         }
     }
@@ -149,8 +159,14 @@ public final class Bookmarks {
             nodes.add(node);
         }
         try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, TreeStringSerialization.toString(root), StandardCharsets.UTF_8);
+            if (damaged && Files.exists(file)) {
+                // If this fails, nothing is saved over the file
+                log.warn(
+                        "Kept the Worldgen Lab bookmarks that could not be read as {}",
+                        SafeFiles.setAside(file));
+            }
+            damaged = false;
+            SafeFiles.write(file, TreeStringSerialization.toString(root));
         } catch (IOException e) {
             log.warn("Could not save the Worldgen Lab bookmarks to {}", file, e);
         }

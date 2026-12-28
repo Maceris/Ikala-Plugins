@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
+import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,13 +9,6 @@ import org.junit.jupiter.api.Test;
 
 /** Tests for walking among shaped blocks: standing on them, stepping up, and bumping into them. */
 class TestShapedBlocks {
-
-    /** Walking forward, which is toward -z at yaw 0. */
-    private static final PlayerInput FORWARD = new PlayerInput(PlayerInput.FORWARD, 0, 0);
-
-    /** Standing on the ground in the middle of block (0, 0, 0). */
-    private static final Movement START =
-            new Movement(MoveMode.WALKING, Fixed.ONE / 2, 0, Fixed.ONE / 2, 0, 0, 0, 0, 0, true);
 
     /**
      * Step one input for a number of frames.
@@ -56,7 +51,7 @@ class TestShapedBlocks {
                         y < 0
                                 ? BlockShape.FULL
                                 : y == 0 && z <= -2 ? TestBlockShape.SLAB : BlockShape.EMPTY;
-        final Movement after = run(START, FORWARD, 60, ledge);
+        final Movement after = run(STANDING, FORWARD, 60, ledge);
         assertEquals(Fixed.ONE / 2, after.y());
         assertTrue(after.z() < -Fixed.ofMeters(2));
         assertTrue(after.onGround());
@@ -72,7 +67,7 @@ class TestShapedBlocks {
                     }
                     return y == 0 && z == -2 ? TestBlockShape.STAIRS : BlockShape.EMPTY;
                 };
-        final Movement after = run(START, FORWARD, 90, stairs);
+        final Movement after = run(STANDING, FORWARD, 90, stairs);
         assertEquals(Fixed.ONE, after.y());
         assertTrue(after.z() < -Fixed.ofMeters(3));
     }
@@ -88,7 +83,7 @@ class TestShapedBlocks {
                     }
                     return y == 0 && z == -2 ? backwards : BlockShape.EMPTY;
                 };
-        final Movement after = run(START, FORWARD, 90, stairs);
+        final Movement after = run(STANDING, FORWARD, 90, stairs);
         assertEquals(0, after.y());
         assertEquals(-Fixed.ONE + PlayerSimulation.HALF_WIDTH, after.z());
     }
@@ -104,7 +99,7 @@ class TestShapedBlocks {
                     }
                     return y == 1 && z <= -2 ? upperSlab : BlockShape.EMPTY;
                 };
-        final Movement after = run(START, FORWARD, 90, low);
+        final Movement after = run(STANDING, FORWARD, 90, low);
         assertEquals(0, after.y());
         assertEquals(-Fixed.ONE + PlayerSimulation.HALF_WIDTH, after.z());
     }
@@ -121,7 +116,7 @@ class TestShapedBlocks {
                     return x == 0 && (y == 0 || y == 1) && z == -2 ? post : BlockShape.EMPTY;
                 };
         // Down the middle of x = 0 the post is in the way, its south face at z = -2 + 10/16
-        final Movement blocked = run(START, FORWARD, 90, posts);
+        final Movement blocked = run(STANDING, FORWARD, 90, posts);
         assertEquals(
                 -Fixed.ofMeters(2) + Fixed.ofMeters(10, 16) + PlayerSimulation.HALF_WIDTH,
                 blocked.z());

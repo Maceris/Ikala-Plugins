@@ -1,29 +1,15 @@
 package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.chat.ChatText;
-import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
 import com.ikalagaming.factory.save.Accounts;
-import com.ikalagaming.factory.server.nav.GoTo;
-import com.ikalagaming.factory.server.nav.NavDebug;
-import com.ikalagaming.factory.server.nav.NavPath;
 import com.ikalagaming.factory.server.nav.Navigation;
-import com.ikalagaming.factory.sim.Angle;
-import com.ikalagaming.factory.sim.Appearance;
-import com.ikalagaming.factory.sim.Body;
-import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.Movement;
-import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.CreatureKind;
-import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.WorldTime;
-import com.ikalagaming.factory.world.gen.Locator;
 import com.ikalagaming.factory.world.gen.WorldType;
-import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.function.LongUnaryOperator;
 import java.util.regex.Pattern;
 
@@ -101,15 +86,6 @@ public final class ServerCommands {
 
     public static final String LOCATE = "lotomation.command.locate";
 
-    /** The locate command's name. */
-    private static final String LOCATE_COMMAND = "locate";
-
-    /** What {@code /locate} looks for: biomes. */
-    private static final String LOCATE_BIOME = "biome";
-
-    /** What {@code /locate} looks for: structures. */
-    private static final String LOCATE_STRUCTURE = "structure";
-
     /**
      * The furthest from the middle of the world a player can be sent along any axis, in meters, so
      * every cell they can reach has whole-number coordinates.
@@ -122,33 +98,8 @@ public final class ServerCommands {
     /** Where in a cell a whole-number coordinate sends a player across: its middle. */
     private static final double CELL_MIDDLE = 0.5;
 
-    /** The nav command's name. */
-    private static final String NAV_COMMAND = "nav";
-
-    /** How far out {@code /nav places} looks unless told, in blocks. */
-    private static final int PLACES_RADIUS = 6;
-
-    /** The furthest out {@code /nav places} looks, in blocks. */
-    private static final int MAX_PLACES_RADIUS = 16;
-
-    /** The bot command's name and its words. */
-    private static final String BOT_COMMAND = "bot";
-
-    /** The design a bot is added with to look like the player it is put in front of. */
-    private static final String COPY_LOOK = "me";
-
-    private static final String ALL = "all";
-
-    /** The creature command's name. */
-    private static final String CREATURE_COMMAND = "creature";
-
-    /** How far in front of a player a creature is put, in meters. */
-    private static final double CREATURE_DISTANCE = 2;
-
-    /** Half a block, to put a creature in the middle of its block. */
-    private static final double HALF = 0.5;
-
-    private static final String STOP = "stop";
+    /** Stops recording. */
+    static final String STOP = "stop";
 
     /** What relative coordinates start with. */
     private static final String RELATIVE = "~";
@@ -197,6 +148,7 @@ public final class ServerCommands {
      */
     ServerCommands(@NonNull ServerWorld world) {
         this.world = world;
+        final BotCommands bots = new BotCommands(world, this);
         add(new Command("help", HELP, "/help", "List the commands you can use", this::help));
         add(
                 new Command(
@@ -272,30 +224,30 @@ public final class ServerCommands {
                         this::give));
         add(
                 new Command(
-                        BOT_COMMAND,
+                        BotCommands.BOT_COMMAND,
                         BOT,
                         "/bot <add <name> [design|me] | remove <name|all> | equip <name> <slot> [item]"
                                 + " | do <name> <idle | walk <forward|back|left|right> | circle"
                                 + " <radius> | follow [player] | goto <x> <y> <z> | replay"
                                 + " <recording>> | record <recording|stop> | list>",
                         "Add and steer fake players, for testing",
-                        this::bot));
+                        bots::bot));
         add(
                 new Command(
-                        CREATURE_COMMAND,
+                        BotCommands.CREATURE_COMMAND,
                         CREATURE,
                         "/creature <add <kind> [x y z] | remove <number|all> | do <number> <idle |"
                                 + " walk <forward|back|left|right> | circle <radius> | follow"
                                 + " [player] | goto <x> <y> <z> | replay <recording>> | list>",
                         "Add and steer creatures, for testing",
-                        this::creature));
+                        bots::creature));
         add(
                 new Command(
-                        NAV_COMMAND,
+                        NavCommands.NAV_COMMAND,
                         NAV,
                         "/nav <path <x> <y> <z> | places [radius] | clear>",
                         "Show what navigation knows around you",
-                        this::nav));
+                        new NavCommands(world, this)::nav));
         add(
                 new Command(
                         TP_COMMAND,
@@ -305,11 +257,11 @@ public final class ServerCommands {
                         this::teleport));
         add(
                 new Command(
-                        LOCATE_COMMAND,
+                        LocateCommands.LOCATE_COMMAND,
                         LOCATE,
                         "/locate <biome|structure> <id|#tag> [x y z]",
                         "Find the nearest biome or structure to you, or to a place",
-                        this::locate));
+                        new LocateCommands(world, this)::locate));
     }
 
     /**
@@ -913,7 +865,7 @@ public final class ServerCommands {
      * @param args The x, y and z.
      * @return The block's x, y and z, or null if they aren't coordinates.
      */
-    private static int[] cell(@NonNull CommandSender sender, @NonNull List<String> args) {
+    static int[] cell(@NonNull CommandSender sender, @NonNull List<String> args) {
         final ServerPlayer player = sender.player();
         final OptionalLong x = coordinate(args.getFirst(), player == null ? null : player.getX());
         final OptionalLong y = coordinate(args.get(1), player == null ? null : player.getY());
@@ -930,163 +882,13 @@ public final class ServerCommands {
      * @param sender Who asked.
      * @return The navigation, or null.
      */
-    private Navigation navigation(@NonNull CommandSender sender) {
+    Navigation navigation(@NonNull CommandSender sender) {
         final Optional<Navigation> navigation = world.listener(Navigation.class);
         if (navigation.isEmpty()) {
             sender.reply(ChatText.of("This world has no navigation.", ChatText.RED));
             return null;
         }
         return navigation.get();
-    }
-
-    /**
-     * Show a path, or the places nearby, or clear them: lines only the sender sees.
-     *
-     * @param sender Who asked, who must be a player.
-     * @param args What to show and its words.
-     */
-    private void nav(@NonNull CommandSender sender, @NonNull List<String> args) {
-        final ServerPlayer player = sender.player();
-        if (player == null) {
-            sender.reply(ChatText.of("Only a player can see navigation.", ChatText.RED));
-            return;
-        }
-        if (args.isEmpty()) {
-            usage(sender, NAV_COMMAND);
-            return;
-        }
-        final Navigation navigation = navigation(sender);
-        if (navigation == null) {
-            return;
-        }
-        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
-            case "path" -> navPath(sender, player, navigation, args.subList(1, args.size()));
-            case "places" -> navPlaces(sender, player, navigation, args.subList(1, args.size()));
-            case "clear" -> {
-                if (args.size() != 1) {
-                    usage(sender, NAV_COMMAND);
-                    return;
-                }
-                player.getConnection().send(new DebugLines(NavDebug.PATH_CHANNEL));
-                player.getConnection().send(new DebugLines(NavDebug.PLACES_CHANNEL));
-                sender.reply(ChatText.of("Cleared the navigation lines.", ChatText.GREY));
-            }
-            default -> usage(sender, NAV_COMMAND);
-        }
-    }
-
-    /**
-     * Find a path from the player to a block on a worker thread, and draw it when it is found.
-     *
-     * @param sender Who asked.
-     * @param player The player, where the path starts.
-     * @param navigation The world's navigation.
-     * @param args The goal's x, y and z.
-     */
-    private void navPath(
-            @NonNull CommandSender sender,
-            @NonNull ServerPlayer player,
-            @NonNull Navigation navigation,
-            @NonNull List<String> args) {
-        if (args.size() != 3) {
-            usage(sender, NAV_COMMAND);
-            return;
-        }
-        final int[] goal = cell(sender, args);
-        if (goal == null) {
-            usage(sender, NAV_COMMAND);
-            return;
-        }
-        navigation
-                .findPath(
-                        MovementProfile.PLAYER,
-                        Math.round(player.getX() * Fixed.ONE),
-                        Math.round(player.getY() * Fixed.ONE),
-                        Math.round(player.getZ() * Fixed.ONE),
-                        goal[0],
-                        goal[1],
-                        goal[2])
-                .thenAccept(
-                        path ->
-                                world.post(
-                                        () -> {
-                                            if (path.moves().isEmpty()) {
-                                                sender.reply(
-                                                        ChatText.of(
-                                                                "You aren't standing anywhere"
-                                                                        + " navigation knows.",
-                                                                ChatText.RED));
-                                                return;
-                                            }
-                                            player.getConnection()
-                                                    .send(
-                                                            NavDebug.path(
-                                                                    path, goal[0], goal[1],
-                                                                    goal[2]));
-                                            sender.reply(
-                                                    ChatText.of(describe(path), ChatText.GREY));
-                                        }));
-    }
-
-    /**
-     * A path in a few words.
-     *
-     * @param path The path.
-     * @return The words.
-     */
-    private static String describe(@NonNull NavPath path) {
-        return String.format(
-                Locale.ROOT,
-                "%s: %d moves, %.1f s, %d places searched.",
-                path.reached()
-                        ? "Found a path"
-                        : path.onTheWay()
-                                ? "Found the first piece of a path"
-                                : "No path; this gets nearest",
-                path.moves().size() - 1,
-                path.cost() / 1000.0,
-                path.expanded());
-    }
-
-    /**
-     * Draw the places around the player.
-     *
-     * @param sender Who asked.
-     * @param player The player, in the middle.
-     * @param navigation The world's navigation.
-     * @param args The radius, if given.
-     */
-    private void navPlaces(
-            @NonNull CommandSender sender,
-            @NonNull ServerPlayer player,
-            @NonNull Navigation navigation,
-            @NonNull List<String> args) {
-        if (args.size() > 1) {
-            usage(sender, NAV_COMMAND);
-            return;
-        }
-        final OptionalLong radius =
-                args.isEmpty() ? OptionalLong.of(PLACES_RADIUS) : whole(args.getFirst());
-        if (radius.isEmpty() || radius.getAsLong() < 0 || radius.getAsLong() > MAX_PLACES_RADIUS) {
-            sender.reply(
-                    ChatText.of(
-                            "The radius is a whole number from 0 to " + MAX_PLACES_RADIUS + ".",
-                            ChatText.RED));
-            return;
-        }
-        final DebugLines lines =
-                NavDebug.places(
-                        navigation.view(),
-                        MovementProfile.PLAYER.size(),
-                        (int) Math.floor(player.getX()),
-                        (int) Math.floor(player.getY()),
-                        (int) Math.floor(player.getZ()),
-                        (int) radius.getAsLong());
-        player.getConnection().send(lines);
-        sender.reply(
-                ChatText.of(
-                        "Showing " + lines.size() + " lines for the places nearby.",
-                        ChatText.GREY));
     }
 
     /**
@@ -1284,691 +1086,12 @@ public final class ServerCommands {
     }
 
     /**
-     * Add, list, steer or remove creatures, for testing.
-     *
-     * @param sender Who asked.
-     * @param args What to do, then its words.
-     */
-    private void creature(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.isEmpty()) {
-            usage(sender, CREATURE_COMMAND);
-            return;
-        }
-        final List<String> rest = args.subList(1, args.size());
-        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
-            case "add" -> addCreature(sender, rest);
-            case "remove" -> removeCreature(sender, rest);
-            case "do" -> steerCreature(sender, rest);
-            case "list" -> listCreatures(sender);
-            default -> usage(sender, CREATURE_COMMAND);
-        }
-    }
-
-    /**
-     * Add a creature at a block, or in front of the sender, or from the console in front of the
-     * first person who joined, or at the spawn.
-     *
-     * @param sender Who asked.
-     * @param args Its kind, and optionally the block it stands in.
-     */
-    private void addCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() != 1 && args.size() != 4) {
-            usage(sender, CREATURE_COMMAND);
-            return;
-        }
-        final Optional<CreatureKind> kind = world.creatureKindNamed(args.getFirst());
-        if (kind.isEmpty()) {
-            sender.reply(
-                    ChatText.of(
-                            "There's no creature kind named " + args.getFirst() + ".",
-                            ChatText.RED));
-            return;
-        }
-        ServerPlayer near = sender.player();
-        if (near == null) {
-            near =
-                    world.players().stream()
-                            .filter(player -> !player.isBot())
-                            .findFirst()
-                            .orElse(null);
-        }
-        final double x;
-        final double y;
-        final double z;
-        int yaw = 0;
-        if (args.size() == 4) {
-            final int[] cell = cell(sender, args.subList(1, 4));
-            if (cell == null) {
-                usage(sender, CREATURE_COMMAND);
-                return;
-            }
-            x = cell[0] + HALF;
-            y = cell[1];
-            z = cell[2] + HALF;
-        } else if (near != null) {
-            // In front of the player, facing them
-            final Movement there = world.movement(near);
-            final double radians = there.yaw() * 2 * Math.PI / Angle.TURN;
-            x = near.getX() + CREATURE_DISTANCE * Math.sin(radians);
-            y = near.getY();
-            z = near.getZ() - CREATURE_DISTANCE * Math.cos(radians);
-            yaw = Angle.wrap((long) there.yaw() + Angle.HALF);
-        } else {
-            x = world.getSpawn().x() + HALF;
-            y = world.getSpawn().y();
-            z = world.getSpawn().z() + HALF;
-        }
-        final long entity = world.addCreature(kind.get(), x, y, z, yaw);
-        sender.reply(
-                ChatText.of(
-                        String.format(
-                                Locale.ROOT,
-                                "Added %s %d at %.1f, %.1f, %.1f.",
-                                kind.get().name(),
-                                entity,
-                                x,
-                                y,
-                                z),
-                        ChatText.GREY));
-    }
-
-    /**
-     * Remove a creature, or all of them.
-     *
-     * @param sender Who asked.
-     * @param args Its number, or {@code all}.
-     */
-    private void removeCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() != 1) {
-            usage(sender, CREATURE_COMMAND);
-            return;
-        }
-        final List<Long> gone;
-        if (ALL.equalsIgnoreCase(args.getFirst())) {
-            gone = world.creatures();
-        } else {
-            final OptionalLong entity = creatureEntity(sender, args.getFirst());
-            if (entity.isEmpty()) {
-                return;
-            }
-            gone = List.of(entity.getAsLong());
-        }
-        gone.forEach(world::removeCreature);
-        sender.reply(
-                ChatText.of(
-                        "Removed "
-                                + gone.size()
-                                + (gone.size() == 1 ? " creature." : " creatures."),
-                        ChatText.GREY));
-    }
-
-    /**
-     * Give a creature something to do.
-     *
-     * @param sender Who asked.
-     * @param args Its number, then the behavior and its words.
-     */
-    private void steerCreature(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() < 2) {
-            usage(sender, CREATURE_COMMAND);
-            return;
-        }
-        final OptionalLong entity = creatureEntity(sender, args.getFirst());
-        if (entity.isEmpty()) {
-            return;
-        }
-        final CreatureKind kind =
-                world.creatureKindNamed(world.creature(entity.getAsLong()).kind()).orElse(null);
-        if (kind == null) {
-            sender.reply(ChatText.of("That creature's kind is gone.", ChatText.RED));
-            return;
-        }
-        final BotBehavior behavior =
-                behavior(
-                        sender,
-                        args.subList(1, args.size()),
-                        kind.movement(),
-                        kind.body(),
-                        CREATURE_COMMAND);
-        if (behavior == null) {
-            return;
-        }
-        world.steerCreature(entity.getAsLong(), behavior);
-        sender.reply(
-                ChatText.of(
-                        "Creature "
-                                + entity.getAsLong()
-                                + " will "
-                                + String.join(" ", args.subList(1, args.size()))
-                                + ".",
-                        ChatText.GREY));
-    }
-
-    /**
-     * List the creatures: number, kind and where each stands.
-     *
-     * @param sender Who asked.
-     */
-    private void listCreatures(@NonNull CommandSender sender) {
-        final List<Long> creatures = world.creatures();
-        if (creatures.isEmpty()) {
-            sender.reply(ChatText.of("There are no creatures.", ChatText.GREY));
-            return;
-        }
-        for (long entity : creatures) {
-            final Movement movement = world.creatureMovement(entity);
-            sender.reply(
-                    ChatText.of(
-                            String.format(
-                                    Locale.ROOT,
-                                    "%d %s at %.2f, %.2f, %.2f",
-                                    entity,
-                                    world.creature(entity).kind(),
-                                    (double) movement.x() / Fixed.ONE,
-                                    (double) movement.y() / Fixed.ONE,
-                                    (double) movement.z() / Fixed.ONE),
-                            ChatText.GREY));
-        }
-    }
-
-    /**
-     * A creature by its number, or tell the sender there is none.
-     *
-     * @param sender Who asked.
-     * @param typed Its number as typed.
-     * @return Its entity, or empty.
-     */
-    private OptionalLong creatureEntity(@NonNull CommandSender sender, @NonNull String typed) {
-        try {
-            final long entity = Long.parseLong(typed);
-            if (world.creature(entity) != null) {
-                return OptionalLong.of(entity);
-            }
-        } catch (NumberFormatException e) {
-            // Not a number, so no creature
-        }
-        sender.reply(ChatText.of("There's no creature " + typed + ".", ChatText.RED));
-        return OptionalLong.empty();
-    }
-
-    /**
-     * Add, change, steer or remove fake players, or record inputs for them to replay.
-     *
-     * @param sender Who asked.
-     * @param args What to do, then its words.
-     */
-    private void bot(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.isEmpty()) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        final List<String> rest = args.subList(1, args.size());
-        switch (args.getFirst().toLowerCase(Locale.ROOT)) {
-            case "add" -> addBot(sender, rest);
-            case "remove" -> removeBot(sender, rest);
-            case "equip" -> equipBot(sender, rest);
-            case "do" -> steerBot(sender, rest);
-            case "record" -> record(sender, rest);
-            case "list" -> listBots(sender);
-            default -> usage(sender, BOT_COMMAND);
-        }
-    }
-
-    /**
-     * Add a bot in front of the sender, or from the console in front of the first person who
-     * joined, so headless checks can put bots where a client looks.
-     *
-     * @param sender Who asked.
-     * @param args Its name, and optionally its design, or {@value #COPY_LOOK} to look like the
-     *     player it is put in front of, with nothing equipped.
-     */
-    private void addBot(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.isEmpty() || args.size() > 2) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        final String design = args.size() == 2 ? args.get(1) : ServerWorld.DEFAULT_DESIGN;
-        try {
-            ServerPlayer near = sender.player();
-            if (near == null) {
-                near =
-                        world.players().stream()
-                                .filter(player -> !player.isBot())
-                                .findFirst()
-                                .orElse(null);
-            }
-            Appearance appearance = Appearance.of(design);
-            if (COPY_LOOK.equalsIgnoreCase(design)) {
-                if (near == null) {
-                    sender.reply(ChatText.of("No one to copy the look of.", ChatText.RED));
-                    return;
-                }
-                final Appearance copied = world.appearance(near);
-                appearance = Appearance.of(copied.design()).withLook(copied.look());
-            }
-            final ServerPlayer bot = world.addBot(args.getFirst(), appearance, near);
-            sender.reply(ChatText.of("Added " + bot.getName() + ".", ChatText.GREY));
-        } catch (IllegalArgumentException e) {
-            sender.reply(ChatText.of(e.getMessage() + ".", ChatText.RED));
-        }
-    }
-
-    /**
-     * Remove a bot, or all of them.
-     *
-     * @param sender Who asked.
-     * @param args Its name, or {@code all}.
-     */
-    private void removeBot(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() != 1) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        final List<ServerPlayer> gone;
-        if (ALL.equalsIgnoreCase(args.getFirst())) {
-            gone = world.bots();
-        } else {
-            final ServerPlayer bot = bot(sender, args.getFirst());
-            if (bot == null) {
-                return;
-            }
-            gone = List.of(bot);
-        }
-        gone.forEach(world::leave);
-        sender.reply(
-                ChatText.of(
-                        "Removed " + gone.size() + (gone.size() == 1 ? " bot." : " bots."),
-                        ChatText.GREY));
-    }
-
-    /**
-     * Put an item in a bot's slot, or empty it.
-     *
-     * @param sender Who asked.
-     * @param args Its name, the slot, and optionally the item.
-     */
-    private void equipBot(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() < 2 || args.size() > 3) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        final ServerPlayer bot = bot(sender, args.getFirst());
-        if (bot == null) {
-            return;
-        }
-        final String item = args.size() == 3 ? args.get(2) : null;
-        world.setAppearance(bot, world.appearance(bot).withEquipped(args.get(1), item));
-        sender.reply(
-                ChatText.of(
-                        bot.getName()
-                                + (item == null
-                                        ? " emptied " + args.get(1)
-                                        : " equipped " + item + " in " + args.get(1))
-                                + ".",
-                        ChatText.GREY));
-    }
-
-    /**
-     * Give a bot something to do.
-     *
-     * @param sender Who asked.
-     * @param args Its name, then the behavior and its words.
-     */
-    private void steerBot(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() < 2) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        final ServerPlayer bot = bot(sender, args.getFirst());
-        if (bot == null) {
-            return;
-        }
-        final BotBehavior behavior =
-                behavior(
-                        sender,
-                        args.subList(1, args.size()),
-                        MovementProfile.PLAYER,
-                        Body.PLAYER,
-                        BOT_COMMAND);
-        if (behavior == null) {
-            return;
-        }
-        bot.bot = behavior;
-        sender.reply(
-                ChatText.of(
-                        bot.getName()
-                                + " will "
-                                + String.join(" ", args.subList(1, args.size()))
-                                + ".",
-                        ChatText.GREY));
-    }
-
-    /**
-     * A behavior from its words.
-     *
-     * @param sender Who asked, told what was wrong if anything.
-     * @param args The behavior and its words.
-     * @param profile How the body moves, for finding paths.
-     * @param body The body, for aiming at doors.
-     * @param command The command, whose usage to show when the words are wrong.
-     * @return The behavior, or null if the words aren't one.
-     */
-    private BotBehavior behavior(
-            @NonNull CommandSender sender,
-            @NonNull List<String> args,
-            @NonNull MovementProfile profile,
-            @NonNull Body body,
-            @NonNull String command) {
-        final String what = args.getFirst().toLowerCase(Locale.ROOT);
-        switch (what) {
-            case "idle" -> {
-                return args.size() == 1 ? BotBehavior.idle() : badBehavior(sender, command);
-            }
-            case "walk" -> {
-                if (args.size() != 2) {
-                    return badBehavior(sender, command);
-                }
-                final int buttons =
-                        switch (args.get(1).toLowerCase(Locale.ROOT)) {
-                            case "forward" -> PlayerInput.FORWARD;
-                            case "back" -> PlayerInput.BACK;
-                            case "left" -> PlayerInput.LEFT;
-                            case "right" -> PlayerInput.RIGHT;
-                            default -> 0;
-                        };
-                return buttons == 0 ? badBehavior(sender, command) : BotBehavior.hold(buttons);
-            }
-            case "circle" -> {
-                try {
-                    return args.size() == 2
-                            ? BotBehavior.circle(Double.parseDouble(args.get(1)))
-                            : badBehavior(sender, command);
-                } catch (IllegalArgumentException e) {
-                    return badBehavior(sender, command);
-                }
-            }
-            case "follow" -> {
-                if (args.size() > 2) {
-                    return badBehavior(sender, command);
-                }
-                if (args.size() == 1 && sender.player() == null) {
-                    sender.reply(ChatText.of("Name a player to follow.", ChatText.RED));
-                    return null;
-                }
-                return BotBehavior.follow(
-                        args.size() == 2 ? args.get(1) : sender.player().getName());
-            }
-            case "goto" -> {
-                if (args.size() != 4) {
-                    return badBehavior(sender, command);
-                }
-                final int[] goal = cell(sender, args.subList(1, 4));
-                if (goal == null) {
-                    return badBehavior(sender, command);
-                }
-                final Navigation navigation = navigation(sender);
-                if (navigation == null) {
-                    return null;
-                }
-                return new GoTo(navigation, profile, body, goal[0], goal[1], goal[2]);
-            }
-            case "replay" -> {
-                if (args.size() != 2) {
-                    return badBehavior(sender, command);
-                }
-                final List<PlayerInput> inputs = world.recording(args.get(1));
-                if (inputs == null) {
-                    sender.reply(
-                            ChatText.of(
-                                    "There's no recording named " + args.get(1) + ".",
-                                    ChatText.RED));
-                    return null;
-                }
-                return BotBehavior.replay(inputs);
-            }
-            default -> {
-                return badBehavior(sender, command);
-            }
-        }
-    }
-
-    /**
-     * Tell the sender how to type a command that takes a behavior.
-     *
-     * @param sender Who asked.
-     * @param command The command.
-     * @return Null, for no behavior.
-     */
-    private BotBehavior badBehavior(@NonNull CommandSender sender, @NonNull String command) {
-        usage(sender, command);
-        return null;
-    }
-
-    /**
-     * Start or stop recording the sender's inputs.
-     *
-     * @param sender Who asked.
-     * @param args The recording's name, or {@code stop}.
-     */
-    private void record(@NonNull CommandSender sender, @NonNull List<String> args) {
-        final ServerPlayer player = sender.player();
-        if (player == null) {
-            sender.reply(ChatText.of("Only a player can record their inputs.", ChatText.RED));
-            return;
-        }
-        if (args.size() != 1) {
-            usage(sender, BOT_COMMAND);
-            return;
-        }
-        if (STOP.equalsIgnoreCase(args.getFirst())) {
-            final int frames = world.stopRecording(player);
-            sender.reply(
-                    frames < 0
-                            ? ChatText.of("You aren't recording.", ChatText.RED)
-                            : ChatText.of("Recorded " + frames + " frames.", ChatText.GREY));
-            return;
-        }
-        world.startRecording(player, args.getFirst());
-        sender.reply(
-                ChatText.of(
-                        "Recording your inputs as "
-                                + args.getFirst()
-                                + "; /bot record stop to end.",
-                        ChatText.GREY));
-    }
-
-    /**
-     * List the bots.
-     *
-     * @param sender Who asked.
-     */
-    private void listBots(@NonNull CommandSender sender) {
-        final List<ServerPlayer> bots = world.bots();
-        sender.reply(
-                ChatText.of(
-                        bots.isEmpty()
-                                ? "There are no bots."
-                                : "Bots: "
-                                        + String.join(
-                                                ", ",
-                                                bots.stream().map(ServerPlayer::getName).toList()),
-                        ChatText.GREY));
-    }
-
-    /**
-     * A bot by name, telling the sender if there is none.
-     *
-     * @param sender Who asked.
-     * @param name Its name.
-     * @return The bot, or null.
-     */
-    private ServerPlayer bot(@NonNull CommandSender sender, @NonNull String name) {
-        final ServerPlayer player = world.playerNamed(name);
-        if (player == null || !player.isBot()) {
-            sender.reply(ChatText.of("There's no bot named " + name + ".", ChatText.RED));
-            return null;
-        }
-        return player;
-    }
-
-    /**
-     * Find the nearest biome or structure on the world's search thread, and tell the sender when it
-     * is found. Searches from the sender, or from a place given, or from the spawn for the console.
-     *
-     * @param sender Who asked.
-     * @param args What to look for, what it is, and maybe where to look from.
-     */
-    private void locate(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() != 2 && args.size() != 2 + 3) {
-            usage(sender, LOCATE_COMMAND);
-            return;
-        }
-        final String kind = args.getFirst().toLowerCase(Locale.ROOT);
-        final boolean biome = LOCATE_BIOME.equals(kind);
-        if (!biome && !LOCATE_STRUCTURE.equals(kind)) {
-            usage(sender, LOCATE_COMMAND);
-            return;
-        }
-        final long[] from = locateFrom(sender, args);
-        if (from == null) {
-            usage(sender, LOCATE_COMMAND);
-            return;
-        }
-        final Locator locator = new Locator(world.getGenerator());
-        final String query = args.get(1);
-        final Set<String> ids = biome ? locator.biomeIds(query) : locator.structureIds(query);
-        if (ids.isEmpty()) {
-            sender.reply(
-                    ChatText.of(
-                            query.startsWith(WorldgenCompiler.TAG_PREFIX)
-                                    ? "No " + kind + " in this world has the tag " + query + "."
-                                    : "No " + kind + " in this world is called " + query + ".",
-                            ChatText.RED));
-            return;
-        }
-        sender.reply(ChatText.of("Looking for " + describeIds(ids) + "...", ChatText.GREY));
-        world.search(
-                        () ->
-                                biome
-                                        ? locator.biome(
-                                                ids,
-                                                from[0],
-                                                from[1],
-                                                from[2],
-                                                Locator.DEFAULT_BIOME_RADIUS)
-                                        : locator.structure(
-                                                ids,
-                                                from[0],
-                                                from[2],
-                                                Locator.DEFAULT_STRUCTURE_RADIUS,
-                                                Locator.DEFAULT_MAX_FITS))
-                .whenComplete(
-                        (result, error) ->
-                                world.post(() -> reportLocate(sender, ids, biome, result, error)));
-    }
-
-    /**
-     * Where {@code /locate} searches from: a place given, the sender, or the spawn.
-     *
-     * @param sender Who asked.
-     * @param args The command's words; a place is the third to fifth.
-     * @return The block, or null if a place given couldn't be read.
-     */
-    private long[] locateFrom(@NonNull CommandSender sender, @NonNull List<String> args) {
-        if (args.size() > 2) {
-            final int[] cell = cell(sender, args.subList(2, args.size()));
-            return cell == null ? null : new long[] {cell[0], cell[1], cell[2]};
-        }
-        final ServerPlayer player = sender.player();
-        if (player == null) {
-            return new long[] {world.getSpawn().x(), world.getSpawn().y(), world.getSpawn().z()};
-        }
-        return new long[] {
-            (long) Math.floor(player.getX()),
-            (long) Math.floor(player.getY()),
-            (long) Math.floor(player.getZ())
-        };
-    }
-
-    /**
-     * Some IDs in a few words.
-     *
-     * @param ids The IDs.
-     * @return The one ID, or the first few and how many more.
-     */
-    private static String describeIds(@NonNull Set<String> ids) {
-        final int shown = 3;
-        final List<String> list = List.copyOf(ids);
-        if (list.size() <= shown) {
-            return String.join(", ", list);
-        }
-        return String.join(", ", list.subList(0, shown))
-                + " and "
-                + (list.size() - shown)
-                + " more";
-    }
-
-    /**
-     * Tell the sender what {@code /locate} found.
-     *
-     * @param sender Who asked.
-     * @param ids What it looked for.
-     * @param biome Whether it looked for biomes.
-     * @param result What it found, or null if it failed.
-     * @param error Why it failed, or null.
-     */
-    private static void reportLocate(
-            @NonNull CommandSender sender,
-            @NonNull Set<String> ids,
-            boolean biome,
-            Locator.Result result,
-            Throwable error) {
-        if (error != null || result == null) {
-            log.warn("A locate search failed", error);
-            sender.reply(ChatText.of("The search failed; see the server log.", ChatText.RED));
-            return;
-        }
-        if (result.found().isEmpty()) {
-            sender.reply(
-                    ChatText.of(
-                            result.cutShort()
-                                    ? "Found no "
-                                            + describeIds(ids)
-                                            + " in the "
-                                            + result.looked()
-                                            + " nearest places it could be."
-                                    : "Found no "
-                                            + describeIds(ids)
-                                            + " within "
-                                            + (biome
-                                                    ? Locator.DEFAULT_BIOME_RADIUS
-                                                    : Locator.DEFAULT_STRUCTURE_RADIUS)
-                                            + " blocks.",
-                            ChatText.RED));
-            return;
-        }
-        final Locator.Found found = result.found().get();
-        sender.reply(
-                ChatText.of(
-                        String.format(
-                                Locale.ROOT,
-                                "Nearest %s is at %d %d %d, %.0f blocks away%s.",
-                                found.id(),
-                                found.x(),
-                                found.y(),
-                                found.z(),
-                                found.distance(),
-                                result.cutShort() ? " (nearest of the places looked at)" : ""),
-                        ChatText.WHITE));
-    }
-
-    /**
      * Tell the sender how to type a command.
      *
      * @param sender Who asked.
      * @param command The command.
      */
-    private void usage(@NonNull CommandSender sender, @NonNull String command) {
+    void usage(@NonNull CommandSender sender, @NonNull String command) {
         sender.reply(ChatText.of("Usage: " + commands.get(command).usage(), ChatText.RED));
     }
 }

@@ -113,18 +113,7 @@ public record StructureGroup(
      * @return The piece.
      */
     public Structure pick(double roll) {
-        double total = 0;
-        for (double weight : weights) {
-            total += weight;
-        }
-        double left = roll * total;
-        for (int i = 0; i < weights.length; ++i) {
-            left -= weights[i];
-            if (left < 0) {
-                return pieces.get(i);
-            }
-        }
-        return pieces.getLast();
+        return Weights.pick(pieces, weights, roll);
     }
 
     /**

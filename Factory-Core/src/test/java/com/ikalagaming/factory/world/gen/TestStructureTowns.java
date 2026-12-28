@@ -168,7 +168,7 @@ class TestStructureTowns {
             final Structures.Lane square = town.lanes().getFirst();
             final List<Structures.Instance> pieces = town.pieces();
             for (int i = 1; i < pieces.size(); ++i) {
-                final Structures.Footprint a = pieces.get(i).bounds();
+                final Footprint a = pieces.get(i).bounds();
                 assertFalse(
                         a.minX() <= square.xs()[0] + GREEN
                                 && a.maxX() >= square.xs()[0] - GREEN
@@ -179,7 +179,7 @@ class TestStructureTowns {
                     continue;
                 }
                 for (int j = 1; j < i; ++j) {
-                    final Structures.Footprint b = pieces.get(j).bounds();
+                    final Footprint b = pieces.get(j).bounds();
                     final boolean alongX =
                             (a.maxX() + 1 == b.minX() || b.maxX() + 1 == a.minX())
                                     && a.minZ() <= b.maxZ()
@@ -290,7 +290,7 @@ class TestStructureTowns {
      */
     private static boolean insideAny(Structures.Placement town, long x, long z) {
         for (Structures.Instance piece : town.pieces()) {
-            final Structures.Footprint in = piece.bounds();
+            final Footprint in = piece.bounds();
             if (x >= in.minX() && x <= in.maxX() && z >= in.minZ() && z <= in.maxZ()) {
                 return true;
             }

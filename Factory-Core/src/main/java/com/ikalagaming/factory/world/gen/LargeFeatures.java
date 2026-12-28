@@ -194,10 +194,7 @@ final class LargeFeatures {
      * @param pos Where it is.
      * @param footprints The structure footprints that reach the chunk.
      */
-    void stamp(
-            @NonNull Chunk chunk,
-            @NonNull ChunkPos pos,
-            @NonNull List<Structures.Footprint> footprints) {
+    void stamp(@NonNull Chunk chunk, @NonNull ChunkPos pos, @NonNull List<Footprint> footprints) {
         for (int f = 0; f < features.size(); ++f) {
             final PlacedFeature placed = features.get(f);
             final TreeSpecies species = ((Feature.Tree) placed.feature()).species();
@@ -274,8 +271,7 @@ final class LargeFeatures {
      * @param part The part.
      * @param footprints The structure footprints that reach the chunk.
      */
-    private void write(
-            Chunk chunk, ChunkPos pos, Part part, List<Structures.Footprint> footprints) {
+    private void write(Chunk chunk, ChunkPos pos, Part part, List<Footprint> footprints) {
         final int size = World.CHUNK_SIZE;
         for (int i = 0; i < part.indices().length; ++i) {
             final int index = part.indices()[i];

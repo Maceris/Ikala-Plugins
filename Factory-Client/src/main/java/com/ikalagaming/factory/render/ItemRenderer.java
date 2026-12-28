@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.render;
 
 import com.ikalagaming.factory.client.ClientItems;
+import com.ikalagaming.factory.client.EntityList;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.ItemEntities;
 import com.ikalagaming.graphics.GraphicsContext;
@@ -16,13 +17,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.LongFunction;
 
 /**
  * Draws item entities lying in the world: block items as their block at 0.25 m, more copies for
@@ -65,20 +60,33 @@ public final class ItemRenderer implements AutoCloseable {
     private static volatile boolean boxes;
 
     /** One drawn item. */
-    private static final class Shown {
+    private static final class Shown implements EntityList.Entry {
+        /** Its entity. */
+        private final long id;
+
         /** Its item name. */
         private final String item;
 
         /** Its copies' instances. */
         private final InstanceHandle[] copies = new InstanceHandle[COPIES.length];
 
+        /** The last update it was drawn in. */
+        private long seen;
+
         /**
          * An item shown.
          *
+         * @param id Its entity.
          * @param item Its item name.
          */
-        private Shown(String item) {
+        private Shown(long id, String item) {
+            this.id = id;
             this.item = item;
+        }
+
+        @Override
+        public long id() {
+            return id;
         }
     }
 
@@ -89,7 +97,35 @@ public final class ItemRenderer implements AutoCloseable {
     private final WorldRenderer blocks;
 
     /** The items drawn, by entity. */
-    private final Map<Long, Shown> shown = new HashMap<>();
+    private final EntityList<Shown> shown = new EntityList<>();
+
+    /** How many updates there have been. */
+    private long updates;
+
+    /** Where the copy being drawn is, kept to be used again. */
+    private final Vector3d position = new Vector3d();
+
+    /** How it is turned. */
+    private final Quaternionf turn = new Quaternionf();
+
+    /** Where its model's corner is from the middle of its bottom. */
+    private final Vector3f corner = new Vector3f();
+
+    /** Where the player an item flies to is. */
+    private final Vector3d catcher = new Vector3d();
+
+    /** Finds where players are. */
+    @FunctionalInterface
+    public interface PlayerPlaces {
+        /**
+         * Find a player.
+         *
+         * @param entity Their entity.
+         * @param into Where to put the middle of their feet.
+         * @return False if they aren't near, with nothing put.
+         */
+        boolean find(long entity, @NonNull Vector3d into);
+    }
 
     /**
      * Start drawing items.
@@ -130,47 +166,39 @@ public final class ItemRenderer implements AutoCloseable {
      *
      * @param items The items.
      * @param clientFrame The client's frame being drawn, with how far into the next one it is.
-     * @param players Where a player is, by their entity, the middle of their feet; null if unknown.
+     * @param players Where the players items fly to are.
      */
     public void update(
-            @NonNull ClientItems items,
-            double clientFrame,
-            @NonNull LongFunction<Vector3dc> players) {
+            @NonNull ClientItems items, double clientFrame, @NonNull PlayerPlaces players) {
         if (graphics.isClosed()) {
             return;
         }
         final List<ClientItems.Drawn> drawn = items.drawn(clientFrame);
-        final Set<Long> present = new HashSet<>();
-        final Vector3d position = new Vector3d();
-        final Vector3f corner = new Vector3f();
-        for (ClientItems.Drawn item : drawn) {
-            present.add(item.id());
-            Shown entry = shown.get(item.id());
+        ++updates;
+        for (int i = 0; i < drawn.size(); ++i) {
+            final ClientItems.Drawn item = drawn.get(i);
+            Shown entry = shown.find(item.id());
             if (entry == null || !entry.item.equals(item.item())) {
                 if (entry != null) {
                     remove(entry);
                 }
-                entry = new Shown(item.item());
-                shown.put(item.id(), entry);
+                entry = new Shown(item.id(), item.item());
+                shown.put(entry);
             }
+            entry.seen = updates;
             final int wanted = item.flying() >= 0 ? 1 : copies(item.count());
             final double phase = (item.id() * 0.618_034) % 1.0;
             final double bob =
                     BOB_HEIGHT * (1 + Math.sin(2 * Math.PI * (clientFrame / BOB_FRAMES + phase)));
-            final Quaternionf turn =
-                    new Quaternionf()
-                            .rotateY((float) (2 * Math.PI * (clientFrame / SPIN_FRAMES + phase)));
+            turn.rotationY((float) (2 * Math.PI * (clientFrame / SPIN_FRAMES + phase)));
             double x = item.x();
             double y = item.y() + bob;
             double z = item.z();
-            if (item.flying() >= 0) {
-                final Vector3dc to = players.apply(item.collector());
-                if (to != null) {
-                    final double t = item.flying();
-                    x += (to.x() - x) * t;
-                    y += (to.y() + CATCH_HEIGHT - y) * t;
-                    z += (to.z() - z) * t;
-                }
+            if (item.flying() >= 0 && players.find(item.collector(), catcher)) {
+                final double t = item.flying();
+                x += (catcher.x - x) * t;
+                y += (catcher.y + CATCH_HEIGHT - y) * t;
+                z += (catcher.z - z) * t;
             }
             for (int copy = 0; copy < COPIES.length; ++copy) {
                 if (copy >= wanted) {
@@ -210,12 +238,9 @@ public final class ItemRenderer implements AutoCloseable {
                                         false));
             }
         }
-        final Iterator<Map.Entry<Long, Shown>> each = shown.entrySet().iterator();
-        while (each.hasNext()) {
-            final Map.Entry<Long, Shown> pair = each.next();
-            if (!present.contains(pair.getKey())) {
-                remove(pair.getValue());
-                each.remove();
+        for (int i = shown.size() - 1; i >= 0; --i) {
+            if (shown.get(i).seen != updates) {
+                remove(shown.remove(i));
             }
         }
     }
@@ -260,7 +285,9 @@ public final class ItemRenderer implements AutoCloseable {
     @Override
     public void close() {
         if (!graphics.isClosed()) {
-            shown.values().forEach(this::remove);
+            for (int i = 0; i < shown.size(); ++i) {
+                remove(shown.get(i));
+            }
         }
         shown.clear();
     }

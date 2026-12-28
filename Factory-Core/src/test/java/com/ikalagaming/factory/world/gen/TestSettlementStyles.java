@@ -81,9 +81,10 @@ class TestSettlementStyles {
     @Test
     void testChangesEverythingItNames() {
         final WorldgenCompiler compiler = data().compileAll();
-        final SettlementStyle style = compiler.settlementStyle("test:style", null).orElse(null);
+        final SettlementStyle style =
+                compiler.structures().settlementStyle("test:style", null).orElse(null);
         assertNotNull(style, () -> compiler.getDiagnostics().toString());
-        final Structure hamlet = compiler.structure("test:hamlet", null).orElseThrow();
+        final Structure hamlet = compiler.structures().structure("test:hamlet", null).orElseThrow();
         final Map<Structure, Structure> copies = style.apply(List.of(hamlet));
         final StructureGroup group = copies.get(hamlet).group();
 
@@ -121,7 +122,7 @@ class TestSettlementStyles {
                                         + " materials:[N;{from:\"test:mud\", to:\"test:timber\"}],"
                                         + " raise:2}")
                         .compileAll();
-        assertTrue(compiler.settlementStyle("test:bad", null).isEmpty());
+        assertTrue(compiler.structures().settlementStyle("test:bad", null).isEmpty());
         assertTrue(compiler.hasErrors());
     }
 
@@ -209,8 +210,8 @@ class TestSettlementStyles {
                     continue;
                 }
                 ++found;
-                assertNull(one.styleOf(was.structure()));
-                assertEquals("sty:flat", two.styleOf(is.structure()));
+                assertNull(one.fitter().styleOf(was.structure()));
+                assertEquals("sty:flat", two.fitter().styleOf(is.structure()));
             }
         }
         assertTrue(found > 0);

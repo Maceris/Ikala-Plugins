@@ -90,7 +90,7 @@ class TestBuildings {
     private static BuildingPlan plan(String building) {
         final WorldgenCompiler compiler = data(building).compileAll();
         assertTrue(errors(compiler).isEmpty(), () -> errors(compiler).toString());
-        final BuildingPlan plan = compiler.building("test:house", null).orElse(null);
+        final BuildingPlan plan = compiler.structures().building("test:house", null).orElse(null);
         assertNotNull(plan);
         return plan;
     }
@@ -496,7 +496,8 @@ class TestBuildings {
                             .add(Kind.ROOM, "test:court", "{open:true, items:[N;]}")
                             .compileAll();
             assertTrue(errors(compiler).isEmpty(), () -> errors(compiler).toString());
-            final BuildingPlan plan = compiler.building("test:house", null).orElseThrow();
+            final BuildingPlan plan =
+                    compiler.structures().building("test:house", null).orElseThrow();
             for (long seed = 0; seed < SEEDS; ++seed) {
                 final Buildings.Size size = Buildings.size(plan, seed);
                 final Template house = Buildings.make("test:house", plan, seed);

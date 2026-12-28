@@ -11,7 +11,6 @@ import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
@@ -102,9 +101,7 @@ class TestSmoother {
         assertTrue(smooth.cost() < path.cost());
         assertEquals(path.moves().getLast().place(), smooth.moves().getLast().place());
         assertTrue(smooth.reached());
-        assertEquals(
-                PathFollower.Status.ARRIVED,
-                walk(new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes()), smooth));
+        assertEquals(PathFollower.Status.ARRIVED, walk(NavFixtures.blocks(world), smooth));
     }
 
     /** Every class at least a block wide is smoothed; tiny isn't. */
@@ -263,7 +260,7 @@ class TestSmoother {
         final Map<ChunkPos, Chunk> world = TestHierarchy.generated(5, SIDE);
         final Navigation navigation = TestHierarchy.navigation(world);
         final NavView view = navigation.view();
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final List<Long> places = TestHierarchy.places(navigation, TestHierarchy.middle(SIDE));
         final Random random = new Random(9);
         double saved = 0;

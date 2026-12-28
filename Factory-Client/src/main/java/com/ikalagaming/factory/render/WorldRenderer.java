@@ -50,6 +50,9 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
     };
 
+    /** The bit {@link #changes} sets when anything changed, after one for each neighbor. */
+    static final int CHANGED = 1 << NEIGHBORS.length;
+
     /** How long {@link #close()} waits for the worker to stop. */
     private static final long CLOSE_WAIT_SECONDS = 5;
 
@@ -156,15 +159,58 @@ public final class WorldRenderer implements ClientWorld.Listener, AutoCloseable 
                 drawn.put(block, blockMeshes.drawn(block, states));
             }
         }
-        chunks.put(pos, chunk);
+        final Chunk before = chunks.put(pos, chunk);
+        final int changes = before == null ? -1 : changes(before, chunk);
+        if ((changes & CHANGED) == 0) {
+            // Such as the server agreeing with what was predicted
+            return;
+        }
         queue(pos);
-        for (int[] offset : NEIGHBORS) {
+        for (int i = 0; i < NEIGHBORS.length; ++i) {
+            if ((changes & 1 << i) == 0) {
+                continue;
+            }
+            final int[] offset = NEIGHBORS[i];
             final ChunkPos neighbor =
                     new ChunkPos(pos.x() + offset[0], pos.y() + offset[1], pos.z() + offset[2]);
             if (chunks.containsKey(neighbor)) {
                 queue(neighbor);
             }
         }
+    }
+
+    /**
+     * What must be drawn again when a chunk changes: itself if any block or snow in it changed, and
+     * the neighbors whose hidden faces and snow edges look at a layer that did.
+     *
+     * @param before The chunk as it was.
+     * @param after The chunk now.
+     * @return {@link #CHANGED} if anything changed, with a bit for each of {@link #NEIGHBORS} that
+     *     touches a change; 0 if nothing did.
+     */
+    static int changes(@NonNull Chunk before, @NonNull Chunk after) {
+        final int last = World.CHUNK_SIZE - 1;
+        int changes = 0;
+        for (int y = 0; y <= last; ++y) {
+            for (int z = 0; z <= last; ++z) {
+                for (int x = 0; x <= last; ++x) {
+                    if (before.getSnow(x, y, z) == after.getSnow(x, y, z)
+                            && before.getBlock(x, y, z).equals(after.getBlock(x, y, z))) {
+                        continue;
+                    }
+                    changes |= CHANGED;
+                    for (int i = 0; i < NEIGHBORS.length; ++i) {
+                        final int[] side = NEIGHBORS[i];
+                        final int out = side[0] * x + side[1] * y + side[2] * z;
+                        // The far layer on the positive sides, the first on the negative ones
+                        if (out == (side[0] + side[1] + side[2] > 0 ? last : 0)) {
+                            changes |= 1 << i;
+                        }
+                    }
+                }
+            }
+        }
+        return changes;
     }
 
     @Override

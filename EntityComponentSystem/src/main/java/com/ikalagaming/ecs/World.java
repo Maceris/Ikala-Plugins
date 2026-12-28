@@ -261,12 +261,16 @@ public final class World {
                 smallest = table;
             }
         }
-        final Table.State start = smallest.freeze();
-        for (int i = 0; i < start.size(); ++i) {
-            final long entity = start.ids()[i];
-            if (matches(query, entity)) {
-                action.accept(entity);
+        final int count = smallest.size();
+        final long[] entities = smallest.startWalk();
+        try {
+            for (int i = 0; i < count; ++i) {
+                if (matches(query, entities[i])) {
+                    action.accept(entities[i]);
+                }
             }
+        } finally {
+            smallest.endWalk();
         }
     }
 

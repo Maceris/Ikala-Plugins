@@ -1,7 +1,6 @@
 package com.ikalagaming.factory.server;
 
 import com.ikalagaming.content.kvt.Node;
-import com.ikalagaming.ecs.Query;
 import com.ikalagaming.ecs.Schedule;
 import com.ikalagaming.ecs.World;
 import com.ikalagaming.factory.auth.Ed25519;
@@ -16,9 +15,7 @@ import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChatMessage;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
-import com.ikalagaming.factory.networking.request.clientbound.CreatureUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.InventoryUpdate;
-import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
@@ -27,7 +24,6 @@ import com.ikalagaming.factory.networking.request.clientbound.TimeUpdate;
 import com.ikalagaming.factory.networking.request.clientbound.WeatherUpdate;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.ChunkStore;
-import com.ikalagaming.factory.save.EntityChunks;
 import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.save.Registration;
 import com.ikalagaming.factory.save.Saves;
@@ -37,8 +33,6 @@ import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Breaking;
-import com.ikalagaming.factory.sim.Creature;
-import com.ikalagaming.factory.sim.Creatures;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
@@ -54,7 +48,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.ChunkPos;
-import com.ikalagaming.factory.world.CreatureKind;
+import com.ikalagaming.factory.world.Doors;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
@@ -62,7 +56,6 @@ import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
-import com.ikalagaming.factory.world.gen.SpawnPlatform;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
 import com.ikalagaming.permissions.Group;
 import com.ikalagaming.permissions.PermissionPlugin;
@@ -82,7 +75,6 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,15 +86,11 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -121,10 +109,7 @@ public final class ServerWorld implements AutoCloseable {
     private static final double HALF_BLOCK = 0.5;
 
     /** How long {@link #close()} waits for generation threads to stop. */
-    private static final long CLOSE_WAIT_SECONDS = 5;
-
-    /** How long a chunk that couldn't be loaded waits before it is tried again: 5 s. */
-    static final long CHUNK_RETRY_TICKS = 5L * Server.TICKS_PER_SECOND;
+    static final long CLOSE_WAIT_SECONDS = 5;
 
     /** How many chunks out from a player's chunk are sent, sideways, unless set otherwise. */
     public static final int DEFAULT_VIEW_RADIUS = 8;
@@ -209,67 +194,17 @@ public final class ServerWorld implements AutoCloseable {
      */
     @Getter private final SpawnFinder.Spawn spawn;
 
+    /** The chunks loaded or being generated. */
+    private final WorldChunks chunks;
+
+    /** The item entities, and their saving. */
+    private final WorldItems itemEntities;
+
+    /** The creatures. */
+    private final WorldCreatures creatures;
+
     /** Whether each block, by name, stops movement. */
     private final BlockShapes shapes;
-
-    /** Chunks loaded or being generated. */
-    private final Map<ChunkPos, CompletableFuture<Chunk>> chunks = new ConcurrentHashMap<>();
-
-    /**
-     * Chunks that failed to load or generate, with the tick to forget the failure on, so asking
-     * again tries again. Tick thread only.
-     */
-    private final Map<ChunkPos, FailedChunk> failedChunks = new HashMap<>();
-
-    /**
-     * A chunk that failed.
-     *
-     * @param chunk The failed load, which stands in for the chunk until it is tried again.
-     * @param retryAt The tick to forget it on.
-     */
-    private record FailedChunk(CompletableFuture<Chunk> chunk, long retryAt) {}
-
-    /** Generates chunks at low priority, so the client's frames stay smooth. */
-    private final ExecutorService generation;
-
-    /**
-     * Routes roads in the background at low priority, so a chunk never waits for a long road: it is
-     * sent without its roads, which are laid once they are routed.
-     */
-    private final ExecutorService routing;
-
-    /**
-     * Chunks loaded without their roads, with what they had then, until the roads are laid. Their
-     * roads are laid only where a block is still what it was.
-     */
-    private final Map<ChunkPos, Chunk> withoutRoads = new ConcurrentHashMap<>();
-
-    /**
-     * Chunks whose roads are routed, waiting to be laid a few at a time: laying a square's roads
-     * all at once would send players every change in one frame.
-     */
-    private final Queue<RoadsToLay> roadsToLay = new ConcurrentLinkedQueue<>();
-
-    /** The most chunks whose roads are laid each time posted work runs. */
-    private static final int ROADS_PER_FRAME = 4;
-
-    /**
-     * A chunk's roads, routed and waiting to be laid.
-     *
-     * @param pos The chunk.
-     * @param before The chunk as it was made without its roads.
-     * @param after The chunk as made with them.
-     */
-    private record RoadsToLay(ChunkPos pos, Chunk before, Chunk after) {}
-
-    /**
-     * Chunks saved with changes before their roads were laid, which get them when next loaded. Read
-     * from the world's file when it opens and written back with the chunks.
-     */
-    private final Set<ChunkPos> roadsPending = ConcurrentHashMap.newKeySet();
-
-    /** Whether {@link #roadsPending} changed since it was last written. */
-    private volatile boolean roadsPendingChanged;
 
     /** Held while changing the world's file, which is read, changed and written back whole. */
     private final ReentrantLock worldFileLock = new ReentrantLock();
@@ -330,15 +265,6 @@ public final class ServerWorld implements AutoCloseable {
      * Whether each of {@link #pendingChanges} only opened or closed its block, in the same order.
      */
     private final Map<ChunkPos, List<Boolean>> pendingToggles = new HashMap<>();
-
-    /**
-     * Chunks changed since they were generated, which are kept loaded until changes can be saved,
-     * since generating them again would lose the changes. Tick thread only.
-     */
-    private final Set<ChunkPos> edited = new HashSet<>();
-
-    /** Chunks copied since generating, so the generation threads never see a change. */
-    private final Set<ChunkPos> owned = new HashSet<>();
 
     /** Chunks the listeners were told are loaded. Tick thread only. */
     private final Set<ChunkPos> announced = new HashSet<>();
@@ -404,7 +330,8 @@ public final class ServerWorld implements AutoCloseable {
     public void addListener(@NonNull ChunkListener listener) {
         listeners.add(listener);
         for (ChunkPos pos : announced) {
-            loadedChunk(pos).ifPresent(chunk -> listener.chunkLoaded(pos, snapshot(pos, chunk)));
+            loadedChunk(pos)
+                    .ifPresent(chunk -> listener.chunkLoaded(pos, chunks.snapshot(pos, chunk)));
         }
     }
 
@@ -425,17 +352,6 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * A chunk as it is now, that the world won't change.
-     *
-     * @param pos The chunk.
-     * @param chunk The loaded chunk.
-     * @return The chunk itself if the world never changes it in place, else a copy.
-     */
-    private Chunk snapshot(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
-        return owned.contains(pos) ? chunk.copy() : chunk;
-    }
-
-    /**
      * Tell the listeners a chunk finished loading, if it is still loaded and they weren't told
      * already. Tick thread only.
      *
@@ -447,7 +363,7 @@ public final class ServerWorld implements AutoCloseable {
             return;
         }
         for (ChunkListener listener : listeners) {
-            listener.chunkLoaded(pos, snapshot(pos, loaded.get()));
+            listener.chunkLoaded(pos, chunks.snapshot(pos, loaded.get()));
         }
     }
 
@@ -595,24 +511,8 @@ public final class ServerWorld implements AutoCloseable {
     /** How many more blocks neighbor updates may check this frame. Tick thread only. */
     private int updateBudget = NeighborUpdates.MAX_UPDATES;
 
-    /** Every item entity. */
-    private static final Query ITEM_ENTITIES =
-            Query.of(ItemEntities.ITEM, ItemEntities.BODY, ItemEntities.TIMES);
-
     /** The loaded blocks, as item entities move through them; unloaded chunks are solid. */
     private final BlockView worldBlocks;
-
-    /** The creature kinds, by full name. */
-    private volatile Map<String, CreatureKind> creatureKinds = Map.of();
-
-    /** Each creature's behavior, by entity, in the order they were added. Tick thread only. */
-    private final Map<Long, BotBehavior> creatures = new LinkedHashMap<>();
-
-    /** The frame each creature last used a door in, by entity. Tick thread only. */
-    private final Map<Long, Long> creatureUses = new HashMap<>();
-
-    /** The first world frame each creature that has teleported can teleport again. */
-    private final Map<Long, Long> creatureTeleports = new HashMap<>();
 
     /** How long blocks take to break. */
     private volatile Hardness hardness = new Hardness(Map.of(), Set.of());
@@ -650,30 +550,6 @@ public final class ServerWorld implements AutoCloseable {
 
     /** When each chunk was last near a player, in ticks. Tick thread only. */
     private final Map<ChunkPos, Long> lastWanted = new HashMap<>();
-
-    /** The blocks of changed chunks, in the world's regions folder. */
-    private final ChunkStore blockStore;
-
-    /** Item entities by the chunk they are in, in the world's entities folder. */
-    private final ChunkStore entityStore;
-
-    /** Saved entity chunks read by generation threads, to be spawned on the tick thread. */
-    private final Map<ChunkPos, Node> savedEntities = new ConcurrentHashMap<>();
-
-    /**
-     * Chunks whose saved entities were spawned, so their item entities are saved with them. Tick
-     * thread only.
-     */
-    private final Set<ChunkPos> entitiesLoaded = new HashSet<>();
-
-    /** Chunks with a saved entity chunk, so emptying them removes it. Tick thread only. */
-    private final Set<ChunkPos> entityRecords = new HashSet<>();
-
-    /** Chunks whose saved blocks couldn't be read, so they are never written over. */
-    private final Set<ChunkPos> unreadableBlocks = ConcurrentHashMap.newKeySet();
-
-    /** Chunks whose saved entities couldn't be read, so they are never written over. */
-    private final Set<ChunkPos> unreadableEntities = ConcurrentHashMap.newKeySet();
 
     /**
      * Open a world.
@@ -725,37 +601,13 @@ public final class ServerWorld implements AutoCloseable {
         this.saveFolder = saveFolder;
         this.worldFolder = worldFolder;
         final Path folder = saveFolder.resolve(Saves.WORLDS_FOLDER).resolve(worldFolder);
-        blockStore = new ChunkStore(folder.resolve(ChunkStore.REGIONS_FOLDER));
-        entityStore = new ChunkStore(folder.resolve(ChunkStore.ENTITIES_FOLDER));
         this.generator = generator;
         this.spawn = spawn;
-        roadsPending.addAll(Saves.readRoadsPending(saveFolder, worldFolder));
-        final AtomicInteger routers = new AtomicInteger();
-        routing =
-                Executors.newFixedThreadPool(
-                        Math.max(1, threads / 2),
-                        task -> {
-                            final Thread thread =
-                                    new Thread(task, "Road routing " + routers.incrementAndGet());
-                            thread.setDaemon(true);
-                            thread.setPriority(Thread.MIN_PRIORITY);
-                            return thread;
-                        });
-        final AtomicInteger count = new AtomicInteger();
-        generation =
-                new ThreadPoolExecutor(
-                        Math.max(1, threads),
-                        Math.max(1, threads),
-                        0,
-                        TimeUnit.MILLISECONDS,
-                        new LinkedBlockingQueue<>(),
-                        task -> {
-                            Thread thread =
-                                    new Thread(task, "World generation " + count.incrementAndGet());
-                            thread.setDaemon(true);
-                            thread.setPriority(Thread.MIN_PRIORITY);
-                            return thread;
-                        });
+        chunks =
+                new WorldChunks(
+                        this, folder.resolve(ChunkStore.REGIONS_FOLDER), threads, worldFileLock);
+        itemEntities = new WorldItems(this, sim, folder.resolve(ChunkStore.ENTITIES_FOLDER));
+        creatures = new WorldCreatures(this, sim, worldBlocks);
     }
 
     /**
@@ -779,57 +631,18 @@ public final class ServerWorld implements AutoCloseable {
      *     else generated. Its saved item entities appear on the tick thread once it is ready.
      */
     public CompletableFuture<Chunk> chunk(@NonNull ChunkPos pos) {
-        return chunks.computeIfAbsent(
-                pos,
-                key -> {
-                    final CompletableFuture<Chunk> made =
-                            CompletableFuture.supplyAsync(() -> generate(key), generation);
-                    made.thenRun(
-                            () ->
-                                    post(
-                                            () -> {
-                                                announce(key);
-                                                spawnSaved(key);
-                                                routeRoads(key);
-                                            }));
-                    made.exceptionally(
-                            error -> {
-                                post(() -> chunkFailed(key, made));
-                                return null;
-                            });
-                    return made;
-                });
+        return chunks.chunk(pos);
     }
 
     /**
-     * Note a chunk that couldn't be loaded, to try it again later rather than at once, since the
-     * players near it would otherwise ask for it every tick. Tick thread only.
+     * Tell the listeners about a chunk that finished loading and spawn its saved entities. Tick
+     * thread only.
      *
      * @param pos The chunk.
-     * @param failed The failed load.
      */
-    private void chunkFailed(@NonNull ChunkPos pos, @NonNull CompletableFuture<Chunk> failed) {
-        failedChunks.put(pos, new FailedChunk(failed, upkeeps.get() + CHUNK_RETRY_TICKS));
-    }
-
-    /**
-     * Forget the chunks whose loading failed long enough ago, so they are loaded again when next
-     * asked for. Tick thread only.
-     *
-     * @param now The current tick.
-     */
-    private void retryChunks(long now) {
-        if (failedChunks.isEmpty()) {
-            return;
-        }
-        final Iterator<Map.Entry<ChunkPos, FailedChunk>> each = failedChunks.entrySet().iterator();
-        while (each.hasNext()) {
-            final Map.Entry<ChunkPos, FailedChunk> entry = each.next();
-            if (now >= entry.getValue().retryAt()) {
-                chunks.remove(entry.getKey(), entry.getValue().chunk());
-                each.remove();
-            }
-        }
+    void chunkReady(@NonNull ChunkPos pos) {
+        announce(pos);
+        itemEntities.spawnSaved(pos);
     }
 
     /**
@@ -839,11 +652,43 @@ public final class ServerWorld implements AutoCloseable {
      * @return The chunk, or empty if it isn't loaded or is still being generated.
      */
     public Optional<Chunk> loadedChunk(@NonNull ChunkPos pos) {
-        CompletableFuture<Chunk> chunk = chunks.get(pos);
-        if (chunk == null || !chunk.isDone() || chunk.isCompletedExceptionally()) {
-            return Optional.empty();
-        }
-        return Optional.of(chunk.join());
+        return chunks.loaded(pos);
+    }
+
+    /**
+     * The item entities.
+     *
+     * @return The item entities.
+     */
+    WorldItems itemEntities() {
+        return itemEntities;
+    }
+
+    /**
+     * The creatures. Tick thread only.
+     *
+     * @return The creatures.
+     */
+    public WorldCreatures creatures() {
+        return creatures;
+    }
+
+    /**
+     * What opens and closes doors.
+     *
+     * @return The doors.
+     */
+    Doors doors() {
+        return placing.getDoors();
+    }
+
+    /**
+     * How many upkeeps have run.
+     *
+     * @return The count.
+     */
+    long upkeeps() {
+        return upkeeps.get();
     }
 
     /**
@@ -854,26 +699,28 @@ public final class ServerWorld implements AutoCloseable {
      * @return Whether it was loaded or being generated.
      */
     public boolean unload(@NonNull ChunkPos pos) {
-        if (!chunks.containsKey(pos)) {
+        if (!chunks.positions().contains(pos)) {
             return false;
         }
-        saveBlocks(pos);
-        withoutRoads.remove(pos);
-        if (entitiesLoaded.remove(pos)) {
-            final List<Long> items = itemsByChunk().getOrDefault(pos, List.of());
-            saveEntities(pos, items);
-            items.forEach(sim::destroy);
-        }
-        final CompletableFuture<Chunk> chunk = chunks.remove(pos);
-        chunk.cancel(false);
-        edited.remove(pos);
-        owned.remove(pos);
+        unload(pos, itemEntities.byChunk());
+        return true;
+    }
+
+    /**
+     * Drop a chunk that is loaded or being generated. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param items The item entities in each chunk; those in this one are saved and go with it.
+     */
+    private void unload(@NonNull ChunkPos pos, @NonNull Map<ChunkPos, List<Long>> items) {
+        chunks.saveBlocks(pos);
+        itemEntities.unload(pos, items);
+        chunks.drop(pos);
         if (announced.remove(pos)) {
             for (ChunkListener listener : listeners) {
                 listener.chunkUnloaded(pos);
             }
         }
-        return true;
     }
 
     /**
@@ -882,7 +729,7 @@ public final class ServerWorld implements AutoCloseable {
      * @return The count.
      */
     public int loadedChunkCount() {
-        return chunks.size();
+        return chunks.positions().size();
     }
 
     /**
@@ -950,11 +797,7 @@ public final class ServerWorld implements AutoCloseable {
         }
         final Chunk chunk = loaded.get().copy();
         chunk.setSnowLevels(levels);
-        chunks.put(pos, CompletableFuture.completedFuture(chunk));
-        owned.add(pos);
-        if (save) {
-            edited.add(pos);
-        }
+        chunks.replace(pos, chunk, save);
         final SnowLevels update =
                 new SnowLevels(pos.x(), pos.y(), pos.z(), ChunkCodec.encodeFills(chunk));
         for (ServerPlayer player : players.values()) {
@@ -1168,7 +1011,7 @@ public final class ServerWorld implements AutoCloseable {
                         change -> {
                             final String name = change.before().getName();
                             if (change.broke() && items.contains(name)) {
-                                dropBlock(name, change.x(), change.y(), change.z());
+                                itemEntities.drop(name, change.x(), change.y(), change.z());
                             }
                         });
     }
@@ -1181,7 +1024,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param z Its z.
      * @return The block, or null if its chunk isn't loaded.
      */
-    private Block loadedBlock(int x, int y, int z) {
+    Block loadedBlock(int x, int y, int z) {
         return loadedChunk(ChunkPos.containing(x, y, z))
                 .map(
                         chunk ->
@@ -1205,7 +1048,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param given The new block.
      * @return False if the chunk isn't loaded, so nothing changed.
      */
-    private boolean put(int x, int y, int z, @NonNull Block given) {
+    boolean put(int x, int y, int z, @NonNull Block given) {
         return put(x, y, z, given, false);
     }
 
@@ -1228,20 +1071,13 @@ public final class ServerWorld implements AutoCloseable {
         if (loaded.isEmpty()) {
             return false;
         }
-        Chunk chunk = loaded.get();
         final int inX = Math.floorMod(x, com.ikalagaming.factory.world.World.CHUNK_SIZE);
         final int inY = Math.floorMod(y, com.ikalagaming.factory.world.World.CHUNK_SIZE);
         final int inZ = Math.floorMod(z, com.ikalagaming.factory.world.World.CHUNK_SIZE);
-        if (chunk.getBlock(inX, inY, inZ).equals(block)) {
+        if (loaded.get().getBlock(inX, inY, inZ).equals(block)) {
             return true;
         }
-        if (owned.add(pos)) {
-            // The generation thread that made it may still be encoding it, so change a copy
-            chunk = chunk.copy();
-            chunks.put(pos, CompletableFuture.completedFuture(chunk));
-        }
-        chunk.setBlock(inX, inY, inZ, block);
-        edited.add(pos);
+        chunks.toEdit(pos, loaded.get()).setBlock(inX, inY, inZ, block);
         ItemEntities.wake(sim, x, y, z);
         if (blockStamp != pendingStamp) {
             flushBlockChanges();
@@ -1704,13 +1540,7 @@ public final class ServerWorld implements AutoCloseable {
      * @return The chunk, or null if the player hasn't been sent it.
      */
     private Chunk sentChunk(@NonNull ServerPlayer player, @NonNull ChunkPos pos) {
-        if (!player.sent.contains(pos)) {
-            return null;
-        }
-        final CompletableFuture<Chunk> chunk = chunks.get(pos);
-        return chunk == null || !chunk.isDone() || chunk.isCompletedExceptionally()
-                ? null
-                : chunk.getNow(null);
+        return player.sent.contains(pos) ? chunks.loadedOrNull(pos) : null;
     }
 
     /**
@@ -1828,7 +1658,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param name Their name.
      * @return Their movement, or null if no player has that name.
      */
-    private Movement movementOf(@NonNull String name) {
+    Movement movementOf(@NonNull String name) {
         final ServerPlayer player = playerNamed(name);
         return player == null ? null : sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
     }
@@ -1907,261 +1737,6 @@ public final class ServerWorld implements AutoCloseable {
                             placed.onGround()));
         }
         return bot;
-    }
-
-    /**
-     * Use these creature kinds, replacing any from before. Tick thread, or before the world runs.
-     *
-     * @param kinds The kinds.
-     */
-    public void setCreatureKinds(@NonNull Collection<CreatureKind> kinds) {
-        final Map<String, CreatureKind> byName = new LinkedHashMap<>();
-        for (CreatureKind kind : kinds) {
-            byName.put(kind.name(), kind);
-        }
-        creatureKinds = Map.copyOf(byName);
-    }
-
-    /**
-     * A creature kind by its full name, or by its name without the namespace when only one kind has
-     * it.
-     *
-     * @param name The name as typed.
-     * @return The kind, or empty if there is no such kind or more than one.
-     */
-    public Optional<CreatureKind> creatureKindNamed(@NonNull String name) {
-        final String wanted = name.strip().toLowerCase(java.util.Locale.ROOT);
-        final CreatureKind exact = creatureKinds.get(wanted);
-        if (exact != null) {
-            return Optional.of(exact);
-        }
-        if (wanted.contains(":")) {
-            return Optional.empty();
-        }
-        final List<CreatureKind> matches =
-                creatureKinds.values().stream()
-                        .filter(
-                                kind ->
-                                        kind.name()
-                                                .substring(kind.name().indexOf(':') + 1)
-                                                .equals(wanted))
-                        .toList();
-        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
-    }
-
-    /**
-     * Add a creature, standing still. It steps in world frames, with its inputs from its behavior,
-     * idle to start with, and is never saved. Tick thread only.
-     *
-     * @param kind Its kind.
-     * @param x The x of its feet, in meters.
-     * @param y The y of its feet, in meters.
-     * @param z The z of its feet, in meters.
-     * @param yaw Which way it faces.
-     * @return Its entity.
-     */
-    public long addCreature(@NonNull CreatureKind kind, double x, double y, double z, int yaw) {
-        final long entity = sim.create();
-        sim.set(
-                Creatures.CREATURE,
-                entity,
-                new Creature(kind.name(), kind.body(), kind.movement().gait()));
-        sim.set(
-                PlayerSimulation.MOVEMENT,
-                entity,
-                new Movement(
-                        MoveMode.WALKING,
-                        Math.round(x * Fixed.ONE),
-                        Math.round(y * Fixed.ONE),
-                        Math.round(z * Fixed.ONE),
-                        0,
-                        0,
-                        0,
-                        Angle.wrap(yaw),
-                        0,
-                        false));
-        sim.set(PlayerSimulation.INPUT, entity, new PlayerInput(0, Angle.wrap(yaw), 0));
-        creatures.put(entity, BotBehavior.idle());
-        return entity;
-    }
-
-    /**
-     * Remove a creature. Tick thread only.
-     *
-     * @param entity Its entity.
-     * @return Whether there was such a creature.
-     */
-    public boolean removeCreature(long entity) {
-        if (creatures.remove(entity) == null) {
-            return false;
-        }
-        creatureUses.remove(entity);
-        creatureTeleports.remove(entity);
-        sim.destroy(entity);
-        return true;
-    }
-
-    /**
-     * The creatures. Tick thread only.
-     *
-     * @return Their entities, in the order they were added.
-     */
-    public List<Long> creatures() {
-        return List.copyOf(creatures.keySet());
-    }
-
-    /**
-     * Give a creature something to do. Tick thread only.
-     *
-     * @param entity Its entity.
-     * @param behavior What it does, making its input each world frame.
-     * @return Whether there was such a creature.
-     */
-    public boolean steerCreature(long entity, @NonNull BotBehavior behavior) {
-        if (!creatures.containsKey(entity)) {
-            return false;
-        }
-        creatures.put(entity, behavior);
-        return true;
-    }
-
-    /**
-     * What a creature is doing. Tick thread only.
-     *
-     * @param entity Its entity.
-     * @return Its behavior, or null if there is no such creature.
-     */
-    public BotBehavior creatureBehavior(long entity) {
-        return creatures.get(entity);
-    }
-
-    /**
-     * A creature's kind, body and gait. Tick thread only.
-     *
-     * @param entity Its entity.
-     * @return The creature, or null if there is no such creature.
-     */
-    public Creature creature(long entity) {
-        return creatures.containsKey(entity) ? sim.get(Creatures.CREATURE, entity) : null;
-    }
-
-    /**
-     * Where a creature is and how it moves. Tick thread only.
-     *
-     * @param entity Its entity.
-     * @return Its movement, or null if there is no such creature.
-     */
-    public Movement creatureMovement(long entity) {
-        return creatures.containsKey(entity) ? sim.get(PlayerSimulation.MOVEMENT, entity) : null;
-    }
-
-    /**
-     * Give each creature where the world is simulated its input from its behavior, then step them
-     * all. Part of a world frame. Tick thread only.
-     */
-    private void stepCreatures() {
-        final long frame = frames.get();
-        for (Map.Entry<Long, BotBehavior> entry : creatures.entrySet()) {
-            final long entity = entry.getKey();
-            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, entity);
-            if (!simulatedAt(
-                    Fixed.block(movement.x()),
-                    Fixed.block(movement.y()),
-                    Fixed.block(movement.z()))) {
-                continue;
-            }
-            sim.set(
-                    PlayerSimulation.INPUT,
-                    entity,
-                    entry.getValue().input(frame, movement, this::movementOf).sanitized());
-            final TeleportRequest teleport = entry.getValue().teleport();
-            if (teleport != null) {
-                teleportCreature(entity, teleport, frame);
-            }
-        }
-        Creatures.step(sim, worldBlocks, this::simulatedAt);
-        for (long entity : creatures.keySet()) {
-            if (sim.get(PlayerSimulation.INPUT, entity).held(PlayerInput.PLACE)) {
-                useDoor(entity, frame);
-            }
-        }
-    }
-
-    /**
-     * Teleport a creature where its behavior asked, if its kind teleports that far, its last
-     * teleport is long enough ago, and its body fits there. The target may be up to a block further
-     * than its teleport, since a creature doesn't stand exactly in the middle of its cell. Tick
-     * thread only.
-     *
-     * @param entity The creature.
-     * @param teleport Where to.
-     * @param frame The world frame.
-     */
-    private void teleportCreature(long entity, TeleportRequest teleport, long frame) {
-        final Long ready = creatureTeleports.get(entity);
-        if (ready != null && frame < ready) {
-            return;
-        }
-        final Creature creature = sim.get(Creatures.CREATURE, entity);
-        final CreatureKind kind = creatureKinds.get(creature.kind());
-        if (kind == null || !kind.movement().specials().teleports()) {
-            return;
-        }
-        final Movement before = sim.get(PlayerSimulation.MOVEMENT, entity);
-        final double dx = (double) (teleport.x() - before.x()) / Fixed.ONE;
-        final double dy = (double) (teleport.y() - before.y()) / Fixed.ONE;
-        final double dz = (double) (teleport.z() - before.z()) / Fixed.ONE;
-        if (Math.sqrt(dx * dx + dy * dy + dz * dz) > kind.movement().specials().teleport() + 1) {
-            return;
-        }
-        final Movement after =
-                PlayerSimulation.teleport(
-                        before,
-                        teleport.x(),
-                        teleport.y(),
-                        teleport.z(),
-                        worldBlocks,
-                        creature.body(),
-                        creature.gait());
-        if (after == null) {
-            return;
-        }
-        sim.set(PlayerSimulation.MOVEMENT, entity, after);
-        creatureTeleports.put(entity, frame + kind.movement().teleportFrames());
-    }
-
-    /**
-     * Open or close the door a creature aims at with its own eyes, as a player in survival would,
-     * if its kind opens doors. Creatures only use doors: they don't place blocks or use items. Not
-     * more often than {@link Placing#REPEAT_FRAMES}. Tick thread only.
-     *
-     * @param entity The creature.
-     * @param frame The world frame.
-     */
-    private void useDoor(long entity, long frame) {
-        final Long last = creatureUses.get(entity);
-        if (last != null && frame - last < Placing.REPEAT_FRAMES) {
-            return;
-        }
-        final Creature creature = sim.get(Creatures.CREATURE, entity);
-        final CreatureKind kind = creatureKinds.get(creature.kind());
-        if (kind == null || !kind.movement().opensDoors()) {
-            return;
-        }
-        creatureUses.put(entity, frame);
-        final Aim.Hit hit =
-                Aim.from(
-                        worldBlocks,
-                        sim.get(PlayerSimulation.MOVEMENT, entity),
-                        creature.body().eyeHeight(),
-                        Aim.reach(GameMode.SURVIVAL));
-        if (hit == null) {
-            return;
-        }
-        final Block block = loadedBlock(hit.x(), hit.y(), hit.z());
-        if (placing.getDoors().isDoor(block)) {
-            toggleDoor(hit.x(), hit.y(), hit.z());
-        }
     }
 
     /**
@@ -2300,7 +1875,7 @@ public final class ServerWorld implements AutoCloseable {
             }
             task = tasks.poll();
         }
-        layWaitingRoads();
+        chunks.layWaitingRoads();
     }
 
     /**
@@ -2341,15 +1916,16 @@ public final class ServerWorld implements AutoCloseable {
             }
             breakBlock(player, input, frame);
             if (input.held(PlayerInput.DROP)) {
-                throwItem(player, input);
+                itemEntities.throwFrom(player, input);
             }
         }
         runWorld();
-        final Map<Long, Long> taken = pickUp();
+        final Map<Long, Long> taken = itemEntities.pickUp(players.values());
         if (WorldClock.ticksBy(frame + 1) > WorldClock.ticksBy(frame)) {
             upkeep();
         }
         flushBlockChanges();
+        final WorldItems.LyingItems lying = itemEntities.lying();
         for (ServerPlayer player : players.values()) {
             final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
             player.moveTo(
@@ -2371,8 +1947,8 @@ public final class ServerWorld implements AutoCloseable {
             sendLooks(player, state.getOthers());
             player.getConnection().send(state);
             sendInventory(player);
-            sendItems(player, frame, taken);
-            sendCreatures(player, frame);
+            WorldItems.send(player, frame, lying, taken);
+            creatures.send(player, frame);
             if (player.blockActions) {
                 // After the frame's block changes, which are sent in order before it
                 player.blockActions = false;
@@ -2479,7 +2055,7 @@ public final class ServerWorld implements AutoCloseable {
                     && gameMode(player) == GameMode.SURVIVAL
                     && broken != null
                     && items.contains(broken)) {
-                dropBlock(broken, state.x(), state.y(), state.z());
+                itemEntities.drop(broken, state.x(), state.y(), state.z());
             }
         }
         if (player.isBot()) {
@@ -2501,218 +2077,8 @@ public final class ServerWorld implements AutoCloseable {
      * @param z The block's z.
      * @return True if its chunk is loaded.
      */
-    private boolean simulatedAt(long x, long y, long z) {
+    boolean simulatedAt(long x, long y, long z) {
         return loadedChunk(ChunkPos.containing((int) x, (int) y, (int) z)).isPresent();
-    }
-
-    /**
-     * Drop a broken block's item where it was, tossed a little. Tick thread only.
-     *
-     * @param item The item's full name.
-     * @param x The block's x.
-     * @param y The block's y.
-     * @param z The block's z.
-     */
-    void dropBlock(@NonNull String item, int x, int y, int z) {
-        ItemEntities.spawn(
-                sim,
-                new ItemEntities.Item(item, 1),
-                ((long) x << Fixed.SHIFT) + Fixed.ONE / 2,
-                ((long) y << Fixed.SHIFT) + Fixed.ONE / 2 - ItemEntities.HALF_SIZE,
-                ((long) z << Fixed.SHIFT) + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                clock().worldFrames(),
-                ItemEntities.DROP_PICKUP_FRAMES,
-                ItemEntities.DROP_SALT);
-    }
-
-    /**
-     * Throw the item in a player's selected hotbar slot: one, or every one with {@link
-     * PlayerInput#DROP_ALL}. Survival players throw only what they hold; creative players with none
-     * throw one anyway. Spectators throw nothing. Tick thread only.
-     *
-     * @param player The player.
-     * @param input Their input for the frame.
-     */
-    private void throwItem(@NonNull ServerPlayer player, @NonNull PlayerInput input) {
-        final GameMode mode = gameMode(player);
-        final String item = player.hotbars.get(input.slot());
-        if (mode == GameMode.SPECTATOR || item == null || !items.contains(item)) {
-            return;
-        }
-        final long held = player.inventory.count(item);
-        long count = input.held(PlayerInput.DROP_ALL) ? held : Math.min(1, held);
-        count = player.inventory.take(item, count);
-        if (count == 0) {
-            if (mode != GameMode.CREATIVE) {
-                return;
-            }
-            count = 1;
-        }
-        final long[] start =
-                ItemEntities.thrown(sim.get(PlayerSimulation.MOVEMENT, player.getEntity()));
-        ItemEntities.spawn(
-                sim,
-                new ItemEntities.Item(item, count),
-                start[0],
-                start[1],
-                start[2],
-                start[3],
-                start[4],
-                start[5],
-                clock().worldFrames(),
-                ItemEntities.THROW_PICKUP_FRAMES,
-                ItemEntities.THROW_SALT);
-    }
-
-    /**
-     * Give players the item entities in their reach that can be picked up: as much of each as their
-     * inventory takes, leaving the rest. Spectators pick up nothing. Tick thread only.
-     *
-     * @return Each item entity picked up whole, and the player entity that took it.
-     */
-    private Map<Long, Long> pickUp() {
-        final Map<Long, Long> taken = new HashMap<>();
-        final long worldFrame = clock().worldFrames();
-        for (ServerPlayer player : players.values()) {
-            if (player.isBot() || gameMode(player) == GameMode.SPECTATOR) {
-                continue;
-            }
-            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
-            sim.each(
-                    ITEM_ENTITIES,
-                    entity -> {
-                        final ItemEntities.Times times = sim.get(ItemEntities.TIMES, entity);
-                        final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
-                        if (worldFrame < times.pickupFrame()
-                                || !ItemEntities.inPickupReach(movement, body)) {
-                            return;
-                        }
-                        final ItemEntities.Item item = sim.get(ItemEntities.ITEM, entity);
-                        final long added = player.inventory.add(item.item(), item.count());
-                        if (added == item.count()) {
-                            sim.destroy(entity);
-                            taken.put(entity, player.getEntity());
-                        } else if (added > 0) {
-                            sim.set(
-                                    ItemEntities.ITEM,
-                                    entity,
-                                    new ItemEntities.Item(item.item(), item.count() - added));
-                        }
-                    });
-        }
-        return taken;
-    }
-
-    /**
-     * Tell a player about the item entities in chunks they have that appeared, moved, changed count
-     * or went since they were last told. Tick thread only.
-     *
-     * @param player The player.
-     * @param frame The command frame.
-     * @param taken Item entities picked up this frame, and who took them.
-     */
-    private void sendItems(
-            @NonNull ServerPlayer player, long frame, @NonNull Map<Long, Long> taken) {
-        final ItemUpdates updates = new ItemUpdates(frame);
-        final Set<Long> seen = new HashSet<>();
-        sim.each(
-                ITEM_ENTITIES,
-                entity -> {
-                    final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
-                    final ChunkPos pos =
-                            ChunkPos.containing(
-                                    (int) Fixed.block(body.x()),
-                                    (int) Fixed.block(body.y()),
-                                    (int) Fixed.block(body.z()));
-                    if (!player.sent.contains(pos)) {
-                        return;
-                    }
-                    seen.add(entity);
-                    final ItemEntities.Item item = sim.get(ItemEntities.ITEM, entity);
-                    final long[] known = player.knownItems.get(entity);
-                    if (known != null
-                            && known[0] == body.x()
-                            && known[1] == body.y()
-                            && known[2] == body.z()
-                            && known[3] == item.count()) {
-                        return;
-                    }
-                    updates.update(
-                            entity,
-                            known == null ? item.item() : "",
-                            item.count(),
-                            body.x(),
-                            body.y(),
-                            body.z());
-                    player.knownItems.put(
-                            entity, new long[] {body.x(), body.y(), body.z(), item.count()});
-                });
-        final var known = player.knownItems.keySet().iterator();
-        while (known.hasNext()) {
-            final long entity = known.next();
-            if (!seen.contains(entity)) {
-                known.remove();
-                updates.remove(entity, taken.getOrDefault(entity, ItemUpdates.NOBODY));
-            }
-        }
-        if (!updates.isEmpty()) {
-            player.getConnection().send(updates);
-        }
-    }
-
-    /**
-     * Send a player what changed among the creatures in chunks they have, if anything did: those
-     * new to them with their kind, those that moved or turned, and those gone. Tick thread only.
-     *
-     * @param player The player.
-     * @param frame The frame just run.
-     */
-    private void sendCreatures(@NonNull ServerPlayer player, long frame) {
-        final CreatureUpdates updates = new CreatureUpdates(frame);
-        final Set<Long> seen = new HashSet<>();
-        for (long entity : creatures.keySet()) {
-            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, entity);
-            final ChunkPos pos =
-                    ChunkPos.containing(
-                            (int) Fixed.block(movement.x()),
-                            (int) Fixed.block(movement.y()),
-                            (int) Fixed.block(movement.z()));
-            if (!player.sent.contains(pos)) {
-                continue;
-            }
-            seen.add(entity);
-            final long[] known = player.knownCreatures.get(entity);
-            if (known != null
-                    && known[0] == movement.x()
-                    && known[1] == movement.y()
-                    && known[2] == movement.z()
-                    && known[3] == movement.yaw()) {
-                continue;
-            }
-            updates.update(
-                    entity,
-                    known == null ? sim.get(Creatures.CREATURE, entity).kind() : "",
-                    movement.x(),
-                    movement.y(),
-                    movement.z(),
-                    movement.yaw());
-            player.knownCreatures.put(
-                    entity, new long[] {movement.x(), movement.y(), movement.z(), movement.yaw()});
-        }
-        final var known = player.knownCreatures.keySet().iterator();
-        while (known.hasNext()) {
-            final long entity = known.next();
-            if (!seen.contains(entity)) {
-                known.remove();
-                updates.remove(entity);
-            }
-        }
-        if (!updates.isEmpty()) {
-            player.getConnection().send(updates);
-        }
     }
 
     /**
@@ -2917,7 +2283,7 @@ public final class ServerWorld implements AutoCloseable {
         final long start = System.nanoTime();
         final boolean tickDue = clock.tickDue();
         ItemEntities.step(sim, worldBlocks, this::simulatedAt, clock.worldFrames());
-        stepCreatures();
+        creatures.step();
         final long frameEnd = System.nanoTime();
         worldFrameNanos = frameEnd - start;
         if (tickDue) {
@@ -2942,7 +2308,7 @@ public final class ServerWorld implements AutoCloseable {
     void upkeep() {
         final long now = upkeeps.incrementAndGet();
         runTasks();
-        retryChunks(now);
+        chunks.retryFailed(now);
         for (ServerPlayer player : players.values()) {
             stream(player);
         }
@@ -2952,7 +2318,7 @@ public final class ServerWorld implements AutoCloseable {
         if (now % UNLOAD_EVERY_TICKS == 0) {
             unloadIdle(now);
         }
-        snow.upkeep(chunks.keySet(), this::loadedChunk, climates, this::setSnow);
+        snow.upkeep(chunks.positions(), this::loadedChunk, climates, this::setSnow);
         if (now % SAVE_EVERY_TICKS == 0) {
             saveAll();
             saveProgress();
@@ -3053,12 +2419,19 @@ public final class ServerWorld implements AutoCloseable {
                 lastWanted.put(pos, now);
             }
         }
-        for (ChunkPos pos : List.copyOf(chunks.keySet())) {
-            final long wanted = lastWanted.getOrDefault(pos, 0L);
-            if (now - wanted > IDLE_TICKS) {
-                unload(pos);
-                lastWanted.remove(pos);
+        final List<ChunkPos> idle = new ArrayList<>();
+        for (ChunkPos pos : chunks.positions()) {
+            if (now - lastWanted.getOrDefault(pos, 0L) > IDLE_TICKS) {
+                idle.add(pos);
             }
+        }
+        if (idle.isEmpty()) {
+            return;
+        }
+        final Map<ChunkPos, List<Long>> items = itemEntities.byChunk();
+        for (ChunkPos pos : idle) {
+            unload(pos, items);
+            lastWanted.remove(pos);
         }
     }
 
@@ -3153,298 +2526,12 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Load a chunk as it was saved, or generate it, with the spawn platform stamped in if it
-     * reaches the chunk. Reads its saved entities for the tick thread to spawn. Generation threads.
-     *
-     * @param pos The chunk.
-     * @return The chunk.
-     */
-    private Chunk generate(@NonNull ChunkPos pos) {
-        readEntities(pos);
-        final Optional<Chunk> saved = readBlocks(pos);
-        if (saved.isPresent()) {
-            if (roadsPending.contains(pos)) {
-                // Saved before its roads were laid: lay them where it still is as it was made
-                withoutRoads.put(pos, withPlatform(pos, generator.generateWithoutRoads(pos)));
-            }
-            return saved.get();
-        }
-        if (generator.roadsReady(pos)) {
-            return withPlatform(pos, generator.generate(pos));
-        }
-        // Routing its roads could take minutes, so it comes without them and they follow. The world
-        // copies a chunk before changing it, so this stays as it was made
-        final Chunk chunk = withPlatform(pos, generator.generateWithoutRoads(pos));
-        withoutRoads.put(pos, chunk);
-        return chunk;
-    }
-
-    /**
-     * A generated chunk with the spawn platform stamped in, if it reaches the chunk.
-     *
-     * @param pos The chunk.
-     * @param chunk The chunk as generated, which is changed.
-     * @return The chunk.
-     */
-    private Chunk withPlatform(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
-        if (spawn.platform() && SpawnPlatform.touches(pos, spawn)) {
-            final Block floor = generator.getWorldType().defaultBlock();
-            SpawnPlatform.stamp(chunk, pos, spawn, floor);
-        }
-        return chunk;
-    }
-
-    /**
-     * Route the roads of a chunk loaded without them, in the background, and lay them once they are
-     * routed. Tick thread only.
-     *
-     * @param pos The chunk.
-     */
-    private void routeRoads(@NonNull ChunkPos pos) {
-        final Chunk before = withoutRoads.get(pos);
-        if (before == null) {
-            return;
-        }
-        generator
-                .prepareRoads(pos, routing)
-                .thenApplyAsync(done -> withPlatform(pos, generator.generate(pos)), generation)
-                .whenComplete(
-                        (after, failure) -> {
-                            if (failure != null) {
-                                final Throwable cause =
-                                        failure instanceof CompletionException wrapped
-                                                        && wrapped.getCause() != null
-                                                ? wrapped.getCause()
-                                                : failure;
-                                // Stopped when the world closed: nothing to lay
-                                if (!(cause instanceof CancellationException
-                                        || cause instanceof RejectedExecutionException)) {
-                                    log.warn("Couldn't lay the roads of chunk {}", pos, cause);
-                                }
-                                return;
-                            }
-                            roadsToLay.add(new RoadsToLay(pos, before, after));
-                        });
-    }
-
-    /** Lay the roads of the next few chunks whose roads are routed. Tick thread only. */
-    private void layWaitingRoads() {
-        for (int i = 0; i < ROADS_PER_FRAME; ++i) {
-            final RoadsToLay next = roadsToLay.poll();
-            if (next == null) {
-                return;
-            }
-            layRoads(next.pos(), next.before(), next.after());
-        }
-    }
-
-    /**
-     * Lay a chunk's roads, now they are routed: every block the roads change is changed, where the
-     * chunk still has what it had without them, so nothing anyone built or broke is undone. A chunk
-     * nobody changed is then as if generated with its roads, so it isn't saved. Tick thread only.
-     *
-     * @param pos The chunk.
-     * @param before The chunk as it was made without its roads.
-     * @param after The chunk as made with them.
-     */
-    private void layRoads(@NonNull ChunkPos pos, @NonNull Chunk before, @NonNull Chunk after) {
-        if (!withoutRoads.remove(pos, before) || loadedChunk(pos).isEmpty()) {
-            return;
-        }
-        final boolean changed = edited.contains(pos);
-        final int size = com.ikalagaming.factory.world.World.CHUNK_SIZE;
-        for (int y = 0; y < size; ++y) {
-            for (int z = 0; z < size; ++z) {
-                for (int x = 0; x < size; ++x) {
-                    final Block was = before.getBlock(x, y, z);
-                    final Block road = after.getBlock(x, y, z);
-                    if (!road.equals(was)) {
-                        final int wx = (int) (pos.blockX() + x);
-                        final int wy = (int) (pos.blockY() + y);
-                        final int wz = (int) (pos.blockZ() + z);
-                        if (was.equals(loadedBlock(wx, wy, wz))) {
-                            put(wx, wy, wz, road);
-                        }
-                    }
-                }
-            }
-        }
-        if (!changed) {
-            edited.remove(pos);
-        }
-        if (roadsPending.remove(pos)) {
-            roadsPendingChanged = true;
-        }
-    }
-
-    /**
-     * A chunk's saved blocks. A chunk whose save can't be read is generated instead, and never
-     * saved over, so what is on disk isn't lost.
-     *
-     * @param pos The chunk.
-     * @return The chunk, or empty if it was never saved.
-     */
-    private Optional<Chunk> readBlocks(@NonNull ChunkPos pos) {
-        try {
-            return blockStore.read(pos).map(ChunkCodec::decode);
-        } catch (IOException | RuntimeException e) {
-            unreadableBlocks.add(pos);
-            log.error(
-                    "Couldn't read saved chunk {}, generating it instead; it won't be saved",
-                    pos,
-                    e);
-            return Optional.empty();
-        }
-    }
-
-    /**
-     * Read a chunk's saved entities for {@link #spawnSaved(ChunkPos)}.
-     *
-     * @param pos The chunk.
-     */
-    private void readEntities(@NonNull ChunkPos pos) {
-        try {
-            entityStore
-                    .read(pos)
-                    .ifPresentOrElse(
-                            node -> savedEntities.put(pos, node), () -> savedEntities.remove(pos));
-        } catch (IOException | RuntimeException e) {
-            unreadableEntities.add(pos);
-            log.error("Couldn't read the saved entities of chunk {}; they won't be saved", pos, e);
-        }
-    }
-
-    /**
-     * Spawn a chunk's saved entities once it is loaded, if they weren't already. Tick thread only.
-     *
-     * @param pos The chunk.
-     */
-    private void spawnSaved(@NonNull ChunkPos pos) {
-        if (loadedChunk(pos).isEmpty() || !entitiesLoaded.add(pos)) {
-            return;
-        }
-        final Node node = savedEntities.remove(pos);
-        if (node == null) {
-            return;
-        }
-        entityRecords.add(pos);
-        try {
-            EntityChunks.load(sim, node, clock().worldFrames());
-        } catch (IllegalArgumentException e) {
-            unreadableEntities.add(pos);
-            log.error("Couldn't load the saved entities of chunk {}; they won't be saved", pos, e);
-        }
-    }
-
-    /**
-     * Save a chunk's blocks if they changed since it was last saved. Tick thread only.
-     *
-     * @param pos The chunk.
-     */
-    private void saveBlocks(@NonNull ChunkPos pos) {
-        if (!edited.remove(pos) || unreadableBlocks.contains(pos)) {
-            return;
-        }
-        loadedChunk(pos).ifPresent(chunk -> blockStore.write(pos, ChunkCodec.encode(chunk)));
-        if (withoutRoads.containsKey(pos) && roadsPending.add(pos)) {
-            roadsPendingChanged = true;
-        }
-    }
-
-    /**
-     * Save the item entities in a chunk, replacing what was saved for it. Tick thread only.
-     *
-     * @param pos The chunk.
-     * @param items Every item entity in it.
-     */
-    private void saveEntities(@NonNull ChunkPos pos, @NonNull List<Long> items) {
-        if (unreadableEntities.contains(pos)) {
-            return;
-        }
-        if (items.isEmpty()) {
-            if (entityRecords.remove(pos)) {
-                entityStore.remove(pos);
-            }
-            return;
-        }
-        final long frame = clock().worldFrames();
-        final List<Node> nodes = new ArrayList<>(items.size());
-        for (long item : items) {
-            nodes.add(EntityChunks.item(sim, item, frame));
-        }
-        entityStore.write(pos, EntityChunks.chunk(nodes));
-        entityRecords.add(pos);
-    }
-
-    /**
-     * Every item entity's item. Tick thread only.
-     *
-     * @return The items, in no order.
-     */
-    List<ItemEntities.Item> itemEntities() {
-        final List<ItemEntities.Item> result = new ArrayList<>();
-        sim.each(ITEM_ENTITIES, entity -> result.add(sim.get(ItemEntities.ITEM, entity)));
-        return result;
-    }
-
-    /**
-     * Whether a chunk's saved entities were spawned. Tick thread only.
-     *
-     * @param pos The chunk.
-     * @return True once they were, until it unloads.
-     */
-    boolean entitiesReady(@NonNull ChunkPos pos) {
-        return entitiesLoaded.contains(pos);
-    }
-
-    /**
-     * Every item entity, by the chunk it is in.
-     *
-     * @return The item entities by chunk.
-     */
-    private Map<ChunkPos, List<Long>> itemsByChunk() {
-        final Map<ChunkPos, List<Long>> result = new HashMap<>();
-        sim.each(
-                ITEM_ENTITIES,
-                entity -> {
-                    final ItemEntities.Body body = sim.get(ItemEntities.BODY, entity);
-                    result.computeIfAbsent(
-                                    ChunkPos.containing(
-                                            Fixed.block(body.x()),
-                                            Fixed.block(body.y()),
-                                            Fixed.block(body.z())),
-                                    key -> new ArrayList<>())
-                            .add(entity);
-                });
-        return result;
-    }
-
-    /**
      * Save every changed chunk, and the item entities of every chunk whose saved entities were
      * loaded. Writing happens in the background. Tick thread only.
      */
     void saveAll() {
-        for (ChunkPos pos : List.copyOf(edited)) {
-            saveBlocks(pos);
-        }
-        if (roadsPendingChanged) {
-            roadsPendingChanged = false;
-            worldFileLock.lock();
-            try {
-                Saves.writeRoadsPending(saveFolder, worldFolder, List.copyOf(roadsPending));
-            } catch (IOException e) {
-                roadsPendingChanged = true;
-                log.warn("Couldn't record the chunks waiting for their roads", e);
-            } finally {
-                worldFileLock.unlock();
-            }
-        }
-        final Map<ChunkPos, List<Long>> items = itemsByChunk();
-        for (ChunkPos pos : entitiesLoaded) {
-            saveEntities(pos, items.getOrDefault(pos, List.of()));
-        }
-        blockStore.retryFailed();
-        entityStore.retryFailed();
+        chunks.saveAll();
+        itemEntities.saveAll();
     }
 
     /**
@@ -3472,45 +2559,6 @@ public final class ServerWorld implements AutoCloseable {
                 });
     }
 
-    /**
-     * Save item entities waiting in chunks whose saved entities were never loaded, as items that
-     * flew out of the loaded world, adding them to what those chunks have saved. Only when the
-     * world closes, since loading the chunk later spawns its saved items alongside the waiting
-     * ones.
-     */
-    private void saveWaitingItems() {
-        final long frame = clock().worldFrames();
-        for (Map.Entry<ChunkPos, List<Long>> entry : itemsByChunk().entrySet()) {
-            final ChunkPos pos = entry.getKey();
-            if (entitiesLoaded.contains(pos)) {
-                continue;
-            }
-            if (unreadableEntities.contains(pos)) {
-                log.warn("Dropped {} items in chunk {}", entry.getValue().size(), pos);
-                continue;
-            }
-            try {
-                final List<Node> nodes = new ArrayList<>();
-                final Optional<Node> saved = entityStore.read(pos);
-                if (saved.isPresent()
-                        && saved.get().hasChild(EntityChunks.KEY_ENTITIES)
-                        && saved.get().get(EntityChunks.KEY_ENTITIES) instanceof List<?> old) {
-                    for (Object node : old) {
-                        if (node instanceof Node entity) {
-                            nodes.add(entity);
-                        }
-                    }
-                }
-                for (long item : entry.getValue()) {
-                    nodes.add(EntityChunks.item(sim, item, frame));
-                }
-                entityStore.write(pos, EntityChunks.chunk(nodes));
-            } catch (IOException e) {
-                log.warn("Dropped {} items in chunk {}", entry.getValue().size(), pos, e);
-            }
-        }
-    }
-
     /** Tell the listeners about the pending block changes. Tick thread only. */
     private void tellListeners() {
         if (listeners.isEmpty()) {
@@ -3529,7 +2577,7 @@ public final class ServerWorld implements AutoCloseable {
             if (loaded.isEmpty()) {
                 continue;
             }
-            final Chunk snapshot = snapshot(pos, loaded.get());
+            final Chunk snapshot = chunks.snapshot(pos, loaded.get());
             // A cell changed in any other way this frame is an edit, even if it was toggled too
             final List<Boolean> toggles = pendingToggles.get(pos);
             final Set<List<Integer>> edits = new HashSet<>();
@@ -3573,14 +2621,9 @@ public final class ServerWorld implements AutoCloseable {
                 log.warn("A chunk listener didn't close", e);
             }
         }
-        generation.shutdownNow();
         searches.shutdownNow();
-        // Routing stops at its next check; nothing waits for it, since nothing it makes is saved
-        routing.shutdownNow();
+        chunks.stop();
         try {
-            if (!generation.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                log.warn("World generation threads didn't stop within {} s", CLOSE_WAIT_SECONDS);
-            }
             if (!searches.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
                 log.warn("The world search thread didn't stop within {} s", CLOSE_WAIT_SECONDS);
             }
@@ -3588,7 +2631,7 @@ public final class ServerWorld implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         saveAll();
-        saveWaitingItems();
+        itemEntities.saveWaiting();
         saver.shutdown();
         try {
             if (saver.awaitTermination(ChunkStore.CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
@@ -3599,9 +2642,8 @@ public final class ServerWorld implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        blockStore.close();
-        entityStore.close();
-        chunks.clear();
+        chunks.close();
+        itemEntities.close();
         tasks.clear();
     }
 }

@@ -128,7 +128,7 @@ class TestLocator {
                         if (!group && !id.equals(piece.structure().id())) {
                             continue;
                         }
-                        final Structures.Footprint bounds =
+                        final Footprint bounds =
                                 group ? structures.placement(0, cx, cz).bounds() : null;
                         final long x =
                                 group

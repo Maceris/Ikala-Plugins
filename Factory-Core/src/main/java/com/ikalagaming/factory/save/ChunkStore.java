@@ -254,18 +254,20 @@ public final class ChunkStore implements AutoCloseable {
             return;
         }
         try {
-            byte[] data = null;
+            byte[] compressed = null;
             if (node.isPresent()) {
                 final ByteArrayOutputStream out = new ByteArrayOutputStream();
                 if (!TreeBinarySerialization.write(node.get(), out)) {
                     throw new IOException("Could not encode chunk " + pos);
                 }
-                data = out.toByteArray();
+                // Before taking the lock, which loading chunks needs
+                compressed = RegionFile.compress(out.toByteArray());
             }
             lock.lock();
             try {
-                if (data != null) {
-                    regionFile(pos).write(pos, data, System.currentTimeMillis() / 1000, 0);
+                if (compressed != null) {
+                    regionFile(pos)
+                            .writeCompressed(pos, compressed, System.currentTimeMillis() / 1000, 0);
                 } else {
                     final RegionFile region = regionIfExists(pos);
                     if (region != null) {

@@ -282,8 +282,33 @@ public final class RegionFile implements Closeable {
      */
     public void write(@NonNull ChunkPos pos, byte @NonNull [] data, long timestamp, long mask)
             throws IOException {
+        writeCompressed(pos, compress(data), timestamp, mask);
+    }
+
+    /**
+     * Compress a record's data as this writes it. Safe to call from any thread, so the slow part of
+     * writing a record can be done before the region is locked.
+     *
+     * @param data The data.
+     * @return It compressed, for {@link #writeCompressed}.
+     */
+    static byte[] compress(byte @NonNull [] data) {
+        return Zstd.compress(data, ZSTD_LEVEL);
+    }
+
+    /**
+     * Write a chunk's record like {@link #write}, from data already compressed.
+     *
+     * @param pos The chunk, which must be in this region.
+     * @param compressed The record's data, from {@link #compress}.
+     * @param timestamp When it changed, in epoch seconds.
+     * @param mask Its opacity mask.
+     * @throws IOException If it can't be written.
+     */
+    void writeCompressed(
+            @NonNull ChunkPos pos, byte @NonNull [] compressed, long timestamp, long mask)
+            throws IOException {
         final int index = index(check(pos));
-        final byte[] compressed = Zstd.compress(data, ZSTD_LEVEL);
         final Path overflow = file.resolveSibling(overflowName(pos));
         final boolean external = sectorsFor(compressed.length) > MAX_SECTORS;
         final ByteBuffer record;

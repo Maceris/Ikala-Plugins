@@ -4,6 +4,7 @@ import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.auth.Identity;
 import com.ikalagaming.factory.auth.KnownHosts;
 import com.ikalagaming.launcher.AppPaths;
+import com.ikalagaming.util.SafeFiles;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
@@ -122,9 +123,7 @@ public class UserDataUtil {
      * @throws IOException If it can't be written.
      */
     public static void saveLook(@NonNull String text) throws IOException {
-        final Path file = lookFile();
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text + System.lineSeparator(), StandardCharsets.UTF_8);
+        SafeFiles.write(lookFile(), text + System.lineSeparator());
     }
 
     /**

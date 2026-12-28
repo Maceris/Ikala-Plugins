@@ -1,5 +1,8 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
+import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
+import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,22 +13,12 @@ import org.junit.jupiter.api.Test;
 /** Tests for creatures stepping in world frames, apart from players. */
 class TestCreatures {
 
-    /** Ground below y = 0. */
-    private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 0);
-
     /** A slow gait: walking at 1 m/s. */
     private static final Gait SLOW =
             new Gait(Fixed.perFrame(1, 1), Fixed.perFrame(2, 1), 0, 0, 0, 0);
 
     /** A body half a meter across and tall. */
     private static final Body SMALL = new Body(Fixed.ONE / 4, Fixed.ONE / 2, Fixed.ONE * 3 / 8);
-
-    /** Standing on the floor. */
-    private static final Movement STANDING =
-            new Movement(MoveMode.WALKING, Fixed.ONE / 2, 0, Fixed.ONE / 2, 0, 0, 0, 0, 0, true);
-
-    /** Walking forward, toward -z. */
-    private static final PlayerInput FORWARD = new PlayerInput(PlayerInput.FORWARD, 0, 0);
 
     /**
      * A world with one creature walking forward and one player walking forward.

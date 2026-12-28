@@ -15,7 +15,6 @@ import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.World;
@@ -122,7 +121,7 @@ class TestMoves {
     void testEveryMoveWorks() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("moves.txt");
         final NavView view = NavFixtures.view(world);
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final Map<Move.Kind, Integer> counts = new EnumMap<>(Move.Kind.class);
         final List<String> failed = new ArrayList<>();
         for (int y = 0; y < World.CHUNK_SIZE; ++y) {
@@ -156,7 +155,7 @@ class TestMoves {
     void testReplayCatchesBadMoves() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("moves.txt");
         final NavView view = NavFixtures.view(world);
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final Move start = new Move(Move.Kind.START, 3, 2, 13, view.feet(3, 2, 13), 0);
         final Move tooHigh = new Move(Move.Kind.JUMP_UP, 2, 5, 13, view.feet(2, 5, 13), 1);
         assertNotNull(replay(blocks, start, tooHigh));

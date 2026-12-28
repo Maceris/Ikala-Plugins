@@ -14,7 +14,7 @@ import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
 import com.ikalagaming.factory.networking.request.serverbound.CreativeItems;
 import com.ikalagaming.factory.networking.request.serverbound.Hello;
 import com.ikalagaming.factory.networking.request.serverbound.SetHotbarSlot;
-import com.ikalagaming.factory.networking.serialization.RequestEncoder;
+import com.ikalagaming.factory.networking.serialization.RequestCodec;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
@@ -110,7 +110,7 @@ class TestMessageCodec {
     private static int treeSize(Request request) {
         final ByteBuf buffer = Unpooled.buffer();
         try {
-            RequestEncoder.encode(request, RequestDirection.CLIENT_BOUND, buffer);
+            RequestCodec.encode(request, RequestDirection.CLIENT_BOUND, buffer);
             return buffer.readableBytes();
         } finally {
             buffer.release();

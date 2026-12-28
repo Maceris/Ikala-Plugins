@@ -278,6 +278,57 @@ class TestHierarchy {
     }
 
     /**
+     * Unloading a chunk drops the merged links of the groups near it, which come back as a fresh
+     * hierarchy has them, and leaves those further away.
+     */
+    @Test
+    void testUnloadingKeepsFarLinks() {
+        final int side = 7;
+        final Map<ChunkPos, Chunk> world = generated(6, side);
+        final Navigation navigation = navigation(world);
+        final Hierarchy hierarchy = navigation.hierarchy(PLAYER);
+        final Map<GroupRef, List<Link>> before = links(hierarchy, middle(side));
+        final ChunkPos gone = new ChunkPos(0, 1, 0);
+        navigation.chunkUnloaded(gone);
+        world.remove(gone);
+        final Map<GroupRef, List<Link>> after = links(hierarchy, middle(side));
+        assertEquals(links(navigation(world).hierarchy(PLAYER), middle(side)), after);
+        int kept = 0;
+        int dropped = 0;
+        for (Map.Entry<GroupRef, List<Link>> entry : before.entrySet()) {
+            final ChunkPos pos = entry.getKey().chunk();
+            if (pos.x() <= 2 && pos.z() <= 2) {
+                assertNotSame(entry.getValue(), after.get(entry.getKey()));
+                ++dropped;
+            } else {
+                assertSame(entry.getValue(), after.get(entry.getKey()));
+                ++kept;
+            }
+        }
+        assertTrue(kept > 0 && dropped > 0, kept + " kept, " + dropped + " dropped");
+    }
+
+    /**
+     * The merged links of every level 2 group in some chunks.
+     *
+     * @param hierarchy The hierarchy.
+     * @param chunks The chunks.
+     * @return The links.
+     */
+    private static Map<GroupRef, List<Link>> links(Hierarchy hierarchy, List<ChunkPos> chunks) {
+        final Map<GroupRef, List<Link>> links = new HashMap<>();
+        for (ChunkPos pos : chunks) {
+            final int groups = hierarchy.groups(pos).map(ChunkGroups::count2).orElse(0);
+            for (int id = 0; id < groups; ++id) {
+                final GroupRef ref =
+                        new GroupRef(GroupRef.CHUNK_LEVEL, pos.x(), pos.y(), pos.z(), id);
+                links.put(ref, hierarchy.links(ref));
+            }
+        }
+        return links;
+    }
+
+    /**
      * A profile that can't make the moves places are joined with gets a hierarchy joined more
      * narrowly, and reachability stays exact for it and for the profiles before it.
      */

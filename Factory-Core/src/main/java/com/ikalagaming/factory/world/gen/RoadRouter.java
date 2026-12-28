@@ -112,28 +112,6 @@ final class RoadRouter {
         {2, 1}, {2, -1}, {-2, 1}, {-2, -1}, {1, 2}, {1, -2}, {-1, 2}, {-1, -2}
     };
 
-    /**
-     * A box across, inclusive, in blocks.
-     *
-     * @param minX The least x.
-     * @param minZ The least z.
-     * @param maxX The greatest x.
-     * @param maxZ The greatest z.
-     */
-    record Area(long minX, long minZ, long maxX, long maxZ) {
-
-        /**
-         * Whether a column is inside.
-         *
-         * @param x The x.
-         * @param z The z.
-         * @return True if inside.
-         */
-        boolean contains(long x, long z) {
-            return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
-        }
-    }
-
     /** What a route keeps out of, such as houses. */
     @FunctionalInterface
     interface Obstacles {
@@ -158,8 +136,8 @@ final class RoadRouter {
          * @param areas The boxes.
          * @return The obstacles.
          */
-        static Obstacles of(@NonNull List<Area> areas) {
-            final List<Area> copy = List.copyOf(areas);
+        static Obstacles of(@NonNull List<Footprint> areas) {
+            final List<Footprint> copy = List.copyOf(areas);
             return (x0, z0, x1, z1) -> crossesAny(copy, x0, z0, x1, z1);
         }
     }
@@ -183,9 +161,84 @@ final class RoadRouter {
      */
     private record Open(long key, double estimate) {}
 
-    /** Not made. */
-    private RoadRouter() {
-        throw new UnsupportedOperationException("This utility class should not be instantiated");
+    /** Where the ground is. */
+    private final TerrainProbe probe;
+
+    /** The start, {x, z}. */
+    private final long[] from;
+
+    /** The goal, {x, z}. */
+    private final long[] to;
+
+    /** Where the route may go; its heights are ignored. */
+    private final Footprint corridor;
+
+    /** What the route must keep out of. */
+    private final Obstacles blocked;
+
+    /** The road's greatest grade. */
+    private final double maxGrade;
+
+    /** Whether the road may ford shallow water. */
+    private final boolean fords;
+
+    /** The widest water the road bridges, or 0 if it doesn't. */
+    private final int maxSpan;
+
+    /** How far apart the grid's points are: closer for a short road. */
+    private final int step;
+
+    /** The start, as a grid point. */
+    private final long start;
+
+    /** The goal, as a grid point. */
+    private final long goal;
+
+    /**
+     * Set up a search.
+     *
+     * @param probe Where the ground is.
+     * @param from The start, {x, z}.
+     * @param to The goal, {x, z}.
+     * @param corridor Where the route may go; its heights are ignored.
+     * @param blocked What it must keep out of, such as houses.
+     * @param maxGrade The road's greatest grade.
+     * @param fords Whether it may ford shallow water.
+     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
+     */
+    RoadRouter(
+            @NonNull TerrainProbe probe,
+            long @NonNull [] from,
+            long @NonNull [] to,
+            @NonNull Footprint corridor,
+            @NonNull Obstacles blocked,
+            double maxGrade,
+            boolean fords,
+            int maxSpan) {
+        this.probe = probe;
+        this.from = from;
+        this.to = to;
+        this.corridor = corridor;
+        this.blocked = blocked;
+        this.maxGrade = maxGrade;
+        this.fords = fords;
+        this.maxSpan = maxSpan;
+        step =
+                Math.hypot((double) to[0] - from[0], (double) to[1] - from[1]) <= FINE_LENGTH
+                        ? FINE_STEP
+                        : STEP;
+        start = gridPoint(from);
+        goal = gridPoint(to);
+    }
+
+    /**
+     * The grid point nearest a column.
+     *
+     * @param column The column, {x, z}.
+     * @return The point.
+     */
+    private long gridPoint(long[] column) {
+        return key(Math.round((double) column[0] / step), Math.round((double) column[1] / step));
     }
 
     /** How a goal can be reached, looking backward from it over the search's own steps. */
@@ -202,91 +255,23 @@ final class RoadRouter {
      * How a search's goal can be reached, found by looking backward from it as far as it takes, for
      * tests.
      *
-     * @param probe Where the ground is.
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @param corridor Where the route may go.
-     * @param blocked What it must keep out of.
-     * @param maxGrade The road's greatest grade.
-     * @param fords Whether it may ford shallow water.
-     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
      * @return How.
      */
-    static Reach reach(
-            @NonNull TerrainProbe probe,
-            long @NonNull [] from,
-            long @NonNull [] to,
-            @NonNull Area corridor,
-            @NonNull Obstacles blocked,
-            double maxGrade,
-            boolean fords,
-            int maxSpan) {
-        final int step = gridStep(from, to);
-        final Backward backward =
-                new Backward(
-                        probe,
-                        key(
-                                Math.round((double) from[0] / step),
-                                Math.round((double) from[1] / step)),
-                        key(Math.round((double) to[0] / step), Math.round((double) to[1] / step)),
-                        step,
-                        from,
-                        to,
-                        corridor,
-                        blocked,
-                        maxGrade,
-                        fords,
-                        maxSpan);
+    Reach reach() {
+        final Backward backward = new Backward();
         backward.cutOff(Integer.MAX_VALUE);
         return backward.reach();
     }
 
     /**
-     * How far apart the points of a search's grid are: closer for a short road.
-     *
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @return The distance, in blocks.
-     */
-    private static int gridStep(long[] from, long[] to) {
-        return Math.hypot((double) to[0] - from[0], (double) to[1] - from[1]) <= FINE_LENGTH
-                ? FINE_STEP
-                : STEP;
-    }
-
-    /**
      * Find a route.
      *
-     * @param probe Where the ground is.
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @param corridor Where the route may go.
-     * @param blocked What it must keep out of, such as houses.
-     * @param maxGrade The road's greatest grade.
-     * @param fords Whether it may ford shallow water.
-     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
      * @return The route, or why there is none.
      */
-    static Result route(
-            @NonNull TerrainProbe probe,
-            long @NonNull [] from,
-            long @NonNull [] to,
-            @NonNull Area corridor,
-            @NonNull Obstacles blocked,
-            double maxGrade,
-            boolean fords,
-            int maxSpan) {
-        final int step = gridStep(from, to);
-        final long startX = Math.round((double) from[0] / step);
-        final long startZ = Math.round((double) from[1] / step);
-        final long goalX = Math.round((double) to[0] / step);
-        final long goalZ = Math.round((double) to[1] / step);
-        final long start = key(startX, startZ);
-        final long goal = key(goalX, goalZ);
-        final Backward backward =
-                new Backward(
-                        probe, start, goal, step, from, to, corridor, blocked, maxGrade, fords,
-                        maxSpan);
+    Result route() {
+        final long goalX = unpackX(goal);
+        final long goalZ = unpackZ(goal);
+        final Backward backward = new Backward();
         if (backward.cutOff(CUT_OFF_VISITS)) {
             return new Result(null, backward.visits(), NO_WAY);
         }
@@ -297,7 +282,10 @@ final class RoadRouter {
         final PriorityQueue<Open> open =
                 new PriorityQueue<>((a, b) -> Double.compare(a.estimate(), b.estimate()));
         costs.put(start, 0.0);
-        open.add(new Open(start, distance(startX, startZ, goalX, goalZ) * step * GREED));
+        open.add(
+                new Open(
+                        start,
+                        distance(unpackX(start), unpackZ(start), goalX, goalZ) * step * GREED));
         int visits = 0;
         while (!open.isEmpty()) {
             final Open here = open.poll();
@@ -309,7 +297,7 @@ final class RoadRouter {
                 continue;
             }
             if (key == goal) {
-                return new Result(path(cameFrom, tunneled, goal, from, to, step), visits, null);
+                return new Result(path(cameFrom, tunneled), visits, null);
             }
             if (++visits > MAX_VISITS) {
                 return new Result(null, visits, "the search looked at too many points");
@@ -328,14 +316,13 @@ final class RoadRouter {
                 final long x = nx * step;
                 final long z = nz * step;
                 final long next = key(nx, nz);
-                if (!allowed(x, z, from, to, corridor, blocked)
-                        || (!nearEnd(gx * step, gz * step, from, to)
-                                && !nearEnd(x, z, from, to)
+                if (!allowed(x, z)
+                        || (!nearEnd(gx * step, gz * step)
+                                && !nearEnd(x, z)
                                 && blocked.crosses(gx * step, gz * step, x, z))) {
                     continue;
                 }
-                final double price =
-                        stepCost(probe, column, x, z, move, step, maxGrade, fords, maxSpan);
+                final double price = stepCost(column, x, z, move);
                 if (Double.isInfinite(price)) {
                     continue;
                 }
@@ -351,10 +338,7 @@ final class RoadRouter {
             // Straight through a ridge, where the way ahead climbs too steeply
             for (int d = 0; d < TUNNEL_MOVES; ++d) {
                 final int[] move = MOVES[d];
-                final int length =
-                        tunnel(
-                                probe, column, gx, gz, move, step, maxGrade, from, to, corridor,
-                                blocked);
+                final int length = tunnel(column, gx, gz, move);
                 if (length == 0) {
                     continue;
                 }
@@ -382,18 +366,7 @@ final class RoadRouter {
      * goal is cut off: the search stops there rather than once it runs out of corridor, which can
      * take minutes. A step's keepout crossing isn't checked, so more points count, never fewer.
      */
-    private static final class Backward {
-        private final TerrainProbe probe;
-        private final long start;
-        private final int step;
-        private final long[] from;
-        private final long[] to;
-        private final Area corridor;
-        private final Obstacles blocked;
-        private final double maxGrade;
-        private final boolean fords;
-        private final int maxSpan;
-
+    private final class Backward {
         /** The points found. */
         private final Set<Long> seen = new HashSet<>();
 
@@ -412,47 +385,11 @@ final class RoadRouter {
         /** Whether only a tunnel comes into the points found. */
         private boolean byTunnel;
 
-        /**
-         * Start looking.
-         *
-         * @param probe Where the ground is.
-         * @param start The start, as a grid point.
-         * @param goal The goal, as a grid point.
-         * @param step How far apart the grid's points are.
-         * @param from The start, {x, z}.
-         * @param to The goal, {x, z}.
-         * @param corridor Where the route may go.
-         * @param blocked What it must keep out of.
-         * @param maxGrade The road's greatest grade.
-         * @param fords Whether it may ford shallow water.
-         * @param maxSpan The widest water it bridges, or 0 if it doesn't.
-         */
-        Backward(
-                TerrainProbe probe,
-                long start,
-                long goal,
-                int step,
-                long[] from,
-                long[] to,
-                Area corridor,
-                Obstacles blocked,
-                double maxGrade,
-                boolean fords,
-                int maxSpan) {
-            this.probe = probe;
-            this.start = start;
-            this.step = step;
-            this.from = from;
-            this.to = to;
-            this.corridor = corridor;
-            this.blocked = blocked;
-            this.maxGrade = maxGrade;
-            this.fords = fords;
-            this.maxSpan = maxSpan;
+        /** Start looking. */
+        Backward() {
             if (start == goal) {
                 reachable = true;
-            } else if (!allowed(
-                    unpackX(goal) * step, unpackZ(goal) * step, from, to, corridor, blocked)) {
+            } else if (!allowed(unpackX(goal) * step, unpackZ(goal) * step)) {
                 // The search never steps onto the goal
                 cut = true;
             } else {
@@ -520,20 +457,11 @@ final class RoadRouter {
                 }
                 final long x = hx * step;
                 final long z = hz * step;
-                if (here != start && !allowed(x, z, from, to, corridor, blocked)) {
+                if (here != start && !allowed(x, z)) {
                     continue;
                 }
                 final double price =
-                        stepCost(
-                                probe,
-                                probe.column((int) x, (int) z),
-                                gx * step,
-                                gz * step,
-                                move,
-                                step,
-                                maxGrade,
-                                fords,
-                                maxSpan);
+                        stepCost(probe.column((int) x, (int) z), gx * step, gz * step, move);
                 if (Double.isInfinite(price)) {
                     continue;
                 }
@@ -571,8 +499,7 @@ final class RoadRouter {
                         if (seen.contains(here)) {
                             break;
                         }
-                        final boolean open =
-                                allowed(hx * step, hz * step, from, to, corridor, blocked);
+                        final boolean open = allowed(hx * step, hz * step);
                         final TerrainProbe.Column column =
                                 probe.column((int) (hx * step), (int) (hz * step));
                         if (column.ground() == TerrainProbe.NONE || column.wet()) {
@@ -580,10 +507,7 @@ final class RoadRouter {
                             break;
                         }
                         if (open || here == start) {
-                            final int length =
-                                    tunnel(
-                                            probe, column, hx, hz, move, step, maxGrade, from, to,
-                                            corridor, blocked);
+                            final int length = tunnel(column, hx, hz, move);
                             if (length > 0
                                     && seen.contains(
                                             key(
@@ -607,41 +531,22 @@ final class RoadRouter {
      *
      * @param x The x.
      * @param z The z.
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @param corridor Where the route may go.
-     * @param blocked What it must keep out of.
      * @return True if it may.
      */
-    private static boolean allowed(
-            long x, long z, long[] from, long[] to, Area corridor, Obstacles blocked) {
-        return corridor.contains(x, z) && (nearEnd(x, z, from, to) || !blocked.crosses(x, z, x, z));
+    private boolean allowed(long x, long z) {
+        return corridor.contains(x, z) && (nearEnd(x, z) || !blocked.crosses(x, z, x, z));
     }
 
     /**
      * What a step costs.
      *
-     * @param probe Where the ground is.
      * @param here The ground the step starts from.
      * @param x The x it goes to.
      * @param z The z it goes to.
      * @param move The move, in grid points.
-     * @param step How far apart the grid's points are.
-     * @param maxGrade The road's greatest grade.
-     * @param fords Whether it may ford shallow water.
-     * @param maxSpan The widest water it bridges, or 0 if it doesn't.
      * @return The cost, or infinity if it can't go there.
      */
-    private static double stepCost(
-            TerrainProbe probe,
-            TerrainProbe.Column here,
-            long x,
-            long z,
-            int[] move,
-            int step,
-            double maxGrade,
-            boolean fords,
-            int maxSpan) {
+    private double stepCost(TerrainProbe.Column here, long x, long z, int[] move) {
         final TerrainProbe.Column there = probe.column((int) x, (int) z);
         if (there.ground() == TerrainProbe.NONE || here.ground() == TerrainProbe.NONE) {
             return Double.POSITIVE_INFINITY;
@@ -651,7 +556,7 @@ final class RoadRouter {
         if (there.wet()) {
             if (fords && there.depth() <= FORD_DEPTH) {
                 cost = length * FORD_COST;
-            } else if (maxSpan > 0 && bridgeable(probe, x, z, step, maxSpan)) {
+            } else if (maxSpan > 0 && bridgeable(x, z)) {
                 cost = length * BRIDGE_COST;
             } else {
                 return Double.POSITIVE_INFINITY;
@@ -688,31 +593,13 @@ final class RoadRouter {
      * road reaches within its grade, where somewhere between the ground stands higher over the bed
      * than a cutting goes. Only where the first step climbs faster than the road may.
      *
-     * @param probe Where the ground is.
      * @param here The ground at the point.
      * @param gx The point's x, in grid points.
      * @param gz The point's z, in grid points.
      * @param move The move.
-     * @param step How far apart the grid's points are.
-     * @param maxGrade The road's greatest grade.
-     * @param from The start, {x, z}.
-     * @param to The goal, {x, z}.
-     * @param corridor Where the route may go.
-     * @param blocked What it must keep out of.
      * @return How many moves long it is, or 0 if there is none.
      */
-    private static int tunnel(
-            TerrainProbe probe,
-            TerrainProbe.Column here,
-            long gx,
-            long gz,
-            int[] move,
-            int step,
-            double maxGrade,
-            long[] from,
-            long[] to,
-            Area corridor,
-            Obstacles blocked) {
+    private int tunnel(TerrainProbe.Column here, long gx, long gz, int[] move) {
         if (here.ground() == TerrainProbe.NONE || here.wet()) {
             return 0;
         }
@@ -722,7 +609,7 @@ final class RoadRouter {
         for (int k = 1; k <= most; ++k) {
             final long x = (gx + (long) move[0] * k) * step;
             final long z = (gz + (long) move[1] * k) * step;
-            if (!allowed(x, z, from, to, corridor, blocked)) {
+            if (!allowed(x, z)) {
                 return 0;
             }
             final TerrainProbe.Column there = probe.column((int) x, (int) z);
@@ -751,19 +638,9 @@ final class RoadRouter {
      *
      * @param cameFrom Each point's link to the point before it.
      * @param tunneled The points reached through a tunnel.
-     * @param goal The goal's point.
-     * @param from The exact start.
-     * @param to The exact goal.
-     * @param step How far apart the grid's points are.
      * @return The route's points, start first, with the exact ends.
      */
-    private static List<long[]> path(
-            Map<Long, Long> cameFrom,
-            Set<Long> tunneled,
-            long goal,
-            long[] from,
-            long[] to,
-            int step) {
+    private List<long[]> path(Map<Long, Long> cameFrom, Set<Long> tunneled) {
         final List<long[]> reversed = new ArrayList<>();
         reversed.add(new long[] {to[0], to[1], tunneled.contains(goal) ? THROUGH : 0});
         Long key = cameFrom.get(goal);
@@ -806,22 +683,19 @@ final class RoadRouter {
      * Whether water at a column can be bridged: along one of the four lines through it, dry ground
      * is near enough on both sides.
      *
-     * @param probe Where the ground is.
      * @param x The column's x.
      * @param z The column's z.
-     * @param step How far apart the grid's points are.
-     * @param maxSpan The widest water bridged.
      * @return True if a bridge can cross it.
      */
-    private static boolean bridgeable(TerrainProbe probe, long x, long z, int step, int maxSpan) {
+    private boolean bridgeable(long x, long z) {
         for (int[] line : LINES) {
             final double unit = Math.hypot(line[0], line[1]) * step;
             final int most = (int) (maxSpan / unit);
-            final int ahead = dry(probe, x, z, line[0] * step, line[1] * step, most);
+            final int ahead = dry(x, z, line[0] * step, line[1] * step, most);
             if (ahead < 0) {
                 continue;
             }
-            final int behind = dry(probe, x, z, -line[0] * step, -line[1] * step, most - ahead);
+            final int behind = dry(x, z, -line[0] * step, -line[1] * step, most - ahead);
             if (behind >= 0 && (ahead + behind) * unit <= maxSpan) {
                 return true;
             }
@@ -832,7 +706,6 @@ final class RoadRouter {
     /**
      * How many steps along a line from a column the first dry ground is.
      *
-     * @param probe Where the ground is.
      * @param x The column's x.
      * @param z The column's z.
      * @param dx Each step's x.
@@ -840,7 +713,7 @@ final class RoadRouter {
      * @param most The most steps to look.
      * @return The steps, or -1 if there is none that near.
      */
-    private static int dry(TerrainProbe probe, long x, long z, int dx, int dz, int most) {
+    private int dry(long x, long z, int dx, int dz, int most) {
         for (int i = 1; i <= most; ++i) {
             final TerrainProbe.Column column = probe.column((int) (x + dx * i), (int) (z + dz * i));
             if (column.ground() != TerrainProbe.NONE && !column.wet()) {
@@ -856,11 +729,9 @@ final class RoadRouter {
      *
      * @param x The x.
      * @param z The z.
-     * @param from The start.
-     * @param to The goal.
      * @return True if near one.
      */
-    private static boolean nearEnd(long x, long z, long[] from, long[] to) {
+    private boolean nearEnd(long x, long z) {
         return Math.hypot((double) x - from[0], (double) z - from[1]) <= END_CLEAR
                 || Math.hypot((double) x - to[0], (double) z - to[1]) <= END_CLEAR;
     }
@@ -875,7 +746,7 @@ final class RoadRouter {
      * @param z1 The second column's z.
      * @return True if it passes through one.
      */
-    static boolean crossesAny(List<Area> areas, long x0, long z0, long x1, long z1) {
+    static boolean crossesAny(List<Footprint> areas, long x0, long z0, long x1, long z1) {
         for (int i = 0; i < areas.size(); ++i) {
             if (crosses(areas.get(i), x0, z0, x1, z1)) {
                 return true;
@@ -895,7 +766,7 @@ final class RoadRouter {
      * @param z1 The second column's z.
      * @return True if it does.
      */
-    private static boolean crosses(Area area, long x0, long z0, long x1, long z1) {
+    static boolean crosses(Footprint area, long x0, long z0, long x1, long z1) {
         double low = 0;
         double high = 1;
         final double[] starts = {x0, z0};

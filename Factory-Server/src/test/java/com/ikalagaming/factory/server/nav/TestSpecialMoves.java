@@ -15,7 +15,6 @@ import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -529,7 +528,7 @@ class TestSpecialMoves {
     private static void assertEveryMoveWorks(
             Map<ChunkPos, Chunk> world, MovementProfile profile, Body body, Move.Kind kind) {
         final NavView view = NavFixtures.view(world);
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final List<String> failed = new ArrayList<>();
         int count = 0;
         for (int y = 0; y < World.CHUNK_SIZE; ++y) {
@@ -668,7 +667,7 @@ class TestSpecialMoves {
             int z,
             boolean arrives) {
         final Navigation navigation = TestHierarchy.navigation(world);
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final GoTo goTo = new GoTo(navigation, profile, body, x, y, z);
         final Gait gait = profile.gait();
         Movement movement = start;

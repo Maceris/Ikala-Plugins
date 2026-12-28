@@ -94,6 +94,9 @@ public final class Hierarchy {
     /** Each level 2 group's links merged so far. */
     private final Map<GroupRef, List<Link>> merged = new ConcurrentHashMap<>();
 
+    /** The groups in {@link #merged}, by their chunk. Guarded by {@link #keeping}. */
+    private final Map<ChunkPos, List<GroupRef>> mergedIn = new HashMap<>();
+
     /** Counts changes, so a build that overlaps one isn't kept. */
     private final AtomicLong changes = new AtomicLong();
 
@@ -583,8 +586,10 @@ public final class Hierarchy {
      * @param pos The chunk.
      */
     private void dropLinked(ChunkPos pos) {
-        merged.keySet()
-                .removeIf(ref -> ref.x() == pos.x() && ref.y() == pos.y() && ref.z() == pos.z());
+        final List<GroupRef> kept = mergedIn.remove(pos);
+        if (kept != null) {
+            kept.forEach(merged::remove);
+        }
         dropAbove(pos);
     }
 
@@ -745,8 +750,8 @@ public final class Hierarchy {
             final List<Link> links = merge(chunk.get(), chunk.get().links2(ref.id()));
             keeping.lock();
             try {
-                if (changes.get() == before) {
-                    merged.put(ref, links);
+                if (changes.get() == before && merged.put(ref, links) == null) {
+                    mergedIn.computeIfAbsent(ref.chunk(), key -> new ArrayList<>()).add(ref);
                 }
             } finally {
                 keeping.unlock();

@@ -139,10 +139,18 @@ class TestRoadRouter {
                         PROBE_BOTTOM);
         final long[] from = {MOAT_OUT + START_PAST, 0};
         final long[] to = {0, 0};
-        final RoadRouter.Area corridor = new RoadRouter.Area(-AREA, -AREA, from[0] + AREA, AREA);
+        final Footprint corridor = Footprint.area(-AREA, -AREA, from[0] + AREA, AREA);
         final RoadRouter.Result result =
-                RoadRouter.route(
-                        probe, from, to, corridor, RoadRouter.Obstacles.NONE, GRADE, false, SPAN);
+                new RoadRouter(
+                                probe,
+                                from,
+                                to,
+                                corridor,
+                                RoadRouter.Obstacles.NONE,
+                                GRADE,
+                                false,
+                                SPAN)
+                        .route();
         assertEquals(RoadRouter.NO_WAY, result.reason());
         assertTrue(
                 result.visits() > RoadRouter.CUT_OFF_VISITS,
@@ -150,8 +158,16 @@ class TestRoadRouter {
         assertTrue(result.visits() <= MOST_VISITS, "Looked at " + result.visits() + " points");
         assertEquals(
                 RoadRouter.Reach.CUT_OFF,
-                RoadRouter.reach(
-                        probe, from, to, corridor, RoadRouter.Obstacles.NONE, GRADE, false, SPAN));
+                new RoadRouter(
+                                probe,
+                                from,
+                                to,
+                                corridor,
+                                RoadRouter.Obstacles.NONE,
+                                GRADE,
+                                false,
+                                SPAN)
+                        .reach());
 
         // The same ends on the plain with no moat are joined
         final TerrainProbe plain =
@@ -161,7 +177,7 @@ class TestRoadRouter {
                         PROBE_TOP,
                         PROBE_BOTTOM);
         assertNotNull(
-                RoadRouter.route(
+                new RoadRouter(
                                 plain,
                                 from,
                                 to,
@@ -170,6 +186,7 @@ class TestRoadRouter {
                                 GRADE,
                                 false,
                                 SPAN)
+                        .route()
                         .points(),
                 "Without the moat the ends are joined");
     }

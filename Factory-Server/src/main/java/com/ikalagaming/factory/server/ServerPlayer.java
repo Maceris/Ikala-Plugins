@@ -143,17 +143,59 @@ public final class ServerPlayer {
     /** Whether the player held use in the last frame. Tick thread only. */
     boolean using;
 
-    /**
-     * The item entities the client has, by entity: x, y, z and count as last sent. Tick thread
-     * only.
-     */
-    final java.util.Map<Long, long[]> knownItems = new java.util.HashMap<>();
+    /** Something the client has, as last sent. */
+    static final class Known {
+        /** The command frame it was last there in, to tell when it goes. */
+        long frame;
 
-    /**
-     * The creatures this player has been sent, by entity, with where each was and which way it
-     * faced when last sent: x, y, z and yaw. Tick thread only.
-     */
-    final java.util.Map<Long, long[]> knownCreatures = new java.util.HashMap<>();
+        /** Its x, in fixed point. */
+        private final long x;
+
+        /** Its y. */
+        private final long y;
+
+        /** Its z. */
+        private final long z;
+
+        /** Its count, or which way it faces. */
+        private final long extra;
+
+        /**
+         * Something as sent.
+         *
+         * @param frame The command frame.
+         * @param x Its x, in fixed point.
+         * @param y Its y.
+         * @param z Its z.
+         * @param extra Its count, or which way it faces.
+         */
+        Known(long frame, long x, long y, long z, long extra) {
+            this.frame = frame;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.extra = extra;
+        }
+
+        /**
+         * Whether it is still as it was sent.
+         *
+         * @param nowX Its x now.
+         * @param nowY Its y.
+         * @param nowZ Its z.
+         * @param nowExtra Its count, or which way it faces.
+         * @return True if nothing changed.
+         */
+        boolean isAt(long nowX, long nowY, long nowZ, long nowExtra) {
+            return x == nowX && y == nowY && z == nowZ && extra == nowExtra;
+        }
+    }
+
+    /** The item entities the client has, by entity. Tick thread only. */
+    final java.util.Map<Long, Known> knownItems = new java.util.HashMap<>();
+
+    /** The creatures the client has, by entity. Tick thread only. */
+    final java.util.Map<Long, Known> knownCreatures = new java.util.HashMap<>();
 
     /** Chunks being generated or encoded for this player. */
     final Set<ChunkPos> pending = new HashSet<>();

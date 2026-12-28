@@ -2,6 +2,7 @@ package com.ikalagaming.factory.render;
 
 import com.ikalagaming.factory.client.ClientCreatures;
 import com.ikalagaming.factory.client.Definitions;
+import com.ikalagaming.factory.client.EntityList;
 import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.world.CreatureKind;
@@ -15,17 +16,15 @@ import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.scene.debug.DebugLabel;
 
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Draws the creatures this client knows of. Until creatures have character looks, each is a box the
@@ -74,6 +73,27 @@ public final class CreatureRenderer implements AutoCloseable {
      */
     private record Look(Model model, Body body) {}
 
+    /** A creature's box in the scene. */
+    @RequiredArgsConstructor
+    private static final class Shown implements EntityList.Entry {
+        /** Its entity. */
+        private final long id;
+
+        /** Its kind. */
+        private final String kind;
+
+        /** The box. */
+        private final InstanceHandle instance;
+
+        /** The last update it was drawn in. */
+        private long seen;
+
+        @Override
+        public long id() {
+            return id;
+        }
+    }
+
     /** Draws. */
     private final GraphicsContext graphics;
 
@@ -84,10 +104,16 @@ public final class CreatureRenderer implements AutoCloseable {
     private final List<Material> materials = new ArrayList<>();
 
     /** Each creature's box in the scene, by entity. */
-    private final Map<Long, InstanceHandle> shown = new HashMap<>();
+    private final EntityList<Shown> shown = new EntityList<>();
 
-    /** Each shown creature's kind, by entity, so a changed kind gets a new box. */
-    private final Map<Long, String> shownKinds = new HashMap<>();
+    /** How many updates there have been. */
+    private long updates;
+
+    /** Where the creature being drawn is, kept to be used again. */
+    private final Vector3d position = new Vector3d();
+
+    /** How every box is turned: not at all. */
+    private final Quaternionf none = new Quaternionf();
 
     /**
      * Draw creatures.
@@ -118,25 +144,27 @@ public final class CreatureRenderer implements AutoCloseable {
         if (graphics.isClosed()) {
             return;
         }
-        final Set<Long> present = new HashSet<>();
-        final Vector3d position = new Vector3d();
-        final Quaternionf none = new Quaternionf();
-        for (ClientCreatures.Drawn creature : creatures.drawn(clientFrame)) {
-            present.add(creature.id());
+        ++updates;
+        final List<ClientCreatures.Drawn> drawn = creatures.drawn(clientFrame);
+        for (int i = 0; i < drawn.size(); ++i) {
+            final ClientCreatures.Drawn creature = drawn.get(i);
             final Look look = look(creature.kind());
             position.set(creature.x(), creature.y(), creature.z());
-            InstanceHandle instance = shown.get(creature.id());
-            if (instance != null && !creature.kind().equals(shownKinds.get(creature.id()))) {
-                graphics.instances().remove(instance);
-                instance = null;
-            }
-            if (instance == null) {
-                shown.put(
-                        creature.id(), graphics.instances().place(look.model(), position, none, 1));
-                shownKinds.put(creature.id(), creature.kind());
+            Shown box = shown.find(creature.id());
+            if (box != null && box.kind.equals(creature.kind())) {
+                graphics.instances().transform(box.instance, position, none, 1);
             } else {
-                graphics.instances().transform(instance, position, none, 1);
+                if (box != null) {
+                    graphics.instances().remove(box.instance);
+                }
+                box =
+                        new Shown(
+                                creature.id(),
+                                creature.kind(),
+                                graphics.instances().place(look.model(), position, none, 1));
+                shown.put(box);
             }
+            box.seen = updates;
             if (labels) {
                 final double height = (double) look.body().height() / Fixed.ONE;
                 graphics.debug()
@@ -149,13 +177,9 @@ public final class CreatureRenderer implements AutoCloseable {
                                         creature.kind()));
             }
         }
-        final Iterator<Map.Entry<Long, InstanceHandle>> each = shown.entrySet().iterator();
-        while (each.hasNext()) {
-            final Map.Entry<Long, InstanceHandle> pair = each.next();
-            if (!present.contains(pair.getKey())) {
-                graphics.instances().remove(pair.getValue());
-                shownKinds.remove(pair.getKey());
-                each.remove();
+        for (int i = shown.size() - 1; i >= 0; --i) {
+            if (shown.get(i).seen != updates) {
+                graphics.instances().remove(shown.remove(i).instance);
             }
         }
     }
@@ -260,7 +284,9 @@ public final class CreatureRenderer implements AutoCloseable {
     @Override
     public void close() {
         if (!graphics.isClosed()) {
-            shown.values().forEach(graphics.instances()::remove);
+            for (int i = 0; i < shown.size(); ++i) {
+                graphics.instances().remove(shown.get(i).instance);
+            }
             final Scene scene = GraphicsManager.getScene();
             if (scene != null) {
                 looks.values().forEach(look -> scene.removeModel(look.model().getId()));
@@ -269,7 +295,6 @@ public final class CreatureRenderer implements AutoCloseable {
             }
         }
         shown.clear();
-        shownKinds.clear();
         looks.clear();
         materials.clear();
     }

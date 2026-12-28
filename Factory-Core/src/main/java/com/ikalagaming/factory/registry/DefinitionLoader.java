@@ -24,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Loads the game's definitions from content folders ({@link ContentFolders}) into registries: tags
@@ -53,9 +54,6 @@ import java.util.*;
  */
 @Slf4j
 public class DefinitionLoader {
-
-    /** Logs a problem as what, which file, and the problem. */
-    private static final String PROBLEM_LOG = "{} {}: {}";
 
     /** Starts the message for a bad collision box. */
     private static final String COLLISION_BOX = "Collision box ";
@@ -238,6 +236,35 @@ public class DefinitionLoader {
     }
 
     /**
+     * Read every definition in a folder of some content folders. One that can't be used is skipped
+     * with a warning.
+     *
+     * @param folders The content folders, in load order.
+     * @param folder The folder in each of them.
+     * @param problemLog What to log for a file that can't be used, with places for the file and
+     *     what is wrong with it.
+     * @param load Makes something of a definition's ID and contents, or throws an {@link
+     *     IllegalArgumentException} if it can't be used.
+     */
+    private static void eachFile(
+            List<Path> folders, String folder, String problemLog, BiConsumer<String, Node> load) {
+        final ContentFolders.Listing listing =
+                ContentFolders.files(folders, folder, ContentLoader.EXTENSION);
+        ContentLoader.warnSkipped(listing);
+        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
+            final Optional<Node> root = ContentLoader.read(entry.getValue());
+            if (root.isEmpty()) {
+                continue;
+            }
+            try {
+                load.accept(entry.getKey(), root.get());
+            } catch (IllegalArgumentException e) {
+                log.warn(problemLog, entry.getValue(), e.getMessage());
+            }
+        }
+    }
+
+    /**
      * Load and register creature kinds, after the movement profiles they name. A bad kind is
      * skipped with a warning.
      *
@@ -249,42 +276,34 @@ public class DefinitionLoader {
             @NonNull List<Path> folders,
             @NonNull CreatureRegistry creatureRegistry,
             @NonNull MovementRegistry movementRegistry) {
-        final ContentFolders.Listing listing =
-                ContentFolders.files(folders, CREATURES_FOLDER, ContentLoader.EXTENSION);
-        ContentLoader.warnSkipped(listing);
-        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
-            final String id = entry.getKey();
-            final Optional<Node> root = ContentLoader.read(entry.getValue());
-            if (root.isEmpty()) {
-                continue;
-            }
-            try {
-                final Schema.Values values =
-                        ContentLoader.read(root.get(), ContentSchemas.CREATURE, id);
-                final String movement = values.text(KEY_MOVEMENT);
-                final MovementProfile profile =
-                        movementRegistry
-                                .find(movement == null ? "" : movement)
-                                .orElseThrow(
-                                        () ->
-                                                new IllegalArgumentException(
-                                                        "No movement profile " + movement));
-                final String color = values.text(KEY_COLOR);
-                creatureRegistry.register(
-                        new CreatureKind(
-                                id,
-                                profile,
-                                Meters.body(
-                                        values.number(KEY_WIDTH),
-                                        values.number(KEY_HEIGHT),
-                                        values.number(KEY_EYE_HEIGHT)),
-                                color == null
-                                        ? CreatureKind.colorFor(id)
-                                        : CreatureKind.parseColor(color)));
-            } catch (IllegalArgumentException e) {
-                log.warn("Creature kind {} is malformed: {}", entry.getValue(), e.getMessage());
-            }
-        }
+        eachFile(
+                folders,
+                CREATURES_FOLDER,
+                "Creature kind {} is malformed: {}",
+                (id, root) -> {
+                    final Schema.Values values =
+                            ContentLoader.read(root, ContentSchemas.CREATURE, id);
+                    final String movement = values.text(KEY_MOVEMENT);
+                    final MovementProfile profile =
+                            movementRegistry
+                                    .find(movement == null ? "" : movement)
+                                    .orElseThrow(
+                                            () ->
+                                                    new IllegalArgumentException(
+                                                            "No movement profile " + movement));
+                    final String color = values.text(KEY_COLOR);
+                    creatureRegistry.register(
+                            new CreatureKind(
+                                    id,
+                                    profile,
+                                    Meters.body(
+                                            values.number(KEY_WIDTH),
+                                            values.number(KEY_HEIGHT),
+                                            values.number(KEY_EYE_HEIGHT)),
+                                    color == null
+                                            ? CreatureKind.colorFor(id)
+                                            : CreatureKind.parseColor(color)));
+                });
     }
 
     /**
@@ -295,67 +314,59 @@ public class DefinitionLoader {
      */
     public static void loadMovement(
             @NonNull List<Path> folders, @NonNull MovementRegistry movementRegistry) {
-        final ContentFolders.Listing listing =
-                ContentFolders.files(folders, MOVEMENT_FOLDER, ContentLoader.EXTENSION);
-        ContentLoader.warnSkipped(listing);
-        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
-            final String id = entry.getKey();
-            final Optional<Node> root = ContentLoader.read(entry.getValue());
-            if (root.isEmpty()) {
-                continue;
-            }
-            try {
-                final Schema.Values values =
-                        ContentLoader.read(root.get(), ContentSchemas.MOVEMENT, id);
-                final SizeClass size =
-                        SizeClass.named(values.text(KEY_SIZE))
-                                .orElseThrow(
-                                        () ->
-                                                new IllegalArgumentException(
-                                                        "No size " + values.text(KEY_SIZE)));
-                movementRegistry.register(
-                        new MovementProfile(
-                                id,
-                                size,
-                                values.number(KEY_WALK_SPEED),
-                                values.number(KEY_SPRINT_SPEED),
-                                values.number(KEY_JUMP_HEIGHT),
-                                (int) values.number(KEY_GAP),
-                                values.number(KEY_SAFE_DROP),
-                                values.number(KEY_MAX_DROP),
-                                values.number(KEY_HURT_COST),
-                                MovementProfile.Climbing.named(values.text(KEY_CLIMBING))
-                                        .orElseThrow(
-                                                () ->
-                                                        new IllegalArgumentException(
-                                                                "No climbing "
-                                                                        + values.text(
-                                                                                KEY_CLIMBING))),
-                                values.number(KEY_CLIMB_SPEED),
-                                values.flag(KEY_DOORS),
-                                MovementProfile.Harmful.named(values.text(KEY_HARMFUL))
-                                        .orElseThrow(
-                                                () ->
-                                                        new IllegalArgumentException(
-                                                                "No harmful choice "
-                                                                        + values.text(
-                                                                                KEY_HARMFUL))),
-                                values.number(KEY_HARMFUL_COST),
-                                values.number(KEY_FLY_SPEED),
-                                values.number(KEY_SWIM_SPEED),
-                                values.flag(KEY_LEAVES_FLUID),
-                                new MovementProfile.Specials(
-                                        (int) values.number(KEY_LEAP),
-                                        values.number(KEY_LEAP_HEIGHT),
-                                        values.number(KEY_GLIDE_SPEED),
-                                        values.number(KEY_GLIDE_SINK),
-                                        values.number(KEY_TELEPORT),
-                                        values.number(KEY_TELEPORT_TIME),
-                                        values.number(KEY_TELEPORT_COOLDOWN))));
-            } catch (IllegalArgumentException e) {
-                log.warn("Movement profile {} is malformed: {}", entry.getValue(), e.getMessage());
-            }
-        }
+        eachFile(
+                folders,
+                MOVEMENT_FOLDER,
+                "Movement profile {} is malformed: {}",
+                (id, root) -> {
+                    final Schema.Values values =
+                            ContentLoader.read(root, ContentSchemas.MOVEMENT, id);
+                    final SizeClass size =
+                            SizeClass.named(values.text(KEY_SIZE))
+                                    .orElseThrow(
+                                            () ->
+                                                    new IllegalArgumentException(
+                                                            "No size " + values.text(KEY_SIZE)));
+                    movementRegistry.register(
+                            new MovementProfile(
+                                    id,
+                                    size,
+                                    values.number(KEY_WALK_SPEED),
+                                    values.number(KEY_SPRINT_SPEED),
+                                    values.number(KEY_JUMP_HEIGHT),
+                                    (int) values.number(KEY_GAP),
+                                    values.number(KEY_SAFE_DROP),
+                                    values.number(KEY_MAX_DROP),
+                                    values.number(KEY_HURT_COST),
+                                    MovementProfile.Climbing.named(values.text(KEY_CLIMBING))
+                                            .orElseThrow(
+                                                    () ->
+                                                            new IllegalArgumentException(
+                                                                    "No climbing "
+                                                                            + values.text(
+                                                                                    KEY_CLIMBING))),
+                                    values.number(KEY_CLIMB_SPEED),
+                                    values.flag(KEY_DOORS),
+                                    MovementProfile.Harmful.named(values.text(KEY_HARMFUL))
+                                            .orElseThrow(
+                                                    () ->
+                                                            new IllegalArgumentException(
+                                                                    "No harmful choice "
+                                                                            + values.text(
+                                                                                    KEY_HARMFUL))),
+                                    values.number(KEY_HARMFUL_COST),
+                                    values.number(KEY_FLY_SPEED),
+                                    values.number(KEY_SWIM_SPEED),
+                                    values.flag(KEY_LEAVES_FLUID),
+                                    new MovementProfile.Specials(
+                                            (int) values.number(KEY_LEAP),
+                                            values.number(KEY_LEAP_HEIGHT),
+                                            values.number(KEY_GLIDE_SPEED),
+                                            values.number(KEY_GLIDE_SINK),
+                                            values.number(KEY_TELEPORT),
+                                            values.number(KEY_TELEPORT_TIME),
+                                            values.number(KEY_TELEPORT_COOLDOWN))));
+                });
     }
 
     /**
@@ -382,56 +393,45 @@ public class DefinitionLoader {
             @NonNull List<Path> folders,
             @NonNull BlockRegistry blockRegistry,
             @NonNull ItemRegistry itemRegistry) {
-        final ContentFolders.Listing listing =
-                ContentFolders.files(folders, BLOCKS_FOLDER, ContentLoader.EXTENSION);
-        ContentLoader.warnSkipped(listing);
-        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
-            final String id = entry.getKey();
-            final Optional<Node> root = ContentLoader.read(entry.getValue());
-            if (root.isEmpty()) {
-                continue;
-            }
-            try {
-                final String modName = id.substring(0, id.indexOf(':'));
-                final String name = id.substring(id.indexOf(':') + 1);
-                // An unknown collision or medium only warns, and the block is full or air
-                final Schema.Values values =
-                        ContentLoader.read(
-                                root.get(), ContentSchemas.BLOCK, id, KEY_COLLISION, KEY_MEDIUM);
-                final String material = values.text(KEY_MATERIAL);
-                final List<String> tags = values.texts(ContentLoader.KEY_TAGS);
-                final BlockDefinition.States states = statesOf(values);
-                final String defaultForm = states.form(0);
-                final BlockShape shape =
-                        defaultForm == null
-                                ? shapeOf(values.get(KEY_COLLISION))
-                                : states.forms().get(defaultForm);
-                final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
-                final BreakRule breaking = breakRuleOf(values.get(KEY_BREAK));
-                // Left out, or empty, it is aimed at by its collision
-                final BlockShape outline =
-                        values.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()
-                                ? shapeOf(boxes)
-                                : null;
-                final int climb = facesOf(values.text(KEY_CLIMB));
-                final int support = facesOf(values.text(KEY_SUPPORT));
-                blockRegistry.register(
-                        id,
-                        new BlockDefinition(
-                                modName, name, material, tags, shape, medium, breaking, states,
-                                outline, climb, support));
-                if (values.flag(KEY_ITEM)) {
-                    itemRegistry.register(
-                            id, new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
-                }
-            } catch (IllegalArgumentException e) {
-                log.warn(
-                        PROBLEM_LOG,
-                        FactoryStrings.format("BLOCK_INVALID_STRUCTURE"),
-                        entry.getValue(),
-                        e.getMessage());
-            }
-        }
+        eachFile(
+                folders,
+                BLOCKS_FOLDER,
+                FactoryStrings.format("BLOCK_INVALID_STRUCTURE") + " {}: {}",
+                (id, root) -> {
+                    final String modName = id.substring(0, id.indexOf(':'));
+                    final String name = id.substring(id.indexOf(':') + 1);
+                    // An unknown collision or medium only warns, and the block is full or air
+                    final Schema.Values values =
+                            ContentLoader.read(
+                                    root, ContentSchemas.BLOCK, id, KEY_COLLISION, KEY_MEDIUM);
+                    final String material = values.text(KEY_MATERIAL);
+                    final List<String> tags = values.texts(ContentLoader.KEY_TAGS);
+                    final BlockDefinition.States states = statesOf(values);
+                    final String defaultForm = states.form(0);
+                    final BlockShape shape =
+                            defaultForm == null
+                                    ? shapeOf(values.get(KEY_COLLISION))
+                                    : states.forms().get(defaultForm);
+                    final Medium medium = Medium.named(values.text(KEY_MEDIUM)).orElse(Medium.AIR);
+                    final BreakRule breaking = breakRuleOf(values.get(KEY_BREAK));
+                    // Left out, or empty, it is aimed at by its collision
+                    final BlockShape outline =
+                            values.get(KEY_OUTLINE) instanceof List<?> boxes && !boxes.isEmpty()
+                                    ? shapeOf(boxes)
+                                    : null;
+                    final int climb = facesOf(values.text(KEY_CLIMB));
+                    final int support = facesOf(values.text(KEY_SUPPORT));
+                    blockRegistry.register(
+                            id,
+                            new BlockDefinition(
+                                    modName, name, material, tags, shape, medium, breaking, states,
+                                    outline, climb, support));
+                    if (values.flag(KEY_ITEM)) {
+                        itemRegistry.register(
+                                id,
+                                new ItemDefinition(modName, name, material, new ArrayList<>(tags)));
+                    }
+                });
         log.debug(FactoryStrings.format("LOADED_BLOCKS"));
     }
 
@@ -442,35 +442,22 @@ public class DefinitionLoader {
      * @param itemRegistry Where we are registering items.
      */
     public static void loadItems(@NonNull List<Path> folders, @NonNull ItemRegistry itemRegistry) {
-        final ContentFolders.Listing listing =
-                ContentFolders.files(folders, ITEMS_FOLDER, ContentLoader.EXTENSION);
-        ContentLoader.warnSkipped(listing);
-        for (Map.Entry<String, Path> entry : listing.files().entrySet()) {
-            final String id = entry.getKey();
-            final Optional<Node> root = ContentLoader.read(entry.getValue());
-            if (root.isEmpty()) {
-                continue;
-            }
-            try {
-                final Schema.Values values =
-                        ContentLoader.read(root.get(), ContentSchemas.ITEM, id);
-                itemRegistry.register(
-                        id,
-                        new ItemDefinition(
-                                id.substring(0, id.indexOf(':')),
-                                id.substring(id.indexOf(':') + 1),
-                                values.text(KEY_MATERIAL),
-                                values.texts(ContentLoader.KEY_TAGS),
-                                new ArrayList<>(),
-                                placesOf(values.get(KEY_USE))));
-            } catch (IllegalArgumentException e) {
-                log.warn(
-                        PROBLEM_LOG,
-                        FactoryStrings.format("ITEM_INVALID_STRUCTURE"),
-                        entry.getValue(),
-                        e.getMessage());
-            }
-        }
+        eachFile(
+                folders,
+                ITEMS_FOLDER,
+                FactoryStrings.format("ITEM_INVALID_STRUCTURE") + " {}: {}",
+                (id, root) -> {
+                    final Schema.Values values = ContentLoader.read(root, ContentSchemas.ITEM, id);
+                    itemRegistry.register(
+                            id,
+                            new ItemDefinition(
+                                    id.substring(0, id.indexOf(':')),
+                                    id.substring(id.indexOf(':') + 1),
+                                    values.text(KEY_MATERIAL),
+                                    values.texts(ContentLoader.KEY_TAGS),
+                                    new ArrayList<>(),
+                                    placesOf(values.get(KEY_USE))));
+                });
         log.debug(FactoryStrings.format("LOADED_ITEMS"));
     }
 

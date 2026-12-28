@@ -311,7 +311,7 @@ public final class ItemEntities {
     public static Body move(@NonNull Body before, @NonNull BlockView blocks) {
         final long[] min = {before.x() - HALF_SIZE, before.y(), before.z() - HALF_SIZE};
         final long[] max = {before.x() + HALF_SIZE, before.y() + SIZE, before.z() + HALF_SIZE};
-        final int[] out = inside(blocks, min, max) ? wayOut(blocks, before) : null;
+        final int[] out = BoxSweep.inside(blocks, min, max) ? wayOut(blocks, before) : null;
         if (out != null) {
             // Pushed straight out through the block, like Minecraft, ignoring what is in the way
             return new Body(
@@ -328,15 +328,15 @@ public final class ItemEntities {
         vy -= Fixed.mul(vy, DRAG);
         long vx = before.vx() - Fixed.mul(before.vx(), DRAG);
         long vz = before.vz() - Fixed.mul(before.vz(), DRAG);
-        final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
+        final long dy = BoxSweep.slide(blocks, min, max, BoxSweep.Y, vy);
         final boolean onGround = vy < 0 && dy != vy;
         if (dy != vy) {
             vy = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.X, vx) != vx) {
+        if (BoxSweep.slide(blocks, min, max, BoxSweep.X, vx) != vx) {
             vx = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.Z, vz) != vz) {
+        if (BoxSweep.slide(blocks, min, max, BoxSweep.Z, vz) != vz) {
             vz = 0;
         }
         if (onGround) {
@@ -526,50 +526,6 @@ public final class ItemEntities {
     }
 
     /**
-     * Whether a box overlaps a block's shape.
-     *
-     * @param blocks The blocks.
-     * @param min The box's low corner.
-     * @param max The box's high corner.
-     * @return True if it is inside something.
-     */
-    static boolean inside(BlockView blocks, long[] min, long[] max) {
-        for (long bx = Fixed.block(min[0]); bx <= Fixed.block(max[0] - 1); ++bx) {
-            for (long by = Fixed.block(min[1]); by <= Fixed.block(max[1] - 1); ++by) {
-                for (long bz = Fixed.block(min[2]); bz <= Fixed.block(max[2] - 1); ++bz) {
-                    final BlockShape shape = blocks.shape((int) bx, (int) by, (int) bz);
-                    for (int box = 0; box < shape.boxCount(); ++box) {
-                        if (overlaps(shape, box, 0, bx, min, max)
-                                && overlaps(shape, box, 1, by, min, max)
-                                && overlaps(shape, box, 2, bz, min, max)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Whether a shape's box overlaps a box along one axis.
-     *
-     * @param shape The shape.
-     * @param box Which of its boxes.
-     * @param axis The axis.
-     * @param cell The shape's block coordinate on that axis.
-     * @param min The other box's low corner.
-     * @param max Its high corner.
-     * @return True if they overlap on that axis.
-     */
-    private static boolean overlaps(
-            BlockShape shape, int box, int axis, long cell, long[] min, long[] max) {
-        final long low = (cell << Fixed.SHIFT) + shape.get(box, axis) * Fixed.GRID;
-        final long high = (cell << Fixed.SHIFT) + shape.get(box, axis + 3) * Fixed.GRID;
-        return low < max[axis] && high > min[axis];
-    }
-
-    /**
      * Which way an item inside a block goes to get out: toward the nearest open neighbor of the
      * cell holding its middle, up when none is open.
      *
@@ -599,23 +555,6 @@ public final class ItemEntities {
             }
         }
         return steps[best < 0 ? 3 : best];
-    }
-
-    /**
-     * Move a box along an axis as far as the blocks let it.
-     *
-     * @param blocks The blocks.
-     * @param min The box's low corner, moved.
-     * @param max The box's high corner, moved.
-     * @param axis The axis.
-     * @param distance How far to try.
-     * @return How far it went.
-     */
-    private static long slide(BlockView blocks, long[] min, long[] max, int axis, long distance) {
-        final long moved = BoxSweep.move(blocks, min, max, axis, distance);
-        min[axis] += moved;
-        max[axis] += moved;
-        return moved;
     }
 
     /**

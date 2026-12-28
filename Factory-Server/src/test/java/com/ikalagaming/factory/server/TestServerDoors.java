@@ -337,7 +337,7 @@ class TestServerDoors {
             final CreatureKind low = kind("t:low", true, Meters.body(0.5, 0.6, 0.45));
             final CreatureKind tall = kind("t:tall", true, Body.PLAYER);
             final CreatureKind shut = kind("t:shut", false, Meters.body(0.5, 0.6, 0.45));
-            world.setCreatureKinds(List.of(low, tall, shut));
+            world.creatures().setKinds(List.of(low, tall, shut));
             final Accounts.Account account =
                     world.getAccess()
                             .accounts()
@@ -385,14 +385,14 @@ class TestServerDoors {
                     (frame, self, players) -> new PlayerInput(PlayerInput.PLACE, 0, up);
             for (CreatureKind kind : List.of(shut, tall, low)) {
                 final long[] added = new long[1];
-                world.post(() -> added[0] = world.addCreature(kind, 0.5, 64, 0.5, 0));
+                world.post(() -> added[0] = world.creatures().add(kind, 0.5, 64, 0.5, 0));
                 world.frame();
-                world.post(() -> world.steerCreature(added[0], press));
+                world.post(() -> world.creatures().steer(added[0], press));
                 // Up to a second of frames for it to press, however busy the machine is
                 for (int i = 0; i < 60 && !world.doorOpen(0, 64, -2); ++i) {
                     world.frame();
                 }
-                world.post(() -> world.removeCreature(added[0]));
+                world.post(() -> world.creatures().remove(added[0]));
                 world.frame();
                 assertEquals(
                         kind == low, world.doorOpen(0, 64, -2), kind.name() + " opens the door");

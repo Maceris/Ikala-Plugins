@@ -276,7 +276,7 @@ public final class WorldGenerator {
             return out;
         }
         final Roads roads = structures.roads();
-        for (Roads.RoadKey key : roads.roadsFrom(minX, minZ, maxX, maxZ)) {
+        for (Roads.RoadKey key : roads.links().roadsFrom(minX, minZ, maxX, maxZ)) {
             final long start = System.nanoTime();
             final Roads.Route route = roads.routeOf(key);
             final long millis = (System.nanoTime() - start) / 1_000_000;
@@ -471,7 +471,7 @@ public final class WorldGenerator {
      * @return What goes after its line; empty when it is in none.
      */
     private String style(Structures.Placement placement) {
-        final String style = structures.styleOf(placement.structure());
+        final String style = structures.fitter().styleOf(placement.structure());
         return style == null ? "" : ", in style " + style;
     }
 
@@ -495,7 +495,7 @@ public final class WorldGenerator {
                         instance.sizeY(),
                         instance.sizeZ(),
                         instance.turns()));
-        for (Template.Anchor anchor : structures.shape(instance).anchors()) {
+        for (Template.Anchor anchor : structures.fitter().shape(instance).anchors()) {
             out.add(
                     String.format(
                             "  %s at %d %d %d",
@@ -836,7 +836,7 @@ public final class WorldGenerator {
             structures.stamp(chunk, pos, withRoads);
         }
         if (until.includes(Stage.FEATURES)) {
-            final List<Structures.Footprint> footprints =
+            final List<Footprint> footprints =
                     structures == null ? List.of() : structures.footprints(pos, withRoads);
             final LargeFeatures trees =
                     withRoads || largeWithoutRoads == null ? large : largeWithoutRoads;
@@ -911,7 +911,7 @@ public final class WorldGenerator {
             @NonNull ChunkPos pos,
             boolean @NonNull [] solid,
             Block @NonNull [] fluid,
-            @NonNull List<Structures.Footprint> footprints,
+            @NonNull List<Footprint> footprints,
             EvalCache cache) {
         for (int y = 0; y < World.CHUNK_SIZE; ++y) {
             for (int z = 0; z < World.CHUNK_SIZE; ++z) {
@@ -945,7 +945,7 @@ public final class WorldGenerator {
      * @param z The z.
      * @return True if inside one.
      */
-    static boolean inFootprint(List<Structures.Footprint> footprints, long x, long y, long z) {
+    static boolean inFootprint(List<Footprint> footprints, long x, long y, long z) {
         for (int i = 0; i < footprints.size(); ++i) {
             if (footprints.get(i).contains(x, y, z)) {
                 return true;

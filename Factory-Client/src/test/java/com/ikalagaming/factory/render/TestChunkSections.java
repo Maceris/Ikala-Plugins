@@ -44,7 +44,7 @@ class TestChunkSections {
      * @param top The box's top.
      * @return The entry.
      */
-    private static BlockMeshes.Entry box(float top) {
+    static BlockMeshes.Entry box(float top) {
         final Material material = new Material();
         final MeshData mesh =
                 com.ikalagaming.graphics.benchmark.BlockMeshes.box(

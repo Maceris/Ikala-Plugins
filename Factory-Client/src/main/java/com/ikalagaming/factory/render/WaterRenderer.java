@@ -140,8 +140,10 @@ public final class WaterRenderer implements ClientWorld.Listener, AutoCloseable 
 
     @Override
     public void chunkAdded(@NonNull ChunkPos pos, @NonNull Chunk chunk) {
-        chunks.put(pos, chunk);
-        queue(WaterTiles.Square.of(pos));
+        final Chunk before = chunks.put(pos, chunk);
+        if (before == null || WaterTiles.changed(before, chunk, isWater)) {
+            queue(WaterTiles.Square.of(pos));
+        }
     }
 
     @Override

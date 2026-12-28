@@ -333,21 +333,21 @@ public final class PlayerSimulation {
             }
         }
 
-        final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
+        final long dy = BoxSweep.slide(blocks, min, max, BoxSweep.Y, vy);
         boolean onGround = vy < 0 && dy != vy;
         if (dy != vy) {
             vy = 0;
         }
         final long[] stepMin = min.clone();
         final long[] stepMax = max.clone();
-        long dx = slide(blocks, min, max, BoxSweep.X, vx);
-        long dz = slide(blocks, min, max, BoxSweep.Z, vz);
+        long dx = BoxSweep.slide(blocks, min, max, BoxSweep.X, vx);
+        long dz = BoxSweep.slide(blocks, min, max, BoxSweep.Z, vz);
         if ((dx != vx || dz != vz) && (before.onGround() || onGround)) {
             // Blocked on the ground: try the same move from up to a step higher, then back down
-            final long up = slide(blocks, stepMin, stepMax, BoxSweep.Y, STEP_HEIGHT);
-            final long stepX = slide(blocks, stepMin, stepMax, BoxSweep.X, vx);
-            final long stepZ = slide(blocks, stepMin, stepMax, BoxSweep.Z, vz);
-            final long down = slide(blocks, stepMin, stepMax, BoxSweep.Y, -up);
+            final long up = BoxSweep.slide(blocks, stepMin, stepMax, BoxSweep.Y, STEP_HEIGHT);
+            final long stepX = BoxSweep.slide(blocks, stepMin, stepMax, BoxSweep.X, vx);
+            final long stepZ = BoxSweep.slide(blocks, stepMin, stepMax, BoxSweep.Z, vz);
+            final long down = BoxSweep.slide(blocks, stepMin, stepMax, BoxSweep.Y, -up);
             if (stepX * stepX + stepZ * stepZ > dx * dx + dz * dz) {
                 System.arraycopy(stepMin, 0, min, 0, 3);
                 System.arraycopy(stepMax, 0, max, 0, 3);
@@ -491,54 +491,13 @@ public final class PlayerSimulation {
         if (shape.boxCount() == 0 || !blocks.holds(x, y, z)) {
             return false;
         }
-        final long[] origin = {x * Fixed.ONE, y * Fixed.ONE, z * Fixed.ONE};
-        final long[] from = new long[3];
-        final long[] to = new long[3];
         for (int box = 0; box < shape.boxCount(); ++box) {
-            for (int axis = 0; axis < 3; ++axis) {
-                from[axis] = origin[axis] + shape.get(box, axis) * Fixed.GRID;
-                to[axis] = origin[axis] + shape.get(box, axis + 3) * Fixed.GRID;
-            }
-            if (overlaps(from, to, lo, hi) && !overlaps(from, to, min, max)) {
+            if (BoxSweep.overlaps(shape, box, x, y, z, lo, hi)
+                    && !BoxSweep.overlaps(shape, box, x, y, z, min, max)) {
                 return true;
             }
         }
         return false;
-    }
-
-    /**
-     * Whether two boxes overlap, strictly, so boxes that only touch don't.
-     *
-     * @param aMin The first box's low corner.
-     * @param aMax The first box's high corner.
-     * @param bMin The second box's low corner.
-     * @param bMax The second box's high corner.
-     * @return True if they overlap.
-     */
-    private static boolean overlaps(long[] aMin, long[] aMax, long[] bMin, long[] bMax) {
-        for (int axis = 0; axis < 3; ++axis) {
-            if (aMin[axis] >= bMax[axis] || aMax[axis] <= bMin[axis]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Move a box along an axis as far as the blocks let it.
-     *
-     * @param blocks The blocks.
-     * @param min The box's low corner, moved.
-     * @param max The box's high corner, moved.
-     * @param axis The axis.
-     * @param distance How far to try.
-     * @return How far it went.
-     */
-    private static long slide(BlockView blocks, long[] min, long[] max, int axis, long distance) {
-        final long moved = BoxSweep.move(blocks, min, max, axis, distance);
-        min[axis] += moved;
-        max[axis] += moved;
-        return moved;
     }
 
     /**
@@ -641,7 +600,7 @@ public final class PlayerSimulation {
         final long halfWidth = body.halfWidth();
         final long[] min = {x - halfWidth, y, z - halfWidth};
         final long[] max = {x + halfWidth, y + body.height(), z + halfWidth};
-        if (overlapsBlocks(in, min, max)) {
+        if (BoxSweep.inside(in, min, max)) {
             return null;
         }
         // Standing on something just under the feet, it lands on the ground
@@ -657,44 +616,7 @@ public final class PlayerSimulation {
                 0,
                 before.yaw(),
                 before.pitch(),
-                overlapsBlocks(in, below, under));
-    }
-
-    /**
-     * Whether a box overlaps any block's collision boxes, strictly, so touching doesn't count.
-     *
-     * @param blocks The blocks.
-     * @param min The box's low corner.
-     * @param max The box's high corner.
-     * @return True if it overlaps one.
-     */
-    private static boolean overlapsBlocks(BlockView blocks, long[] min, long[] max) {
-        final long[] from = new long[3];
-        final long[] to = new long[3];
-        for (long cx = Math.floorDiv(min[0], Fixed.ONE);
-                cx <= Math.floorDiv(max[0] - 1, Fixed.ONE);
-                ++cx) {
-            for (long cy = Math.floorDiv(min[1], Fixed.ONE);
-                    cy <= Math.floorDiv(max[1] - 1, Fixed.ONE);
-                    ++cy) {
-                for (long cz = Math.floorDiv(min[2], Fixed.ONE);
-                        cz <= Math.floorDiv(max[2] - 1, Fixed.ONE);
-                        ++cz) {
-                    final BlockShape shape = blocks.shape((int) cx, (int) cy, (int) cz);
-                    final long[] origin = {cx * Fixed.ONE, cy * Fixed.ONE, cz * Fixed.ONE};
-                    for (int box = 0; box < shape.boxCount(); ++box) {
-                        for (int axis = 0; axis < 3; ++axis) {
-                            from[axis] = origin[axis] + shape.get(box, axis) * Fixed.GRID;
-                            to[axis] = origin[axis] + shape.get(box, axis + 3) * Fixed.GRID;
-                        }
-                        if (overlaps(from, to, min, max)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        return false;
+                BoxSweep.inside(in, below, under));
     }
 
     /**
@@ -719,15 +641,15 @@ public final class PlayerSimulation {
         final long[] max = {
             before.x() + halfWidth, before.y() + body.height(), before.z() + halfWidth
         };
-        final long dy = slide(blocks, min, max, BoxSweep.Y, vy);
+        final long dy = BoxSweep.slide(blocks, min, max, BoxSweep.Y, vy);
         final boolean landed = vy < 0 && dy != vy;
         if (dy != vy) {
             vy = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.X, vx) != vx) {
+        if (BoxSweep.slide(blocks, min, max, BoxSweep.X, vx) != vx) {
             vx = 0;
         }
-        if (slide(blocks, min, max, BoxSweep.Z, vz) != vz) {
+        if (BoxSweep.slide(blocks, min, max, BoxSweep.Z, vz) != vz) {
             vz = 0;
         }
         return new Movement(

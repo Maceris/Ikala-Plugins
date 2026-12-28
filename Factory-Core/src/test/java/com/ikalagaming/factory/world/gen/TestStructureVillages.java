@@ -95,9 +95,9 @@ class TestStructureVillages {
                 assertTrue(front[0] * dx + front[1] * dz > 0, "A house turned from its lane");
             }
             for (int i = 0; i < pieces.size(); ++i) {
-                final Structures.Footprint a = pieces.get(i).bounds();
+                final Footprint a = pieces.get(i).bounds();
                 for (int j = 0; j < i; ++j) {
-                    final Structures.Footprint b = pieces.get(j).bounds();
+                    final Footprint b = pieces.get(j).bounds();
                     assertTrue(
                             a.minX() - GAP > b.maxX()
                                     || a.maxX() + GAP < b.minX()
@@ -210,7 +210,7 @@ class TestStructureVillages {
      */
     private static boolean insideAny(Structures.Placement village, long x, long z) {
         for (Structures.Instance piece : village.pieces()) {
-            final Structures.Footprint in = piece.bounds();
+            final Footprint in = piece.bounds();
             if (x >= in.minX() && x <= in.maxX() && z >= in.minZ() && z <= in.maxZ()) {
                 return true;
             }
@@ -228,7 +228,7 @@ class TestStructureVillages {
      */
     private static boolean pathNear(
             WorldGenerator generator, Map<ChunkPos, Chunk> chunks, Structures.Instance piece) {
-        final Structures.Footprint in = piece.bounds();
+        final Footprint in = piece.bounds();
         for (long z = in.minZ() - 1; z <= in.maxZ() + 1; ++z) {
             for (long x = in.minX() - 1; x <= in.maxX() + 1; ++x) {
                 final boolean inside =
@@ -259,7 +259,7 @@ class TestStructureVillages {
             final long y = middle.y() + middle.structure().ground();
             assertTrue(structures.covers(middle.x(), y, middle.z(), 0), "Trees grow on the green");
             int free = 0;
-            final Structures.Footprint bounds = village.bounds();
+            final Footprint bounds = village.bounds();
             for (long z = bounds.minZ(); z <= bounds.maxZ(); z += 8) {
                 for (long x = bounds.minX(); x <= bounds.maxX(); x += 8) {
                     if (!structures.covers(x, y, z, 0)) {
@@ -392,7 +392,7 @@ class TestStructureVillages {
      * @param inner The inner box.
      * @return True if it does, y included.
      */
-    private static boolean contains(Structures.Footprint outer, Structures.Footprint inner) {
+    private static boolean contains(Footprint outer, Footprint inner) {
         return outer.minX() <= inner.minX()
                 && outer.maxX() >= inner.maxX()
                 && outer.minY() <= inner.minY()
@@ -408,7 +408,7 @@ class TestStructureVillages {
      * @param b The other.
      * @return True if they do.
      */
-    private static boolean overlap(Structures.Footprint a, Structures.Footprint b) {
+    private static boolean overlap(Footprint a, Footprint b) {
         return a.minX() <= b.maxX()
                 && a.maxX() >= b.minX()
                 && a.minY() <= b.maxY()

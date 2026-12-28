@@ -659,45 +659,39 @@ public final class Locator {
         if (set == 0 || cells.isEmpty()) {
             return;
         }
-        final List<StructureSet> sets = layer.sets();
         // Where the structures that will look at earlier sets can be: each cell's from its corner
-        final long spacing = sets.get(set).spacing();
-        long minX = Long.MAX_VALUE;
-        long maxX = Long.MIN_VALUE;
-        long minZ = Long.MAX_VALUE;
-        long maxZ = Long.MIN_VALUE;
+        Footprint area = null;
         for (long[] cell : cells) {
-            minX = Math.min(minX, cell[0] * spacing);
-            maxX = Math.max(maxX, cell[0] * spacing + layer.reach(set));
-            minZ = Math.min(minZ, cell[1] * spacing);
-            maxZ = Math.max(maxZ, cell[1] * spacing + layer.reach(set));
+            area = around(layer, new Structures.CellKey(set, cell[0], cell[1]), area);
         }
         // Each earlier set's cells that those can reach, latest set first, widening as it goes
-        final List<List<long[]>> warm = new ArrayList<>();
+        final List<List<Structures.CellKey>> warm = new ArrayList<>();
         for (int e = set - 1; e >= 0; --e) {
-            final long each = sets.get(e).spacing();
-            final long fromX = Math.floorDiv(minX - layer.reach(e), each);
-            final long toX = Math.floorDiv(maxX, each);
-            final long fromZ = Math.floorDiv(minZ - layer.reach(e), each);
-            final long toZ = Math.floorDiv(maxZ, each);
-            final List<long[]> theirs = new ArrayList<>();
-            for (long cz = fromZ; cz <= toZ; ++cz) {
-                for (long cx = fromX; cx <= toX; ++cx) {
-                    if (layer.rolled(e, cx, cz) != null) {
-                        theirs.add(new long[] {cx, cz});
-                    }
-                }
+            final List<Structures.CellKey> theirs = layer.triedCells(e, area);
+            for (Structures.CellKey cell : theirs) {
+                area = around(layer, cell, area);
             }
-            warm.add(theirs);
-            minX = Math.min(minX, fromX * each);
-            maxX = Math.max(maxX, toX * each + layer.reach(e));
-            minZ = Math.min(minZ, fromZ * each);
-            maxZ = Math.max(maxZ, toZ * each + layer.reach(e));
+            warm.addFirst(theirs);
         }
-        for (int e = 0; e < set; ++e) {
-            final int index = e;
-            warm.get(set - 1 - e).parallelStream().forEach(c -> layer.placement(index, c[0], c[1]));
+        for (List<Structures.CellKey> theirs : warm) {
+            theirs.parallelStream().forEach(c -> layer.placement(c.set(), c.x(), c.z()));
         }
+    }
+
+    /**
+     * An area grown to take in all that what a cell holds can reach.
+     *
+     * @param layer The structure layer.
+     * @param cell The cell.
+     * @param area The area so far, or null for none.
+     * @return The area.
+     */
+    private static Footprint around(Structures layer, Structures.CellKey cell, Footprint area) {
+        final long x = cell.x() * layer.sets().get(cell.set()).spacing();
+        final long z = cell.z() * layer.sets().get(cell.set()).spacing();
+        final int reach = layer.reach(cell.set());
+        final Footprint box = Footprint.area(x, z, x + reach, z + reach);
+        return area == null ? box : area.union(box);
     }
 
     /**
@@ -750,7 +744,7 @@ public final class Locator {
             return null;
         }
         if (ids.contains(placement.structure().id())) {
-            final Structures.Footprint bounds = placement.bounds();
+            final Footprint bounds = placement.bounds();
             final Structures.Instance first = placement.instance();
             final long midX = (bounds.minX() + bounds.maxX()) / 2;
             final long midZ = (bounds.minZ() + bounds.maxZ()) / 2;

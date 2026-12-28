@@ -225,7 +225,7 @@ class TestStructures {
         final List<Structures.Instance> huts = instances(structures);
         assertFalse(huts.isEmpty(), "Some hut should fit the fixture's plains");
         for (Structures.Instance hut : huts) {
-            final Template template = structures.shape(hut);
+            final Template template = structures.fitter().shape(hut);
             // Inside its cell, clear of the next cell's separation
             final long cellX = Math.floorDiv(hut.x(), 48);
             assertTrue(hut.x() + template.sizeX() <= cellX * 48 + 48 - 8);
@@ -307,7 +307,7 @@ class TestStructures {
         final Block leaves = new Block("test:leaves", null);
         int checked = 0;
         for (Structures.Instance hut : huts) {
-            final Structures.Footprint footprint = hut.footprint();
+            final Footprint footprint = hut.footprint();
             for (long y = footprint.minY(); y <= footprint.maxY(); ++y) {
                 for (long z = footprint.minZ(); z <= footprint.maxZ(); ++z) {
                     for (long x = footprint.minX(); x <= footprint.maxX(); ++x) {

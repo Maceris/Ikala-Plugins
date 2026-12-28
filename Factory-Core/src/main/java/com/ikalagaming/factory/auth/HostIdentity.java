@@ -1,5 +1,7 @@
 package com.ikalagaming.factory.auth;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -8,7 +10,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -100,7 +101,6 @@ public final class HostIdentity {
         final Path folder = saveFolder.resolve(FOLDER);
         final Path idFile = folder.resolve(ID_FILE);
         final Path keyFile = folder.resolve(KEY_FILE);
-        Files.createDirectories(folder);
         final byte[] id;
         if (Files.isRegularFile(idFile)) {
             try {
@@ -115,7 +115,7 @@ public final class HostIdentity {
         } else {
             id = new byte[SignInProof.SERVER_ID_BYTES];
             new SecureRandom().nextBytes(id);
-            write(idFile, HexFormat.of().formatHex(id) + "\n");
+            SafeFiles.write(idFile, HexFormat.of().formatHex(id) + "\n");
             log.info("Made the server id for {}", saveFolder.getFileName());
         }
         final KeyPair key;
@@ -124,7 +124,7 @@ public final class HostIdentity {
         } else {
             key = Ed25519.generate();
             final Base64.Encoder base64 = Base64.getEncoder();
-            write(
+            Identity.writePrivate(
                     keyFile,
                     KEY_HEADER
                             + "\n"
@@ -132,7 +132,6 @@ public final class HostIdentity {
                             + "\n"
                             + base64.encodeToString(key.getPublic().getEncoded())
                             + "\n");
-            Identity.restrictToOwner(keyFile);
             log.info("Made the host key for {}", saveFolder.getFileName());
         }
         return new HostIdentity(id, key);
@@ -158,18 +157,5 @@ public final class HostIdentity {
         } catch (IllegalArgumentException e) {
             throw new IOException("The host key in " + file + " is damaged", e);
         }
-    }
-
-    /**
-     * Write a small text file whole.
-     *
-     * @param file The file.
-     * @param text Its text.
-     * @throws IOException If it can't be written.
-     */
-    private static void write(@NonNull Path file, @NonNull String text) throws IOException {
-        final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(temporary, text, StandardCharsets.US_ASCII);
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
     }
 }

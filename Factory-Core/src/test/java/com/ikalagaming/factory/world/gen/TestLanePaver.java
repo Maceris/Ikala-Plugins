@@ -103,7 +103,7 @@ class TestLanePaver {
                 false,
                 works,
                 decks,
-                new Structures.Footprint(-99, -99, -99, 99, 99, 99));
+                new Footprint(-99, -99, -99, 99, 99, 99));
     }
 
     /**

@@ -1,14 +1,11 @@
 package com.ikalagaming.factory.render;
 
+import com.ikalagaming.factory.client.EntityList;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.SurfaceStamp;
 
 import lombok.NonNull;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * Presses footprints into lying snow where players walk: a foot planted every stride, alternating
@@ -63,7 +60,10 @@ public final class Footprints {
     }
 
     /** One walker's last planted foot. */
-    private static final class Walker {
+    private static final class Walker implements EntityList.Entry {
+        /** The walker. */
+        final long id;
+
         /** Where the last foot went down, along x. */
         double x;
 
@@ -73,15 +73,25 @@ public final class Footprints {
         /** Whether the next foot is the left one. */
         boolean left;
 
+        /** Whether it was followed since the ones gone were last forgotten. */
+        boolean present;
+
         /**
          * A walker standing somewhere.
          *
+         * @param id The walker.
          * @param x Where, along x.
          * @param z And along z.
          */
-        Walker(double x, double z) {
+        Walker(long id, double x, double z) {
+            this.id = id;
             this.x = x;
             this.z = z;
+        }
+
+        @Override
+        public long id() {
+            return id;
         }
     }
 
@@ -92,7 +102,7 @@ public final class Footprints {
     private final SnowAt snow;
 
     /** Each walker, by entity. */
-    private final Map<Long, Walker> walkers = new HashMap<>();
+    private final EntityList<Walker> walkers = new EntityList<>();
 
     /** How many feet have been pressed into snow. */
     private long pressed;
@@ -118,7 +128,12 @@ public final class Footprints {
      * @param onGround Whether it stands on the ground.
      */
     public void walk(long entity, double x, double y, double z, boolean onGround) {
-        final Walker walker = walkers.computeIfAbsent(entity, key -> new Walker(x, z));
+        Walker walker = walkers.find(entity);
+        if (walker == null) {
+            walker = new Walker(entity, x, z);
+            walkers.put(walker);
+        }
+        walker.present = true;
         final double dx = x - walker.x;
         final double dz = z - walker.z;
         final double distance = Math.hypot(dx, dz);
@@ -167,13 +182,15 @@ public final class Footprints {
         return pressed;
     }
 
-    /**
-     * Forget walkers that are gone.
-     *
-     * @param present The walkers still here.
-     */
-    public void keepOnly(@NonNull Set<Long> present) {
-        walkers.keySet().retainAll(present);
+    /** Forget the walkers not followed since this was last done. */
+    public void forgetGone() {
+        for (int i = walkers.size() - 1; i >= 0; --i) {
+            if (walkers.get(i).present) {
+                walkers.get(i).present = false;
+            } else {
+                walkers.remove(i);
+            }
+        }
     }
 
     /** Forget every walker. */

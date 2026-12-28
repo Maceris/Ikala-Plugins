@@ -8,6 +8,9 @@ import java.util.Arrays;
  * <p>Freezing hands out the current arrays as a {@link State} without copying them. The next change
  * copies them first, so a frozen state never changes. A snapshot of an unchanged table costs
  * nothing, and a changed one is copied once per snapshot, not once per change.
+ *
+ * <p>Walks in progress only need the ids they started with, so changing the value of an entity that
+ * is already here copies nothing for them; only adding and removing entries does.
  */
 final class Table {
 
@@ -89,6 +92,15 @@ final class Table {
     /** Whether a frozen state shares the arrays, so they must be copied before a change. */
     private boolean shared = true;
 
+    /** How many walks are in progress. */
+    private int walks;
+
+    /**
+     * The ids the last walk started over, while any walk is in progress. They are copied before a
+     * change if they are still this table's.
+     */
+    private long[] walked;
+
     /**
      * How many entries there are.
      *
@@ -134,6 +146,7 @@ final class Table {
         }
         final int at = -i - 1;
         own(size + 1);
+        keepWalkedIds();
         System.arraycopy(ids, at, ids, at + 1, size - at);
         System.arraycopy(values, at, values, at + 1, size - at);
         ids[at] = id;
@@ -153,6 +166,7 @@ final class Table {
             return false;
         }
         own(size);
+        keepWalkedIds();
         System.arraycopy(ids, i + 1, ids, i, size - i - 1);
         System.arraycopy(values, i + 1, values, i, size - i - 1);
         --size;
@@ -179,6 +193,32 @@ final class Table {
         }
         shared = true;
         return new State(ids, values, size);
+    }
+
+    /**
+     * Start walking the entities here now. The ids stay as they are until {@link #endWalk()},
+     * whatever changes in between.
+     *
+     * @return The ids, sorted, in the first {@link #size()} places.
+     */
+    long[] startWalk() {
+        ++walks;
+        walked = ids;
+        return ids;
+    }
+
+    /** Finish a walk that was started. */
+    void endWalk() {
+        if (--walks == 0) {
+            walked = null;
+        }
+    }
+
+    /** Leave the ids to the walks going over them, if any, and change a copy. */
+    private void keepWalkedIds() {
+        if (ids == walked) {
+            ids = ids.clone();
+        }
     }
 
     /**

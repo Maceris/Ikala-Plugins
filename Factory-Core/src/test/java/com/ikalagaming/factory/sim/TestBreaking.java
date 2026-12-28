@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,9 +12,6 @@ class TestBreaking {
 
     /** About a second of frames. */
     private static final int ONE_SECOND = 1000 / Frames.FRAME_MILLIS;
-
-    /** Ground below y 0, nothing above. */
-    private static final BlockView GROUND = BlockView.where((x, y, z) -> y < 0);
 
     /** Standing on the ground in the middle of block 0, 0, looking straight down. */
     private static final Movement LOOKING_DOWN =
@@ -48,7 +46,7 @@ class TestBreaking {
             Breaking.State state, PlayerInput input, Breaking.Times times, int frames) {
         Breaking.State now = state;
         for (int i = 0; i < frames; ++i) {
-            now = Breaking.step(now, input, LOOKING_DOWN, GROUND, times, GameMode.SURVIVAL);
+            now = Breaking.step(now, input, LOOKING_DOWN, FLOOR, times, GameMode.SURVIVAL);
         }
         return now;
     }
@@ -113,7 +111,7 @@ class TestBreaking {
         Breaking.State state = Breaking.State.NONE;
         int breaks = 0;
         for (int frame = 0; frame < ONE_SECOND; ++frame) {
-            state = Breaking.step(state, USING, LOOKING_DOWN, GROUND, times, GameMode.CREATIVE);
+            state = Breaking.step(state, USING, LOOKING_DOWN, FLOOR, times, GameMode.CREATIVE);
             if (state.broke()) {
                 ++breaks;
             }

@@ -14,7 +14,6 @@ import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
@@ -170,7 +169,7 @@ class TestClimbing {
      */
     @Test
     void testEveryClimbWorks() {
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final Map<Move.Kind, Integer> counts = new EnumMap<>(Move.Kind.class);
         final List<String> failed = new ArrayList<>();
         final SizeClass size = MovementProfile.PLAYER.size();
@@ -427,7 +426,7 @@ class TestClimbing {
      */
     private GoTo run(MovementProfile profile, Movement start, int[] goal, Movement[] end) {
         final Navigation navigation = navigation();
-        final BlockView blocks = new ChunkBlockView(world::get, NavFixtures.BLOCKS.shapes());
+        final BlockView blocks = NavFixtures.blocks(world);
         final GoTo goTo = new GoTo(navigation, profile, goal[0], goal[1], goal[2]);
         Movement movement = start;
         for (int frame = 0; frame < FRAMES; ++frame) {
