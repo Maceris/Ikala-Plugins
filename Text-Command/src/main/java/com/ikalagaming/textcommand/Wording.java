@@ -1,5 +1,8 @@
 package com.ikalagaming.textcommand;
 
+import static com.ikalagaming.util.schema.Nested.fields;
+import static com.ikalagaming.util.schema.Nested.textFields;
+
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -250,8 +253,8 @@ public final class Wording {
                                 agree.put(
                                         trait,
                                         new Change(
-                                                strings(fields(how).get(KEY_WORDS)),
-                                                strings(fields(how).get(KEY_ENDINGS)))));
+                                                textFields(fields(how).get(KEY_WORDS)),
+                                                textFields(fields(how).get(KEY_ENDINGS)))));
         fields(given.get(KEY_AMOUNTS))
                 .forEach((trait, numbers) -> amounts.put(trait, texts(numbers)));
         final Map<String, Object> lists = fields(given.get(KEY_LISTS));
@@ -299,16 +302,6 @@ public final class Wording {
                 problems.accept(field, TextStrings.format("TRAIT_UNKNOWN", trait));
             }
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> fields(Object given) {
-        return given instanceof Map<?, ?> ? (Map<String, Object>) given : Map.of();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, String> strings(Object given) {
-        return given instanceof Map<?, ?> ? Map.copyOf((Map<String, String>) given) : Map.of();
     }
 
     private static List<String> texts(Object given) {

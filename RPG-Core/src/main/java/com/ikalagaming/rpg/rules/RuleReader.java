@@ -1,5 +1,8 @@
 package com.ikalagaming.rpg.rules;
 
+import static com.ikalagaming.util.schema.Nested.fields;
+import static com.ikalagaming.util.schema.Nested.oneOrMoreTexts;
+
 import com.ikalagaming.content.Material;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.DefinitionReader;
@@ -368,30 +371,6 @@ public final class RuleReader {
                 description,
                 Field.text("one", null, "One"),
                 Field.textList("several", null, "Several"));
-    }
-
-    /**
-     * What a field made with {@link #texts} holds.
-     *
-     * @param given The value, or null.
-     * @return The texts.
-     */
-    private static List<String> list(Object given) {
-        if (given instanceof List<?> several) {
-            return several.stream().map(String::valueOf).toList();
-        }
-        return given == null ? List.of() : List.of(String.valueOf(given));
-    }
-
-    /**
-     * What an object in a file holds, once a schema has gone over it.
-     *
-     * @param given The value, or null.
-     * @return Its fields.
-     */
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> fields(Object given) {
-        return given instanceof Map<?, ?> ? (Map<String, Object>) given : Map.of();
     }
 
     /**
@@ -1093,7 +1072,7 @@ public final class RuleReader {
                         ? formula(file, within + KEY_TEST, when.get(KEY_TEST), ROLES, locals)
                         : null;
         final List<String> over = new ArrayList<>();
-        for (String other : list(values.get(KEY_OVER))) {
+        for (String other : oneOrMoreTexts(values.get(KEY_OVER))) {
             final String full = other.indexOf(':') < 0 ? fileId + "/" + other : other;
             if (reader.getReferences()
                     .check(file, prefix + KEY_OVER, full, ruleIds, RULES_FOLDER)) {
@@ -1216,7 +1195,7 @@ public final class RuleReader {
             }
         }
         final List<State> states = new ArrayList<>();
-        for (String text : list(given.get(KEY_STATE))) {
+        for (String text : oneOrMoreTexts(given.get(KEY_STATE))) {
             final State state = reader.state(file, field + "." + KEY_STATE, text);
             if (state != null) {
                 states.add(state);
@@ -1229,7 +1208,7 @@ public final class RuleReader {
         return new Selector(
                 thing,
                 is,
-                reader.knownTags(file, field + "." + KEY_TAG, list(given.get(KEY_TAG))),
+                reader.knownTags(file, field + "." + KEY_TAG, oneOrMoreTexts(given.get(KEY_TAG))),
                 states,
                 product,
                 given.get(KEY_OPENING) == Boolean.TRUE);
@@ -1323,7 +1302,7 @@ public final class RuleReader {
             @NonNull Collection<String> locals) {
         if (given.containsKey(KEY_TO)) {
             final Map<String, Object> rest = new LinkedHashMap<>(given);
-            final List<String> targets = list(rest.remove(KEY_TO));
+            final List<String> targets = oneOrMoreTexts(rest.remove(KEY_TO));
             for (String target : targets) {
                 if (!TARGETS.contains(target) && Relation.of(target).isEmpty()) {
                     problems.add(file, field + "." + KEY_TO, ProblemKind.EFFECT_TO, target);
@@ -1383,7 +1362,7 @@ public final class RuleReader {
             case KEY_REPLACE -> {
                 final String with = String.valueOf(fields(value).get(KEY_WITH));
                 checkMade(file, within + "." + KEY_WITH, with);
-                final List<String> keep = list(fields(value).get(KEY_KEEP));
+                final List<String> keep = oneOrMoreTexts(fields(value).get(KEY_KEEP));
                 for (String group : keep) {
                     if (!definitions.states().containsKey(group)) {
                         problems.add(

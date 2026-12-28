@@ -1,5 +1,7 @@
 package com.ikalagaming.rpg.language;
 
+import static com.ikalagaming.util.schema.Nested.fields;
+
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.message.MessageIds;
@@ -209,11 +211,6 @@ public final class Sayings {
         return Lines.read(file, pool, raw, false, new Problems()).stream()
                 .map(Lines.Found::line)
                 .toList();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> fields(Object given) {
-        return given instanceof Map<?, ?> ? (Map<String, Object>) given : Map.of();
     }
 
     private void readMessages(@NonNull PackManifest pack, @NonNull Path path) {

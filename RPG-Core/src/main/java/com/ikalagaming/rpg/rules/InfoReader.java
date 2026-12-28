@@ -1,5 +1,7 @@
 package com.ikalagaming.rpg.rules;
 
+import static com.ikalagaming.util.schema.Nested.fields;
+
 import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Units;
@@ -133,10 +135,6 @@ final class InfoReader {
                 .orElse(of[0]);
     }
 
-    private static Map<?, ?> fields(Object given) {
-        return given instanceof Map<?, ?> all ? all : Map.of();
-    }
-
     /**
      * Read all of it. A pack that loads later can add to it, or replace an entry.
      *
@@ -164,7 +162,7 @@ final class InfoReader {
                 .forEach(
                         (key, given) -> {
                             final String id = String.valueOf(key);
-                            final Map<?, ?> text = fields(given);
+                            final Map<String, Object> text = fields(given);
                             texts.put(
                                     id,
                                     new Info.TextKind(
@@ -199,7 +197,7 @@ final class InfoReader {
         final SortedMap<String, Info.Number> numbers = new TreeMap<>();
         for (Map.Entry<?, ?> entry : fields(given.get(KEY_NUMBERS)).entrySet()) {
             final String name = String.valueOf(entry.getKey());
-            final Map<?, ?> more = fields(entry.getValue());
+            final Map<String, Object> more = fields(entry.getValue());
             final String stat =
                     String.valueOf(more.isEmpty() ? entry.getValue() : more.get(KEY_NUMBER));
             if (!rules.numbers().contains(stat)) {

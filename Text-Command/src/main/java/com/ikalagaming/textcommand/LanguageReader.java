@@ -1,5 +1,10 @@
 package com.ikalagaming.textcommand;
 
+import static com.ikalagaming.util.schema.Nested.fields;
+import static com.ikalagaming.util.schema.Nested.oneOrMore;
+import static com.ikalagaming.util.schema.Nested.oneOrMoreTexts;
+import static com.ikalagaming.util.schema.Nested.textFields;
+
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -397,23 +402,6 @@ public final class LanguageReader {
                 Field.map("forms", Field.textList("forms", null, "Its forms"), "Words with forms"));
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> fields(Object given) {
-        return given instanceof Map<?, ?> ? (Map<String, Object>) given : Map.of();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, String> texts(Object given) {
-        return given instanceof Map<?, ?> ? Map.copyOf((Map<String, String>) given) : Map.of();
-    }
-
-    private static List<?> list(Object given) {
-        if (given instanceof List<?> several) {
-            return several;
-        }
-        return given == null ? List.of() : List.of(given);
-    }
-
     private void tell(@NonNull String field, @NonNull String message, Object... args) {
         problems.accept(field, TextStrings.format(message, args));
     }
@@ -446,9 +434,10 @@ public final class LanguageReader {
                     (word, labels) ->
                             action.accept(
                                     writing.word(String.valueOf(word)),
-                                    Form.of(list(labels).stream().map(String::valueOf).toList())));
+                                    Form.of(oneOrMoreTexts(labels))));
         } else {
-            list(given).forEach(word -> action.accept(writing.word(String.valueOf(word)), null));
+            oneOrMore(given)
+                    .forEach(word -> action.accept(writing.word(String.valueOf(word)), null));
         }
     }
 
@@ -478,7 +467,7 @@ public final class LanguageReader {
                 .forEach(
                         (part, ways) -> {
                             final List<Mark> read = new ArrayList<>();
-                            for (Object way : list(ways)) {
+                            for (Object way : oneOrMore(ways)) {
                                 mark(field + "." + part, way).ifPresent(read::add);
                             }
                             out.put(part, List.copyOf(read));
@@ -595,7 +584,9 @@ public final class LanguageReader {
 
     private void readVerbForms(@NonNull Schema.Values grammar) {
         fields(grammar.get(KEY_VERB_FORMS))
-                .forEach((form, how) -> verbForms.put(form, texts(fields(how).get(KEY_ENDINGS))));
+                .forEach(
+                        (form, how) ->
+                                verbForms.put(form, textFields(fields(how).get(KEY_ENDINGS))));
         for (String form : joining) {
             if (!verbForms.containsKey(form)) {
                 tell(KEY_JOINS, "FORM_UNKNOWN", form, sorted(verbForms.keySet()));
@@ -631,8 +622,8 @@ public final class LanguageReader {
                                 nameForms.add(
                                         form,
                                         (String) fields(how).get(KEY_FIELD),
-                                        texts(fields(how).get(KEY_ENDINGS)),
-                                        texts(fields(how).get(KEY_ADD))));
+                                        textFields(fields(how).get(KEY_ENDINGS)),
+                                        textFields(fields(how).get(KEY_ADD))));
     }
 
     /**
@@ -733,7 +724,7 @@ public final class LanguageReader {
             @NonNull String field,
             Object given,
             @NonNull Map<String, Object> usual) {
-        for (Object also : list(given)) {
+        for (Object also : oneOrMore(given)) {
             final Map<String, Object> own = fields(also);
             if (own.isEmpty()) {
                 noun(key, field, String.valueOf(also), usual);
@@ -792,12 +783,12 @@ public final class LanguageReader {
      * @param given What {@link #verbsField} read.
      */
     public void verbs(@NonNull Action action, @NonNull String field, Object given) {
-        final List<?> ways = list(given);
+        final List<?> ways = oneOrMore(given);
         for (int i = 0; i < ways.size(); ++i) {
             final Object way = ways.get(i);
             final Map<String, Object> more = fields(way);
             final String at = field + "[" + i + "]";
-            final Map<String, String> said = said(action, at, texts(more.get(KEY_SAID)));
+            final Map<String, String> said = said(action, at, textFields(more.get(KEY_SAID)));
             if (said == null) {
                 continue;
             }
@@ -808,7 +799,7 @@ public final class LanguageReader {
                     tell(at + "." + KEY_FORMS, "FORM_UNKNOWN", form, sorted(verbForms.keySet()));
                 }
             }
-            for (Object text : list(more.isEmpty() ? way : more.get(KEY_SAY))) {
+            for (Object text : oneOrMore(more.isEmpty() ? way : more.get(KEY_SAY))) {
                 verb(action, at, said, marks, String.valueOf(text), null);
                 for (Map.Entry<String, Map<String, String>> form : verbForms.entrySet()) {
                     if (!irregular.containsKey(form.getKey()) && !form.getValue().isEmpty()) {
@@ -830,7 +821,7 @@ public final class LanguageReader {
             }
             irregular.forEach(
                     (form, texts) ->
-                            list(texts)
+                            oneOrMore(texts)
                                     .forEach(
                                             text ->
                                                     verb(
