@@ -93,6 +93,16 @@ class TestStructures {
         for (String name : mods) {
             folders.add(mod(name));
         }
+        return generator(folders);
+    }
+
+    /**
+     * A generator over some data folders.
+     *
+     * @param folders The folders, the fixture's first.
+     * @return A new generator, with empty caches.
+     */
+    static WorldGenerator generator(List<Path> folders) {
         final WorldgenCompiler compiler =
                 new WorldgenCompiler(WorldgenData.load(folders), WorldgenFixtures.SEED, null);
         final WorldType type =

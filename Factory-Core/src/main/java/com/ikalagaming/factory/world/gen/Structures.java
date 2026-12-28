@@ -235,6 +235,9 @@ final class Structures {
     /** The farthest any set's structure reaches across from its cell's corner, by set. */
     private final int[] reach;
 
+    /** The widest clearance any set's structure keeps, by set, which also reaches the other way. */
+    private final int[] clearances;
+
     /** Finds what the terrain and fluids make a position. */
     @FunctionalInterface
     interface ShapeAt {
@@ -362,6 +365,7 @@ final class Structures {
         planner = new StructurePlanner(this, fitter, probe);
         layer = new StructureLayer(fitter);
         reach = new int[sets.size()];
+        clearances = new int[sets.size()];
         for (int s = 0; s < sets.size(); ++s) {
             final StructureSet set = sets.get(s);
             int most = 0;
@@ -375,6 +379,8 @@ final class Structures {
                                         + structure.clearance());
             }
             reach[s] = set.spacing() + most;
+            clearances[s] =
+                    set.structures().stream().mapToInt(Structure::clearance).max().orElse(0);
         }
         for (RoadKind kind : roadKinds) {
             if (kind.stops() != null) {
@@ -871,7 +877,15 @@ final class Structures {
      */
     private String nearEarlier(int set, Footprint footprint) {
         for (int s = 0; s < set; ++s) {
-            for (CellKey cell : triedCells(s, footprint)) {
+            // One starting just past the footprint, to the east or south, can have it in its
+            // clearance
+            final Footprint area =
+                    Footprint.area(
+                            footprint.minX(),
+                            footprint.minZ(),
+                            footprint.maxX() + clearances[s],
+                            footprint.maxZ() + clearances[s]);
+            for (CellKey cell : triedCells(s, area)) {
                 final Placement other = placements.get(cell);
                 if (other.footprint() != null && other.footprint().intersects(footprint)) {
                     return other.structure().id();

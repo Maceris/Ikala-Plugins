@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ForkJoinPool;
 
 /**
  * Finds the nearest biome or structure to a place, for {@code /locate}. Both searches are pure
@@ -584,6 +585,26 @@ public final class Locator {
         if (layer == null || ids.isEmpty()) {
             return new Result(Optional.empty(), 0, false);
         }
+        // Threads of its own, which end with the search: the shared pool's live on, and would hold
+        // on to what generating leaves with each thread
+        try (ForkJoinPool pool = new ForkJoinPool()) {
+            return pool.submit(() -> nearest(layer, ids, x, z, radius, maxFits)).join();
+        }
+    }
+
+    /**
+     * Find the nearest of some structures, fitting cells on the pool it runs in.
+     *
+     * @param layer The structure layer.
+     * @param ids The structures wanted.
+     * @param x Where to start: x.
+     * @param z Where to start: z.
+     * @param radius How far across to look, in blocks.
+     * @param maxFits The most cells to fit to the ground.
+     * @return What it found.
+     */
+    private static Result nearest(
+            Structures layer, Set<String> ids, long x, long z, int radius, int maxFits) {
         Found best = null;
         int fits = 0;
         boolean cutShort = false;

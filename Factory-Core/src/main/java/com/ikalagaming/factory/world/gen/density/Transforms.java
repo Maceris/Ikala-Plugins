@@ -96,7 +96,11 @@ public final class Transforms {
             }
             Interval[] ranges = new Interval[AXES];
             for (int axis = 0; axis < AXES; ++axis) {
-                ranges[axis] = box.range(AXIS_BITS[axis]).scale(1 / factor[axis]);
+                // Divided as points are, since multiplying by the inverse can round past them
+                final Interval range = box.range(AXIS_BITS[axis]);
+                final double a = range.min() / factor[axis];
+                final double b = range.max() / factor[axis];
+                ranges[axis] = new Interval(Math.min(a, b), Math.max(a, b));
             }
             return Box.of(ranges[0], ranges[1], ranges[2]);
         }

@@ -4,9 +4,7 @@ import com.ikalagaming.factory.world.gen.noise.Noise;
 
 import lombok.NonNull;
 
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Density nodes that produce values: constants, noise, coordinates and references. */
 public final class Sources {
@@ -159,11 +157,27 @@ public final class Sources {
     }
 
     /**
-     * Each thread's last column value of each reference that doesn't change with height, as {x, z,
-     * value}.
+     * Each thread's last column value of one reference that doesn't change with height. It belongs
+     * to the reference rather than to the class, so threads that outlive a world keep nothing of it
+     * but a few numbers.
      */
-    private static final ThreadLocal<Map<Ref, double[]>> COLUMN_VALUES =
-            ThreadLocal.withInitial(IdentityHashMap::new);
+    public static final class ColumnValue {
+
+        /** Each thread's last value, as {x, z, value}. */
+        private final ThreadLocal<double[]> last =
+                ThreadLocal.withInitial(() -> new double[] {Double.NaN, Double.NaN, 0});
+
+        /** Every one is alike, so it doesn't make references that are otherwise equal differ. */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ColumnValue;
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
+    }
 
     /**
      * Another file's density function, or a named parameter's. References are where values that
@@ -175,13 +189,15 @@ public final class Sources {
      * @param slot The cache slot, or negative for none.
      * @param axes The target's {@link DensityNode#axes()}, worked out once: walking the target's
      *     tree on every value made deep trees slow.
+     * @param column Each thread's last value over a column.
      */
     public record Ref(
             @NonNull String type,
             @NonNull String id,
             @NonNull DensityNode target,
             int slot,
-            int axes)
+            int axes,
+            @NonNull ColumnValue column)
             implements DensityNode, EvalCache.Source {
 
         /**
@@ -194,7 +210,7 @@ public final class Sources {
          */
         public Ref(
                 @NonNull String type, @NonNull String id, @NonNull DensityNode target, int slot) {
-            this(type, id, target, slot, target.axes());
+            this(type, id, target, slot, target.axes(), new ColumnValue());
         }
 
         @Override
@@ -217,12 +233,7 @@ public final class Sources {
             if ((axes & Y) != 0 || box.minX() != box.maxX() || box.minZ() != box.maxZ()) {
                 return target.bounds(box);
             }
-            final Map<Ref, double[]> memo = COLUMN_VALUES.get();
-            double[] last = memo.get(this);
-            if (last == null) {
-                last = new double[] {Double.NaN, Double.NaN, 0};
-                memo.put(this, last);
-            }
+            final double[] last = column.last.get();
             if (last[0] != box.minX() || last[1] != box.minZ()) {
                 last[2] = target.value(box.minX(), box.minY(), box.minZ(), null);
                 last[0] = box.minX();

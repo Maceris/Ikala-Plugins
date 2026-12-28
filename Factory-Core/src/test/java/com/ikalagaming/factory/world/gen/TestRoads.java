@@ -13,9 +13,13 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -27,6 +31,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 /**
  * Tests for the roads between settlements, over the fixture's terrain. Every test makes its own
@@ -58,6 +63,9 @@ class TestRoads {
 
     /** How far from a bridge a toll house's middle may be, in blocks. */
     private static final double TOLL_NEAR = 100;
+
+    /** How wide a stop is that reaches past its road's earthworks, in blocks. */
+    private static final int WIDE = 21;
 
     /** A spacing for stops, in blocks. */
     private static final int STOP_FAR = 300;
@@ -727,6 +735,68 @@ class TestRoads {
             }
         }
         assertTrue(count > 0, "No road has a stop, so this tests nothing");
+    }
+
+    /**
+     * A stop is known of in every chunk it and its clearing reach, including those that none of its
+     * road's own earthworks do.
+     */
+    @Test
+    void testStopsPastTheirRoad(@TempDir Path folder) throws IOException {
+        // The roads mod, but its inns are wider than a road's earthworks
+        final Path roadsMod = TestStructures.mod("roads");
+        final Path data = folder.resolve("Rds").resolve(roadsMod.getFileName().toString());
+        try (Stream<Path> files = Files.walk(roadsMod)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                final Path copy = data.resolve(roadsMod.relativize(file).toString());
+                Files.createDirectories(copy.getParent());
+                Files.copy(file, copy);
+            }
+        }
+        final String row = '"' + "#".repeat(WIDE) + '"';
+        final String layer = "{rows:[T;" + String.join(",", Collections.nCopies(WIDE, row)) + "]}";
+        Files.writeString(
+                data.resolve("worldgen/template/inn.kvt"),
+                "{ground:1, palette:[N;{key:\"#\", block:\""
+                        + INN
+                        + "\"}], layers:[N;"
+                        + String.join(",", Collections.nCopies(4, layer))
+                        + "]}");
+        // They stand on rougher ground than narrow ones need to
+        for (String name : List.of("inn", "toll")) {
+            final Path structure = data.resolve("worldgen/structure/" + name + ".kvt");
+            Files.writeString(
+                    structure, Files.readString(structure).replace("max_step:3", "max_step:16"));
+        }
+        final Roads roads =
+                TestStructures.generator(List.of(WorldgenFixtures.folder(), data))
+                        .getStructures()
+                        .roads();
+        int past = 0;
+        for (int kind : new int[] {ROAD_KIND, PATH_KIND}) {
+            for (Roads.RoadKey key : keys(roads, kind)) {
+                final Footprint road = roads.routeOf(key).bounds();
+                for (Structures.Placement stop : roads.stopsOf(key)) {
+                    final Footprint box = stop.footprint();
+                    for (long[] at :
+                            new long[][] {
+                                {box.minX(), box.minZ()},
+                                {box.minX(), box.maxZ()},
+                                {box.maxX(), box.minZ()},
+                                {box.maxX(), box.maxZ()}
+                            }) {
+                        final ChunkPos pos = ChunkPos.containing(at[0], box.minY(), at[1]);
+                        final List<Footprint> found = new ArrayList<>();
+                        roads.footprints(pos, found);
+                        assertTrue(found.contains(box), "The stop's clearing is lost at " + pos);
+                        if (!road.reaches(pos)) {
+                            ++past;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(past > 0, "No stop reaches past its road's chunks, so this tests nothing");
     }
 
     /** Stops at a road's ends stand near its first and last points, at most one each. */

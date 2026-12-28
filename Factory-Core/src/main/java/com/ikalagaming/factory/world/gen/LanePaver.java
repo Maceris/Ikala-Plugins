@@ -180,11 +180,13 @@ final class LanePaver {
         final Set<List<Long>> done = new HashSet<>();
         for (int n = 0; n < steps.size(); ++n) {
             final Step step = steps.get(n);
+            // At a corner the next step is already on the next segment, going its way
+            final Step next = n + 1 < steps.size() ? steps.get(n + 1) : step;
             final int climb =
                     climb(
                             step.bed(),
-                            n + 1 < steps.size() ? steps.get(n + 1).bed() : step.bed(),
-                            step.way(),
+                            next.bed(),
+                            next.way(),
                             n > 0 ? steps.get(n - 1).bed() : step.bed(),
                             (step.way() + 2) % WAYS.length);
             final int low = -(lane.width() - 1) / 2;

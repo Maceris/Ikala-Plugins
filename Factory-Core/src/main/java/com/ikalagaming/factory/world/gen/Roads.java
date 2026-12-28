@@ -353,7 +353,8 @@ final class Roads {
     // Which roads reach where
 
     /**
-     * Work out the built roads of a kind that reach a square.
+     * Work out the built roads of a kind that reach a square, or whose stops could: a stop's
+     * buildings stand further from the road than its own earthworks go.
      *
      * @param key The square.
      * @return The roads.
@@ -363,7 +364,7 @@ final class Roads {
         final List<RoadKey> out = new ArrayList<>();
         for (RoadKey road : links.candidates(key)) {
             final Route route = routeOf(road);
-            if (route.built() && route.bounds().overlaps(area)) {
+            if (route.built() && (route.bounds().overlaps(area) || stopsMayReach(road, area))) {
                 out.add(road);
             }
         }
@@ -371,7 +372,7 @@ final class Roads {
     }
 
     /**
-     * The built roads that could reach a chunk.
+     * The built roads that could reach a chunk, themselves or with a stop.
      *
      * @param pos The chunk.
      * @return Their routes.
@@ -383,7 +384,7 @@ final class Roads {
         for (int k = 0; k < kinds.size(); ++k) {
             for (RoadKey road : reaching(new RegionKey(k, rx, rz))) {
                 final Route route = routeOf(road);
-                if (route.bounds().reaches(pos)) {
+                if (route.bounds().reaches(pos) || stopsMayReach(road, pos)) {
                     out.add(route);
                 }
             }

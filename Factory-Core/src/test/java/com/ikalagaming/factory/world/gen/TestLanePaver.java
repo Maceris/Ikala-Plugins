@@ -172,6 +172,26 @@ class TestLanePaver {
         assertEquals(LANE.getName(), name(out, 8, 11, 1));
     }
 
+    /** Where a lane turns a corner as it climbs, the stairs face the way it goes next. */
+    @Test
+    void testStairsAtACorner() {
+        final Map<List<Long>, Block> out = new HashMap<>();
+        // East to the corner at x 4, then south, a block up on the first step
+        new LanePaver(ground((x, z) -> 10), NOWHERE, into(out))
+                .lay(
+                        lane(
+                                -1,
+                                1,
+                                WORKS,
+                                new boolean[3],
+                                new long[] {0, 0, 10},
+                                new long[] {4, 0, 10},
+                                new long[] {4, 2, 12}));
+        final Block stair = out.get(List.of(4L, 10L, 0L));
+        assertEquals(STEPS, stair.getName());
+        assertEquals("south", facing(stair));
+    }
+
     /** Bumps are cut down to the lane, dips are banked up to it, and deeper ones are left. */
     @Test
     void testCutsAndBanks() {
