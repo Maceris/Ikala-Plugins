@@ -13,6 +13,7 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -147,6 +148,47 @@ class TestPermissions {
                         registry.register(
                                 "Other", new Permission("game.fight", "", PermissionDefault.TRUE)));
         assertEquals(2, registry.removeAllOwnedBy(OWNER));
+    }
+
+    /**
+     * Which of a parent and its child wins doesn't depend on the order they were declared or set
+     * in: a parent that is on by default wins over its child's default, and a node set by name wins
+     * over what its parent gives it.
+     */
+    @Test
+    void testParentsAndChildrenInAnyOrder() {
+        final Permission parent =
+                new Permission(
+                        "game.peaceful",
+                        "",
+                        PermissionDefault.TRUE,
+                        Map.of("game.fight", false, "game.trade", true));
+        final Permission fight =
+                new Permission("game.fight", "", PermissionDefault.TRUE, Map.of("game.duel", true));
+        final Permission duel = new Permission("game.duel", "", PermissionDefault.TRUE);
+        for (List<Permission> order :
+                List.of(List.of(parent, fight, duel), List.of(duel, fight, parent))) {
+            final PermissionRegistry registry = new PermissionRegistry();
+            order.forEach(node -> registry.register(OWNER, node));
+            final PermissionStore store = PermissionStore.inMemory(DEFAULTS);
+            final Permissions permissions = new Permissions(registry, store);
+            assertFalse(permissions.has(player("p"), "game.fight"));
+            assertFalse(permissions.has(player("p"), "game.duel"));
+
+            for (List<String> names :
+                    List.of(
+                            List.of("game.peaceful", "game.fight"),
+                            List.of("game.fight", "game.peaceful"))) {
+                final Map<String, Boolean> set = new LinkedHashMap<>();
+                names.forEach(name -> set.put(name, true));
+                store.putPlayer("p", new PermissionStore.PlayerEntry("", List.of(), set));
+                assertTrue(permissions.has(player("p"), "game.fight"));
+                assertTrue(permissions.has(player("p"), "game.duel"));
+            }
+            store.putPlayer(
+                    "p", new PermissionStore.PlayerEntry("", List.of(), Map.of("game.*", true)));
+            assertTrue(permissions.has(player("p"), "game.fight"));
+        }
     }
 
     /**

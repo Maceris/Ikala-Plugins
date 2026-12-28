@@ -10,13 +10,15 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 
 /**
  * Works out what someone may do, the way Bukkit does: start from every declared node's default,
  * then apply their groups, each after the groups it inherits, then their own settings. Setting a
  * node sets its children too. Within one layer, wildcards apply before exact nodes, so {@code
- * lotomation.command.*: true} with {@code lotomation.command.op: false} leaves op off.
+ * lotomation.command.*: true} with {@code lotomation.command.op: false} leaves op off, and a node
+ * set by name wins over what a parent set in the same layer gives it.
  */
 public final class Permissions {
 
@@ -72,14 +74,14 @@ public final class Permissions {
      * @return Their effective permissions.
      */
     public Effective effective(@NonNull Subject subject) {
-        final Map<String, Permission> declared = registry.snapshot();
+        final SequencedMap<String, Permission> declared = registry.snapshot();
         final Effective result = new Effective(declared);
         // Every node's own default, then the nodes that are on by default pass it to their
-        // children, as Bukkit does, so the order nodes were declared in doesn't matter
+        // children, as Bukkit does; parents last, so they win over their children's defaults
         for (Permission permission : declared.values()) {
             result.values.put(permission.name(), permission.defaultValue().value(subject.op()));
         }
-        for (Permission permission : declared.values()) {
+        for (Permission permission : declared.sequencedValues().reversed()) {
             if (permission.defaultValue().value(subject.op())) {
                 result.set(permission.name(), true, 0);
             }
@@ -133,7 +135,7 @@ public final class Permissions {
     /** Someone's permissions, worked out. */
     public static final class Effective {
 
-        /** The declared nodes. */
+        /** The declared nodes, each after the nodes it is a child of. */
         private final Map<String, Permission> declared;
 
         /** Each node's value. */
@@ -174,7 +176,8 @@ public final class Permissions {
         }
 
         /**
-         * Apply one layer of settings: wildcards first, then exact nodes.
+         * Apply one layer of settings: wildcards first, then exact nodes. Parents go before their
+         * children, so a node the layer covers itself has its own value, not its parent's.
          *
          * @param settings Nodes and wildcards to values.
          */
@@ -193,9 +196,18 @@ public final class Permissions {
                             }
                         }
                     });
+            for (String node : declared.keySet()) {
+                final Boolean value = settings.get(node);
+                if (value != null) {
+                    set(node, value, 0);
+                }
+            }
+            // Those nobody declared have no children, so their order doesn't matter
             settings.forEach(
                     (node, value) -> {
-                        if (!ALL.equals(node) && !node.endsWith(WILDCARD_SUFFIX)) {
+                        if (!ALL.equals(node)
+                                && !node.endsWith(WILDCARD_SUFFIX)
+                                && !declared.containsKey(node)) {
                             set(node, value, 0);
                         }
                     });
