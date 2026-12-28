@@ -34,8 +34,10 @@ import org.joml.Vector3f;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -108,9 +110,35 @@ final class AccessoryAligner {
      *
      * @param socket The socket it is on.
      * @param part Its definition, as loaded now.
+     * @param built Its definition when its shown meshes were built, which a save since then leaves
+     *     behind.
      * @param meshes Its meshes among the character's parts.
      */
-    record Worn(@NonNull String socket, @NonNull Part part, @NonNull List<Integer> meshes) {}
+    record Worn(
+            @NonNull String socket,
+            @NonNull Part part,
+            @NonNull Part built,
+            @NonNull List<Integer> meshes) {
+        /**
+         * Its saved placement, if the shown meshes were built with another.
+         *
+         * @param variant The design's variant.
+         * @return The placement, or null if they show it.
+         */
+        Part.Placement movedTo(@NonNull String variant) {
+            final Part.Placement saved = part.placementFor(variant);
+            return saved.equals(built.placementFor(variant)) ? null : saved;
+        }
+    }
+
+    /**
+     * Where an accessory is held.
+     *
+     * @param bone The socket bone, or -1.
+     * @param rest The bone's rest transform in model space, on the shown skeleton.
+     * @param pivot Where the socket is on the rig's rest skeleton, which placements turn about.
+     */
+    private record Mount(int bone, Matrix4f rest, Vector3f pivot) {}
 
     /**
      * What the tab works on this frame.
@@ -166,6 +194,17 @@ final class AccessoryAligner {
 
     /** The placement built into the shown mesh, which the preview moves on from. */
     private Part.Placement built = Part.Placement.NONE;
+
+    /** The placement as saved, which undoing goes back to. */
+    private Part.Placement saved = Part.Placement.NONE;
+
+    /**
+     * Whether the next read keeps an unsaved placement, when the same character was built again.
+     */
+    private boolean keepUnsaved;
+
+    /** The bones of the shown character moved to their accessories' saved placements. */
+    private final Set<Integer> settled = new HashSet<>();
 
     /** The placement's offset, in millimeters. */
     private final float[] offset = new float[3];
@@ -387,7 +426,7 @@ final class AccessoryAligner {
         }
         IkGui.sameLine();
         if (IkGui.button("Undo changes")) {
-            setFields(built);
+            setFields(saved);
             unsaved = false;
             preview(stage);
         }
@@ -536,16 +575,94 @@ final class AccessoryAligner {
     }
 
     /**
-     * Stop previewing, as the tab closes or the character goes.
+     * Let go of the shown character, as another replaces it or the editor closes.
      *
-     * @param shown The shown character, or null.
+     * @param again Whether the same character comes back, built again, so an unsaved placement is
+     *     kept.
      */
-    void close(ShownCharacter shown) {
-        if (shown != null && bone >= 0) {
-            shown.setAdjustment(bone, null);
-        }
+    void release(boolean again) {
         readFor = null;
-        partId = null;
+        settled.clear();
+        unsaved &= again;
+        keepUnsaved = unsaved;
+    }
+
+    /**
+     * Show each accessory where it is saved, whether or not the tab is open: the shown meshes keep
+     * the placement they were built with. The one being lined up stays where the fields put it, for
+     * as long as it is worn. Call when what is worn or the definitions change.
+     *
+     * @param stage What is worn.
+     */
+    void settle(@NonNull Stage stage) {
+        final Set<Integer> before = new HashSet<>(settled);
+        settled.clear();
+        boolean editing = false;
+        for (Worn worn : stage.accessories()) {
+            final Mount mount = mount(stage, worn);
+            if (mount.bone() < 0) {
+                continue;
+            }
+            if (readFor == stage.shown()
+                    && worn.socket().equals(socket)
+                    && worn.part().id().equals(partId)) {
+                editing = true;
+                settled.add(mount.bone());
+                continue;
+            }
+            final Part.Placement moved = worn.movedTo(stage.variant());
+            if (moved != null) {
+                stage.shown()
+                        .setAdjustment(
+                                mount.bone(),
+                                adjustment(
+                                        mount, worn.built().placementFor(stage.variant()), moved));
+                settled.add(mount.bone());
+            }
+        }
+        if (!editing && readFor == stage.shown()) {
+            before.add(bone);
+            readFor = null;
+            unsaved = false;
+        }
+        before.removeAll(settled);
+        before.forEach(left -> stage.shown().setAdjustment(left, null));
+    }
+
+    /**
+     * How a socket bone moves to show an accessory's meshes placed another way than they were
+     * built, in the bone's space at rest.
+     *
+     * @param mount Where the accessory is held.
+     * @param from The placement its meshes were built with.
+     * @param to The placement to show.
+     * @return The transform.
+     */
+    private static Matrix4f adjustment(Mount mount, Part.Placement from, Part.Placement to) {
+        return new Matrix4f(mount.rest())
+                .invert()
+                .mul(to.matrix(mount.pivot(), new Matrix4f()))
+                .mul(from.matrix(mount.pivot(), new Matrix4f()).invert())
+                .mul(mount.rest());
+    }
+
+    /**
+     * Find where an accessory is held.
+     *
+     * @param stage What the tab works on.
+     * @param worn The accessory.
+     * @return Its mount.
+     */
+    private Mount mount(Stage stage, Worn worn) {
+        ImportedCharacter.Part mesh = stage.character().parts().get(worn.meshes().getFirst());
+        int joint = mesh.joints().length == 0 ? -1 : mesh.joints()[0];
+        Matrix4f rest = new Matrix4f();
+        Vector3f at = new Vector3f();
+        if (joint >= 0) {
+            stage.character().skeleton().inverseBind(joint, rest).invert();
+            PartAssembler.restPosition(restSkeleton(stage.character()), joint, at);
+        }
+        return new Mount(joint, rest, at);
     }
 
     /**
@@ -568,38 +685,39 @@ final class AccessoryAligner {
             }
             IkGui.endCombo();
         }
-        if (!picked.socket().equals(socket) && readFor != null && bone >= 0) {
+        if (!picked.socket().equals(socket)) {
             // Moving to another socket drops the unsaved preview on this one
-            readFor.setAdjustment(bone, null);
-            readFor = null;
+            socket = picked.socket();
+            settle(stage);
         }
-        socket = picked.socket();
         return picked;
     }
 
     /**
-     * Start on an accessory: read the placement its shown mesh was built with.
+     * Start on an accessory: read its saved placement, and the one its shown mesh was built with.
      *
      * @param stage What the tab works on.
      * @param worn The accessory.
      */
     private void read(Stage stage, Worn worn) {
-        if (readFor != null && bone >= 0 && readFor == stage.shown()) {
-            readFor.setAdjustment(bone, null);
-        }
+        final boolean keep = keepUnsaved && worn.part().id().equals(partId);
+        keepUnsaved = false;
         readFor = stage.shown();
         partId = worn.part().id();
-        built = worn.part().placementFor(stage.variant());
-        setFields(built);
-        unsaved = false;
-        status = null;
-        ImportedCharacter.Part mesh = stage.character().parts().get(worn.meshes().getFirst());
-        bone = mesh.joints().length == 0 ? -1 : mesh.joints()[0];
-        Skeleton skeleton = stage.character().skeleton();
-        if (bone >= 0) {
-            skeleton.inverseBind(bone, socketRest).invert();
-            PartAssembler.restPosition(restSkeleton(stage.character()), bone, pivot);
+        built = worn.built().placementFor(stage.variant());
+        saved = worn.part().placementFor(stage.variant());
+        if (!keep) {
+            setFields(saved);
+            unsaved = false;
         }
+        status = null;
+        Mount mount = mount(stage, worn);
+        bone = mount.bone();
+        socketRest.set(mount.rest());
+        pivot.set(mount.pivot());
+        // What was on the bone last may not have been this accessory
+        settle(stage);
+        preview(stage);
         seat = null;
     }
 
@@ -667,13 +785,13 @@ final class AccessoryAligner {
         if (bone < 0) {
             return;
         }
-        // The shown skeleton takes extra transforms in the socket bone's space at rest
-        Matrix4f change =
-                new Matrix4f(socketRest)
-                        .invert()
-                        .mul(moveFromBuilt(new Matrix4f()))
-                        .mul(socketRest);
-        stage.shown().setAdjustment(bone, change);
+        Part.Placement placed = unsaved ? placement() : saved;
+        stage.shown()
+                .setAdjustment(
+                        bone,
+                        placed.equals(built)
+                                ? null
+                                : adjustment(new Mount(bone, socketRest, pivot), built, placed));
         seat = null;
     }
 
@@ -885,6 +1003,7 @@ final class AccessoryAligner {
         String key = everyVariant ? Part.ANY_VARIANT : variant;
         try {
             writePlacement(file, id, key, placement());
+            saved = placement();
         } catch (IOException | IllegalArgumentException e) {
             status = "Not saved: " + e.getMessage();
             return;

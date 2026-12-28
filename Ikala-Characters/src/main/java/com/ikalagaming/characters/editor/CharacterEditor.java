@@ -279,10 +279,23 @@ public final class CharacterEditor {
     /**
      * Files read while the editor is open, on their plan's rig, for switching designs fast. Holds
      * null for a file that couldn't be read, so it isn't tried again; a concurrent map can't hold
-     * null, so this is a synchronized one. Builds run on other threads.
+     * null, so this is a synchronized one. Builds run on other threads, each with the map it
+     * started with: reading the files again starts a new one, so a build under way can't put old
+     * files in it.
      */
-    private final Map<Path, ImportedCharacter> readFiles =
-            Collections.synchronizedMap(new HashMap<>());
+    private Map<Path, ImportedCharacter> readFiles = Collections.synchronizedMap(new HashMap<>());
+
+    /** The design last asked for, or null before one is. */
+    private Design asked;
+
+    /** Whether the design last asked for couldn't be built. */
+    private boolean loadFailed;
+
+    /** The look's version when accessories were last put where they are saved, or -1. */
+    private int settledVersion = -1;
+
+    /** The definitions accessories were last put in place by. */
+    private CharacterRegistry settledFrom;
 
     /** The name to save the design as. */
     private final IkString saveName = new IkString(SAVE_NAME_CAPACITY);
@@ -542,7 +555,7 @@ public final class CharacterEditor {
         if (start == null) {
             showDesign(0);
         } else {
-            showDesign(start);
+            showDesign(start, false);
         }
     }
 
@@ -567,23 +580,28 @@ public final class CharacterEditor {
             return;
         }
         designIndex = Math.floorMod(index, designs.size());
-        showDesign(designs.get(designIndex));
+        showDesign(designs.get(designIndex), false);
     }
 
     /**
      * Build a design on another thread and show it; the character shown stays until it is ready.
      *
      * @param design The design.
+     * @param again Whether it is the one shown, built again: its look carries on, with what there
+     *     is to undo.
      */
-    private void showDesign(Design design) {
+    private void showDesign(Design design, boolean again) {
+        asked = design;
+        loadFailed = false;
         final CharacterRegistry definitions = registry.get();
+        final Map<Path, ImportedCharacter> files = readFiles;
         final int load = loads.incrementAndGet();
         characterName.set("Loading " + design.id() + "...");
         try {
             CompletableFuture.supplyAsync(
                             () -> {
                                 PreparedDesign built =
-                                        PreparedDesign.build(design, definitions, readFiles);
+                                        PreparedDesign.build(design, definitions, files);
                                 return new Loaded(
                                         built,
                                         load == loads.get()
@@ -593,7 +611,12 @@ public final class CharacterEditor {
                             builds)
                     .whenComplete(
                             (built, failure) ->
-                                    graphics.ui().post(() -> loaded(load, design, built, failure)));
+                                    graphics.ui()
+                                            .post(
+                                                    () ->
+                                                            loaded(
+                                                                    load, design, again, built,
+                                                                    failure)));
         } catch (RejectedExecutionException e) {
             // The plugin is being disabled, and the editor is about to close
             characterName.set("Closing...");
@@ -615,15 +638,17 @@ public final class CharacterEditor {
      *
      * @param load Which load this was.
      * @param design The design.
+     * @param again Whether it is the one shown, built again.
      * @param result The built design, or null if it failed.
      * @param failure Why it failed, or null.
      */
-    private void loaded(int load, Design design, Loaded result, Throwable failure) {
+    private void loaded(int load, Design design, boolean again, Loaded result, Throwable failure) {
         if (back == null || load != loads.get()) {
             return;
         }
         finishedLoad = load;
         if (result == null) {
+            loadFailed = true;
             Throwable cause = failure.getCause() == null ? failure : failure.getCause();
             log.error(
                     "Couldn't show {} in the character editor: {}",
@@ -633,11 +658,17 @@ public final class CharacterEditor {
             characterName.set("Couldn't build " + design.id());
             return;
         }
+        // As it is now, since it can be changed while its files are read
+        final CharacterLook before = again && session != null ? session.look : null;
         if (session == null) {
             session = new EditorSession();
         } else {
             session.shown.close();
         }
+        aligner.release(again);
+        wingPoser.release(again);
+        settledVersion = -1;
+        session.id = design.id();
         final PreparedDesign built = result.design();
         session.prepared = built;
         session.plan = built.plan();
@@ -670,6 +701,9 @@ public final class CharacterEditor {
                 design.fx(),
                 design.style(),
                 design.decal());
+        if (before != null && !session.look.continueFrom(before)) {
+            log.debug("The parts to choose from changed, so there is nothing to undo");
+        }
         session.decalSynced = false;
         session.beforeEditVersion = -1;
         session.editing = false;
@@ -697,6 +731,7 @@ public final class CharacterEditor {
         motion.setCombat(false);
         session.shownColorVersion = -1;
         session.shownFx = List.of();
+        session.fxSources.clear();
         characterName.set(design.id().toString());
         String path = design.id().path();
         saveName.set(path.substring(path.lastIndexOf('/') + 1));
@@ -740,7 +775,8 @@ public final class CharacterEditor {
                         session.prepared,
                         session.prepared.design().id(),
                         session.plan.variants().get(index).id(),
-                        false));
+                        false),
+                false);
     }
 
     /**
@@ -791,6 +827,7 @@ public final class CharacterEditor {
         int bytes = DesignCodec.encode(design, registry.get()).length;
         current.reload().run();
         designIndex = Math.max(0, designs().stream().map(Design::id).toList().indexOf(id));
+        session.id = id;
         characterName.set(id.toString());
         saveStatus = "Saved " + id + "; " + bytes + " bytes to send";
         log.info("Saved the design {} to {}, {} bytes encoded", id, file, bytes);
@@ -841,13 +878,39 @@ public final class CharacterEditor {
 
     /**
      * Read the settings again after the Content tab changed the folders or which files are read,
-     * and show a design, reading its files again.
+     * and show the design again as it stands, reading its files again.
      */
     private void contentChanged() {
-        readFiles.clear();
+        readFiles = Collections.synchronizedMap(new HashMap<>());
         controls.filesChanged();
         current = settings.get();
-        showDesign(designIndex);
+        showAgain();
+    }
+
+    /**
+     * Show the design again, with the changes made to it since it was shown: the one still loading
+     * or that failed to, if there is one, or the one on the stage. Shows a loaded one if its plan
+     * is no longer loaded.
+     */
+    private void showAgain() {
+        final CharacterRegistry definitions = registry.get();
+        final boolean shown = session != null && !loadFailed && finishedLoad == loads.get();
+        if (asked == null || definitions.get(BodyPlan.class, asked.plan()) == null) {
+            showDesign(designIndex);
+        } else if (shown) {
+            showDesign(
+                    DesignSnapshot.of(
+                            session.look,
+                            session.plan,
+                            session.prepared,
+                            session.id,
+                            session.plan.variants().get(Math.max(0, session.look.variant())).id(),
+                            true),
+                    true);
+        } else {
+            final Design now = definitions.get(Design.class, asked.id());
+            showDesign(now == null ? asked : now, false);
+        }
     }
 
     /**
@@ -950,6 +1013,11 @@ public final class CharacterEditor {
             return;
         }
         sync.showFx(session, fxEffects);
+        if (session.look.version() != settledVersion || registry.get() != settledFrom) {
+            settledVersion = session.look.version();
+            settledFrom = registry.get();
+            aligner.settle(sync.alignStage(session));
+        }
         controls.tickMotion(session);
         if (controls.showBones()) {
             boneView.draw(session.shown, sync.onChain(), sync.springChains(), controls.boneNames());
@@ -1042,9 +1110,13 @@ public final class CharacterEditor {
             session.close();
             session = null;
         }
+        aligner.release(false);
+        wingPoser.release(false);
+        sync.forget();
+        asked = null;
         motion.detach();
         crowd.clear();
-        readFiles.clear();
+        readFiles = Collections.synchronizedMap(new HashMap<>());
         graphics.particles().setHotReload(false);
         fxEffects.close();
         fxEffects = null;
@@ -1078,10 +1150,14 @@ public final class CharacterEditor {
             session.close();
             session = null;
         }
+        aligner.release(false);
+        wingPoser.release(false);
+        sync.forget();
+        asked = null;
         motion.detach();
         // Stops their timers, and skips releasing graphics once they are closed
         crowd.clear();
-        readFiles.clear();
+        readFiles = Collections.synchronizedMap(new HashMap<>());
         if (fxEffects != null) {
             // Skips unloading effects once graphics are closed
             fxEffects.close();
@@ -1138,7 +1214,7 @@ public final class CharacterEditor {
         for (int i = 0; i < designs.size(); ++i) {
             if (designs.get(i).id().toString().equals(id)) {
                 designIndex = i;
-                showDesign(designs.get(i));
+                showDesign(designs.get(i), false);
                 return true;
             }
         }

@@ -25,6 +25,7 @@ import com.ikalagaming.characters.view.PartSlots;
 import com.ikalagaming.characters.view.ShownCharacter;
 import com.ikalagaming.characters.view.UnclothedSlots;
 
+import lombok.NonNull;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -47,11 +48,11 @@ import java.util.function.Supplier;
  * character only when what it is made from changes. The editor keeps one for as long as it exists;
  * the design shown is passed to each method as an {@link EditorSession} rather than kept, so it
  * can't be worked on after the session closes. What is kept here, like the swinging chains and the
- * height, stays between designs and across closing and opening the editor again, as it did on the
- * editor. Render thread only, like the editor's UI.
+ * height, stays between designs and across closing and opening the editor again. Render thread
+ * only, like the editor's UI.
  */
 final class ShownSync {
-    /** Logs as the editor did, before this was split out of it. */
+    /** Logs under the editor, which this is part of. */
     private static final Logger log = LoggerFactory.getLogger(CharacterEditor.class);
 
     /** Floats per vertex in a part's vertices. */
@@ -89,6 +90,9 @@ final class ShownSync {
 
     /** The wings worn, for the Align tab. */
     private List<WingPoser.Worn> wornWings = List.of();
+
+    /** The definitions {@link #wornWings} were taken from. */
+    private CharacterRegistry wingsFrom;
 
     /** How tall the character is with the sliders as they are, in meters. */
     private float characterHeight;
@@ -160,12 +164,42 @@ final class ShownSync {
     }
 
     /**
-     * The wings worn, for the Align tab.
+     * The wings worn, for the Align tab, with their parts as they are defined now: saving a wing's
+     * poses loads the definitions again while the character shown stays.
      *
      * @return The wings.
      */
     List<WingPoser.Worn> wornWings() {
+        final CharacterRegistry definitions = registry.get();
+        if (definitions != wingsFrom) {
+            wingsFrom = definitions;
+            wornWings =
+                    wornWings.stream()
+                            .map(wing -> wing.withPart(asDefined(definitions, wing.part())))
+                            .toList();
+        }
         return wornWings;
+    }
+
+    /**
+     * A part as it is defined now, which can differ from when the character shown was built.
+     *
+     * @param definitions The loaded definitions.
+     * @param part The part as it was then.
+     * @return The part now, or as it was if it is gone.
+     */
+    static Part asDefined(@NonNull CharacterRegistry definitions, @NonNull Part part) {
+        final Part now = definitions.get(Part.class, part.id());
+        return now == null ? part : now;
+    }
+
+    /** Let go of the character last shown, as the editor closes. */
+    void forget() {
+        swinging = Set.of();
+        swingingOn = null;
+        wingMotion = null;
+        springChains = null;
+        wornWings = List.of();
     }
 
     /**
@@ -335,10 +369,14 @@ final class ShownSync {
      * changes.
      *
      * @param session The design shown.
-     * @param worn The parts worn.
+     * @param built The parts worn, as they were when the character was built.
      */
-    private void swingChains(EditorSession session, Set<Part> worn) {
-        // As loaded now, so the Align tab sees a wing's saved poses
+    private void swingChains(EditorSession session, Set<Part> built) {
+        // As defined now, so a wing moves with its saved poses and the Align tab sees them
+        final CharacterRegistry definitions = registry.get();
+        wingsFrom = definitions;
+        Set<Part> worn = new LinkedHashSet<>();
+        built.forEach(part -> worn.add(asDefined(definitions, part)));
         List<WingPoser.Worn> wingsWorn = new ArrayList<>();
         for (Part part : worn) {
             BodyPlan.Extension extension =
@@ -469,7 +507,9 @@ final class ShownSync {
      * @param fxEffects The particle effects characters wear, or null while the editor is closed.
      */
     void showFx(EditorSession session, FxEffects fxEffects) {
-        if (session == null || fxEffects == null) {
+        if (session == null
+                || fxEffects == null
+                || !session.fxSources.changed(session, registry.get(), fxEffects)) {
             return;
         }
         List<Part> worn = wornParts(session);
@@ -534,7 +574,12 @@ final class ShownSync {
                     && part.kind() == Part.PartKind.ACCESSORY
                     && session.plan.socket(slot.id()) != null
                     && !meshes.isEmpty()) {
-                accessories.add(new AccessoryAligner.Worn(slot.id(), part, meshes));
+                accessories.add(
+                        new AccessoryAligner.Worn(
+                                slot.id(),
+                                part,
+                                session.prepared.optionParts().get(s).get(choice),
+                                meshes));
             }
         }
         return new AccessoryAligner.Stage(

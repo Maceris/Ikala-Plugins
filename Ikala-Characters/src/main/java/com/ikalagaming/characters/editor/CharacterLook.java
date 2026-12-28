@@ -1265,6 +1265,16 @@ final class CharacterLook {
         if (last == null) {
             return false;
         }
+        show(last);
+        return true;
+    }
+
+    /**
+     * Take on a look.
+     *
+     * @param last The look, which is copied.
+     */
+    private void show(Snapshot last) {
         System.arraycopy(last.choices(), 0, choices, 0, choices.length);
         last.values().forEach((id, value) -> values.put(id, value.clone()));
         variant = last.variant();
@@ -1279,7 +1289,44 @@ final class CharacterLook {
                 .forEach((slot, emptied) -> displaced.put(slot, new LinkedHashMap<>(emptied)));
         bothSides = last.bothSides();
         ++version;
+    }
+
+    /**
+     * Go on from an earlier look at the same choices, as when the parts' files were read again:
+     * what it wears, its values and everything to undo.
+     *
+     * @param earlier The earlier look.
+     * @return False if it had other slots, parts, variants or sliders to choose from, and nothing
+     *     was changed.
+     */
+    boolean continueFrom(@NonNull CharacterLook earlier) {
+        if (!offers().equals(earlier.offers())) {
+            return false;
+        }
+        history.clear();
+        history.addAll(earlier.history);
+        show(earlier.snapshot());
         return true;
+    }
+
+    /**
+     * What there is to choose from, to tell whether another look's choices mean the same here.
+     *
+     * @return Each slot's options, by part where they are known, and the variants and sliders.
+     */
+    private List<Object> offers() {
+        List<Object> offers = new ArrayList<>();
+        for (int slot = 0; slot < choices.length; ++slot) {
+            PartSlots.Slot info = slots.slots().get(slot);
+            offers.add(info.id());
+            offers.add(
+                    parts == null
+                            ? info.labels()
+                            : parts.get(slot).stream().map(Part::id).toList());
+        }
+        variants.forEach(each -> offers.add(each.id()));
+        sliders.forEach(slider -> offers.add(List.of(slider.id(), slider.vector())));
+        return offers;
     }
 
     /**

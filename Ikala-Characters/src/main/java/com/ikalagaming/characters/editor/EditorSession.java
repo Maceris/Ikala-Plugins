@@ -1,11 +1,14 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.design.Equipment;
+import com.ikalagaming.characters.registry.CharacterRegistry;
 import com.ikalagaming.characters.view.AccessoryRests;
 import com.ikalagaming.characters.view.CharacterFx;
+import com.ikalagaming.characters.view.FxEffects;
 import com.ikalagaming.characters.view.PartCategories;
 import com.ikalagaming.characters.view.PartForms;
 import com.ikalagaming.characters.view.PartRegions;
@@ -27,6 +30,9 @@ import java.util.Set;
 final class EditorSession {
     /** The design shown, built and sorted. */
     PreparedDesign prepared;
+
+    /** What the design is called: the ID it was shown by, or the one it was last saved as. */
+    Id id;
 
     /** The body plan the character's rig belongs to. */
     BodyPlan plan;
@@ -104,11 +110,69 @@ final class EditorSession {
     /** What the shown effects were built from, to tell when to build them again. */
     List<Object> shownFx = List.of();
 
+    /** Where {@link #shownFx} was last worked out from. */
+    final FxSources fxSources = new FxSources();
+
     /** The effects on the shown character, from the parts and the design. */
     List<FxUse> shownUses = List.of();
 
     /** The shown character's effects, or null. */
     CharacterFx shownEffects;
+
+    /**
+     * What a character's effects are worked out from, each replaced whole when it changes, so
+     * telling that nothing did takes comparing them and no more.
+     */
+    static final class FxSources {
+        /** The look. */
+        private CharacterLook look;
+
+        /** Its version. */
+        private int version;
+
+        /** The definitions. */
+        private CharacterRegistry registry;
+
+        /** The equipped items' effects. */
+        private List<FxUse> itemFx;
+
+        /** The colors the parts give channels. */
+        private Map<String, Integer> partColors;
+
+        /** The particle effects characters wear. */
+        private FxEffects effects;
+
+        /**
+         * Whether anything changed since this was last asked, keeping what there is now.
+         *
+         * @param session The design shown.
+         * @param registry The definitions.
+         * @param effects The particle effects characters wear.
+         * @return True if so.
+         */
+        boolean changed(EditorSession session, CharacterRegistry registry, FxEffects effects) {
+            if (look == session.look
+                    && version == session.look.version()
+                    && this.registry == registry
+                    && itemFx == session.itemFx
+                    && partColors == session.partColors
+                    && this.effects == effects) {
+                return false;
+            }
+            look = session.look;
+            version = session.look.version();
+            this.registry = registry;
+            itemFx = session.itemFx;
+            partColors = session.partColors;
+            this.effects = effects;
+            return true;
+        }
+
+        /** Forget it all, so the next answer is that it changed. */
+        void clear() {
+            look = null;
+        }
+    }
 
     /** Which category is open, or -1 for none. */
     int openCategory = -1;

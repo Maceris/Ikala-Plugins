@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.DataFormat;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.JsonText;
@@ -8,6 +9,7 @@ import com.ikalagaming.characters.data.Vec3;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.pose.WingMotion;
+import com.ikalagaming.characters.registry.CharacterRegistry;
 
 import com.google.gson.JsonObject;
 import lombok.NonNull;
@@ -128,5 +130,39 @@ class TestWingPoser {
                 DataFormat.readDefinition(
                         definition.get(Part.FIELD_WING), BodyPlan.WingPoses.class, FAIL);
         Assertions.assertEquals(poses, back);
+    }
+
+    /** Poses are saved to every part or, when one of them has no definition file, to none. */
+    @Test
+    void testWritesAllOrNone() throws IOException {
+        CharacterRegistry definitions = TestContent.load(temp);
+        Id known =
+                definitions.all(Part.class).stream()
+                        .map(Part::id)
+                        .filter(id -> TestContent.NAMESPACE.equals(id.namespace()))
+                        .findFirst()
+                        .orElseThrow();
+        Path file = DefinitionFiles.find(definitions, known);
+        Assertions.assertNotNull(file);
+        String before = Files.readString(file, StandardCharsets.UTF_8);
+        BodyPlan.WingPoses poses =
+                new BodyPlan.WingPoses(
+                        List.of(new Vec3(-5, 30, -70)),
+                        List.of(new Vec3(0, 0, 10)),
+                        List.of(35f),
+                        2,
+                        0.08f,
+                        4,
+                        0.4f,
+                        null);
+        Id missing = Id.parse(TestContent.NAMESPACE + ":part/none");
+
+        String problem = WingPoser.write(definitions, List.of(known, missing), poses);
+        Assertions.assertNotNull(problem);
+        Assertions.assertTrue(problem.contains(missing.toString()), problem);
+        Assertions.assertEquals(before, Files.readString(file, StandardCharsets.UTF_8));
+
+        Assertions.assertNull(WingPoser.write(definitions, List.of(known), poses));
+        Assertions.assertNotEquals(before, Files.readString(file, StandardCharsets.UTF_8));
     }
 }

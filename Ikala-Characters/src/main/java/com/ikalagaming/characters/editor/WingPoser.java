@@ -13,6 +13,7 @@ import com.ikalagaming.graphics.gizmo.GizmoView;
 import com.ikalagaming.graphics.gizmo.TransformGizmo;
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.data.Viewport;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -23,12 +24,17 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * The Align tab's wing mode: poses a worn wing by hand, for a wing that folds or sits differently
@@ -81,6 +87,16 @@ final class WingPoser {
          */
         BodyPlan.WingPoses poses() {
             return part.wing() == null ? planPoses : part.wing();
+        }
+
+        /**
+         * This wing with its part's definition changed.
+         *
+         * @param defined The definition.
+         * @return The wing.
+         */
+        Worn withPart(@NonNull Part defined) {
+            return new Worn(chain, defined, bones, mirrored, planPoses);
         }
     }
 
@@ -135,6 +151,9 @@ final class WingPoser {
 
     /** Whether the poses changed since they were read or saved. */
     private boolean unsaved;
+
+    /** Whether the next read keeps unsaved poses, when the same character was built again. */
+    private boolean keepUnsaved;
 
     /** The handles drawn on the wing for moving and turning it with the mouse. */
     private final TransformGizmo gizmo = new TransformGizmo();
@@ -261,6 +280,17 @@ final class WingPoser {
     }
 
     /**
+     * Let go of the shown character, as another replaces it or the editor closes.
+     *
+     * @param again Whether the same character comes back, built again, so unsaved poses are kept.
+     */
+    void release(boolean again) {
+        readFor = null;
+        unsaved &= again;
+        keepUnsaved = unsaved;
+    }
+
+    /**
      * Draw the wing picker and find the wing picked.
      *
      * @param stage What the mode works on.
@@ -291,12 +321,19 @@ final class WingPoser {
      * @param worn The wing.
      */
     private void read(Stage stage, Worn worn) {
+        final boolean keep =
+                keepUnsaved
+                        && worn.part().id().equals(partId)
+                        && angles.getFirst().size() == worn.bones().size();
+        keepUnsaved = false;
         readFor = stage.shown();
         partId = worn.part().id();
         read = worn.poses();
-        setFields(read, worn.bones().size());
+        if (!keep) {
+            setFields(read, worn.bones().size());
+            unsaved = false;
+        }
         bone = Math.min(bone, worn.bones().size() - 1);
-        unsaved = false;
         status = null;
         // Shown as read, in case an earlier unsaved change is still on the wing
         preview(stage, worn);
@@ -558,29 +595,68 @@ final class WingPoser {
         if (bothSides && worn.part().pair() != null) {
             parts.add(worn.part().pair());
         }
-        List<String> saved = new ArrayList<>();
-        for (Id id : parts) {
-            try {
-                Path file = DefinitionFiles.find(registry.get(), id);
-                if (file == null) {
-                    status = "Not saved: no definition file of " + id + " is on disk";
-                    return;
-                }
-                DefinitionFiles.write(
-                        file,
-                        id,
-                        definition -> definition.add(Part.FIELD_WING, DataFormat.write(poses)));
-                saved.add(file.getFileName().toString());
-                log.info("Saved the wing poses of {} to {}", id, file);
-            } catch (IOException | IllegalArgumentException e) {
-                status = "Not saved: " + e.getMessage();
-                return;
-            }
+        String problem = write(registry.get(), parts, poses);
+        if (problem != null) {
+            status = problem;
+            return;
         }
         read = poses;
         unsaved = false;
-        status = "Saved the poses to " + String.join(", ", saved);
+        status = "Saved the poses of " + label(parts);
         // The wing keeps the poses shown, which are now its part's
         reload.run();
+    }
+
+    /**
+     * Write poses into parts' definitions: into all of them, or, where one can't be, none.
+     *
+     * @param definitions The loaded definitions, which know the content folders.
+     * @param parts The parts.
+     * @param poses The poses.
+     * @return Why they weren't saved, or null if they were.
+     */
+    static String write(
+            @NonNull CharacterRegistry definitions,
+            @NonNull List<Id> parts,
+            BodyPlan.@NonNull WingPoses poses) {
+        // Each file as it was, to put back if a later one can't be written
+        final Map<Path, String> before = new LinkedHashMap<>();
+        for (Id id : parts) {
+            String failure;
+            try {
+                Path file = DefinitionFiles.find(definitions, id);
+                if (file != null) {
+                    before.putIfAbsent(file, Files.readString(file, StandardCharsets.UTF_8));
+                    DefinitionFiles.write(
+                            file,
+                            id,
+                            definition -> definition.add(Part.FIELD_WING, DataFormat.write(poses)));
+                    log.info("Saved the wing poses of {} to {}", id, file);
+                    continue;
+                }
+                failure = "no definition file of " + id + " is on disk";
+            } catch (IOException | IllegalArgumentException e) {
+                failure = e.getMessage();
+            }
+            for (Map.Entry<Path, String> file : before.entrySet()) {
+                try {
+                    SafeFiles.write(file.getKey(), file.getValue());
+                } catch (IOException e) {
+                    log.error("Couldn't put back {}", file.getKey(), e);
+                }
+            }
+            return "Not saved: " + failure;
+        }
+        return null;
+    }
+
+    /**
+     * Parts' names, for the status line.
+     *
+     * @param parts The parts.
+     * @return Their IDs' last steps.
+     */
+    private static String label(List<Id> parts) {
+        return parts.stream().map(PreparedDesign::label).collect(Collectors.joining(", "));
     }
 }

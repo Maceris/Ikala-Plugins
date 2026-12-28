@@ -171,4 +171,42 @@ class TestCharacterLook {
         look.undo();
         Assertions.assertEquals(height, look.values().get(HEIGHT)[0]);
     }
+
+    /** A look built again goes on from the one before, with what there is to undo. */
+    @Test
+    void testContinueFrom() {
+        CharacterLook before = look();
+        before.choose(1, 1);
+        before.setColor(Palette.SKIN, ColorCode.of(3, 6, 40));
+        before.values().get(HEIGHT)[0] = 0.25f;
+
+        CharacterLook after = look();
+        Assertions.assertTrue(after.continueFrom(before));
+        Assertions.assertEquals(1, after.choice(1));
+        Assertions.assertEquals(ColorCode.of(3, 6, 40), after.color(Palette.SKIN));
+        Assertions.assertEquals(0.25f, after.values().get(HEIGHT)[0]);
+        Assertions.assertTrue(after.undo());
+        Assertions.assertNull(after.color(Palette.SKIN));
+        Assertions.assertTrue(after.undo());
+        Assertions.assertEquals(0, after.choice(1));
+        Assertions.assertFalse(after.undo());
+        // The one before keeps its own values
+        Assertions.assertEquals(1, before.choice(1));
+    }
+
+    /** With other parts to choose from, choices mean something else, so nothing is taken over. */
+    @Test
+    void testContinueFromOtherParts() {
+        CharacterLook before = look();
+        before.choose(1, 1);
+        PartSlots slots =
+                new PartSlots(
+                        List.of(
+                                new PartSlots.Slot(
+                                        "body", List.of(List.of(0)), List.of("body"), false, 0)));
+        CharacterLook after = new CharacterLook(slots, List.of(), List.of());
+        Assertions.assertFalse(after.continueFrom(before));
+        Assertions.assertFalse(after.canUndo());
+        Assertions.assertEquals(0, after.choice(0));
+    }
 }

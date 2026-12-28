@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -203,7 +204,7 @@ public final class ShownCharacter implements AutoCloseable {
      * Extra transforms on bones, each in its bone's space at rest, applied after the pose, like an
      * accessory's placement being lined up on its socket bone. Replaced whole, never changed.
      */
-    private volatile Map<Integer, Matrix4fc> adjustments = Map.of();
+    private volatile Adjustments adjustments = Adjustments.NONE;
 
     /** Floats per bone in {@link #bones}: its head, then its y axis. */
     public static final int BONE_FLOATS = 6;
@@ -930,13 +931,41 @@ public final class ShownCharacter implements AutoCloseable {
      * @param adjustment The transform, or null for none.
      */
     public void setAdjustment(int bone, Matrix4fc adjustment) {
-        Map<Integer, Matrix4fc> changed = new HashMap<>(adjustments);
-        if (adjustment == null) {
-            changed.remove(bone);
-        } else {
-            changed.put(bone, new Matrix4f(adjustment));
+        adjustments = adjustments.with(bone, adjustment);
+    }
+
+    /**
+     * Extra transforms on bones, kept as arrays so posing reads them without allocating. Never
+     * changed once made, as the scheduler's thread reads them.
+     *
+     * @param bones The bones moved.
+     * @param moves Each one's transform, in its space at rest.
+     */
+    private record Adjustments(int[] bones, Matrix4fc[] moves) {
+        /** Nothing moved. */
+        static final Adjustments NONE = new Adjustments(new int[0], new Matrix4fc[0]);
+
+        /**
+         * These with one bone's changed.
+         *
+         * @param bone The bone.
+         * @param move Its transform, which is copied, or null for none.
+         * @return The adjustments.
+         */
+        Adjustments with(int bone, Matrix4fc move) {
+            final Map<Integer, Matrix4fc> changed = new LinkedHashMap<>();
+            for (int i = 0; i < bones.length; ++i) {
+                changed.put(bones[i], moves[i]);
+            }
+            if (move == null) {
+                changed.remove(bone);
+            } else {
+                changed.put(bone, new Matrix4f(move));
+            }
+            return new Adjustments(
+                    changed.keySet().stream().mapToInt(Integer::intValue).toArray(),
+                    changed.values().toArray(new Matrix4fc[0]));
         }
-        adjustments = Map.copyOf(changed);
     }
 
     /** Poses the character on the scheduler's thread, which alone touches the pose and solver. */
@@ -1095,12 +1124,13 @@ public final class ShownCharacter implements AutoCloseable {
             swung = swing;
             publishBones();
             solver.writePalette(current, palette, 0);
-            for (Map.Entry<Integer, Matrix4fc> entry : adjustments.entrySet()) {
-                int b = entry.getKey();
+            final Adjustments moved = adjustments;
+            for (int i = 0; i < moved.bones().length; ++i) {
+                final int b = moved.bones()[i];
                 // Bone space at rest is the inverse bind's output, so the adjustment goes
                 // between the bone's pose and its inverse bind
                 adjusted.set(solver.model(b))
-                        .mul(entry.getValue())
+                        .mul(moved.moves()[i])
                         .mul(skeleton.inverseBind(b, unbind))
                         .get(palette, b * Skeleton.MATRIX_FLOATS);
             }
