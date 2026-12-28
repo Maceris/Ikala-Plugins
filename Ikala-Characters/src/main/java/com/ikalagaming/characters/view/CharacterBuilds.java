@@ -259,12 +259,12 @@ public final class CharacterBuilds {
                 colors.put(channel, ColorCode.toColor(code));
             }
         }
+        List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
         List<FxUse> fx = new ArrayList<>();
-        new LinkedHashSet<>(allDefinitions).forEach(part -> fx.addAll(part.fx()));
+        wornNow.forEach(part -> fx.addAll(LookStack.uncovered(part.fx(), plan, wornNow)));
         fx.addAll(look.fx());
         fx.addAll(look.itemFx());
 
-        List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
         float[] tints = tints(plan.allChannels(), codes::get);
         List<DecodedImage> images = DecodedImage.all(character);
         return new Built(

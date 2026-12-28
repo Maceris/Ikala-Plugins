@@ -6,16 +6,11 @@ import com.ikalagaming.characters.definition.Definition;
 import com.ikalagaming.characters.definition.Kind;
 import com.ikalagaming.util.FileUtils;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedFileSystemException;
 import java.nio.file.Files;
@@ -100,37 +95,6 @@ public final class CharacterRegistry {
             }
         }
         contentHash = HexFormat.of().formatHex(digest.digest());
-    }
-
-    /**
-     * Write numbers exactly, since how {@code Float.toString} rounds has changed between Java
-     * versions, and the hash must match between a server and clients.
-     *
-     * @param json The JSON.
-     * @return The same JSON with every number replaced by its exact decimal value.
-     */
-    private static JsonElement exactNumbers(JsonElement json) {
-        if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isNumber()) {
-            Number number = json.getAsNumber();
-            BigDecimal exact =
-                    number instanceof Float || number instanceof Double
-                            ? BigDecimal.valueOf(number.doubleValue())
-                            : new BigDecimal(number.toString());
-            return new JsonPrimitive(exact.toPlainString());
-        }
-        if (json.isJsonArray()) {
-            JsonArray array = new JsonArray();
-            json.getAsJsonArray().forEach(item -> array.add(exactNumbers(item)));
-            return array;
-        }
-        if (json.isJsonObject()) {
-            JsonObject object = new JsonObject();
-            json.getAsJsonObject()
-                    .entrySet()
-                    .forEach(e -> object.add(e.getKey(), exactNumbers(e.getValue())));
-            return object;
-        }
-        return json;
     }
 
     /**

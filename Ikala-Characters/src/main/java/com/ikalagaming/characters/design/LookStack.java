@@ -16,6 +16,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -200,8 +201,8 @@ public final class LookStack {
                         });
         // Covered sockets show nothing: no held items, no effects
         held.removeIf(item -> WearRules.hides(item.socket(), hiddenSockets));
-        fx.removeIf(use -> covered(use, plan, hiddenSockets));
-        itemFx.removeIf(use -> covered(use, plan, hiddenSockets));
+        fx = uncovered(fx, plan, hiddenSockets);
+        itemFx = uncovered(itemFx, plan, hiddenSockets);
         // Layers over bulky body parts show their mesh for the thickest form under them
         Map<String, String> forms = new LinkedHashMap<>();
         settled.forEach(
@@ -224,6 +225,32 @@ public final class LookStack {
                 forms,
                 WearRules.slotForms(plan, wornParts),
                 design.decal());
+    }
+
+    /**
+     * The effects that show: those on no socket that worn parts cover.
+     *
+     * @param uses The effects.
+     * @param plan The plan.
+     * @param worn The worn parts.
+     * @return Those of them that show.
+     */
+    public static List<FxUse> uncovered(
+            @NonNull List<FxUse> uses, @NonNull BodyPlan plan, @NonNull Collection<Part> worn) {
+        return uncovered(uses, plan, WearRules.hiddenSockets(worn));
+    }
+
+    /**
+     * The effects that show: those on no covered socket.
+     *
+     * @param uses The effects.
+     * @param plan The plan.
+     * @param hiddenSockets The sockets covered, by name or type.
+     * @return Those of them that show.
+     */
+    private static List<FxUse> uncovered(
+            List<FxUse> uses, BodyPlan plan, Set<String> hiddenSockets) {
+        return uses.stream().filter(use -> !covered(use, plan, hiddenSockets)).toList();
     }
 
     /**

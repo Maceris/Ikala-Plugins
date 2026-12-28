@@ -14,6 +14,7 @@ import com.ikalagaming.graphics.asset.AssetMetadata;
 import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -42,6 +43,7 @@ import java.util.stream.Stream;
  *
  * @author Ches Burks
  */
+@Slf4j
 public final class CharacterBake {
     /** What wrote baked files, in their metadata. */
     public static final String EXPORTER = "Ikala-Characters bake";
@@ -154,6 +156,10 @@ public final class CharacterBake {
                     }
                 } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
                     failures.add(file + ": " + e.getMessage());
+                } catch (RuntimeException e) {
+                    // A malformed file can fail anywhere in reading it, and the rest still bake
+                    log.warn("Baking {} failed", file, e);
+                    failures.add(file + ": it is malformed, " + e);
                 }
             }
         }

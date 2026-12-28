@@ -6,6 +6,7 @@ import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.design.LookStack;
 import com.ikalagaming.characters.design.WearRules;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
@@ -478,6 +479,7 @@ final class ShownSync {
         }
         uses.addAll(session.look.fx());
         uses.addAll(session.itemFx);
+        uses = LookStack.uncovered(uses, session.plan, worn);
         Map<String, Color> colors = new HashMap<>();
         for (String channel : session.plan.allChannels()) {
             Integer code = channelColor(session, channel);

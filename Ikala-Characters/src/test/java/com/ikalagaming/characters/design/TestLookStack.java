@@ -121,6 +121,20 @@ class TestLookStack {
         Assertions.assertEquals("back", shown.itemFx().get(1).socket());
     }
 
+    /**
+     * Effects parts carry go too while a socket they are on is covered, and those on bones stay.
+     */
+    @Test
+    void testUncoveredEffects() {
+        BodyPlan plan = registry.get(BodyPlan.class, knight.plan());
+        Part helm = registry.get(Part.class, Id.parse("ikala:part/biped/full_helm"));
+        FxUse embers = knight.fx().getFirst();
+        FxUse onFace = embers.onSocket("face", embers.offsetOrZero(), embers.to());
+        List<FxUse> uses = List.of(onFace, embers);
+        Assertions.assertEquals(List.of(embers), LookStack.uncovered(uses, plan, List.of(helm)));
+        Assertions.assertEquals(uses, LookStack.uncovered(uses, plan, List.of()));
+    }
+
     /** The gloves item. */
     private static final Id GLOVES = Id.parse("ikala:item/gloves");
 

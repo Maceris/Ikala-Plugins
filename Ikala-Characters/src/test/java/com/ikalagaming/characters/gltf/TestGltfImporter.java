@@ -475,6 +475,18 @@ class TestGltfImporter {
     }
 
     /**
+     * Node transforms without as many numbers as they need are refused.
+     *
+     * @throws IOException If a file can't be written.
+     */
+    @Test
+    void testTransformLengths() throws IOException {
+        for (String field : new String[] {"translation", "rotation", "scale", "matrix"}) {
+            refused(glb -> nodeOf(glb, 2).add(field, childList(1, 1)));
+        }
+    }
+
+    /**
      * A hierarchy far deeper than the stack could recurse through still reads.
      *
      * @throws IOException If the file can't be written or read.

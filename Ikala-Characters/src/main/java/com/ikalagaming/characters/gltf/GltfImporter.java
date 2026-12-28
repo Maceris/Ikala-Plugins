@@ -207,19 +207,39 @@ public final class GltfImporter {
      */
     private static Matrix4f localMatrix(JsonObject node) {
         if (node.has("matrix")) {
-            float[] values = floats(GltfJson.array(node, "matrix"));
-            return new Matrix4f().set(values);
+            return new Matrix4f().set(transform(node, "matrix", new float[16]));
         }
-        float[] t =
-                node.has(TRANSLATION) ? floats(GltfJson.array(node, TRANSLATION)) : new float[3];
-        float[] r =
-                node.has(ROTATION)
-                        ? floats(GltfJson.array(node, ROTATION))
-                        : new float[] {0, 0, 0, 1};
-        float[] s =
-                node.has("scale") ? floats(GltfJson.array(node, "scale")) : new float[] {1, 1, 1};
+        float[] t = transform(node, TRANSLATION, 0, 0, 0);
+        float[] r = transform(node, ROTATION, 0, 0, 0, 1);
+        float[] s = transform(node, "scale", 1, 1, 1);
         return new Matrix4f()
                 .translationRotateScale(t[0], t[1], t[2], r[0], r[1], r[2], r[3], s[0], s[1], s[2]);
+    }
+
+    /**
+     * Read one of a node's transforms, which hold a set count of numbers.
+     *
+     * @param node The node's JSON.
+     * @param name The field.
+     * @param missing What it is if the node leaves it out.
+     * @return The numbers, as many as are given for a missing one.
+     * @throws IllegalArgumentException If it holds another count.
+     */
+    private static float[] transform(JsonObject node, String name, float... missing) {
+        if (!node.has(name)) {
+            return missing;
+        }
+        float[] values = floats(GltfJson.array(node, name));
+        if (values.length != missing.length) {
+            throw new IllegalArgumentException(
+                    "A node's "
+                            + name
+                            + " has "
+                            + values.length
+                            + " numbers, not "
+                            + missing.length);
+        }
+        return values;
     }
 
     /**
