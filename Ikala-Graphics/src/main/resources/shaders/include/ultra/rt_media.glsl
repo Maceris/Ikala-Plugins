@@ -120,10 +120,10 @@ vec3 rtMediumSource(MediumVolume medium, vec3 point, vec3 toSun, float cosTheta,
             ? rtBallDepth(density, radius, -offset, offset / fromMiddle, 0.0, radius) : towardSun;
         thickness = density * RT_BALL_ACROSS * radius;
     } else {
-        vec3 local = rotateBy(medium.toLocal, offset);
+        vec3 local = rotate(medium.toLocal, offset);
         vec3 size = medium.halfSizeEdge.xyz;
         float mean = medium.albedoDensity.w * (1.0 - 0.5 * medium.noiseOffsetStrength.w);
-        towardSun = mean * shapeChord(shape, local, rotateBy(medium.toLocal, toSun), size);
+        towardSun = mean * shapeChord(shape, local, rotate(medium.toLocal, toSun), size);
         sheltered = mean * max(0.0, -shapeDistance(shape, local, size));
         thickness = mean * (shape == SHAPE_BOX ? min(size.x, min(size.y, size.z)) : size.x);
     }

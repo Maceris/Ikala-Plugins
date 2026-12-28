@@ -106,14 +106,20 @@ float distanceToBoxSquared(vec3 point, vec3 boxMin, vec3 boxMax) {
     return dot(outside, outside);
 }
 
+// How much light a light or group could bring to the cluster: its power with the falloff at the
+// nearest point of the box, the distance held to at least NEAREST_STRENGTH_DISTANCE
+float strengthAt(float power, float distance, float range) {
+    float near = max(distance, NEAREST_STRENGTH_DISTANCE);
+    float ratio = near / range;
+    float r2 = ratio * ratio;
+    return power * clamp(1.0 - r2 * r2, 0.0, 1.0) / (near * near);
+}
+
 // How strongly a light can reach a cluster, as a bucket: its power with the falloff at the nearest
 // point of the box, the distance held to at least NEAREST_STRENGTH_DISTANCE. Matches
 // ClusterMath.strengthBucket
 int strengthBucket(float power, float distanceSquared, float range) {
-    float distance = max(sqrt(distanceSquared), NEAREST_STRENGTH_DISTANCE);
-    float ratio = distance / range;
-    float r2 = ratio * ratio;
-    float strength = power * clamp(1.0 - r2 * r2, 0.0, 1.0) / (distance * distance);
+    float strength = strengthAt(power, sqrt(distanceSquared), range);
     if (strength <= 0.0) {
         return 0;
     }
@@ -151,15 +157,6 @@ bool coneTouchesBox(vec3 position, vec3 direction, float cosOuter, vec3 boxMin, 
     // A cone wider than a half sphere also reaches behind the light
     bool behind = cosOuter >= 0.0 && along < -radius;
     return distance <= radius && !behind;
-}
-
-// How much light a light or group could bring to the cluster: its power with the falloff at the
-// nearest point of the box, the distance held to at least NEAREST_STRENGTH_DISTANCE
-float strengthAt(float power, float distance, float range) {
-    float near = max(distance, NEAREST_STRENGTH_DISTANCE);
-    float ratio = near / range;
-    float r2 = ratio * ratio;
-    return power * clamp(1.0 - r2 * r2, 0.0, 1.0) / (near * near);
 }
 
 // The groups of the cut still able to split, a max heap by key: their strength, or MUST_SPLIT_KEY

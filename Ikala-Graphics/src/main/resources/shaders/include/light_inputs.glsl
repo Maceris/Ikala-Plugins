@@ -159,6 +159,8 @@ layout(set = 0, binding = 0) uniform Uniforms {
     // and its size in meters, and its bindless index, or -1 for none
     vec4 cloudShadow;
     int cloudShadowIndex;
+    // What invProjectionMatrix is the inverse of, to find where on the screen a point lands
+    mat4 projectionMatrix;
 };
 
 // The irradiance over pi that the sky's glow gives a surface facing a world direction: all of it

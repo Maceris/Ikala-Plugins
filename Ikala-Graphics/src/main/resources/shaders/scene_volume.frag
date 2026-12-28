@@ -7,6 +7,8 @@
 #include "coverage_bricks.glsl"
 #include "material.glsl"
 #include "roughening.glsl"
+#include "pcg.glsl"
+#include "quaternion.glsl"
 
 // Coverage volumes, see CoverageVolume and CoverageBricks: each fragment of a brick's box walks
 // the brick a voxel at a time (Amanatides and Woo 1987), each voxel's microflakes stopping light by
@@ -63,55 +65,11 @@ layout(push_constant) uniform SceneConstants {
     Bricks bricks;
 };
 
-// Match CoverageBricks
-const int SIDE = BRICK_SIDE;
-// The most voxels a ray crosses in a brick
-const int MAX_STEPS = 3 * SIDE;
 // The specular a volume's surfaces get, as materials' default
 const float SPECULAR = 0.5;
 const float TWO_PI = 6.28318530718;
 // Samples of the visible normals the surface's normal is the mean of
 const int NORMAL_SAMPLES = 8;
-
-vec3 rotate(vec4 q, vec3 v)
-{
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
-
-vec3 unrotate(vec4 q, vec3 v)
-{
-    return rotate(vec4(-q.xyz, q.w), v);
-}
-
-// A well spread hash (PCG), for the pixel's random numbers
-uint pcg(uint v)
-{
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-float random(inout uint seed)
-{
-    seed = pcg(seed);
-    return float(seed >> 8) / 16777216.0;
-}
-
-// A voxel's SGGX matrix from its compact form: sigmas and correlations
-mat3 sggx(uvec4 voxel)
-{
-    vec4 a = unpackUnorm4x8(voxel.z);
-    vec4 b = unpackUnorm4x8(voxel.w);
-    vec3 sigma = a.xyz;
-    float rxy = a.w * 2.0 - 1.0;
-    float rxz = b.x * 2.0 - 1.0;
-    float ryz = b.y * 2.0 - 1.0;
-    float xy = rxy * sigma.x * sigma.y;
-    float xz = rxz * sigma.x * sigma.z;
-    float yz = ryz * sigma.y * sigma.z;
-    return mat3(sigma.x * sigma.x, xy, xz, xy, sigma.y * sigma.y, yz, xz, yz, sigma.z * sigma.z);
-}
 
 // A sample of the visible normals of the microflakes S stands for, seen from wi (toward the
 // viewer), after Heitz et al.'s algorithm 1
@@ -150,117 +108,70 @@ void main()
     // The ray in the brick's voxels: the camera is at the render origin
     vec3 localDirection = unrotate(outTurn, direction) / cell;
     vec3 localOrigin = unrotate(outTurn, -outCorner) / cell;
-    // No component exactly 0, which would make 0 times infinity where the ray lies in a face
-    vec3 safe = mix(localDirection, vec3(1e-20), equal(localDirection, vec3(0.0)));
-    vec3 inverse = 1.0 / safe;
-    vec3 low = (vec3(0.0) - localOrigin) * inverse;
-    vec3 high = (vec3(float(SIDE)) - localOrigin) * inverse;
-    vec3 nearest = min(low, high);
-    vec3 farthest = max(low, high);
-    float enter = max(max(nearest.x, nearest.y), max(nearest.z, 0.0));
-    float leave = min(min(farthest.x, farthest.y), farthest.z);
-    if (!(enter < leave)) {
-        // Missed, or not a number
-        discard;
-    }
 
     // The pixel's random numbers: the threshold, then the normal's sample
     uint seed = uint(gl_FragCoord.x) ^ (uint(gl_FragCoord.y) << 16) ^ pcg(frame ^ (outSlot << 8));
-    float threshold = -log(max(1.0 - random(seed), 1e-6));
+    float threshold = -log(max(1.0 - pcgRandom(seed), 1e-6));
 
-    vec3 point = localOrigin + localDirection * enter;
-    ivec3 voxel = clamp(ivec3(floor(point)), ivec3(0), ivec3(SIDE - 1));
-    // An axis the ray doesn't move along steps as its divisor does, so its next plane is far ahead: a
-    // step of 0 would put it behind, and the walk would leave the first voxel out
-    ivec3 step = ivec3(sign(safe));
-    vec3 delta = abs(inverse);
-    vec3 next = (vec3(voxel) + max(vec3(step), vec3(0.0)) - localOrigin) * inverse;
     // The microflakes' facing is in the model's axes
     vec3 modelDirection = unrotate(outTurn, direction);
-    float depth = 0.0;
-    float t = enter;
-    for (int i = 0; i < MAX_STEPS; ++i) {
-        float exit = min(min(next.x, next.y), min(next.z, leave));
-        uvec4 data = brickVoxel(bricks, outSlot, voxel.x + SIDE * (voxel.y + SIDE * voxel.z));
-        float density = unpackHalf2x16(data.x).x;
-        if (density > 0.0) {
-            mat3 S = sggx(data);
-            float extinction = density * sqrt(max(dot(modelDirection, S * modelDirection), 0.0));
-            // Lengths in the model's units
-            float through = extinction * (exit - t) / scale;
-            if (depth + through >= threshold) {
-                float hit = t + (threshold - depth) / max(extinction, 1e-6) * scale;
-                vec3 render = direction * hit;
-                vec4 clip = projectionMatrix * viewMatrix * vec4(render, 1.0);
-                float fragmentDepth = clip.z / clip.w;
-                if (!(fragmentDepth >= 0.0 && fragmentDepth <= 1.0)) {
-                    discard;
-                }
-                gl_FragDepth = fragmentDepth;
-                vec3 sampled = vec3(0.0);
-                for (int n = 0; n < NORMAL_SAMPLES; ++n) {
-                    // Stratified over the disk's angle
-                    float angle = (float(n) + random(seed)) / float(NORMAL_SAMPLES);
-                    sampled += sampleVisibleNormal(-modelDirection, S, random(seed), angle);
-                }
-                float spread = length(sampled) / float(NORMAL_SAMPLES);
-                sampled = normalize(sampled);
-                if (any(isnan(sampled))) {
-                    // A matrix too flat to sample: face the viewer
-                    sampled = -modelDirection;
-                }
-                vec3 normal = rotate(outTurn, sampled);
-                vec3 viewNormal = normalize(mat3(viewMatrix) * normal);
-                if (any(isnan(viewNormal)) || any(isinf(viewNormal))) {
-                    viewNormal = normalize(mat3(viewMatrix) * -direction);
-                }
-                vec3 across = abs(viewNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-                vec3 tangent = normalize(cross(viewNormal, across));
-                vec4 extra = unpackUnorm4x8(data.x);
-                vec3 color = unpackUnorm4x8(data.y).rgb;
-                float roughness = extra.z;
-                float metallic = extra.w;
-                if (bricks.words[outSlot].w != 0u) {
-                    // A model's voxel names its material, through the instance's remaps, and its
-                    // shade against that material's average
-                    uint material = data.y & 0xFFFFu;
-                    uint own = material;
-                    for (uint r = 0u; r < outRemapCount; ++r) {
-                        if (outRemapFrom[r] == own) {
-                            material = outRemapTo[r];
-                        }
-                    }
-                    vec3 linear;
-                    averageLook(materials[material], linear, roughness, metallic);
-                    float shade = float((data.y >> 16) & 0xFFu) / 255.0;
-                    color = linearToSRGB(linear * shade);
-                }
-                buffBaseColor = vec4(color, SPECULAR);
-                buffNormal = vec4(viewNormal, roughenBySpread(roughness, spread));
-                buffTangent = vec4(tangent, metallic);
-                buffMaterial = 0u;
-                buffEmission = vec4(0.0, 0.0, 0.0, 1.0);
-                return;
-            }
-            depth += through;
-        }
-        if (exit >= leave) {
-            break;
-        }
-        t = exit;
-        if (next.x <= next.y && next.x <= next.z) {
-            voxel.x += step.x;
-            next.x += delta.x;
-        } else if (next.y <= next.z) {
-            voxel.y += step.y;
-            next.y += delta.y;
-        } else {
-            voxel.z += step.z;
-            next.z += delta.z;
-        }
-        if (any(lessThan(voxel, ivec3(0))) || any(greaterThanEqual(voxel, ivec3(SIDE)))) {
-            break;
-        }
+    float hit;
+    uvec4 data;
+    mat3 S;
+    if (!brickWalk(bricks, outSlot, localOrigin, localDirection, modelDirection, scale, threshold,
+            hit, data, S)) {
+        discard;
+        // Discarding goes on running, and there is no voxel to shade
+        return;
     }
-    discard;
+    vec3 render = direction * hit;
+    vec4 clip = projectionMatrix * viewMatrix * vec4(render, 1.0);
+    float fragmentDepth = clip.z / clip.w;
+    if (!(fragmentDepth >= 0.0 && fragmentDepth <= 1.0)) {
+        discard;
+    }
+    gl_FragDepth = fragmentDepth;
+    vec3 sampled = vec3(0.0);
+    for (int n = 0; n < NORMAL_SAMPLES; ++n) {
+        // Stratified over the disk's angle
+        float angle = (float(n) + pcgRandom(seed)) / float(NORMAL_SAMPLES);
+        sampled += sampleVisibleNormal(-modelDirection, S, pcgRandom(seed), angle);
+    }
+    float spread = length(sampled) / float(NORMAL_SAMPLES);
+    sampled = normalize(sampled);
+    if (any(isnan(sampled))) {
+        // A matrix too flat to sample: face the viewer
+        sampled = -modelDirection;
+    }
+    vec3 normal = rotate(outTurn, sampled);
+    vec3 viewNormal = normalize(mat3(viewMatrix) * normal);
+    if (any(isnan(viewNormal)) || any(isinf(viewNormal))) {
+        viewNormal = normalize(mat3(viewMatrix) * -direction);
+    }
+    vec3 across = abs(viewNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 tangent = normalize(cross(viewNormal, across));
+    vec4 extra = unpackUnorm4x8(data.x);
+    vec3 color = unpackUnorm4x8(data.y).rgb;
+    float roughness = extra.z;
+    float metallic = extra.w;
+    if (bricks.words[outSlot].w != 0u) {
+        // A model's voxel names its material, through the instance's remaps, and its
+        // shade against that material's average
+        uint material = data.y & 0xFFFFu;
+        uint own = material;
+        for (uint r = 0u; r < outRemapCount; ++r) {
+            if (outRemapFrom[r] == own) {
+                material = outRemapTo[r];
+            }
+        }
+        vec3 linear;
+        averageLook(materials[material], linear, roughness, metallic);
+        float shade = float((data.y >> 16) & 0xFFu) / 255.0;
+        color = linearToSRGB(linear * shade);
+    }
+    buffBaseColor = vec4(color, SPECULAR);
+    buffNormal = vec4(viewNormal, roughenBySpread(roughness, spread));
+    buffTangent = vec4(tangent, metallic);
+    buffMaterial = 0u;
+    buffEmission = vec4(0.0, 0.0, 0.0, 1.0);
 }

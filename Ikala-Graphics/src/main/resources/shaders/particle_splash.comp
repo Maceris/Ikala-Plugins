@@ -45,7 +45,7 @@ void main() {
         hit.position += waterOffset;
     }
     Link record = linkList.links[hit.link - 1];
-    uint seed = particleHash(linkList.splashSeed ^ particleHash(index));
+    uint seed = pcg(linkList.splashSeed ^ pcg(index));
     for (uint i = 0; i < record.splashCount; ++i) {
         int free = atomicAdd(control.dead, -1);
         if (free <= 0) {

@@ -22,7 +22,6 @@
 #include "water.glsl"
 #include "water_constants.glsl"
 
-
 layout(location = 0) in vec3 outRenderPosition;
 layout(location = 1) in vec4 outViewPosition;
 layout(location = 2) flat in uint outTile;
@@ -254,25 +253,6 @@ vec3 behindPoint(ivec2 pixel, float behindDepth) {
     vec4 view = invProjectionMatrix * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, behindDepth, 1.0);
     return mat3(invViewMatrix) * (view.xyz / view.w);
 }
-
-#ifdef WATER_TRACED
-// The pixel a point relative to the camera lands on, false where it is off the screen or behind
-bool screenPixel(vec3 render, out ivec2 pixel) {
-    vec3 view = transpose(mat3(invViewMatrix)) * render;
-    pixel = ivec2(0);
-    if (view.z >= 0.0) {
-        return false;
-    }
-    vec4 clip = inverse(invProjectionMatrix) * vec4(view, 1.0);
-    vec2 ndc = clip.xy / clip.w;
-    if (any(greaterThan(abs(ndc), vec2(1.0)))) {
-        return false;
-    }
-    pixel = clamp(ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * screenSize), ivec2(0),
-        ivec2(screenSize) - 1);
-    return true;
-}
-#endif
 
 void main() {
     WaterTileData tile = tileList.waterTiles[outTile];
@@ -612,7 +592,7 @@ void main() {
             vec3 exitPoint = outRenderPosition + bent * sideWater;
             // What is behind, about as far on as the straight view's, or far off for the sky
             vec3 seen = exitPoint + exiting * max(straight - sideWater, 0.0);
-            vec4 clip = inverse(invProjectionMatrix)
+            vec4 clip = projectionMatrix
                 * vec4(transpose(mat3(invViewMatrix)) * seen, 1.0);
             vec2 ndc = clip.xy / clip.w;
             vec2 uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -641,7 +621,7 @@ void main() {
                 bentBelow = max(outRenderPosition.y - at.y, 0.0);
                 ivec2 seenPixel;
                 bool seen = false;
-                if (screenPixel(at, seenPixel)) {
+                if (screenPixel(at, screenSize, seenPixel)) {
                     float seenDepth =
                         texelFetch(bindlessTextures[nonuniformEXT(behindDepthIndex)], seenPixel, 0)
                             .x;
@@ -746,7 +726,7 @@ void main() {
                 ? length(behindPoint(ivec2(gl_FragCoord.xy), straightBehind) - outRenderPosition)
                 : SIDE_SKY_DISTANCE;
             vec3 seen = outRenderPosition + exiting * straight;
-            vec4 clip = inverse(invProjectionMatrix)
+            vec4 clip = projectionMatrix
                 * vec4(transpose(mat3(invViewMatrix)) * seen, 1.0);
             vec2 ndc = clip.xy / max(clip.w, 1e-6);
             vec2 uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);

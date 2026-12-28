@@ -5,6 +5,9 @@
 // tests; keep them in step. Positions are relative to the pool's anchor, a point on a grid near
 // the camera. Includers enable GL_EXT_buffer_reference.
 
+#include "pcg.glsl"
+#include "quaternion.glsl"
+
 // One particle, ParticleMath.PARTICLE_SIZE bytes. Colors are linear, packed as half floats.
 struct Particle {
     vec3 position;
@@ -65,12 +68,6 @@ struct Emitter {
     // The velocity its particles start with on top of their own, from its own
     vec4 inherited;
 };
-
-// A vector turned by a quaternion of unit length
-vec3 rotateByQuaternion(vec4 q, vec3 v) {
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
 
 // What particles of a linked emitter look up while they live, ParticleMath.LINK_SIZE bytes: its
 // spawn box and the splash its particles' hits spawn
@@ -361,19 +358,6 @@ float softFade(float particleDepth, float sceneDepth, float fadeDistance) {
     return clamp((sceneDepth - particleDepth) / fadeDistance, 0.0, 1.0);
 }
 
-// A well mixed 32-bit hash (Jarzynski and Olano's PCG hash, JCGT 2020)
-uint particleHash(uint value) {
-    uint state = value * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-// A number from 0 to 1 from a hash, advancing it
-float particleRandom(inout uint seed) {
-    seed = particleHash(seed);
-    return float(seed >> 8) / 16777216.0;
-}
-
 // A coordinate wrapped into a box around a middle, each axis with a half size above 0, see
 // ParticleMath.wrap
 vec3 wrapInBox(vec3 value, vec3 middle, vec3 halfSize) {
@@ -385,20 +369,20 @@ vec3 wrapInBox(vec3 value, vec3 middle, vec3 halfSize) {
 // A point even in a ball around the origin: a direction, and a radius by the cube root for even
 // volume
 vec3 ballOffset(float radius, inout uint seed) {
-    return coneDirection(vec3(0.0, 1.0, 0.0), -1.0, particleRandom(seed), particleRandom(seed))
-        * (radius * pow(particleRandom(seed), 1.0 / 3.0));
+    return coneDirection(vec3(0.0, 1.0, 0.0), -1.0, pcgRandom(seed), pcgRandom(seed))
+        * (radius * pow(pcgRandom(seed), 1.0 / 3.0));
 }
 
 // A new particle from an emitter at a place, with its own speed, direction, lifetime and look
 Particle newParticle(Emitter emitter, vec3 position, inout uint seed) {
-    vec3 direction = coneDirection(emitter.direction, emitter.cosSpread, particleRandom(seed),
-        particleRandom(seed));
-    float speed = mix(emitter.lifetimeSpeed.z, emitter.lifetimeSpeed.w, particleRandom(seed));
+    vec3 direction = coneDirection(emitter.direction, emitter.cosSpread, pcgRandom(seed),
+        pcgRandom(seed));
+    float speed = mix(emitter.lifetimeSpeed.z, emitter.lifetimeSpeed.w, pcgRandom(seed));
     Particle particle;
     particle.position = position;
     particle.age = 0.0;
     particle.velocity = direction * speed;
-    particle.lifetime = mix(emitter.lifetimeSpeed.x, emitter.lifetimeSpeed.y, particleRandom(seed));
+    particle.lifetime = mix(emitter.lifetimeSpeed.x, emitter.lifetimeSpeed.y, pcgRandom(seed));
     particle.acceleration = emitter.acceleration;
     particle.drag = emitter.drag;
     particle.colorStart = packParticleColor(emitter.colorStart);

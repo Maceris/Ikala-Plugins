@@ -63,9 +63,6 @@ const int VIEW_SPECULAR = 2;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-const float OWN_SHAPE = 1.5;
-const float OWN_SHAPE_BASE = 2.0;
-const float CONTACT_DEPTH_SHARPNESS = 0.05;
 // visibilitySampling's value for the sampled light to be left out for the visibility filter, and how
 // the moving lights' share is packed with the share that gets through; match lights.frag
 const int VISIBILITY_SPLIT = 2;
@@ -81,41 +78,6 @@ const float LIGHT_FIXTURE_CLEARANCE = 0.12;
 // The pixel being lit and how many light rays it has traced, to give each its own noise
 ivec2 lightPixel = ivec2(0);
 int lightRayIndex = 0;
-
-float viewDistance(float depth)
-{
-    vec4 viewW = invProjectionMatrix * vec4(0.0, 0.0, depth, 1.0);
-    return -viewW.z / viewW.w;
-}
-
-float contactVisibility(ivec2 pixel, float depth)
-{
-    if (contactAoIndex < 0) {
-        return 1.0;
-    }
-    ivec2 halfSize = textureSize(bindlessTextures[nonuniformEXT(contactAoIndex)], 0);
-    vec2 at = (vec2(pixel) + 0.5) * 0.5 - 0.5;
-    ivec2 base = ivec2(floor(at));
-    vec2 t = at - vec2(base);
-    float distance = viewDistance(depth);
-    float sum = 0.0;
-    float weights = 0.0;
-    for (int j = 0; j < 2; ++j) {
-        for (int i = 0; i < 2; ++i) {
-            ivec2 texel = clamp(base + ivec2(i, j), ivec2(0), halfSize - 1);
-            float texelDepth = texelFetch(
-                bindlessTextures[nonuniformEXT(depthSamplerIndex)], texel * 2, 0).x;
-            float near = abs(viewDistance(texelDepth) - distance)
-                / (CONTACT_DEPTH_SHARPNESS * distance);
-            float weight = (i == 0 ? 1.0 - t.x : t.x) * (j == 0 ? 1.0 - t.y : t.y)
-                * exp(-near * near) + 1e-5;
-            sum += weight
-                * texelFetch(bindlessTextures[nonuniformEXT(contactAoIndex)], texel, 0).r;
-            weights += weight;
-        }
-    }
-    return sum / weights;
-}
 
 // How sharply the traced diffuse light's texels count less for a full pixel the farther they are
 // from its plane, as a share of its distance, and the more their normals turn away
@@ -216,33 +178,13 @@ void main()
     vec4 tangentTexel = texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0);
     vec3 tangent = tangentTexel.rgb;
     vec3 bitangent = cross(normal, tangent);
-    uint materialIndex =
-        texelFetch(bindlessUintTextures[nonuniformEXT(materialSamplerIndex)], pixel, 0).r;
-
-    Material material = materials[materialIndex];
-    float override = normalTexel.w;
-    bool ownShape = false;
-    if (override >= 0.0) {
-        material.roughness = override;
-        ownShape = tangentTexel.w > OWN_SHAPE;
-        material.metallic = ownShape ? tangentTexel.w - OWN_SHAPE_BASE : tangentTexel.w;
-        material.specular = baseColor.a;
-        baseColor.a = 1.0;
-    } else {
-        ownShape = tangentTexel.w > OWN_SHAPE;
-    }
-    vec4 emission = texelFetch(bindlessTextures[nonuniformEXT(emissionSamplerIndex)], pixel, 0);
-    material.emissive = emission.rgb;
-    material.occlusion = emission.a;
+    bool ownShape;
+    Material material =
+        gbufferMaterial(pixel, normalTexel.w, tangentTexel.w, baseColor, ownShape);
 
     vec3 viewPosition = viewPositionAt(pixel, size);
     float contact = contactVisibility(pixel, depth);
-    // Light bouncing in the hidden part keeps the albedo's color: grey in the occlusion, the
-    // color in the tint the diffuse ambient light takes
-    vec3 bounced = multiBounce(contact, sRGBToLinear(baseColor.rgb));
-    float bouncedGrey = dot(bounced, vec3(1.0 / 3.0));
-    material.occlusion *= bouncedGrey;
-    vec3 occlusionTint = bounced / max(bouncedGrey, 1e-4);
+    vec3 occlusionTint = occludeByContact(material, baseColor.rgb, contact);
     vec3 geometricNormal = geometricNormalAt(pixel, size, viewPosition, normal, ownShape);
     vec4 renderPosition = invViewMatrix * vec4(viewPosition, 1);
     vec3 renderGeometric = normalize(mat3(invViewMatrix) * geometricNormal);

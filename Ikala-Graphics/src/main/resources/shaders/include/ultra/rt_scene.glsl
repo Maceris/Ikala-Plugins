@@ -99,7 +99,7 @@ float rtBallDepth(float middleDensity, float radius, vec3 toMiddle, vec3 directi
 // Whether a point lies inside a medium
 bool rtMediumHolds(MediumVolume medium, vec3 point)
 {
-    vec3 local = rotateBy(medium.toLocal, point - medium.centerShape.xyz);
+    vec3 local = rotate(medium.toLocal, point - medium.centerShape.xyz);
     return shapeDistance(int(medium.centerShape.w), local, medium.halfSizeEdge.xyz) < 0.0;
 }
 
@@ -128,8 +128,8 @@ float rtMediumDepth(MediumVolume medium, vec3 origin, vec3 direction, float t0, 
             ? rtBallDepth(medium.albedoDensity.w, radius, -offset, direction, span.x, span.y)
             : 0.0;
     }
-    vec3 local = rotateBy(medium.toLocal, offset);
-    vec3 localDirection = rotateBy(medium.toLocal, direction);
+    vec3 local = rotate(medium.toLocal, offset);
+    vec3 localDirection = rotate(medium.toLocal, direction);
     float edge = medium.halfSizeEdge.w;
     float strength = medium.noiseOffsetStrength.w;
     if (strength <= 0.0) {

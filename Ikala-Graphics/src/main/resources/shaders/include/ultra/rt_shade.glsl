@@ -3,7 +3,6 @@
 // lighting.glsl (with the occupancy and environment sets), rt_scene.glsl, ultra_gbuffer.glsl and
 // radiance_cache.glsl (with RC_SET for the cache).
 
-
 // How far a bounce ray reaches, in meters: past it, the sky
 const float RT_BOUNCE_REACH = 256.0;
 
@@ -81,7 +80,7 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
     Light light = lights[child & ~LIGHT_TREE_LEAF];
     vec3 apart = light.position - viewAt;
     float distance = length(apart);
-    if (distance >= light.range || distance < 1e-4) {
+    if (distance < 1e-4) {
         return vec3(0.0);
     }
     vec3 toLight = apart / distance;
@@ -89,17 +88,9 @@ vec3 rtLightIrradiance(RtGeometry geometry, vec3 at, vec3 normal, vec3 origin, u
     if (facing <= 0.0) {
         return vec3(0.0);
     }
-    float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
-        * light.intensity;
-    if (light.type == LIGHT_TYPE_SPOT) {
-        float spotAlpha = dot(-toLight, normalize(light.direction));
-        if (spotAlpha <= light.cosOuter) {
-            return vec3(0.0);
-        }
-        float fadeWidth = light.cosInner - light.cosOuter;
-        if (fadeWidth > 0.0) {
-            intensity *= clamp((spotAlpha - light.cosOuter) / fadeWidth, 0.0, 1.0);
-        }
+    float intensity;
+    if (!lightReaches(light, toLight, distance, intensity)) {
+        return vec3(0.0);
     }
     float visible = rtVisibility(geometry, origin, mat3(invViewMatrix) * toLight,
         max(distance - max(RT_LIGHT_CLEARANCE, lightRadius(light)), 0.0), RT_MASK_SHADOW);

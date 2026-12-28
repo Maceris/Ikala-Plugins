@@ -77,15 +77,15 @@ void main() {
             slice0 = clamp(slice0, 0, int(SLICES) - 1);
             slice1 = clamp(slice1, 0, int(SLICES) - 1);
             // Its footprint on the screen, from its middle's place and its radius at its nearest
-            mat4 projection = inverse(invProjectionMatrix);
             ivec2 tile0 = ivec2(0);
             ivec2 tile1 = ivec2(tiles) - 1;
             if (depth - radius > FIRST_DEPTH) {
-                vec4 clip = projection * vec4(middle, 1.0);
+                vec4 clip = projectionMatrix * vec4(middle, 1.0);
                 vec2 ndc = clip.xy / clip.w;
                 vec2 pixel = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * screenSize;
                 vec2 reach = radius / (depth - radius)
-                    * vec2(abs(projection[0][0]), abs(projection[1][1])) * 0.5 * screenSize;
+                    * vec2(abs(projectionMatrix[0][0]), abs(projectionMatrix[1][1])) * 0.5
+                    * screenSize;
                 tile0 = max(ivec2(floor((pixel - reach) / float(FOG_TILE))), ivec2(0));
                 tile1 = min(ivec2(floor((pixel + reach) / float(FOG_TILE))), ivec2(tiles) - 1);
             }

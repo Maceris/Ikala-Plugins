@@ -15,6 +15,7 @@
 // The fog volume, set 4, filled just before, see FogRender
 #define FOG_SET 4
 #include "fog.glsl"
+#include "gbuffer.glsl"
 
 layout(location = 0) in vec2 outTextCoord;
 layout(location = 0) out vec4 fragColor;
@@ -34,17 +35,6 @@ const int VISIBILITY_SPLIT = 2;
 const float MOVING_BASE = 2.0;
 const float MOVING_LEVELS = 8.0;
 
-// The least cosine between the normal rebuilt from depth and the g-buffer's for the first to be
-// trusted
-const float GEOMETRIC_NORMAL_AGREEMENT = 0.5;
-// What the g-buffer tangent's w holds, where the material's own look stands, when the g-buffer
-// normal is the surface's own shape, finer than its triangles: displaced surface patches, see
-// surface_patch.frag. Their triangles' facets would show in the normal rebuilt from depth.
-const float OWN_SHAPE = 1.5;
-// Where the material's look is overridden too, the tangent's w holds the metalness past this for a
-// surface's own shape
-const float OWN_SHAPE_BASE = 2.0;
-
 // The view space position of the surface at a pixel, from depth, which is already [0, 1] like
 // Vulkan clip space. The scene is drawn with OpenGL style y up, but this quad isn't flipped, so y
 // is flipped back.
@@ -56,85 +46,19 @@ vec3 viewPositionAt(ivec2 pixel, vec2 textCoord)
     return viewW.xyz / viewW.w;
 }
 
-// Of the steps to the surface at the pixels on either side, the one that changes depth least, so a
-// step across an edge onto another surface is passed over
-vec3 smootherStep(vec3 center, vec3 before, vec3 after)
-{
-    vec3 forward = after - center;
-    vec3 backward = center - before;
-    return abs(forward.z) < abs(backward.z) ? forward : backward;
-}
-
-// The relative difference in depth over which a half resolution contact occlusion texel stops
-// counting for a pixel, so occlusion doesn't bleed across edges
-const float CONTACT_DEPTH_SHARPNESS = 0.05;
-
-// How far a depth buffer value is in front of the camera, in meters
-float viewDistance(float depth)
-{
-    vec4 viewW = invProjectionMatrix * vec4(0.0, 0.0, depth, 1.0);
-    return -viewW.z / viewW.w;
-}
-
-// The contact ambient occlusion at a pixel, from the half resolution texels around it, each standing
-// for the pixel at twice its coordinates, weighted by how near their depth is to this pixel's
-float contactVisibility(ivec2 pixel, float depth)
-{
-    if (contactAoIndex < 0) {
-        return 1.0;
-    }
-    ivec2 halfSize = textureSize(bindlessTextures[nonuniformEXT(contactAoIndex)], 0);
-    vec2 at = (vec2(pixel) + 0.5) * 0.5 - 0.5;
-    ivec2 base = ivec2(floor(at));
-    vec2 t = at - vec2(base);
-    float distance = viewDistance(depth);
-    float sum = 0.0;
-    float weights = 0.0;
-    for (int j = 0; j < 2; ++j) {
-        for (int i = 0; i < 2; ++i) {
-            ivec2 texel = clamp(base + ivec2(i, j), ivec2(0), halfSize - 1);
-            float texelDepth = texelFetch(
-                bindlessTextures[nonuniformEXT(depthSamplerIndex)], texel * 2, 0).x;
-            float near = abs(viewDistance(texelDepth) - distance)
-                / (CONTACT_DEPTH_SHARPNESS * distance);
-            float weight = (i == 0 ? 1.0 - t.x : t.x) * (j == 0 ? 1.0 - t.y : t.y)
-                * exp(-near * near) + 1e-5;
-            sum += weight
-                * texelFetch(bindlessTextures[nonuniformEXT(contactAoIndex)], texel, 0).r;
-            weights += weight;
-        }
-    }
-    return sum / weights;
-}
-
 void main()
 {
     // The g-buffer can be larger than the screen, but we draw 1:1 with it, so read by pixel
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 baseColor = texelFetch(bindlessTextures[nonuniformEXT(baseColorSamplerIndex)], pixel, 0);
-    vec3 normal = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0).rgb;
+    vec4 normalTexel = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0);
+    vec3 normal = normalTexel.rgb;
     vec4 tangentTexel = texelFetch(bindlessTextures[nonuniformEXT(tangentSamplerIndex)], pixel, 0);
     vec3 tangent = tangentTexel.rgb;
     vec3 bitangent = cross(normal, tangent);// Hopefully close enough, normal isn't the "real" normal
-    uint materialIndex = texelFetch(bindlessUintTextures[nonuniformEXT(materialSamplerIndex)], pixel, 0).r;
-
-    Material material = materials[materialIndex];
-    // An averaged level of detail surface's own look, in place of its material's, see scene.frag
-    float override = texelFetch(bindlessTextures[nonuniformEXT(normalSamplerIndex)], pixel, 0).w;
-    bool ownShape = false;
-    if (override >= 0.0) {
-        material.roughness = override;
-        ownShape = tangentTexel.w > OWN_SHAPE;
-        material.metallic = ownShape ? tangentTexel.w - OWN_SHAPE_BASE : tangentTexel.w;
-        material.specular = baseColor.a;
-        baseColor.a = 1.0;
-    } else {
-        ownShape = tangentTexel.w > OWN_SHAPE;
-    }
-    // The light the surface gives off and how much ambient light reaches it, from its textures
-    vec4 emission = texelFetch(bindlessTextures[nonuniformEXT(emissionSamplerIndex)], pixel, 0);
-    material.emissive = emission.rgb;
-    material.occlusion = emission.a;
+    bool ownShape;
+    Material material =
+        gbufferMaterial(pixel, normalTexel.w, tangentTexel.w, baseColor, ownShape);
 
     // How far the texture coordinates move a pixel, before any pixel of the quad is discarded
     vec2 pixelStep = vec2(dFdx(outTextCoord.x), dFdy(outTextCoord.y));
@@ -145,12 +69,7 @@ void main()
     vec3 viewPosition = viewPositionAt(pixel, outTextCoord);
     // What is close around the surface hides some of the light from all around, never direct light
     float contact = contactVisibility(pixel, depth);
-    // Light bouncing in the hidden part keeps the albedo's color: grey in the occlusion, the
-    // color in the tint the diffuse ambient light takes
-    vec3 bounced = multiBounce(contact, sRGBToLinear(baseColor.rgb));
-    float bouncedGrey = dot(bounced, vec3(1.0 / 3.0));
-    material.occlusion *= bouncedGrey;
-    vec3 occlusionTint = bounced / max(bouncedGrey, 1e-4);
+    vec3 occlusionTint = occludeByContact(material, baseColor.rgb, contact);
     // The surface's own normal, from the positions at the pixels around it, taking the side of
     // each axis that stays on this surface. Where it still disagrees with the g-buffer's normal,
     // which normal maps tilt, the g-buffer's is used instead.

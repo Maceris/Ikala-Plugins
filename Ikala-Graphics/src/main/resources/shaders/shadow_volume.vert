@@ -1,5 +1,9 @@
 #version 460
 #extension GL_EXT_buffer_reference : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "lod_tables.glsl"
+#include "quaternion.glsl"
 
 // Coverage volume bricks' boxes in a shadow map: scene_volume.vert with the cascade's matrix, also
 // finding the direction the map looks along, see shadow_volume.frag.
@@ -24,55 +28,14 @@ layout(location = 5) flat out vec3 outDirection;
 // fragment shader finds a point's depth from its own without the matrix
 layout(location = 6) flat out float outDepthStep;
 
-
-struct World {
-    vec4 renderOffset;
-    vec4 eye;
-    ivec4 cameraGrid;
-    vec4 cameraFraction;
-    uvec4 info;
-    vec4 rotation;
-    uvec4 model;
-    uvec4 remapFrom;
-    uvec4 remapTo;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Worlds {
-    World worlds[];
-};
-
-struct Cluster {
-    vec4 tight;
-    vec4 bound;
-    vec4 parentBound;
-    uvec4 info;
-    uvec4 place;
-    uvec4 unit;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Clusters {
-    Cluster clusters[];
-};
-
 layout(push_constant) uniform ShadowConstants {
     mat4 projViewMatrix;
     layout(offset = 72) Worlds worldTable;
     Clusters clusterTable;
 };
 
-// Match LodVertex and LodCullMath
-const float STEPS_PER_UNIT = 1024.0;
-const uint INSTANCED = 0x80000000u;
-const uint INSTANCE_SHIFT = 16;
-const uint CLUSTER_MASK = 0xFFFFu;
 // Match CoverageBricks
 const float BRICK_SIDE = 8.0;
-
-vec3 rotate(vec4 q, vec3 v)
-{
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
 
 void main()
 {

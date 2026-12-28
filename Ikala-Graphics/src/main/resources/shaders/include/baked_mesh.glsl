@@ -5,6 +5,8 @@
 // vertices, so 6 words; positions in 1/1024 steps from the section's corner, an octahedral normal
 // at bytes 8 to 11, and the material at bytes 20 and 21. Needs GL_EXT_buffer_reference.
 
+#include "octahedral.glsl"
+
 // The vertex or index buffer, as words
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer BakedWords {
     uint words[];
@@ -32,11 +34,7 @@ vec3 bakedNormal(BakedWords vertices, uint vertex)
 {
     uint w = vertices.words[vertex * BAKED_VERTEX_WORDS + 2];
     vec2 o = max(vec2(-1.0), vec2(bakedSignExtend(w & 0xFFFFu), bakedSignExtend(w >> 16)) / 32767.0);
-    vec3 n = vec3(o, 1.0 - abs(o.x) - abs(o.y));
-    if (n.z < 0) {
-        n.xy = (1.0 - abs(o.yx)) * vec2(o.x >= 0 ? 1.0 : -1.0, o.y >= 0 ? 1.0 : -1.0);
-    }
-    return normalize(n);
+    return fromOctahedral(o);
 }
 
 // A vertex's material index

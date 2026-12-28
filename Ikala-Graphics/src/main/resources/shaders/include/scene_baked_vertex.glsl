@@ -6,6 +6,8 @@
 #define SCENE_SET 0
 #endif
 
+#include "octahedral.glsl"
+
 // The scene vertex shader for baked sections, which come in the compact vertex format of
 // BakedVertex rather than the full one scene.vert reads. Everything after the inputs matches
 // scene.vert, and the same fragment shader follows.
@@ -99,16 +101,6 @@ float easedOffset(vec3 position) {
     return patchOffsetAt(patches, point, key);
 }
 #endif
-
-// Undo the octahedral folding BakedVertex.octahedral does
-vec3 fromOctahedral(vec2 e)
-{
-    vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-    if (v.z < 0.0) {
-        v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-    }
-    return normalize(v);
-}
 
 void main()
 {

@@ -6,6 +6,7 @@
 #include "color.glsl"
 #include "material.glsl"
 #include "roughening.glsl"
+#include "octahedral.glsl"
 
 // Bakes a level of detail cluster's appearance into its tile of a bake page, see LodBakes: a thread
 // a texel. Each texel's record says which of the job's source materials to sample and where, the
@@ -70,16 +71,6 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 // Match LodBakes
 const uint EMPTY = 0xFFFFFFFFu;
-
-// Undo the octahedral folding BakedVertex.octahedral does
-vec3 fromOctahedral(vec2 e)
-{
-    vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-    if (v.z < 0.0) {
-        v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-    }
-    return normalize(v);
-}
 
 // A tangent frame from a packed normal and a packed tangent whose lowest bit flips the bitangent
 mat3 frame(uint normalBits, uint tangentBits)

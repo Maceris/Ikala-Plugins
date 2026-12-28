@@ -14,6 +14,7 @@
 // disturbed, it records hits for the particles' next splash pass to throw up spray, mist and
 // droplets, see ParticleUpdate.
 
+#include "pcg.glsl"
 #include "water.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -137,19 +138,6 @@ layout(push_constant) uniform Constants {
     uvec2 hitCountAddress;
 };
 
-// A well mixed 32-bit hash (Jarzynski and Olano's PCG hash, JCGT 2020), as particles.glsl's
-uint waveHash(uint value) {
-    uint state = value * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-// A number from 0 to 1 from a hash, advancing it
-float waveRandom(inout uint state) {
-    state = waveHash(state);
-    return float(state >> 8) / 16777216.0;
-}
-
 // Record a hit for the particles, relative to the camera
 void recordHit(vec3 position, uint link) {
     uint at = atomicAdd(WaterHitCount(hitCountAddress).count, 1u);
@@ -163,11 +151,11 @@ void recordHit(vec3 position, uint link) {
 void recordHits(float perSecond, uint link, vec2 corner, float height, inout uint state) {
     float expected = perSecond * seconds;
     uint count = uint(expected);
-    if (waveRandom(state) < fract(expected)) {
+    if (pcgRandom(state) < fract(expected)) {
         ++count;
     }
     for (uint i = 0; i < min(count, WAVE_MOST_CELL_HITS); ++i) {
-        vec2 at = corner + vec2(waveRandom(state), waveRandom(state)) * WAVE_CELL_SIZE;
+        vec2 at = corner + vec2(pcgRandom(state), pcgRandom(state)) * WAVE_CELL_SIZE;
         recordHit(vec3(at.x, height, at.y), link);
     }
 }
@@ -175,7 +163,6 @@ void recordHits(float perSecond, uint link, vec2 corner, float height, inout uin
 // This cell's climate's share of the wind's waves in each direction, what the wind builds them back
 // toward and open water holds; none without wind
 float windShares[WAVE_DIRECTIONS];
-
 
 // Whether a world cell holds water, as far as the grid knows; land past it
 float waterAt(ivec2 cell) {
@@ -282,7 +269,7 @@ void main() {
     vec4 here = mask.cells[slot].cell;
     float plunge = mask.cells[slot].more.x;
     bool hits = any(notEqual(hitCountAddress, uvec2(0)));
-    uint state = waveHash(seed ^ waveHash(uint(slot)));
+    uint state = pcg(seed ^ pcg(uint(slot)));
     vec2 cellCorner = cornerRender + vec2(local) * WAVE_CELL_SIZE;
     float rest = mask.cells[slot].more.y - cameraHeight;
     int climate = int(here.x + 0.5) - WAVE_MASK_CLIMATE_BASE;
@@ -442,8 +429,8 @@ void main() {
             count = max(count, 1u);
             vec2 center = cornerRender + disturbance.xy * WAVE_CELL_SIZE;
             for (uint i = 0; i < count; ++i) {
-                float angle = 6.28318530718 * waveRandom(state);
-                float reach = disturbance.z * WAVE_CELL_SIZE * sqrt(waveRandom(state));
+                float angle = 6.28318530718 * pcgRandom(state);
+                float reach = disturbance.z * WAVE_CELL_SIZE * sqrt(pcgRandom(state));
                 vec2 at = center + reach * vec2(cos(angle), sin(angle));
                 recordHit(vec3(at.x, rest, at.y), WATER_LINK_SPLASH);
             }

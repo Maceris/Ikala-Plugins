@@ -2,14 +2,12 @@
 #define ULTRA_GBUFFER_GLSL
 
 // Reading the g-buffer and picking directions, for Ultra quality's compute passes. Needs
-// light_inputs.glsl (through lighting.glsl) included first, for the depth's bindless slot and the
-// inverse projection.
+// lighting.glsl included first, for the g-buffer's bindless slots and the inverse projection.
+
+#include "gbuffer.glsl"
 
 const float GOLDEN = 0.61803398875;
 const float TAU = 6.28318530718;
-// The least cosine between the normal rebuilt from depth and the g-buffer's for the first to be
-// trusted, as lights.frag has it
-const float GEOMETRIC_NORMAL_AGREEMENT = 0.5;
 
 // The view space position at a pixel of a screen of a size, from depth, as lights.frag works it out
 vec3 viewPositionAt(ivec2 pixel, ivec2 size)
@@ -21,13 +19,22 @@ vec3 viewPositionAt(ivec2 pixel, ivec2 size)
     return viewW.xyz / viewW.w;
 }
 
-// Of the steps to the neighbors on either side, the one across less depth: the one on the same
-// surface at an edge
-vec3 smootherStep(vec3 center, vec3 before, vec3 after)
-{
-    vec3 forward = after - center;
-    vec3 backward = center - before;
-    return abs(forward.z) < abs(backward.z) ? forward : backward;
+// The pixel a point relative to the camera lands on, on a screen of a size, false where it is off
+// the screen or behind the camera
+bool screenPixel(vec3 render, vec2 size, out ivec2 pixel) {
+    vec3 view = transpose(mat3(invViewMatrix)) * render;
+    pixel = ivec2(0);
+    if (view.z >= 0.0) {
+        return false;
+    }
+    vec4 clip = projectionMatrix * vec4(view, 1.0);
+    vec2 ndc = clip.xy / clip.w;
+    if (any(greaterThan(abs(ndc), vec2(1.0)))) {
+        return false;
+    }
+    pixel = clamp(ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size), ivec2(0),
+        ivec2(size) - 1);
+    return true;
 }
 
 // The surface's own normal at a pixel in view space, rebuilt from the depth around it, or the

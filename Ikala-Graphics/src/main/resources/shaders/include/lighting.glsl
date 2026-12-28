@@ -74,7 +74,6 @@ float smithGGXAnisotropic(float angleView, float VdotX, float VdotY, float ax, f
     return 1 / (angleView + sqrt(sqr(VdotX * ax) + sqr(VdotY * ay) + sqr(angleView)));
 }
 
-
 float schlickFresnel(float angle) {
     float m = clamp(1 - angle, 0 , 1);
     float m2 = sqr(m);
@@ -401,6 +400,29 @@ float scaleIntensity(float distance, float range) {
     return attenuation * cutoff;
 }
 
+// Whether a light reaches a point, and how strongly before anything in the way: its falloff with
+// distance and, for a spotlight, toward the edge of its cone. toLight is the direction to it from the
+// point, in view space. Not a point exactly at the light, which has no direction to it.
+bool lightReaches(Light light, vec3 toLight, float distance, out float intensity) {
+    intensity = 0.0;
+    if (distance >= light.range || distance <= 0.0) {
+        return false;
+    }
+    intensity = scaleIntensity(max(distance, lightRadius(light)), light.range) * light.intensity;
+    if (light.type == LIGHT_TYPE_SPOT) {
+        float spotAlpha = dot(-toLight, normalize(light.direction));
+        if (spotAlpha <= light.cosOuter) {
+            return false;
+        }
+        // Full strength inside the inner angle, fading linearly to nothing at the outer angle
+        float fadeWidth = light.cosInner - light.cosOuter;
+        if (fadeWidth > 0.0) {
+            intensity *= clamp((spotAlpha - light.cosOuter) / fadeWidth, 0.0, 1.0);
+        }
+    }
+    return true;
+}
+
 vec3 calcLightColor(vec3 baseColor, Material material, vec3 lightColor, float lightIntensity, vec3 viewPosition,
     vec3 toLightDirection, vec3 normal, vec3 tangent, vec3 bitangent)
 {
@@ -423,23 +445,10 @@ vec3 calcLight(vec3 baseColor, Material material, Light light, vec3 viewPosition
 {
     vec3 directionToLight = light.position - viewPosition;
     float distance = length(directionToLight);
-    if (distance >= light.range) {
-        return vec3(0);
-    }
     vec3 toLightDirection  = normalize(directionToLight);
-    float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
-        * light.intensity;
-
-    if (light.type == LIGHT_TYPE_SPOT) {
-        float spotAlpha = dot(-toLightDirection, normalize(light.direction));
-        if (spotAlpha <= light.cosOuter) {
-            return vec3(0);
-        }
-        // Full strength inside the inner angle, fading linearly to nothing at the outer angle
-        float fadeWidth = light.cosInner - light.cosOuter;
-        if (fadeWidth > 0) {
-            intensity *= clamp((spotAlpha - light.cosOuter) / fadeWidth, 0.0, 1.0);
-        }
+    float intensity;
+    if (!lightReaches(light, toLightDirection, distance, intensity)) {
+        return vec3(0);
     }
 
     return calcLightColor(baseColor, material, light.color, intensity, viewPosition, toLightDirection,
@@ -607,6 +616,24 @@ vec3 cascadeTransmittance(vec3 renderPosition, vec3 renderNormal, int idx, bool 
     return exp(-absorbance.rgb * share);
 }
 
+// The cascade a point within the shadow distance is in, and how much of the next one to blend in, 0
+// outside the last part of the cascade's slice
+int cascadeAt(vec3 viewPosition, out float blend) {
+    // The splits get further away (more negative in view space), so use the last one we're past
+    int idx = 0;
+    for (int i = 0; i < NUM_CASCADES - 1; i++) {
+        if (viewPosition.z < cascadeShadowSplits[i].splitDistance) {
+            idx = i + 1;
+        }
+    }
+    float sliceStart = idx == 0 ? 0.0 : -cascadeShadowSplits[idx - 1].splitDistance;
+    float sliceEnd = -cascadeShadowSplits[idx].splitDistance;
+    float blendStart = sliceEnd - CASCADE_BLEND * (sliceEnd - sliceStart);
+    float depth = -viewPosition.z;
+    blend = depth > blendStart ? (depth - blendStart) / (sliceEnd - blendStart) : 0.0;
+    return idx;
+}
+
 // What of the sun gets through the see-through surfaces and smoke in front of a point, per color,
 // blended between cascades as sunVisibility is. Past the shadow distance, all of it. Medium is for
 // points in the fog, see cascadeTransmittance.
@@ -615,24 +642,17 @@ vec3 sunTransmittance(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal,
     if (depth >= -cascadeShadowSplits[NUM_CASCADES - 1].splitDistance) {
         return vec3(1.0);
     }
-    int idx = 0;
-    for (int i = 0; i < NUM_CASCADES - 1; i++) {
-        if (viewPosition.z < cascadeShadowSplits[i].splitDistance) {
-            idx = i + 1;
-        }
-    }
+    float blend;
+    int idx = cascadeAt(viewPosition, blend);
     vec3 through = cascadeTransmittance(renderPosition, renderNormal, idx, medium);
     if (through.x < 0.0) {
         return vec3(1.0);
     }
-    float sliceStart = idx == 0 ? 0.0 : -cascadeShadowSplits[idx - 1].splitDistance;
-    float sliceEnd = -cascadeShadowSplits[idx].splitDistance;
-    float blendStart = sliceEnd - CASCADE_BLEND * (sliceEnd - sliceStart);
-    if (depth > blendStart) {
+    if (blend > 0.0) {
         vec3 next = idx + 1 < NUM_CASCADES
             ? cascadeTransmittance(renderPosition, renderNormal, idx + 1, medium) : vec3(1.0);
         if (next.x >= 0.0) {
-            through = mix(through, next, (depth - blendStart) / (sliceEnd - blendStart));
+            through = mix(through, next, blend);
         }
     }
     return through;
@@ -792,24 +812,16 @@ float sunMapVisibility(vec3 viewPosition, vec3 renderPosition, vec3 renderNormal
     if (depth >= shadowDistance) {
         return 1.0;
     }
-    // The splits get further away (more negative in view space), so use the last one we're past
-    int idx = 0;
-    for (int i = 0; i < NUM_CASCADES - 1; i++) {
-        if (viewPosition.z < cascadeShadowSplits[i].splitDistance) {
-            idx = i + 1;
-        }
-    }
+    float blend;
+    int idx = cascadeAt(viewPosition, blend);
     float visibility = cascadeVisibility(renderPosition, renderNormal, idx);
     if (visibility < 0) {
         return 1.0;
     }
-    float sliceStart = idx == 0 ? 0.0 : -cascadeShadowSplits[idx - 1].splitDistance;
-    float sliceEnd = -cascadeShadowSplits[idx].splitDistance;
-    float blendStart = sliceEnd - CASCADE_BLEND * (sliceEnd - sliceStart);
-    if (depth > blendStart) {
+    if (blend > 0.0) {
         float next = idx + 1 < NUM_CASCADES ? cascadeVisibility(renderPosition, renderNormal, idx + 1) : 1.0;
         if (next >= 0) {
-            visibility = mix(visibility, next, (depth - blendStart) / (sliceEnd - blendStart));
+            visibility = mix(visibility, next, blend);
         }
     }
     return visibility;

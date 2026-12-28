@@ -1,5 +1,10 @@
 #version 460
 #extension GL_EXT_buffer_reference : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "lod_tables.glsl"
+#include "occlusion.glsl"
+#include "quaternion.glsl"
 
 // Picks each level of detail world's cut and culls it. Each thread takes one cluster of one world,
 // for every pass of its phase. A cluster is in the cut by Nanite's rule: its own error, projected to the screen
@@ -30,37 +35,6 @@
 // clusters' spheres carried into the world by the instance's turn, scale and place (see
 // LodCullMath). Its draws carry its slot and the cluster's index in the model.
 
-// See LodCullMath for the layout
-struct Cluster {
-    vec4 tight;
-    vec4 bound;
-    vec4 parentBound;
-    // x: error bits, y: parent error bits, z: mesh slot, w: the slot's generation
-    uvec4 info;
-    // x: world slot + 1 (0 for an empty entry), y: cell slot, z: parent's cell slot (NONE for a
-    // root), w: section slot for a leaf (NONE above the leaves)
-    uvec4 place;
-    // x: streaming unit slot, y: its children's unit slot (NONE for a leaf), z: level, w: flags
-    uvec4 unit;
-};
-
-// See LodCullMath for the layout
-struct World {
-    vec4 renderOffset;
-    vec4 eye;
-    ivec4 cameraGrid;
-    vec4 cameraFraction;
-    // x: unused, y: 1 if it is drawn, z: threshold bits, w: pixels per unit bits
-    uvec4 info;
-    // An instance's turn, a quaternion
-    vec4 rotation;
-    // x: 1 + the model's first cluster entry (0 for a world), y: its cluster count, z: the
-    // instance's first pair, w: its material remaps
-    uvec4 model;
-    uvec4 remapFrom;
-    uvec4 remapTo;
-};
-
 // See GeometryArena for the layout
 struct Mesh {
     // x: vertex offset, y: first index, z: index count (0 if it can't be drawn), w: generation
@@ -78,20 +52,12 @@ struct Command {
     uint firstInstance;
 };
 
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Clusters {
-    Cluster clusters[];
-};
-
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer History {
     uint history[];
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Meshes {
     Mesh meshes[];
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Worlds {
-    World worlds[];
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Commands {
@@ -127,17 +93,6 @@ layout(buffer_reference, std430, buffer_reference_align = 8) buffer Pairs {
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frusta {
     vec4 planes[];
 };
-
-// What the occlusion test needs, see cull.comp
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer View {
-    mat4 projectionView;
-    ivec2 size;
-    int levels;
-    uint flags;
-};
-
-// Every level of the depth pyramid, the farthest depth under each texel
-layout(set = 0, binding = 0) uniform sampler2D pyramid;
 
 // How many draw commands each list has room for, see LodCullMath.listRoom, then where each starts
 // in the commands, LIST_SLOTS of each; written each frame before culling, see LodCull
@@ -217,14 +172,6 @@ const uint CLUSTER_VOLUME = 2;
 // boxes, the rest its shell's, see LodCullMath.SHELL_SHIFT
 const uint SHELL_SHIFT = 8;
 
-// Set in the view flags when the scene is culled by occlusion
-const uint FLAG_OCCLUSION = 1;
-// Set in the view flags when the pyramid holds a depth buffer
-const uint FLAG_PYRAMID_VALID = 2;
-
-// How far in front of the eye in clip space w a box's corners must be for it to be projected
-const float MIN_CLIP_W = 1e-5;
-
 // The nearest a sphere is treated as being, so errors stay finite, see LodCullMath
 const float MIN_DISTANCE = 1e-6;
 
@@ -251,62 +198,6 @@ bool inFrustum(uint pass, vec3 center, float radius)
         }
     }
     return true;
-}
-
-// The pixel a screen coordinate falls in, kept on screen
-int toPixel(float coordinate, int size)
-{
-    return int(clamp(floor(coordinate), 0.0, float(size - 1)));
-}
-
-// The pyramid texel a depth pixel is under at a level, along one axis
-int texelAt(int pixel, int size, int level)
-{
-    return min(pixel >> (level + 1), max(1, size >> (level + 1)) - 1);
-}
-
-// Whether a render space box is hidden behind what the pyramid saw, as in cull.comp and
-// DepthPyramidMath.occluded
-bool occluded(vec3 center, vec3 extents)
-{
-    vec2 low = vec2(1e30);
-    vec2 high = vec2(-1e30);
-    float nearest = 1e30;
-    for (int i = 0; i < 8; ++i) {
-        vec3 sides = vec3(
-            (i & 1) == 0 ? -1.0 : 1.0, (i & 2) == 0 ? -1.0 : 1.0, (i & 4) == 0 ? -1.0 : 1.0);
-        vec4 clip = view.projectionView * vec4(center + extents * sides, 1.0);
-        // Reaching behind the eye, it may be all around it
-        if (clip.w <= MIN_CLIP_W) {
-            return false;
-        }
-        vec3 ndc = clip.xyz / clip.w;
-        low = min(low, ndc.xy);
-        high = max(high, ndc.xy);
-        nearest = min(nearest, ndc.z);
-    }
-
-    // Device y points up and pixel rows go down
-    ivec2 size = view.size;
-    int x0 = toPixel((low.x * 0.5 + 0.5) * float(size.x), size.x);
-    int x1 = toPixel((high.x * 0.5 + 0.5) * float(size.x), size.x);
-    int y0 = toPixel((0.5 - high.y * 0.5) * float(size.y), size.y);
-    int y1 = toPixel((0.5 - low.y * 0.5) * float(size.y), size.y);
-
-    // The finest level where the rectangle is under at most 2 x 2 texels
-    int level = 0;
-    while (level < view.levels - 1
-            && (texelAt(x1, size.x, level) - texelAt(x0, size.x, level) > 1
-                || texelAt(y1, size.y, level) - texelAt(y0, size.y, level) > 1)) {
-        level += 1;
-    }
-    float farthest = 0.0;
-    for (int y = texelAt(y0, size.y, level); y <= texelAt(y1, size.y, level); ++y) {
-        for (int x = texelAt(x0, size.x, level); x <= texelAt(x1, size.x, level); ++x) {
-            farthest = max(farthest, texelFetch(pyramid, ivec2(x, y), level).r);
-        }
-    }
-    return nearest > farthest;
 }
 
 // Whether a unit slot is shown, units with no slot always being
@@ -338,17 +229,6 @@ void draw(uint list, Mesh mesh, uint drawId)
     command.vertexOffset = int(mesh.info.x);
     command.firstInstance = drawId;
     commandList.commands[listLayout.values[LIST_SLOTS + list] + index] = command;
-}
-
-// See LodCullMath
-const uint INSTANCED = 0x80000000u;
-const uint INSTANCE_SHIFT = 16;
-
-// Turn a vector by a quaternion
-vec3 rotate(vec4 q, vec3 v)
-{
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
 }
 
 // Whether a world's cluster or an instance's pair was visible last frame
@@ -489,7 +369,7 @@ void main()
 
     // Late, only the scene
     bool seen = inFrustum(0, center, radius);
-    if (seen && (view.flags & FLAG_PYRAMID_VALID) != 0 && occluded(center, vec3(radius))) {
+    if (seen && (view.flags & FLAG_PYRAMID_VALID) != 0 && occluded(view, center, vec3(radius))) {
         seen = false;
         atomicAdd(countList.counts[COUNTER_OCCLUDED], 1u);
     }

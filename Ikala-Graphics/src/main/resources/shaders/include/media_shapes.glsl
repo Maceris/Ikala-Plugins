@@ -2,6 +2,7 @@
 #define MEDIA_SHAPES_GLSL
 
 #include "fog.glsl"
+#include "quaternion.glsl"
 
 // The shapes media fill, shared by the fog volume's injection (fog_inject_main.glsl) and Ultra
 // quality's rays (ultra/rt_media.glsl): medium volumes, boxes, spheres and upright cylinders with
@@ -29,12 +30,6 @@ const int SHAPE_BOX = 0;
 const int SHAPE_SPHERE = 1;
 const int SHAPE_CYLINDER = 2;
 const int SHAPE_BALL = 3;
-
-// Turn a vector by a quaternion
-vec3 rotateBy(vec4 q, vec3 v) {
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
 
 // How far a point is outside a shape, negative inside, in its own frame; FogMath has them in Java
 float shapeDistance(int shape, vec3 p, vec3 halfSize) {
@@ -154,7 +149,7 @@ float mediumDensityInside(MediumVolume medium, vec3 offset, float inside) {
 // A medium volume's density at a point offset from its middle in render space: soft at its edge and
 // broken up by its noise; 0 outside
 float mediumDensity(MediumVolume medium, vec3 offset) {
-    vec3 local = rotateBy(medium.toLocal, offset);
+    vec3 local = rotate(medium.toLocal, offset);
     int shape = int(medium.centerShape.w);
     float inside = edgeWeight(shapeDistance(shape, local, medium.halfSizeEdge.xyz),
         medium.halfSizeEdge.w);

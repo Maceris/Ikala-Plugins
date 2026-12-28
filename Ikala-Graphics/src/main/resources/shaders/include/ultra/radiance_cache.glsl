@@ -10,6 +10,8 @@
 // and forgets cells no ray has touched for a while. RadianceCache has the layout in Java; keep them
 // in step.
 
+#include "pcg.glsl"
+
 // One cell: this frame's sum of samples, fixed point, and how many (accumulated); the running mean
 // and how many frames it holds (resolved); its key, 0 for a free slot; frames since it was last
 // added to
@@ -35,14 +37,6 @@ const float RC_CELL_PER_DISTANCE = 1.0 / 16.0;
 const int RC_MIN_LEVEL = -2;
 const int RC_MAX_LEVEL = 6;
 
-// A 32 bit hash (PCG, as Jarzynski and Olano 2020 recommend)
-uint rtHash(uint value)
-{
-    uint state = value * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
 // The cell a render space point facing a direction is in: its slot and key. cameraMeters and
 // cameraWithin place render space in the world: the camera's whole meters and where in them it is.
 void rcCell(vec3 renderPosition, vec3 normal, ivec3 cameraMeters, vec3 cameraWithin,
@@ -67,10 +61,10 @@ void rcCell(vec3 renderPosition, vec3 normal, ivec3 cameraMeters, vec3 cameraWit
     vec3 a = abs(normal);
     uint face = a.x >= a.y && a.x >= a.z ? (normal.x >= 0.0 ? 0u : 1u)
         : a.y >= a.z ? (normal.y >= 0.0 ? 2u : 3u) : (normal.z >= 0.0 ? 4u : 5u);
-    uint hash = rtHash(uint(cell.x) + rtHash(uint(cell.y) + rtHash(uint(cell.z)
-        + rtHash(uint(level - RC_MIN_LEVEL) * 6u + face))));
+    uint hash = pcg(uint(cell.x) + pcg(uint(cell.y) + pcg(uint(cell.z)
+        + pcg(uint(level - RC_MIN_LEVEL) * 6u + face))));
     slot = hash & (RC_CAPACITY - 1u);
-    key = rtHash(hash + 0x9e3779b9u) | 1u;
+    key = pcg(hash + 0x9e3779b9u) | 1u;
 }
 
 // How big a cell is around a render space point, in meters

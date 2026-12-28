@@ -1,5 +1,9 @@
 #version 460
 #extension GL_EXT_buffer_reference : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "lod_tables.glsl"
+#include "quaternion.glsl"
 
 // Coverage volume bricks' boxes, see CoverageBricks: placed as scene_lod.vert places level of
 // detail clusters, worlds' and instances', each corner telling which corner of its brick's box it
@@ -30,53 +34,13 @@ layout(set = 0, binding = 0) uniform Uniforms {
     mat4 viewMatrix;
 };
 
-struct World {
-    vec4 renderOffset;
-    vec4 eye;
-    ivec4 cameraGrid;
-    vec4 cameraFraction;
-    uvec4 info;
-    vec4 rotation;
-    uvec4 model;
-    uvec4 remapFrom;
-    uvec4 remapTo;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Worlds {
-    World worlds[];
-};
-
-struct Cluster {
-    vec4 tight;
-    vec4 bound;
-    vec4 parentBound;
-    uvec4 info;
-    uvec4 place;
-    uvec4 unit;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Clusters {
-    Cluster clusters[];
-};
-
 layout(push_constant) uniform LodConstants {
     Worlds worldTable;
     Clusters clusterTable;
 };
 
-// Match LodVertex and LodCullMath
-const float STEPS_PER_UNIT = 1024.0;
-const uint INSTANCED = 0x80000000u;
-const uint INSTANCE_SHIFT = 16;
-const uint CLUSTER_MASK = 0xFFFFu;
 // Match CoverageBricks
 const float BRICK_SIDE = 8.0;
-
-vec3 rotate(vec4 q, vec3 v)
-{
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
 
 void main()
 {

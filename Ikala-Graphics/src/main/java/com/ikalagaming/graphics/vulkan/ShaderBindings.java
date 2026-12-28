@@ -2058,8 +2058,17 @@ public class ShaderBindings {
         /** The offset into the uniforms for the clouds' shadow map's bindless index, or -1. */
         public static final int CLOUD_SHADOW_INDEX_OFFSET = CLOUD_SHADOW_OFFSET + VEC4_SIZE;
 
+        /**
+         * The offset into the uniforms for the projection matrix, which the one at {@link
+         * #INVERSE_PROJECTION_MATRIX_OFFSET} is the inverse of. A matrix starts on a 16 byte
+         * boundary under std140 rules.
+         */
+        public static final int PROJECTION_MATRIX_OFFSET =
+                (int) SharedBuffer.align(CLOUD_SHADOW_INDEX_OFFSET + Integer.BYTES);
+
         /** The size of the uniforms buffer: where its last member ends. */
-        public static final int UNIFORMS_BUFFER_SIZE = CLOUD_SHADOW_INDEX_OFFSET + Integer.BYTES;
+        public static final int UNIFORMS_BUFFER_SIZE =
+                PROJECTION_MATRIX_OFFSET + 4 * 4 * Float.BYTES;
 
         /** Uniforms buffer binding. */
         public static final int UNIFORMS_BINDING = 0;

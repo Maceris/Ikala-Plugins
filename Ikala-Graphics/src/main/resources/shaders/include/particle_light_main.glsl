@@ -119,7 +119,7 @@ void main() {
     light += ambient * mix(skyLightFloor, 1.0, sky);
 
     // The lights of the cluster it is in on the screen
-    vec4 clip = inverse(invProjectionMatrix) * vec4(viewPosition, 1.0);
+    vec4 clip = projectionMatrix * vec4(viewPosition, 1.0);
     if (clip.w > 0.0) {
         vec2 ndc = clip.xy / clip.w;
         vec2 screen = clamp(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), 0.0, 1.0);
@@ -133,21 +133,10 @@ void main() {
             Light pointLight = lights[clusterData[firstIndex + i]];
             vec3 toLight = pointLight.position - viewPosition;
             float distance = length(toLight);
-            if (distance >= pointLight.range) {
-                continue;
-            }
             toLight /= distance;
-            float intensity = scaleIntensity(max(distance, lightRadius(pointLight)), pointLight.range)
-                * pointLight.intensity;
-            if (pointLight.type == LIGHT_TYPE_SPOT) {
-                float spotAlpha = dot(-toLight, normalize(pointLight.direction));
-                if (spotAlpha <= pointLight.cosOuter) {
-                    continue;
-                }
-                float fadeWidth = pointLight.cosInner - pointLight.cosOuter;
-                if (fadeWidth > 0.0) {
-                    intensity *= clamp((spotAlpha - pointLight.cosOuter) / fadeWidth, 0.0, 1.0);
-                }
+            float intensity;
+            if (!lightReaches(pointLight, toLight, distance, intensity)) {
+                continue;
             }
 #ifdef PARTICLE_TRACED
             // A ray each, which sees smoke the maps don't: a particle is lit once a frame, with no

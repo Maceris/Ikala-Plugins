@@ -11,6 +11,7 @@
 // holes let through. Blocks drop the faces they share, so only where the walk enters and leaves a
 // run of solid voxels is a face crossed.
 
+#include "pcg.glsl"
 #define VOLUME_SET 2
 #include "volume.glsl"
 
@@ -23,14 +24,6 @@ layout(location = 5) flat in float outScale;
 
 // How far past a solid voxel's face its shadow starts, in voxels: half a voxel
 const float SHADOW_OFFSET = 0.5;
-
-// A well spread hash (PCG)
-uint pcg(uint v)
-{
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
 
 void main()
 {
@@ -67,7 +60,7 @@ void main()
             uint voxel = uint(walk.voxel.x + VOLUME_BRICK * (walk.voxel.y + VOLUME_BRICK * walk.voxel.z));
             uint face = outSlot * uint(2 * VOLUME_BRICK * VOLUME_BRICK * VOLUME_BRICK) + 2u * voxel
                 + (solid ? 0u : 1u);
-            if (float(pcg(texel ^ pcg(face)) >> 8) / 16777216.0 < coverage) {
+            if (hashToUnit(pcg(texel ^ pcg(face))) < coverage) {
                 found = true;
                 break;
             }

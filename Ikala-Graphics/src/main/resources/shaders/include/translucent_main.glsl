@@ -125,23 +125,6 @@ const float GLASS_SAME_DEPTH = 1e-5;
 // How far past a face a view through starts again, in meters
 const float GLASS_FACE_OFFSET = 1e-3;
 
-// The pixel a point relative to the camera lands on, false where it is off the screen or behind
-bool glassScreenPixel(vec3 render, out ivec2 pixel) {
-    vec3 view = transpose(mat3(invViewMatrix)) * render;
-    pixel = ivec2(0);
-    if (view.z >= 0.0) {
-        return false;
-    }
-    vec4 clip = inverse(invProjectionMatrix) * vec4(view, 1.0);
-    vec2 ndc = clip.xy / clip.w;
-    if (any(greaterThan(abs(ndc), vec2(1.0)))) {
-        return false;
-    }
-    pixel = clamp(ivec2(vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * screenSize), ivec2(0),
-        ivec2(screenSize) - 1);
-    return true;
-}
-
 // The light that comes back along a view through smooth glass, entered at origin along direction
 // (already bent into the glass): each pane it crosses passes its share and tints the rest by its
 // color, as the panes are blended over the scene, bending it at each face (or turning it back
@@ -187,7 +170,7 @@ vec3 glassThrough(vec3 origin, vec3 direction, float glassDistance, GlassFront f
         }
         vec3 at = origin + direction * hit.t;
         ivec2 pixel;
-        if (glassScreenPixel(at, pixel)) {
+        if (screenPixel(at, screenSize, pixel)) {
             float depth = texelFetch(bindlessTextures[nonuniformEXT(depthSamplerIndex)], pixel, 0).x;
             if (depth < 1.0) {
                 vec2 uv = (vec2(pixel) + 0.5) / screenSize;

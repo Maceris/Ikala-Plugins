@@ -6,6 +6,9 @@
 #include "color.glsl"
 #include "material.glsl"
 #include "roughening.glsl"
+#include "lod_tables.glsl"
+#include "octahedral.glsl"
+#include "quaternion.glsl"
 
 // The scene vertex shader for level of detail clusters, in the vertex format of LodVertex. Every
 // position is on one grid of 1 / STEPS_PER_UNIT unit from the LOD world's origin, so clusters meet
@@ -87,44 +90,6 @@ layout(set = 0, binding = 0) uniform Uniforms {
     mat4 viewMatrix;
 };
 
-// Where the camera is for each LOD world, see LodCullMath
-struct World {
-    vec4 renderOffset;
-    vec4 eye;
-    // xyz: the camera's grid step from the world's origin, rounded down
-    ivec4 cameraGrid;
-    // xyz: the rest of the camera's position past that step, in units
-    vec4 cameraFraction;
-    uvec4 info;
-    // An instance's turn, a quaternion
-    vec4 rotation;
-    // x: 1 + the model's first cluster entry (0 for a world), w: the instance's material remaps
-    uvec4 model;
-    uvec4 remapFrom;
-    uvec4 remapTo;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Worlds {
-    World worlds[];
-};
-
-// The cluster each draw is, see LodCullMath: each draw's instance is its cluster's entry
-struct Cluster {
-    vec4 tight;
-    vec4 bound;
-    // The same for every cluster of a group
-    vec4 parentBound;
-    uvec4 info;
-    // x: world slot + 1, y: cell slot
-    uvec4 place;
-    // z: level
-    uvec4 unit;
-};
-
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Clusters {
-    Cluster clusters[];
-};
-
 layout(push_constant) uniform LodConstants {
     Worlds worldTable;
     Clusters clusterTable;
@@ -150,22 +115,8 @@ float hueOf(uint id)
     return fract(float(id & 0xFFFFu) * HUE_STEP);
 }
 
-// Grid steps per unit, and its power of two, see LodVertex
-const float STEPS_PER_UNIT = 1024.0;
+// The power of two STEPS_PER_UNIT is, see LodVertex
 const int STEP_BITS = 10;
-
-// An instanced draw's instance, see LodCullMath.drawId
-const uint INSTANCED = 0x80000000u;
-const uint INSTANCE_SHIFT = 16;
-const uint CLUSTER_MASK = 0xFFFFu;
-
-// Turn a vector by a quaternion
-vec3 rotate(vec4 q, vec3 v)
-{
-    vec3 t = 2.0 * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
-
 
 // LodVertex's flags
 const uint FLAG_FLIPPED_BITANGENT = 1;
@@ -185,16 +136,6 @@ const float SHELL_GRAZING_COS = 0.259;
 // coverage, see Attributes.shellNormal
 const float SNORM16_MAX = 32767.0;
 const int GRAZING_MASK = 15;
-
-// Undo the octahedral folding BakedVertex.octahedral does
-vec3 fromOctahedral(vec2 e)
-{
-    vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-    if (v.z < 0.0) {
-        v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-    }
-    return normalize(v);
-}
 
 void main()
 {

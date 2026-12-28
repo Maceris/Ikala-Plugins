@@ -406,6 +406,9 @@ public class LightRender implements RenderStage {
         scene.getProjection()
                 .getInverseJitteredProjectionMatrix()
                 .get(ShaderBindings.Light.INVERSE_PROJECTION_MATRIX_OFFSET, uniformData);
+        scene.getProjection()
+                .getJitteredProjectionMatrix()
+                .get(ShaderBindings.Light.PROJECTION_MATRIX_OFFSET, uniformData);
         scene.getCamera()
                 .getInvViewMatrix()
                 .get(ShaderBindings.Light.INVERSE_VIEW_MATRIX_OFFSET, uniformData);

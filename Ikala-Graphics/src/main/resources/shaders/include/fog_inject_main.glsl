@@ -25,6 +25,7 @@
 #include "clouds.glsl"
 #include "fog.glsl"
 #include "media_shapes.glsl"
+#include "pcg.glsl"
 #include "water_optics.glsl"
 #include "water_map.glsl"
 #ifdef FOG_TRACED
@@ -47,7 +48,6 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
     uvec2 unused;
     MediumVolume media[];
 };
-
 
 // Which way water scatters light: strongly onward, its Henyey-Greenstein g for the 1.8% Petzold's
 // particles send back
@@ -112,14 +112,6 @@ const float AMBIENT_REACH = 64.0;
 const uint PICKS = 2u;
 // How blurred the sky those rays see is, as a surface that rough reflects it
 const float AMBIENT_SKY_ROUGHNESS = 0.5;
-
-// A 32 bit hash (PCG, as Jarzynski and Olano 2020 recommend)
-uint fogHash(uint value)
-{
-    uint state = value * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
 
 // The light reaching a point from one way: the sky's where a ray that way hits nothing, else what
 // the surface it hits gives off, from the radiance cache where it has it, as the traced diffuse
@@ -218,8 +210,8 @@ void main() {
     // the balls this is in do, scattered onward through it, in place of those balls' own depth
     float gridSunward = sunVisible > 0.0
         ? rtGridDepth(geometry, renderPosition, renderSun, TRACED_SUN_REACH,
-            float(fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
-                + fogHash(floatBitsToUint(jitter.x)))))) * (1.0 / 4294967296.0))
+            float(pcg(froxel.x + pcg(froxel.y + pcg(froxel.z
+                + pcg(floatBitsToUint(jitter.x)))))) * (1.0 / 4294967296.0))
         : 0.0;
     bool gridSmoke = any(notEqual(RtExtras(geometry.extras).grid, uvec2(0)));
 #endif
@@ -258,7 +250,7 @@ void main() {
     for (uint i = 0; i < mediumCount; ++i) {
         MediumVolume medium = mediaList.media[i];
         vec3 offset = renderPosition - medium.centerShape.xyz;
-        vec3 local = rotateBy(medium.toLocal, offset);
+        vec3 local = rotate(medium.toLocal, offset);
         int shape = int(medium.centerShape.w);
         float distance = shapeDistance(shape, local, medium.halfSizeEdge.xyz);
         float inside = edgeWeight(distance, medium.halfSizeEdge.w);
@@ -273,7 +265,7 @@ void main() {
         emitted += density * medium.emissionNoiseScale.rgb;
         // Its shade, from its average density toward the sun and to its nearest edge
         float average = medium.albedoDensity.w * (1.0 - 0.5 * medium.noiseOffsetStrength.w);
-        towardSun += average * shapeChord(shape, local, rotateBy(medium.toLocal, renderSun),
+        towardSun += average * shapeChord(shape, local, rotate(medium.toLocal, renderSun),
             medium.halfSizeEdge.xyz);
         sheltered += average * max(0.0, -distance);
         vec3 size = medium.halfSizeEdge.xyz;
@@ -340,8 +332,8 @@ void main() {
         // sky's average light plus how much what those rays found differs from the sky those ways. In the open that is nothing, so open fog doesn't flicker and keeps the light
         // High gives it; under cover, the walls' light takes the sky's place, so fog in a hut
         // glows with the light its walls send back and a sealed cave's goes dark.
-        uint seed = fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
-            + fogHash(floatBitsToUint(jitter.y)))));
+        uint seed = pcg(froxel.x + pcg(froxel.y + pcg(froxel.z
+            + pcg(floatBitsToUint(jitter.y)))));
         float z = float(seed & 0xFFFFu) / 32768.0 - 1.0;
         float phi = float(seed >> 16) * (TAU / 65536.0);
         float across = sqrt(max(0.0, 1.0 - z * z));
@@ -422,7 +414,7 @@ void main() {
         vec3 pickedDirection[PICKS];
         float pickedDistance[PICKS];
         float u[PICKS];
-        u[0] = float(fogHash(froxel.x + fogHash(froxel.y + fogHash(froxel.z
+        u[0] = float(pcg(froxel.x + pcg(froxel.y + pcg(froxel.z
             + floatBitsToUint(jitter.x))))) * (1.0 / 4294967296.0) * (1.0 / float(PICKS));
         for (uint pick = 0u; pick < PICKS; ++pick) {
             u[pick] = u[0] + float(pick) / float(PICKS);
@@ -437,21 +429,10 @@ void main() {
             Light light = lights[clusterData[firstIndex + i]];
             vec3 toLight = light.position - viewPosition;
             float distance = length(toLight);
-            if (distance >= light.range) {
-                continue;
-            }
             toLight /= distance;
-            float intensity = scaleIntensity(max(distance, lightRadius(light)), light.range)
-                * light.intensity;
-            if (light.type == LIGHT_TYPE_SPOT) {
-                float spotAlpha = dot(-toLight, normalize(light.direction));
-                if (spotAlpha <= light.cosOuter) {
-                    continue;
-                }
-                float fadeWidth = light.cosInner - light.cosOuter;
-                if (fadeWidth > 0.0) {
-                    intensity *= clamp((spotAlpha - light.cosOuter) / fadeWidth, 0.0, 1.0);
-                }
+            float intensity;
+            if (!lightReaches(light, toLight, distance, intensity)) {
+                continue;
             }
             if (light.shadowMap >= 0) {
                 intensity *= pointVisibility(light, renderPosition, vec3(0.0));
