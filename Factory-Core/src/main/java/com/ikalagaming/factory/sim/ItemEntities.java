@@ -269,7 +269,7 @@ public final class ItemEntities {
     }
 
     /**
-     * Wake the items in or on a block, as when it changes.
+     * Wake the items touching a block, as when it changes: any part of their boxes in it or on it.
      *
      * @param world The world.
      * @param x The block's x.
@@ -282,12 +282,23 @@ public final class ItemEntities {
                 entity -> {
                     final Body body = world.get(BODY, entity);
                     if (body.resting()
-                            && Fixed.block(body.x()) == x
-                            && Fixed.block(body.z()) == z
-                            && (Fixed.block(body.y()) == y || Fixed.block(body.y()) == y + 1)) {
+                            && spans(body.x() - HALF_SIZE, x)
+                            && spans(body.z() - HALF_SIZE, z)
+                            && (spans(body.y(), y) || Fixed.block(body.y()) == y + 1)) {
                         world.set(BODY, entity, body.woken());
                     }
                 });
+    }
+
+    /**
+     * Whether an item's box reaches into a block along an axis.
+     *
+     * @param low The box's low side.
+     * @param block The block's position.
+     * @return True if some of the box is in it.
+     */
+    private static boolean spans(long low, int block) {
+        return Fixed.block(low) <= block && Fixed.block(low + SIZE - 1) >= block;
     }
 
     /**

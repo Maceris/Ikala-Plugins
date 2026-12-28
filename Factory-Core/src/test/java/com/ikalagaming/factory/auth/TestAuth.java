@@ -7,16 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.inventory.MergedInventory;
 import com.ikalagaming.factory.networking.request.clientbound.PlayerLook;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.PlayerFiles;
+import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.util.SafeFiles;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -153,12 +157,68 @@ class TestAuth {
     }
 
     /**
+     * Files that are damaged are never taken for new ones and written over.
+     *
+     * @param folder A scratch folder.
+     */
+    @Test
+    void testDamagedFilesAreKept(@TempDir Path folder) throws Exception {
+        final byte[] damage = "not a tree".getBytes(StandardCharsets.UTF_8);
+        final Path accounts = folder.resolve(Accounts.FILE);
+        Files.write(accounts, damage);
+        assertThrows(IOException.class, () -> Accounts.load(folder));
+        assertArrayEquals(damage, Files.readAllBytes(accounts));
+
+        final Path hosts = folder.resolve(KnownHosts.FILE);
+        Files.write(hosts, damage);
+        final byte[] key = Ed25519.generate().getPublic().getEncoded();
+        assertEquals(KnownHosts.Result.NEW, new KnownHosts(hosts).check(new byte[32], key));
+        assertEquals(KnownHosts.Result.MATCH, new KnownHosts(hosts).check(new byte[32], key));
+        assertArrayEquals(
+                damage, Files.readAllBytes(folder.resolve(KnownHosts.FILE + SafeFiles.BROKEN)));
+
+        final Path player = PlayerFiles.fileFor(folder, "a");
+        Files.createDirectories(player.getParent());
+        Files.write(player, damage);
+        assertTrue(PlayerFiles.read(folder, "a").isEmpty());
+        assertFalse(Files.exists(player));
+        assertArrayEquals(
+                damage,
+                Files.readAllBytes(player.resolveSibling(player.getFileName() + SafeFiles.BROKEN)));
+    }
+
+    /**
+     * An account that can't be read is kept in the file, and still counts as the owner.
+     *
+     * @param folder A scratch save folder.
+     */
+    @Test
+    void testDamagedAccountIsKept(@TempDir Path folder) throws Exception {
+        final Path file = folder.resolve(Accounts.FILE);
+        Accounts.load(folder)
+                .register("Owner_1", new byte[] {1}, Accounts.Role.OWNER, false, CLOCK);
+        final Node root = Saves.readNode(file).orElseThrow();
+        final Node list = root.get("accounts");
+        final Node owner = list.get(list.getKeys().getFirst());
+        owner.add("publicKey", "!");
+        Saves.write(root, file);
+
+        final Accounts loaded = Accounts.load(folder);
+        assertTrue(loaded.all().isEmpty());
+        assertTrue(loaded.hasOwner());
+        loaded.register("Friend", new byte[] {3}, Accounts.Role.PLAYER, false, CLOCK);
+        final Node saved = Saves.readNode(file).orElseThrow().get("accounts");
+        assertEquals(2, saved.getKeys().size());
+        assertEquals(owner, saved.get(list.getKeys().getFirst()));
+    }
+
+    /**
      * Accounts register, refuse taken names and keys, change, and are read back.
      *
      * @param folder A scratch save folder.
      */
     @Test
-    void testAccounts(@TempDir Path folder) {
+    void testAccounts(@TempDir Path folder) throws Exception {
         final Accounts accounts = Accounts.load(folder);
         assertFalse(accounts.hasOwner());
         final byte[] key = Ed25519.generate().getPublic().getEncoded();

@@ -55,6 +55,41 @@ class TestItemEntities {
         assertEquals(Fixed.ONE / 2, body.x());
     }
 
+    /** A change wakes the items any part of whose box is in or on the block, and no others. */
+    @Test
+    void testWakes() {
+        final long half = Fixed.ONE / 2;
+        // Mostly over block 0, with its edge over block 1
+        assertTrue(woken(Fixed.ONE - ItemEntities.HALF_SIZE / 2, Fixed.ONE, 1, 0));
+        assertTrue(woken(half, Fixed.ONE, 0, 0));
+        assertTrue(woken(half, Fixed.ONE - ItemEntities.HALF_SIZE, 0, 1), "Its top is in it");
+        assertFalse(woken(half, Fixed.ONE, 1, 0));
+        // Its side is flush with the next block, which holds up none of it
+        assertFalse(woken(Fixed.ONE - ItemEntities.HALF_SIZE, Fixed.ONE, 1, 0));
+    }
+
+    /**
+     * Whether a resting item wakes when a block at z 0 changes.
+     *
+     * @param x Where the item is.
+     * @param y Where the item's bottom is.
+     * @param blockX The block's x.
+     * @param blockY The block's y.
+     * @return True if it woke.
+     */
+    private static boolean woken(long x, long y, int blockX, int blockY) {
+        final World world = new World();
+        final long item = world.create();
+        world.set(ItemEntities.ITEM, item, new ItemEntities.Item("t:apple", 1));
+        world.set(ItemEntities.TIMES, item, new ItemEntities.Times(1000, 0));
+        world.set(
+                ItemEntities.BODY,
+                item,
+                new ItemEntities.Body(x, y, Fixed.ONE / 2, 0, 0, 0, true, true));
+        ItemEntities.wake(world, blockX, blockY, 0);
+        return !world.get(ItemEntities.BODY, item).resting();
+    }
+
     /** Items of the same kind near each other merge into the older; other kinds don't. */
     @Test
     void testMerging() {

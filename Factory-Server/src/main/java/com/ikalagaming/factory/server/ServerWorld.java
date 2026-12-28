@@ -82,6 +82,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +106,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -120,6 +122,9 @@ public final class ServerWorld implements AutoCloseable {
 
     /** How long {@link #close()} waits for generation threads to stop. */
     private static final long CLOSE_WAIT_SECONDS = 5;
+
+    /** How long a chunk that couldn't be loaded waits before it is tried again: 5 s. */
+    static final long CHUNK_RETRY_TICKS = 5L * Server.TICKS_PER_SECOND;
 
     /** How many chunks out from a player's chunk are sent, sideways, unless set otherwise. */
     public static final int DEFAULT_VIEW_RADIUS = 8;
@@ -210,6 +215,20 @@ public final class ServerWorld implements AutoCloseable {
     /** Chunks loaded or being generated. */
     private final Map<ChunkPos, CompletableFuture<Chunk>> chunks = new ConcurrentHashMap<>();
 
+    /**
+     * Chunks that failed to load or generate, with the tick to forget the failure on, so asking
+     * again tries again. Tick thread only.
+     */
+    private final Map<ChunkPos, FailedChunk> failedChunks = new HashMap<>();
+
+    /**
+     * A chunk that failed.
+     *
+     * @param chunk The failed load, which stands in for the chunk until it is tried again.
+     * @param retryAt The tick to forget it on.
+     */
+    private record FailedChunk(CompletableFuture<Chunk> chunk, long retryAt) {}
+
     /** Generates chunks at low priority, so the client's frames stay smooth. */
     private final ExecutorService generation;
 
@@ -251,6 +270,27 @@ public final class ServerWorld implements AutoCloseable {
 
     /** Whether {@link #roadsPending} changed since it was last written. */
     private volatile boolean roadsPendingChanged;
+
+    /** Held while changing the world's file, which is read, changed and written back whole. */
+    private final ReentrantLock worldFileLock = new ReentrantLock();
+
+    /** Writes the players' files, the time and the weather, so the tick thread never waits. */
+    private final ExecutorService saver =
+            Executors.newSingleThreadExecutor(
+                    task -> {
+                        final Thread thread = new Thread(task, "World progress saving");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+
+    /** Players' files not on disk yet, the newest of each, by account. */
+    private final Map<String, PlayerFiles.PlayerData> unsavedPlayers = new ConcurrentHashMap<>();
+
+    /**
+     * Accounts whose player file couldn't be read or set aside, so it is never written over. Tick
+     * thread only.
+     */
+    private final Set<String> unreadablePlayers = new HashSet<>();
 
     /** Runs long searches, such as {@code /locate}, one at a time and off the tick thread. */
     private final ExecutorService searches =
@@ -752,8 +792,44 @@ public final class ServerWorld implements AutoCloseable {
                                                 spawnSaved(key);
                                                 routeRoads(key);
                                             }));
+                    made.exceptionally(
+                            error -> {
+                                post(() -> chunkFailed(key, made));
+                                return null;
+                            });
                     return made;
                 });
+    }
+
+    /**
+     * Note a chunk that couldn't be loaded, to try it again later rather than at once, since the
+     * players near it would otherwise ask for it every tick. Tick thread only.
+     *
+     * @param pos The chunk.
+     * @param failed The failed load.
+     */
+    private void chunkFailed(@NonNull ChunkPos pos, @NonNull CompletableFuture<Chunk> failed) {
+        failedChunks.put(pos, new FailedChunk(failed, upkeeps.get() + CHUNK_RETRY_TICKS));
+    }
+
+    /**
+     * Forget the chunks whose loading failed long enough ago, so they are loaded again when next
+     * asked for. Tick thread only.
+     *
+     * @param now The current tick.
+     */
+    private void retryChunks(long now) {
+        if (failedChunks.isEmpty()) {
+            return;
+        }
+        final Iterator<Map.Entry<ChunkPos, FailedChunk>> each = failedChunks.entrySet().iterator();
+        while (each.hasNext()) {
+            final Map.Entry<ChunkPos, FailedChunk> entry = each.next();
+            if (now >= entry.getValue().retryAt()) {
+                chunks.remove(entry.getKey(), entry.getValue().chunk());
+                each.remove();
+            }
+        }
     }
 
     /**
@@ -1523,10 +1599,7 @@ public final class ServerWorld implements AutoCloseable {
         GameMode gameMode = defaultGameMode;
         Appearance appearance = Appearance.of(DEFAULT_DESIGN);
         final Optional<PlayerFiles.PlayerData> saved =
-                access.savesPlayers()
-                        ? PlayerFiles.read(saveFolder, account.id())
-                                .filter(data -> data.world().equals(worldFolder))
-                        : Optional.empty();
+                savedPlayer(account.id()).filter(data -> data.world().equals(worldFolder));
         if (saved.isPresent()) {
             startX = saved.get().x();
             startY = saved.get().y();
@@ -1598,6 +1671,31 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * What was last saved of a player, even if it hasn't reached the disk. Tick thread only.
+     *
+     * @param accountId Their account.
+     * @return It, or empty if they are new, their file was damaged, or players aren't saved.
+     */
+    private Optional<PlayerFiles.PlayerData> savedPlayer(@NonNull String accountId) {
+        if (!access.savesPlayers()) {
+            return Optional.empty();
+        }
+        final PlayerFiles.PlayerData unsaved = unsavedPlayers.get(accountId);
+        if (unsaved != null) {
+            return Optional.of(unsaved);
+        }
+        try {
+            final Optional<PlayerFiles.PlayerData> read = PlayerFiles.read(saveFolder, accountId);
+            unreadablePlayers.remove(accountId);
+            return read;
+        } catch (IOException e) {
+            unreadablePlayers.add(accountId);
+            log.error("Could not read the player file of {}; it won't be saved", accountId, e);
+            return Optional.empty();
+        }
+    }
+
+    /**
      * A chunk as a player's movement sees it: only once it has been sent to them, so that the
      * server and their client agree that the chunks beyond are solid. Tick thread only.
      *
@@ -1632,35 +1730,47 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
-     * Write a player's file: where they are and which way they face. Tick thread only, or after it
-     * stopped.
+     * Save a player's file: where they are, which way they face and what they carry. Writing
+     * happens in the background. Tick thread only, or after it stopped.
      *
      * @param player The player.
      */
     private void savePlayer(@NonNull ServerPlayer player) {
-        if (!access.savesPlayers() || player.isBot()) {
+        if (!access.savesPlayers()
+                || player.isBot()
+                || unreadablePlayers.contains(player.getId())) {
             return;
         }
         final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
         final float yaw = movement == null ? 0 : (float) (movement.yaw() * 360.0 / Angle.TURN);
         final float pitch = movement == null ? 0 : (float) (movement.pitch() * 360.0 / Angle.TURN);
-        try {
-            PlayerFiles.write(
-                    saveFolder,
-                    new PlayerFiles.PlayerData(
-                            player.getId(),
-                            worldFolder,
-                            player.getX(),
-                            player.getY(),
-                            player.getZ(),
-                            yaw,
-                            pitch,
-                            gameMode(player).id(),
-                            sim.get(Appearance.COMPONENT, player.getEntity()),
-                            player.inventory.entries(),
-                            player.hotbars.all()));
-        } catch (IOException e) {
-            log.warn("Could not save {}'s player file", player.getName(), e);
+        unsavedPlayers.put(
+                player.getId(),
+                new PlayerFiles.PlayerData(
+                        player.getId(),
+                        worldFolder,
+                        player.getX(),
+                        player.getY(),
+                        player.getZ(),
+                        yaw,
+                        pitch,
+                        gameMode(player).id(),
+                        sim.get(Appearance.COMPONENT, player.getEntity()),
+                        player.inventory.entries(),
+                        player.hotbars.all()));
+        // Every one waiting, so any that failed before are tried again
+        saver.execute(this::writePlayers);
+    }
+
+    /** Write the players' files that aren't on disk yet. Saver thread, or once it stopped. */
+    private void writePlayers() {
+        for (PlayerFiles.PlayerData data : List.copyOf(unsavedPlayers.values())) {
+            try {
+                PlayerFiles.write(saveFolder, data);
+                unsavedPlayers.remove(data.accountId(), data);
+            } catch (IOException e) {
+                log.warn("Could not save the player file of {}", data.accountId(), e);
+            }
         }
     }
 
@@ -2832,6 +2942,7 @@ public final class ServerWorld implements AutoCloseable {
     void upkeep() {
         final long now = upkeeps.incrementAndGet();
         runTasks();
+        retryChunks(now);
         for (ServerPlayer player : players.values()) {
             stream(player);
         }
@@ -2844,6 +2955,7 @@ public final class ServerWorld implements AutoCloseable {
         snow.upkeep(chunks.keySet(), this::loadedChunk, climates, this::setSnow);
         if (now % SAVE_EVERY_TICKS == 0) {
             saveAll();
+            saveProgress();
         }
     }
 
@@ -3317,17 +3429,47 @@ public final class ServerWorld implements AutoCloseable {
         }
         if (roadsPendingChanged) {
             roadsPendingChanged = false;
+            worldFileLock.lock();
             try {
                 Saves.writeRoadsPending(saveFolder, worldFolder, List.copyOf(roadsPending));
             } catch (IOException e) {
                 roadsPendingChanged = true;
                 log.warn("Couldn't record the chunks waiting for their roads", e);
+            } finally {
+                worldFileLock.unlock();
             }
         }
         final Map<ChunkPos, List<Long>> items = itemsByChunk();
         for (ChunkPos pos : entitiesLoaded) {
             saveEntities(pos, items.getOrDefault(pos, List.of()));
         }
+        blockStore.retryFailed();
+        entityStore.retryFailed();
+    }
+
+    /**
+     * Save the players, the time and the weather, so a crash loses no more of them than it does of
+     * the chunks: items picked up would otherwise be gone from the saved world and from the player.
+     * Writing happens in the background. Tick thread only.
+     */
+    private void saveProgress() {
+        for (ServerPlayer player : players.values()) {
+            savePlayer(player);
+        }
+        final long time = getTime();
+        final Weather.Forced forced = weather.forced();
+        saver.execute(
+                () -> {
+                    worldFileLock.lock();
+                    try {
+                        Saves.writeTime(saveFolder, worldFolder, time);
+                        Saves.writeWeather(saveFolder, worldFolder, forced);
+                    } catch (IOException e) {
+                        log.warn("Could not save the time and weather of {}", saveFolder, e);
+                    } finally {
+                        worldFileLock.unlock();
+                    }
+                });
     }
 
     /**
@@ -3447,6 +3589,16 @@ public final class ServerWorld implements AutoCloseable {
         }
         saveAll();
         saveWaitingItems();
+        saver.shutdown();
+        try {
+            if (saver.awaitTermination(ChunkStore.CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                writePlayers();
+            } else {
+                log.warn("The players weren't all saved in {} s", ChunkStore.CLOSE_WAIT_SECONDS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         blockStore.close();
         entityStore.close();
         chunks.clear();

@@ -10,16 +10,22 @@ import lombok.NonNull;
  * the movement of frame F, so movement in frame F sees it only if it is stamped before F. See the
  * Command Frames design doc, "Blocks in Frames".
  *
- * <p>Only each block's shape, outline and climbable faces before are kept, since that is all
- * movement and aiming read. Changes live in primitive arrays used as a ring, oldest first, and a
- * map from each block's packed position to the oldest change with that key, chained to the later
- * ones, so nothing is boxed and adding and forgetting allocate nothing once the ring is big enough.
- * One thread only.
+ * <p>Only each block's shape, outline, climbable faces, and whether it was a fluid and could be
+ * held on to before are kept, since that is all movement and aiming read. Changes live in primitive
+ * arrays used as a ring, oldest first, and a map from each block's packed position to the oldest
+ * change with that key, chained to the later ones, so nothing is boxed and adding and forgetting
+ * allocate nothing once the ring is big enough. One thread only.
  */
 public final class BlockHistory {
 
     /** What a chain ends with. */
     private static final int NONE = -1;
+
+    /** The trait of a block that was a fluid. */
+    private static final int FLUID = 1;
+
+    /** The trait of a block that could be held on to. */
+    private static final int HOLDS = 2;
 
     /** The ring's first size, a power of two. */
     private static final int START_CAPACITY = 64;
@@ -52,6 +58,9 @@ public final class BlockHistory {
 
     /** Each changed block's climbable faces before, by slot. */
     private int[] climbsBefore = new int[START_CAPACITY];
+
+    /** Whether each changed block was {@link #FLUID} and {@link #HOLDS} before, by slot. */
+    private byte[] traitsBefore = new byte[START_CAPACITY];
 
     /** The slot of the next change with the same key, or {@link #NONE}, by slot. */
     private int[] next = new int[START_CAPACITY];
@@ -120,7 +129,7 @@ public final class BlockHistory {
             long frame,
             @NonNull BlockShape shapeBefore,
             @NonNull BlockShape outlineBefore) {
-        record(x, y, z, frame, shapeBefore, outlineBefore, 0);
+        record(x, y, z, frame, shapeBefore, outlineBefore, 0, HOLDS);
     }
 
     /**
@@ -140,7 +149,8 @@ public final class BlockHistory {
                 frame,
                 before.shape(x, y, z),
                 before.outline(x, y, z),
-                before.climbFaces(x, y, z));
+                before.climbFaces(x, y, z),
+                (before.fluid(x, y, z) ? FLUID : 0) | (before.holds(x, y, z) ? HOLDS : 0));
     }
 
     /**
@@ -153,15 +163,17 @@ public final class BlockHistory {
      * @param shapeBefore The block's shape before.
      * @param outlineBefore The block's outline before.
      * @param climbBefore The block's climbable faces before.
+     * @param traits Whether it was {@link #FLUID} and {@link #HOLDS} before.
      */
-    public void record(
+    private void record(
             int x,
             int y,
             int z,
             long frame,
             @NonNull BlockShape shapeBefore,
             @NonNull BlockShape outlineBefore,
-            int climbBefore) {
+            int climbBefore,
+            int traits) {
         if (size == frames.length) {
             grow();
         }
@@ -173,6 +185,7 @@ public final class BlockHistory {
         shapesBefore[slot] = shapeBefore;
         outlinesBefore[slot] = outlineBefore;
         climbsBefore[slot] = climbBefore;
+        traitsBefore[slot] = (byte) traits;
         next[slot] = NONE;
         ++size;
         final long key = key(x, y, z);
@@ -202,6 +215,7 @@ public final class BlockHistory {
         final BlockShape[] oldShapes = shapesBefore;
         final BlockShape[] oldOutlines = outlinesBefore;
         final int[] oldClimbs = climbsBefore;
+        final byte[] oldTraits = traitsBefore;
         final int oldHead = head;
         final int count = size;
         final int capacity = oldFrames.length << 1;
@@ -212,6 +226,7 @@ public final class BlockHistory {
         shapesBefore = new BlockShape[capacity];
         outlinesBefore = new BlockShape[capacity];
         climbsBefore = new int[capacity];
+        traitsBefore = new byte[capacity];
         next = new int[capacity];
         oldest.clear();
         head = 0;
@@ -225,7 +240,8 @@ public final class BlockHistory {
                     oldFrames[from],
                     oldShapes[from],
                     oldOutlines[from],
-                    oldClimbs[from]);
+                    oldClimbs[from],
+                    oldTraits[from]);
         }
     }
 
@@ -319,6 +335,22 @@ public final class BlockHistory {
     }
 
     /**
+     * Whether a block had a trait in a frame, if a change since then says.
+     *
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @param frame The command frame being stepped.
+     * @param trait {@link #FLUID} or {@link #HOLDS}.
+     * @param now Whether it has it now.
+     * @return Whether it had it: as now if no kept change is stamped at or after the frame.
+     */
+    private boolean traitAt(int x, int y, int z, long frame, int trait, boolean now) {
+        final int at = changeAt(x, y, z, frame);
+        return at == LongIntMap.MISSING ? now : (traitsBefore[at] & trait) != 0;
+    }
+
+    /**
      * The oldest kept change to a block stamped at or after a frame.
      *
      * @param x The block's x.
@@ -392,6 +424,16 @@ public final class BlockHistory {
         public int climbFaces(int x, int y, int z) {
             final int then = history.climbFacesAt(x, y, z, frame);
             return then < 0 ? now.climbFaces(x, y, z) : then;
+        }
+
+        @Override
+        public boolean fluid(int x, int y, int z) {
+            return history.traitAt(x, y, z, frame, FLUID, now.fluid(x, y, z));
+        }
+
+        @Override
+        public boolean holds(int x, int y, int z) {
+            return history.traitAt(x, y, z, frame, HOLDS, now.holds(x, y, z));
         }
     }
 }

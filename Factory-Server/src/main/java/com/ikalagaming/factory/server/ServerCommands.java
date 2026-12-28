@@ -28,7 +28,6 @@ import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -396,7 +395,7 @@ public final class ServerCommands {
                                 ChatText.RED));
                 return;
             }
-            target = online(args.get(1));
+            target = world.playerNamed(args.get(1));
             if (target == null) {
                 sender.reply(ChatText.of(args.get(1) + NOT_PLAYING, ChatText.RED));
                 return;
@@ -883,7 +882,8 @@ public final class ServerCommands {
                 return;
             }
         }
-        final ServerPlayer target = args.size() == 3 ? online(args.get(2)) : sender.player();
+        final ServerPlayer target =
+                args.size() == 3 ? world.playerNamed(args.get(2)) : sender.player();
         if (target == null) {
             sender.reply(
                     ChatText.of(
@@ -1103,7 +1103,7 @@ public final class ServerCommands {
         }
         // One word or two are players; three are a place; four are a player and a place
         final boolean namesWho = args.size() == 2 || args.size() == 4;
-        final ServerPlayer who = namesWho ? online(args.getFirst()) : sender.player();
+        final ServerPlayer who = namesWho ? world.playerNamed(args.getFirst()) : sender.player();
         if (who == null) {
             sender.reply(
                     ChatText.of(
@@ -1122,7 +1122,7 @@ public final class ServerCommands {
         final String where;
         if (args.size() == 1 || args.size() == 2) {
             final String targetName = args.getLast();
-            final ServerPlayer target = online(targetName);
+            final ServerPlayer target = world.playerNamed(targetName);
             if (target == null) {
                 sender.reply(ChatText.of(targetName + NOT_PLAYING, ChatText.RED));
                 return;
@@ -1281,21 +1281,6 @@ public final class ServerCommands {
         if (player != null) {
             player.setAccount(changed);
         }
-    }
-
-    /**
-     * The player with a name who is in the world.
-     *
-     * @param name The name, in any case.
-     * @return The player, or null.
-     */
-    private ServerPlayer online(@NonNull String name) {
-        for (ServerPlayer player : new ArrayList<>(world.players())) {
-            if (player.getName().equalsIgnoreCase(name)) {
-                return player;
-            }
-        }
-        return null;
     }
 
     /**

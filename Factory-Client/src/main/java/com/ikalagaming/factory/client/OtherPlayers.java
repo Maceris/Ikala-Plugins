@@ -288,6 +288,17 @@ public final class OtherPlayers {
     }
 
     /**
+     * Where any player is drawn: another as {@link #drawnMovement}, or the player themself.
+     *
+     * @param entity Their entity on the server.
+     * @param own The player's own movement as drawn.
+     * @return Their movement, or null if they aren't near.
+     */
+    public Movement drawnMovement(long entity, Movement own) {
+        return entity == self ? own : drawnMovement(entity);
+    }
+
+    /**
      * Where each player is drawn, as the last {@link #update} placed them.
      *
      * @return Their movements, in the order they joined (by entity).

@@ -65,6 +65,53 @@ class TestRegionFile {
         assertEquals(new ChunkPos(-1, 0, 1), ChunkStore.region(new ChunkPos(-1, 15, 16)));
     }
 
+    /** One entry that points nowhere doesn't take the region's other chunks with it. */
+    @Test
+    void testBrokenEntryIsAlone() throws IOException {
+        final ChunkPos good = new ChunkPos(1, 0, 0);
+        final ChunkPos bad = new ChunkPos(2, 0, 0);
+        final ChunkPos added = new ChunkPos(3, 0, 0);
+        final Path file;
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            file = region.getFile();
+            region.write(good, text("good", 10), 1, 0);
+            region.write(bad, text("bad", 10), 1, 0);
+        }
+        final byte[] bytes = Files.readAllBytes(file);
+        // Just past the end, where the next record would go
+        final int past = bytes.length / RegionFile.SECTOR_BYTES;
+        ByteBuffer.wrap(bytes)
+                .putInt(RegionFile.LOCATIONS + 4 * RegionFile.index(bad), past << 8 | 1);
+        Files.write(file, bytes);
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertArrayEquals(text("good", 10), region.read(good).orElseThrow());
+            assertThrows(IOException.class, () -> region.read(bad));
+            region.write(added, noise(3 * RegionFile.SECTOR_BYTES, 1), 1, 0);
+        }
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertThrows(IOException.class, () -> region.read(bad), "It isn't the new chunk's");
+            region.write(bad, text("mended", 1), 2, 0);
+            assertArrayEquals(text("mended", 1), region.read(bad).orElseThrow());
+            assertArrayEquals(text("good", 10), region.read(good).orElseThrow());
+            assertArrayEquals(
+                    noise(3 * RegionFile.SECTOR_BYTES, 1), region.read(added).orElseThrow());
+        }
+    }
+
+    /** A file cut off inside its header can't hold a record, so it starts over. */
+    @Test
+    void testShortFile() throws IOException {
+        final ChunkPos pos = new ChunkPos(1, 0, 0);
+        Files.write(folder.resolve(RegionFile.name(0, 0, 0)), noise(100, 3));
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertEquals(0, region.count());
+            region.write(pos, text("new", 1), 1, 0);
+        }
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertArrayEquals(text("new", 1), region.read(pos).orElseThrow());
+        }
+    }
+
     @Test
     void testFileOnlyMadeOnWrite() throws IOException {
         final ChunkPos pos = new ChunkPos(3, 4, 5);
@@ -232,8 +279,9 @@ class TestRegionFile {
     }
 
     @Test
-    void testBrokenHeaderRefused() throws IOException {
+    void testBrokenEntryRefused() throws IOException {
         final ChunkPos pos = new ChunkPos(0, 0, 0);
+        final ChunkPos broken = new ChunkPos(9, 0, 0);
         final Path file;
         try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
             region.write(pos, text("x", 1), 1, 0);
@@ -242,7 +290,10 @@ class TestRegionFile {
         final byte[] bytes = Files.readAllBytes(file);
         ByteBuffer.wrap(bytes).putInt(4 * 9, (5000 << 8) | 1);
         Files.write(file, bytes);
-        assertThrows(IOException.class, () -> new RegionFile(folder, 0, 0, 0));
+        try (RegionFile region = new RegionFile(folder, 0, 0, 0)) {
+            assertThrows(IOException.class, () -> region.read(broken));
+            assertArrayEquals(text("x", 1), region.read(pos).orElseThrow());
+        }
     }
 
     @Test

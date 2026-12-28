@@ -2,6 +2,7 @@ package com.ikalagaming.factory.auth;
 
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.save.Saves;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -60,7 +61,23 @@ public final class KnownHosts {
         final String id = HexFormat.of().formatHex(serverId);
         lock.lock();
         try {
-            final Node hosts = Saves.readNode(file).orElseGet(Node::new);
+            Node hosts;
+            try {
+                hosts = Saves.readExisting(file).orElseGet(Node::new);
+            } catch (IOException e) {
+                hosts = new Node();
+                try {
+                    log.error(
+                            "Could not read the pinned host keys, so every server counts as new;"
+                                    + " they are kept as {}",
+                            SafeFiles.setAside(file),
+                            e);
+                } catch (IOException failed) {
+                    log.error("Could not read the pinned host keys in {}", file, e);
+                    // Pinning this one would write over the others
+                    return Result.NEW;
+                }
+            }
             if (hosts.hasChild(id) && hosts.get(id) instanceof String pinned) {
                 final byte[] known;
                 try {

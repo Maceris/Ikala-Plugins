@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.ChunkStore;
+import com.ikalagaming.factory.save.PlayerFiles;
 import com.ikalagaming.factory.save.RegionFile;
 import com.ikalagaming.factory.save.Saves;
 import com.ikalagaming.factory.sim.ItemEntities;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -217,6 +220,51 @@ class TestWorldSaving {
             load(world, away);
             assertEquals(2, world.itemEntities().size(), "Nothing was lost or doubled");
         }
+    }
+
+    /** The time is saved with the chunks while the world runs, not only when it closes. */
+    @Test
+    void testProgressIsSavedWhileRunning() throws Exception {
+        final Path worldFile = folder(Saves.WORLD_FILE);
+        Files.createDirectories(worldFile.getParent());
+        final Node worldNode = new Node();
+        worldNode.add("name", "world");
+        Saves.write(worldNode, worldFile);
+        try (ServerWorld world = open()) {
+            final ServerWorld.Access memory = world.getAccess();
+            world.setAccess(
+                    new ServerWorld.Access(
+                            memory.host(),
+                            memory.accounts(),
+                            memory.registration(),
+                            true,
+                            memory.permissions()));
+            final Accounts.Account account =
+                    memory.accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final ServerPlayer player = world.join(account, new ServerFixtures.Recorder());
+            for (long i = 0; i < ServerWorld.SAVE_EVERY_TICKS; ++i) {
+                world.upkeep();
+            }
+            final Path playerFile = PlayerFiles.fileFor(saveFolder, account.id());
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!Files.exists(playerFile)
+                    || !Saves.readNode(worldFile).orElseThrow().hasChild(Saves.KEY_WEATHER)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("The player, time and weather were never saved");
+                }
+                Thread.sleep(5);
+            }
+            // Leaving and coming back at once finds what was saved, on disk or not
+            world.leave(player);
+            assertEquals(player.getY(), world.join(account, new ServerFixtures.Recorder()).getY());
+        }
+        assertTrue(Saves.readNode(worldFile).orElseThrow().hasChild("time"));
     }
 
     @Test

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.util.SafeFiles;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.yaml.snakeyaml.Yaml;
@@ -166,9 +168,28 @@ class TestPermissions {
         assertEquals(store.player("id-1"), loaded.player("id-1"));
         assertEquals(store.group("builder"), loaded.group("builder"));
         assertTrue(loaded.group("owner").isPresent());
+    }
 
-        Files.writeString(file, "groups: [broken\n");
+    /**
+     * A file that can't be read is left for its operator to mend, and is kept once something has to
+     * be saved.
+     *
+     * @param folder A scratch folder.
+     */
+    @Test
+    void testUnreadableFileIsKept(@TempDir Path folder) throws Exception {
+        final Path file = folder.resolve("permissions.yml");
+        for (String text : List.of("groups: [broken\n", "just some words\n")) {
+            Files.writeString(file, text);
+            final PermissionStore broken = PermissionStore.load(file, DEFAULTS);
+            assertTrue(broken.group("default").isPresent());
+            assertEquals(text, Files.readString(file));
+        }
         final PermissionStore broken = PermissionStore.load(file, DEFAULTS);
-        assertTrue(broken.group("default").isPresent());
+        broken.putGroup(new Group("builder", List.of("default"), Map.of()));
+        assertEquals(
+                "just some words\n",
+                Files.readString(file.resolveSibling("permissions.yml" + SafeFiles.BROKEN)));
+        assertTrue(PermissionStore.load(file, DEFAULTS).group("builder").isPresent());
     }
 }

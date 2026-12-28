@@ -9,16 +9,16 @@ import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -398,43 +398,60 @@ public final class Saves {
     }
 
     /**
+     * Read a binary KVT file, telling a missing file from a broken one. For files that are written
+     * back later: one that is broken still holds something to rescue, so it mustn't pass for one
+     * that was never made.
+     *
+     * @param file The file.
+     * @return The tree, or empty if there is no such file.
+     * @throws IOException If the file is there but can't be read or is broken.
+     */
+    public static Optional<Node> readExisting(@NonNull Path file) throws IOException {
+        if (!Files.exists(file)) {
+            return Optional.empty();
+        }
+        try (InputStream stream = new BufferedInputStream(Files.newInputStream(file))) {
+            final Optional<Node> node = TreeBinarySerialization.read(stream);
+            if (node.isEmpty()) {
+                throw new IOException(file + " is damaged");
+            }
+            return node;
+        } catch (RuntimeException e) {
+            throw new IOException(file + " is damaged", e);
+        }
+    }
+
+    /**
      * Read a binary KVT file.
      *
      * @param file The file.
      * @return The tree, or empty if the file is missing or broken.
      */
     public static Optional<Node> readNode(@NonNull Path file) {
-        if (!Files.isRegularFile(file)) {
-            return Optional.empty();
-        }
-        try (InputStream stream = Files.newInputStream(file)) {
-            return TreeBinarySerialization.read(stream);
-        } catch (IOException | RuntimeException e) {
+        try {
+            return Saves.readExisting(file);
+        } catch (IOException e) {
             log.warn("Could not read {}", file, e);
             return Optional.empty();
         }
     }
 
     /**
-     * Write a binary KVT file whole: to a temporary file first, then moved into place, so a crash
-     * never leaves half of one.
+     * Write a binary KVT file whole: to a temporary file first, which is forced to disk and then
+     * moved into place, so a crash or a power cut never leaves half of one.
      *
      * @param node The tree.
      * @param file The file.
      * @throws IOException If it can't be written.
      */
     public static void write(@NonNull Node node, @NonNull Path file) throws IOException {
-        final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        try (OutputStream stream = Files.newOutputStream(temporary)) {
-            if (!TreeBinarySerialization.write(node, stream)) {
-                throw new IOException("Could not encode " + file);
-            }
-        }
-        Files.move(
-                temporary,
+        SafeFiles.write(
                 file,
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE);
+                stream -> {
+                    if (!TreeBinarySerialization.write(node, stream)) {
+                        throw new IOException("Could not encode " + file);
+                    }
+                });
     }
 
     /**

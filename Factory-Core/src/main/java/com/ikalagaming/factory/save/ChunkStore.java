@@ -14,8 +14,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -53,6 +55,9 @@ public final class ChunkStore implements AutoCloseable {
 
     /** Writes not yet on disk, newest per chunk. Empty means the chunk is removed. */
     private final Map<ChunkPos, Optional<Node>> pending = new ConcurrentHashMap<>();
+
+    /** Chunks whose newest write failed, to try again. All are in {@link #pending}. */
+    private final Set<ChunkPos> failed = ConcurrentHashMap.newKeySet();
 
     /** Guards the region files. */
     private final ReentrantLock lock = new ReentrantLock();
@@ -168,13 +173,29 @@ public final class ChunkStore implements AutoCloseable {
         return pending.size();
     }
 
-    /** Finish the writes and close the files. */
+    /**
+     * Try the writes that failed again, as after the disk was full. Call it now and then, as when
+     * saving the world.
+     */
+    public void retryFailed() {
+        for (ChunkPos pos : List.copyOf(failed)) {
+            if (failed.remove(pos)) {
+                enqueue(pos);
+            }
+        }
+    }
+
+    /** Finish the writes, trying failed ones once more, and close the files. */
     @Override
     public void close() {
         writer.shutdown();
         try {
             if (!writer.awaitTermination(CLOSE_WAIT_SECONDS, TimeUnit.SECONDS)) {
                 log.warn("Chunks in {} weren't all saved within {} s", folder, CLOSE_WAIT_SECONDS);
+            } else {
+                for (ChunkPos pos : List.copyOf(failed)) {
+                    flushOne(pos);
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -192,6 +213,9 @@ public final class ChunkStore implements AutoCloseable {
         } finally {
             lock.unlock();
         }
+        if (!pending.isEmpty()) {
+            log.error("{} chunks in {} weren't saved", pending.size(), folder);
+        }
     }
 
     /**
@@ -202,6 +226,15 @@ public final class ChunkStore implements AutoCloseable {
      */
     private void queue(ChunkPos pos, Optional<Node> node) {
         pending.put(pos, node);
+        enqueue(pos);
+    }
+
+    /**
+     * Have the writer write a chunk's newest pending node.
+     *
+     * @param pos The chunk.
+     */
+    private void enqueue(ChunkPos pos) {
         try {
             writer.execute(() -> flushOne(pos));
         } catch (RejectedExecutionException e) {
@@ -243,8 +276,10 @@ public final class ChunkStore implements AutoCloseable {
                 lock.unlock();
             }
             pending.remove(pos, node);
+            failed.remove(pos);
         } catch (IOException | RuntimeException e) {
-            // Left pending, so the game keeps seeing what it wrote
+            // Left pending, so the game keeps seeing what it wrote and it can be tried again
+            failed.add(pos);
             log.error("Could not save chunk {} in {}", pos, folder, e);
         }
     }

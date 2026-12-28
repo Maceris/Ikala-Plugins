@@ -45,6 +45,7 @@ import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.graphics.CameraManager;
@@ -139,7 +140,7 @@ public final class SinglePlayerGame {
     private static boolean jumpWasDown;
 
     /** When holding the place button places. Main thread only. */
-    private static final PlacePresses placePresses = new PlacePresses();
+    private static PlacePresses placePresses = new PlacePresses();
 
     /** The command frame jump was last pressed on, to see double taps. */
     private static long lastJumpPress = Long.MIN_VALUE / 2;
@@ -180,6 +181,9 @@ public final class SinglePlayerGame {
     /** Presses footprints into snow, or null. */
     private static Footprints footprints;
 
+    /** The save last asked for, until the game is left, or null. Main thread only. */
+    private static SaveSummary opening;
+
     /** The main loop stage that plays, or null. */
     private static UUID playStage;
 
@@ -206,6 +210,7 @@ public final class SinglePlayerGame {
                 save.seed());
         stop();
         setUpScene();
+        opening = save;
         LocalServer.open(SaveUtil.savesFolder().resolve(save.folder()))
                 .whenComplete(
                         (spawn, error) -> {
@@ -215,6 +220,7 @@ public final class SinglePlayerGame {
                                                 "NO_LOCAL_SERVER",
                                                 FactoryClientPlugin.getResourceBundle()),
                                         error);
+                                GraphicsManager.runOnMainThread(() -> openFailed(save));
                                 return;
                             }
                             log.info(
@@ -225,6 +231,26 @@ public final class SinglePlayerGame {
                                     spawn.z());
                             GraphicsManager.runOnMainThread(SinglePlayerGame::join);
                         });
+    }
+
+    /**
+     * A save couldn't be opened: go back to the main menu and say so. Main thread only.
+     *
+     * @param save The save.
+     */
+    private static void openFailed(@NonNull SaveSummary save) {
+        if (opening != save) {
+            // Left, or started another since
+            return;
+        }
+        stop();
+        if (menus != null) {
+            menus.showMainMenu(
+                    SafeResourceLoader.getStringFormatted(
+                            "MENU_MAIN_MENU_OPEN_FAILED",
+                            FactoryClientPlugin.getResourceBundle(),
+                            save.name()));
+        }
     }
 
     /**
@@ -362,6 +388,10 @@ public final class SinglePlayerGame {
         local = false;
         flying = false;
         jumpWasDown = false;
+        dropWasDown = false;
+        opening = null;
+        // The next game's frames start over
+        placePresses = new PlacePresses();
         lastJumpPress = Long.MIN_VALUE / 2;
         if (playStage != null) {
             Launcher.removeMainThreadStage(playStage);
@@ -829,7 +859,7 @@ public final class SinglePlayerGame {
         walk(others.selfEntity(), own, present);
         for (int i = 0; i < others.count(); ++i) {
             final long entity = others.drawnEntity(i);
-            final Movement at = others.drawnMovement(entity);
+            final Movement at = others.getWorld().get(PlayerSimulation.MOVEMENT, entity);
             if (at != null) {
                 walk(entity, at, present);
             }
@@ -883,10 +913,7 @@ public final class SinglePlayerGame {
                 playing.getItems(),
                 frame - 1 + t,
                 entity -> {
-                    final Movement at =
-                            entity == playing.getOthers().selfEntity()
-                                    ? own
-                                    : playing.getOthers().drawnMovement(entity);
+                    final Movement at = playing.getOthers().drawnMovement(entity, own);
                     return at == null
                             ? null
                             : new Vector3d(

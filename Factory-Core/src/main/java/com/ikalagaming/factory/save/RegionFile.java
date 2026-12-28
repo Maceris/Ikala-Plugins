@@ -6,6 +6,7 @@ import com.github.luben.zstd.Zstd;
 import com.github.luben.zstd.ZstdInputStream;
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -35,6 +36,7 @@ import java.util.zip.Inflater;
  *
  * @author Ches Burks
  */
+@Slf4j
 public final class RegionFile implements Closeable {
     /** How many chunks a region is along each side. */
     public static final int WIDTH = 16;
@@ -126,6 +128,12 @@ public final class RegionFile implements Closeable {
     /** Which sectors hold the header or a record. */
     private final BitSet used = new BitSet();
 
+    /**
+     * Which entries point outside the file or into its header, by index. Their chunks can't be
+     * read, but the region's others can.
+     */
+    private final BitSet broken = new BitSet();
+
     /** The open file, or null until the region's first record is written. */
     private FileChannel channel;
 
@@ -147,7 +155,18 @@ public final class RegionFile implements Closeable {
         used.set(0, HEADER_SECTORS);
         if (Files.exists(file)) {
             channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
-            readHeader();
+            try {
+                if (channel.size() < (long) HEADER_SECTORS * SECTOR_BYTES) {
+                    // Records come after the header, so it never held any or has lost them all
+                    log.warn("Region file {} is cut short, so it holds no chunks", file);
+                    channel.truncate(0);
+                    pad((long) HEADER_SECTORS * SECTOR_BYTES);
+                }
+                readHeader();
+            } catch (IOException | RuntimeException e) {
+                channel.close();
+                throw e;
+            }
         }
     }
 
@@ -222,9 +241,13 @@ public final class RegionFile implements Closeable {
      * @throws IOException If the record is broken or compressed in a way this can't read.
      */
     public Optional<byte[]> read(@NonNull ChunkPos pos) throws IOException {
-        final int location = locations[index(check(pos))];
+        final int index = index(check(pos));
+        final int location = locations[index];
         if (location == 0) {
             return Optional.empty();
+        }
+        if (broken.get(index)) {
+            throw new IOException("The entry of chunk " + pos + " points outside " + file);
         }
         final int offset = location >>> 8;
         final int count = location & 0xFF;
@@ -285,8 +308,9 @@ public final class RegionFile implements Closeable {
         }
         pad(start + (long) count * SECTOR_BYTES);
         channel.force(false);
-        final int before = locations[index];
+        final int before = replaceable(index);
         setEntry(index, (offset << 8) | count, timestamp, mask);
+        broken.clear(index);
         free(before);
         if (!external) {
             Files.deleteIfExists(overflow);
@@ -301,11 +325,12 @@ public final class RegionFile implements Closeable {
      */
     public void remove(@NonNull ChunkPos pos) throws IOException {
         final int index = index(check(pos));
-        final int before = locations[index];
-        if (before == 0) {
+        if (locations[index] == 0) {
             return;
         }
+        final int before = replaceable(index);
         setEntry(index, 0, 0, 0);
+        broken.clear(index);
         free(before);
         Files.deleteIfExists(file.resolveSibling(overflowName(pos)));
     }
@@ -380,7 +405,7 @@ public final class RegionFile implements Closeable {
     /**
      * Read the header tables, marking the sectors records use.
      *
-     * @throws IOException If the file is too short or a record points past its end.
+     * @throws IOException If the file can't be read.
      */
     private void readHeader() throws IOException {
         final ByteBuffer header =
@@ -397,10 +422,12 @@ public final class RegionFile implements Closeable {
             if (location == 0) {
                 continue;
             }
-            if (offset < HEADER_SECTORS || count == 0 || offset + count > sectors) {
-                throw new IOException("Chunk entry " + i + " points outside " + file);
-            }
             locations[i] = location;
+            if (offset < HEADER_SECTORS || count == 0 || offset + count > sectors) {
+                log.warn("Chunk entry {} points outside {}", i, file);
+                broken.set(i);
+            }
+            // Broken ones too, or the entry would point at whatever is written there next
             used.set(offset, offset + count);
         }
     }
@@ -426,6 +453,17 @@ public final class RegionFile implements Closeable {
         }
         used.set(start, start + count);
         return start;
+    }
+
+    /**
+     * The location whose sectors can be freed once a chunk's entry is replaced.
+     *
+     * @param index The chunk's index.
+     * @return Its location, or 0 if it has none or it is broken, since then the sectors it names
+     *     may be another chunk's.
+     */
+    private int replaceable(int index) {
+        return broken.get(index) ? 0 : locations[index];
     }
 
     /**

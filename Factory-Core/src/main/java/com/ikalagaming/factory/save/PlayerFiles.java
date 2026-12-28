@@ -3,6 +3,7 @@ package com.ikalagaming.factory.save;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.factory.sim.Appearance;
+import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -133,14 +134,18 @@ public final class PlayerFiles {
      *
      * @param saveFolder The save.
      * @param accountId Their account id.
-     * @return What it holds, or empty if they have none yet or it can't be read.
+     * @return What it holds, or empty if they have none yet, or it was damaged and is now set aside
+     *     so that a new one can be saved.
+     * @throws IOException If it couldn't be read or set aside, so writing a new one would lose it.
      */
-    public static Optional<PlayerData> read(@NonNull Path saveFolder, @NonNull String accountId) {
-        final Optional<Node> node = Saves.readNode(fileFor(saveFolder, accountId));
-        if (node.isEmpty()) {
-            return Optional.empty();
-        }
+    public static Optional<PlayerData> read(@NonNull Path saveFolder, @NonNull String accountId)
+            throws IOException {
+        final Path file = fileFor(saveFolder, accountId);
         try {
+            final Optional<Node> node = Saves.readExisting(file);
+            if (node.isEmpty()) {
+                return Optional.empty();
+            }
             final Node n = node.get();
             return Optional.of(
                     new PlayerData(
@@ -155,8 +160,8 @@ public final class PlayerFiles {
                             n.hasChild(KEY_APPEARANCE) ? appearance(n.get(KEY_APPEARANCE)) : null,
                             n.hasChild(KEY_INVENTORY) ? inventory(n.get(KEY_INVENTORY)) : Map.of(),
                             n.hasChild(KEY_HOTBARS) ? List.copyOf(n.get(KEY_HOTBARS)) : List.of()));
-        } catch (RuntimeException e) {
-            log.warn("The player file for {} in {} is damaged", accountId, saveFolder, e);
+        } catch (IOException | RuntimeException e) {
+            log.error("Could not read {}; it is kept as {}", file, SafeFiles.setAside(file), e);
             return Optional.empty();
         }
     }

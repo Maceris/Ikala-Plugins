@@ -1,17 +1,20 @@
 package com.ikalagaming.permissions;
 
+import com.ikalagaming.util.SafeFiles;
+
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,6 +89,15 @@ public final class PermissionStore {
     private final Path file;
 
     /**
+     * Whether the file is there but couldn't be read. Its operator may still mend it, so it is left
+     * alone until something has to be saved, and is then set aside. Guarded by {@link #saving}.
+     */
+    private boolean unreadable;
+
+    /** Held while saving, so saves reach the file one at a time and in order. */
+    private final ReentrantLock saving = new ReentrantLock();
+
+    /**
      * A store.
      *
      * @param file The file, or null for memory only.
@@ -109,7 +121,8 @@ public final class PermissionStore {
     }
 
     /**
-     * Read a store, adding any of the default groups it lacks, and writing it back if it changed.
+     * Read a store, adding any of the default groups it lacks, and writing it back if it changed. A
+     * file that can't be read is left as it is, and the store starts with only the defaults.
      *
      * @param file The file; missing means empty.
      * @param defaults Groups to add when missing.
@@ -119,11 +132,20 @@ public final class PermissionStore {
         final PermissionStore store = new PermissionStore(file);
         if (Files.isRegularFile(file)) {
             try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                if (new Yaml().load(reader) instanceof Map<?, ?> root) {
-                    store.read(root);
+                final Object root = new Yaml().load(reader);
+                if (root instanceof Map<?, ?> map) {
+                    store.read(map);
+                } else if (root != null) {
+                    throw new IOException("It isn't a map of groups and players");
                 }
             } catch (IOException | RuntimeException e) {
-                log.warn("Could not read the permissions in {}", file, e);
+                log.error(
+                        "Could not read the permissions in {}, so only the default groups apply",
+                        file,
+                        e);
+                store.groups.clear();
+                store.players.clear();
+                store.unreadable = true;
             }
         }
         boolean added = false;
@@ -133,7 +155,7 @@ public final class PermissionStore {
                 added = true;
             }
         }
-        if (added) {
+        if (added && !store.unreadable) {
             store.save();
         }
         return store;
@@ -279,6 +301,27 @@ public final class PermissionStore {
         if (file == null) {
             return;
         }
+        saving.lock();
+        try {
+            if (unreadable) {
+                log.warn("Kept the unreadable permissions as {}", SafeFiles.setAside(file));
+                unreadable = false;
+            }
+            SafeFiles.write(file, this::dump);
+        } catch (IOException e) {
+            log.warn("Could not save the permissions to {}", file, e);
+        } finally {
+            saving.unlock();
+        }
+    }
+
+    /**
+     * Write everything as YAML.
+     *
+     * @param out Where to write.
+     * @throws IOException If it can't be written.
+     */
+    private void dump(@NonNull OutputStream out) throws IOException {
         final Map<String, Object> root = new LinkedHashMap<>();
         final Map<String, Object> groupMap = new LinkedHashMap<>();
         final Map<String, Object> playerMap = new LinkedHashMap<>();
@@ -306,19 +349,12 @@ public final class PermissionStore {
         root.put(PLAYERS, playerMap);
         final DumperOptions options = new DumperOptions();
         options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-        try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                writer.write(
-                        "# Permission groups, and players' own groups and permissions by account"
-                                + " id.\n# Operators and the owner also get the operator and owner"
-                                + " groups from their role.\n");
-                new Yaml(options).dump(root, writer);
-            }
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            log.warn("Could not save the permissions to {}", file, e);
-        }
+        final Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+        writer.write(
+                "# Permission groups, and players' own groups and permissions by account id.\n"
+                        + "# Operators and the owner also get the operator and owner groups from"
+                        + " their role.\n");
+        new Yaml(options).dump(root, writer);
+        writer.flush();
     }
 }

@@ -79,6 +79,42 @@ class TestChunkStore {
     }
 
     @Test
+    void testFailedWritesAreTriedAgain() throws IOException, InterruptedException {
+        final ChunkPos a = new ChunkPos(0, 0, 0);
+        final ChunkPos b = new ChunkPos(0, 0, 1);
+        // A file where the folder should be, so nothing can be written
+        final Path blocked = folder.resolve("regions");
+        Files.writeString(blocked, "in the way");
+        try (ChunkStore store = new ChunkStore(blocked)) {
+            store.write(a, node("a"));
+            store.flush();
+            assertEquals(1, store.pendingCount());
+            assertEquals("a", value(store.read(a)), "Reads see what couldn't be written");
+            store.retryFailed();
+            store.flush();
+            assertEquals(1, store.pendingCount());
+            Files.delete(blocked);
+            store.retryFailed();
+            store.flush();
+            assertEquals(0, store.pendingCount());
+        }
+        try (ChunkStore store = new ChunkStore(blocked)) {
+            assertEquals("a", value(store.read(a)));
+        }
+        // Closing tries once more too
+        final Path later = folder.resolve("later");
+        Files.writeString(later, "in the way");
+        try (ChunkStore store = new ChunkStore(later)) {
+            store.write(b, node("b"));
+            store.flush();
+            Files.delete(later);
+        }
+        try (ChunkStore store = new ChunkStore(later)) {
+            assertEquals("b", value(store.read(b)));
+        }
+    }
+
+    @Test
     void testManyRegions() throws IOException {
         final int count = ChunkStore.OPEN_REGIONS * 2;
         try (ChunkStore store = new ChunkStore(folder)) {

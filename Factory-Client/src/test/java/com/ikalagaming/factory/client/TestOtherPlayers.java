@@ -68,6 +68,19 @@ class TestOtherPlayers {
         return found.getFirst();
     }
 
+    /** The server's ids find both the others and the player, whose drawn entity is another. */
+    @Test
+    void testFindsPlayersByTheServersIds() {
+        final Movement own = at(7, 3, 0).movement();
+        players.setSelf(7);
+        final long placed = players.placeSelf(own);
+        players.onState(10, List.of(at(placed + 100, 1, 0)), 10);
+        assertEquals(own, players.drawnMovement(7, own));
+        assertEquals(
+                Fixed.ONE, players.drawnMovement(placed + 100, own).x(), "Another player's own");
+        assertNull(players.drawnMovement(placed + 50, own));
+    }
+
     /** Players are drawn two frames behind the newest state, between the states around then. */
     @Test
     void testDrawnInThePast() {

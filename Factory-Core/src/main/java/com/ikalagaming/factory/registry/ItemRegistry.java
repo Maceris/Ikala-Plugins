@@ -92,7 +92,7 @@ public class ItemRegistry extends Registry<ItemDefinition> {
             if (!tagRegistry.containsKey(tag)) {
                 log.warn(
                         SafeResourceLoader.getStringFormatted(
-                                "TAG_MISSING", FactoryStrings.bundle(), value.material()));
+                                "TAG_MISSING", FactoryStrings.bundle(), tag));
                 return false;
             }
         }

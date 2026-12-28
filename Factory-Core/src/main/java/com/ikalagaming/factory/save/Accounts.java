@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.save;
 
 import com.ikalagaming.content.kvt.Node;
+import com.ikalagaming.content.kvt.NodeType;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -168,6 +169,9 @@ public final class Accounts {
     /** The accounts, by id, in registration order. */
     private final Map<String, Account> byId = new LinkedHashMap<>();
 
+    /** Accounts that couldn't be read, by id, which are written back as they were. */
+    private final Map<String, Node> damaged = new LinkedHashMap<>();
+
     /** The file, or null to keep them in memory only. */
     private final Path file;
 
@@ -194,10 +198,12 @@ public final class Accounts {
      *
      * @param saveFolder The save.
      * @return The accounts; none if the file is missing.
+     * @throws IOException If the file is there but can't be read. Going on without it would let
+     *     whoever joins first become the owner, and lose everyone's accounts at the next save.
      */
-    public static Accounts load(@NonNull Path saveFolder) {
+    public static Accounts load(@NonNull Path saveFolder) throws IOException {
         final Accounts accounts = new Accounts(saveFolder.resolve(FILE));
-        final Optional<Node> root = Saves.readNode(accounts.file);
+        final Optional<Node> root = Saves.readExisting(accounts.file);
         if (root.isEmpty() || !root.get().hasChild(KEY_ACCOUNTS)) {
             return accounts;
         }
@@ -217,6 +223,9 @@ public final class Accounts {
                                 ((Number) node.get(KEY_REGISTERED)).longValue()));
             } catch (RuntimeException e) {
                 log.warn("Skipping the damaged account {} in {}", id, accounts.file, e);
+                if (list.getType(id).orElse(null) == NodeType.NODE) {
+                    accounts.damaged.put(id, list.get(id));
+                }
             }
         }
         return accounts;
@@ -303,7 +312,13 @@ public final class Accounts {
     public boolean hasOwner() {
         lock.lock();
         try {
-            return byId.values().stream().anyMatch(account -> account.role() == Role.OWNER);
+            return byId.values().stream().anyMatch(account -> account.role() == Role.OWNER)
+                    // An owner whose account is damaged still owns the save
+                    || damaged.values().stream()
+                            .anyMatch(
+                                    node ->
+                                            node.hasChild(KEY_ROLE)
+                                                    && Role.OWNER.id().equals(node.get(KEY_ROLE)));
         } finally {
             lock.unlock();
         }
@@ -401,6 +416,7 @@ public final class Accounts {
         final Node root = new Node();
         root.add(KEY_VERSION, FORMAT_VERSION);
         final Node list = new Node();
+        damaged.forEach(list::add);
         for (Account account : byId.values()) {
             final Node node = new Node();
             node.add(KEY_USERNAME, account.username());

@@ -270,7 +270,7 @@ public class Server {
                                         ServerWorld.Access.DEFAULT_GROUPS)));
             } catch (IOException e) {
                 opened.close();
-                throw new UncheckedIOException("Could not read the save's host identity", e);
+                throw new UncheckedIOException("Could not read who can sign in to the save", e);
             }
             opened.addListener(
                     Navigation.withThreads(
@@ -530,6 +530,8 @@ public class Server {
                 udp = null;
             }
             if (world != null) {
+                // First, since it may still be writing the same file
+                world.close();
                 try {
                     Saves.writeTime(world.getSaveFolder(), world.getWorldFolder(), world.getTime());
                 } catch (IOException e) {
@@ -543,7 +545,6 @@ public class Server {
                 } catch (IOException e) {
                     log.warn("Could not save the weather of {}", world.getSaveFolder(), e);
                 }
-                world.close();
                 world = null;
             }
         } finally {
