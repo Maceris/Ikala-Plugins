@@ -262,6 +262,7 @@ public final class CharacterBuilds {
         List<FxUse> fx = new ArrayList<>();
         new LinkedHashSet<>(allDefinitions).forEach(part -> fx.addAll(part.fx()));
         fx.addAll(look.fx());
+        fx.addAll(look.itemFx());
 
         List<Part> wornNow = new ArrayList<>(new LinkedHashSet<>(allDefinitions));
         float[] tints = tints(plan.allChannels(), codes::get);

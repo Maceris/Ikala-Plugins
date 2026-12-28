@@ -91,13 +91,20 @@ class Comfy:
             [str(self.root / ".venv/Scripts/python.exe"), "main.py", "--port", str(self.port),
              "--disable-auto-launch", "--offline"],
             cwd=self.root, stdout=log, stderr=subprocess.STDOUT)
-        for _ in range(180):
-            if self.alive():
-                return self
-            if self.process.poll() is not None:
-                raise SystemExit("ComfyUI stopped; see " + str(self.root / "partgen_server.log"))
-            time.sleep(1)
-        raise SystemExit("ComfyUI didn't start")
+        try:
+            for _ in range(180):
+                if self.alive():
+                    return self
+                if self.process.poll() is not None:
+                    raise SystemExit("ComfyUI stopped; see "
+                                     + str(self.root / "partgen_server.log"))
+                time.sleep(1)
+            raise SystemExit("ComfyUI didn't start")
+        except BaseException:
+            # Python only calls __exit__ once this returns, so a server still starting, or one
+            # being waited on when the command is interrupted, would keep running and hold the GPU
+            self.__exit__()
+            raise
 
     def __exit__(self, *exc):
         if self.process is not None:

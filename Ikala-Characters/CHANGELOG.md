@@ -8,3 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Plugin skeleton, copied from Example-Plugin
 - Character editor tool: a clean stage, orbit camera, part and slider panels, and a clip bar
+
+### Fixed
+- A content folder that isn't a valid path is skipped with a warning, instead of stopping the load and every later bake
+- Clips with a repeated key time in the middle of a track keep the keys after it
+- In the editor, an effect of the design's on a covered socket no longer hides an equipped item's effect or fails
+- A ComfyUI server that partgen started is stopped if it doesn't answer in time, instead of holding the GPU

@@ -3,6 +3,7 @@ package com.ikalagaming.characters.design;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
+import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
@@ -74,19 +75,50 @@ class TestLookStack {
         Assertions.assertNull(shown.held().get(1).attach());
         // Item styles come before the design's, one per item
         Assertions.assertEquals(List.of(ZOMBIE, ZOMBIE, ZOMBIE), shown.styles());
-        // The design's embers, then each sword's sparks and trail
-        Assertions.assertEquals(5, shown.fx().size());
+        // The design's embers, and apart from them each sword's sparks and trail
+        Assertions.assertEquals(knight.fx(), shown.fx());
+        Assertions.assertEquals(4, shown.itemFx().size());
         // The sheathed sword's trail moves onto the back, turned as the sword is there
-        com.ikalagaming.characters.definition.FxUse trail = shown.fx().get(2);
+        FxUse trail = shown.itemFx().get(1);
         Assertions.assertEquals("back", trail.socket());
         Assertions.assertEquals(0, trail.offset().y(), 1e-5f);
         Assertions.assertEquals(-0.1f, trail.offset().z(), 1e-5f);
         Assertions.assertEquals(-0.7f, trail.to().y(), 1e-5f);
-        Assertions.assertEquals("grip.L", shown.fx().get(4).socket());
+        Assertions.assertEquals("grip.L", shown.itemFx().get(3).socket());
 
         // Only one item fits on the back
         slots.put("offHand", new Equipment.Equipped(SWORD, "sheathed", null, false, Map.of()));
         Assertions.assertEquals(1, shown(slots).held().size());
+    }
+
+    /** An effect of the design's on a covered socket goes without taking the items' with it. */
+    @Test
+    void testCoveredDesignEffectKeepsItemEffects() {
+        FxUse embers = knight.fx().getFirst();
+        FxUse onFace = embers.onSocket("face", embers.offsetOrZero(), embers.to());
+        Design design =
+                new Design(
+                        Id.parse("ikala:design/covered"),
+                        knight.plan(),
+                        "male",
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        Map.of("helmet", Id.parse("ikala:part/biped/full_helm")),
+                        null,
+                        Map.of(),
+                        List.of(onFace, embers));
+        Equipment sword =
+                new Equipment(
+                        Map.of(
+                                "mainHand",
+                                new Equipment.Equipped(SWORD, "sheathed", null, false, Map.of())));
+        LookStack.Shown shown = LookStack.resolve(design, sword, registry);
+        Assertions.assertEquals(List.of(embers), shown.fx());
+        // The sword's sparks on the hand and its trail on the back
+        Assertions.assertEquals(2, shown.itemFx().size());
+        Assertions.assertEquals("hand.R", shown.itemFx().get(0).bone());
+        Assertions.assertEquals("back", shown.itemFx().get(1).socket());
     }
 
     /** The gloves item. */

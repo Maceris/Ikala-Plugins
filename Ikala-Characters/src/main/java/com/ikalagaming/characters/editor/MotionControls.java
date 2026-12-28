@@ -571,7 +571,7 @@ final class MotionControls {
                                                 && held.socket().type().startsWith(GRIP_TYPE));
         motion.setCombat(drawn);
         motion.applyStates(session.shownEffects, session.shownUses);
-        session.itemFx = List.copyOf(stack.fx().subList(design.fx().size(), stack.fx().size()));
+        session.itemFx = List.copyOf(stack.itemFx());
     }
 
     /**

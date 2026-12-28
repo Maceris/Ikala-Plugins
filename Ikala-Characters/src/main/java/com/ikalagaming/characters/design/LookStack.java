@@ -66,7 +66,8 @@ public final class LookStack {
      * @param worn The parts worn, by the slot or layer they are listed under.
      * @param held The held items.
      * @param styles The styles to move in, the first winning.
-     * @param fx The effects the items carry, after the design's own.
+     * @param fx The design's own effects, less those on covered sockets.
+     * @param itemFx The effects the items carry, less those on covered sockets.
      * @param dyes Dye colors for worn items' parts, by part.
      * @param forms The clothing form each worn layer is shown in, by the place it is listed under;
      *     layers shown on the reference body's form are left out.
@@ -79,6 +80,7 @@ public final class LookStack {
             @NonNull List<Held> held,
             @NonNull List<Id> styles,
             @NonNull List<FxUse> fx,
+            @NonNull List<FxUse> itemFx,
             @NonNull Map<Id, Map<String, Color>> dyes,
             @NonNull Map<String, String> forms,
             @NonNull Map<String, String> slotForms,
@@ -106,6 +108,7 @@ public final class LookStack {
         List<Held> held = new ArrayList<>();
         List<Id> styles = new ArrayList<>();
         List<FxUse> fx = new ArrayList<>(design.fx());
+        List<FxUse> itemFx = new ArrayList<>();
         Map<Id, Map<String, Color>> dyes = new HashMap<>();
         Map<String, Integer> socketUse = new HashMap<>();
 
@@ -132,7 +135,7 @@ public final class LookStack {
             }
             hiddenLayers.addAll(look.hidesLayers());
             if (look.part() != null) {
-                fx.addAll(look.fx());
+                itemFx.addAll(look.fx());
                 Part part = registry.get(Part.class, look.part());
                 if (part != null) {
                     // Both sides of a pair, like boots, each only over a part it can replace
@@ -156,7 +159,7 @@ public final class LookStack {
                     Held item = new Held(slot.id(), shown.id(), look, socket, equipped.dye());
                     held.add(item);
                     for (FxUse use : look.fx()) {
-                        fx.add(onItem(use, item));
+                        itemFx.add(onItem(use, item));
                     }
                 }
             }
@@ -197,12 +200,8 @@ public final class LookStack {
                         });
         // Covered sockets show nothing: no held items, no effects
         held.removeIf(item -> WearRules.hides(item.socket(), hiddenSockets));
-        fx.removeIf(
-                use -> {
-                    BodyPlan.Socket socket =
-                            use.socket() == null ? null : plan.socket(use.socket());
-                    return socket != null && WearRules.hides(socket, hiddenSockets);
-                });
+        fx.removeIf(use -> covered(use, plan, hiddenSockets));
+        itemFx.removeIf(use -> covered(use, plan, hiddenSockets));
         // Layers over bulky body parts show their mesh for the thickest form under them
         Map<String, String> forms = new LinkedHashMap<>();
         settled.forEach(
@@ -220,10 +219,24 @@ public final class LookStack {
                 held,
                 styles,
                 fx,
+                itemFx,
                 dyes,
                 forms,
                 WearRules.slotForms(plan, wornParts),
                 design.decal());
+    }
+
+    /**
+     * Whether an effect is on a socket that worn parts cover.
+     *
+     * @param use The effect.
+     * @param plan The plan.
+     * @param hiddenSockets The sockets covered, by name or type.
+     * @return True if so, false for one on a bone or on no socket the plan has.
+     */
+    private static boolean covered(FxUse use, BodyPlan plan, Set<String> hiddenSockets) {
+        BodyPlan.Socket socket = use.socket() == null ? null : plan.socket(use.socket());
+        return socket != null && WearRules.hides(socket, hiddenSockets);
     }
 
     /**

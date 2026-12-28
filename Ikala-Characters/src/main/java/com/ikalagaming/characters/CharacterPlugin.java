@@ -30,6 +30,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -269,7 +270,8 @@ public class CharacterPlugin extends Plugin {
                 ContentSource source = parseSource(entry);
                 if (source == null) {
                     log.warn(
-                            "Skipping the content folder '{}', which should be namespace=folder",
+                            "Skipping the content folder '{}', which should be namespace=folder with"
+                                    + " a valid path",
                             entry);
                 } else {
                     sources.add(source);
@@ -369,7 +371,7 @@ public class CharacterPlugin extends Plugin {
      * Parse a content folder entry.
      *
      * @param entry The entry, as {@code namespace=folder}.
-     * @return The source, or null if the entry is malformed.
+     * @return The source, or null if the entry is malformed, or its folder isn't a valid path.
      */
     static ContentSource parseSource(String entry) {
         int equals = entry.indexOf('=');
@@ -378,7 +380,11 @@ public class CharacterPlugin extends Plugin {
         }
         String namespace = entry.substring(0, equals).trim();
         String folder = entry.substring(equals + 1).trim();
-        return new ContentSource(namespace, Path.of(folder), folder);
+        try {
+            return new ContentSource(namespace, Path.of(folder), folder);
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     /**
@@ -434,44 +440,67 @@ public class CharacterPlugin extends Plugin {
      * did. Only one bake runs at a time.
      *
      * @param force Whether to bake files whose baked file is current.
+     * @return True if a bake started, false if one is already running.
      */
-    private void bake(boolean force) {
+    boolean bake(boolean force) {
+        // Gathered before the bake counts as running, since reading the config can fail
+        final CharacterRegistry definitions = registry;
+        final List<ContentSource> sources = new ArrayList<>(gameFolders);
+        sources.addAll(contentFolders());
         bakeLock.lock();
         try {
             if (baking) {
                 log.info("Characters are already being baked");
-                return;
+                return false;
             }
             baking = true;
         } finally {
             bakeLock.unlock();
         }
-        final CharacterRegistry definitions = registry;
-        final List<ContentSource> sources = new ArrayList<>(gameFolders);
-        sources.addAll(contentFolders());
-        log.info("Baking the characters in {} content folders", sources.size());
-        PluginThreads.thread(
-                        getName(),
-                        BAKE_THREAD,
-                        () -> {
-                            try {
-                                CharacterBake.Result result =
-                                        CharacterBake.bake(sources, definitions, force);
-                                for (String failure : result.failures()) {
-                                    log.warn("Couldn't bake {}", failure);
-                                }
-                                log.info("Character bake: {}", result.summary());
-                                showBaked();
-                            } finally {
-                                bakeLock.lock();
-                                try {
-                                    baking = false;
-                                } finally {
-                                    bakeLock.unlock();
-                                }
-                            }
-                        })
-                .start();
+        boolean started = false;
+        try {
+            log.info("Baking the characters in {} content folders", sources.size());
+            PluginThreads.thread(getName(), BAKE_THREAD, () -> runBake(sources, definitions, force))
+                    .start();
+            started = true;
+        } finally {
+            if (!started) {
+                // No thread will say it finished, and later bakes would wait for one forever
+                bakeEnded();
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Bake the glTF files in content folders, logging what it did, on the bake thread.
+     *
+     * @param sources The folders.
+     * @param definitions The loaded definitions.
+     * @param force Whether to bake files whose baked file is current.
+     */
+    private void runBake(
+            List<ContentSource> sources, CharacterRegistry definitions, boolean force) {
+        try {
+            CharacterBake.Result result = CharacterBake.bake(sources, definitions, force);
+            for (String failure : result.failures()) {
+                log.warn("Couldn't bake {}", failure);
+            }
+            log.info("Character bake: {}", result.summary());
+            showBaked();
+        } finally {
+            bakeEnded();
+        }
+    }
+
+    /** Let the next bake start. */
+    private void bakeEnded() {
+        bakeLock.lock();
+        try {
+            baking = false;
+        } finally {
+            bakeLock.unlock();
+        }
     }
 
     /**

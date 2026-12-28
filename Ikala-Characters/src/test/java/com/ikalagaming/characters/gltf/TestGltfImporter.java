@@ -29,6 +29,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -497,6 +498,93 @@ class TestGltfImporter {
                             }
                         });
         Assertions.assertEquals(2, GltfImporter.read(path).rig().bones().size());
+    }
+
+    /**
+     * Point the small character's clip at other keys, a rotation and a translation track with the
+     * same times, stored plainly or as a cubic spline.
+     *
+     * @param glb The file.
+     * @param cubic Whether to store tangents around each value.
+     * @param times The key times.
+     */
+    private static void setKeys(GlbBuilder glb, boolean cubic, float... times) {
+        int perKey = cubic ? 3 : 1;
+        float[] moves = new float[times.length * perKey * 3];
+        float[] turns = new float[times.length * perKey * 4];
+        // Tangents nothing should read
+        Arrays.fill(moves, 99);
+        Arrays.fill(turns, 99);
+        for (int k = 0; k < times.length; ++k) {
+            int value = cubic ? k * 3 + 1 : k;
+            // Each key moves and turns by its number, so a value kept with another key's time shows
+            moves[value * 3] = k;
+            moves[value * 3 + 1] = 0;
+            moves[value * 3 + 2] = 0;
+            Quaternionf turn = new Quaternionf().rotateY(k * 0.1f);
+            turns[value * 4] = turn.x;
+            turns[value * 4 + 1] = turn.y;
+            turns[value * 4 + 2] = turn.z;
+            turns[value * 4 + 3] = turn.w;
+        }
+        int input = glb.floats("SCALAR", times);
+        int[] outputs = {glb.floats("VEC3", moves), glb.floats("VEC4", turns)};
+        JsonArray samplers = element(glb, "animations", 0).getAsJsonArray("samplers");
+        for (int i = 0; i < outputs.length; ++i) {
+            JsonObject sampler = samplers.get(i).getAsJsonObject();
+            sampler.addProperty("input", input);
+            sampler.addProperty("output", outputs[i]);
+            if (cubic) {
+                sampler.addProperty("interpolation", "CUBICSPLINE");
+            }
+        }
+    }
+
+    /**
+     * Read a clip with some key times, and check which keys its tracks keep.
+     *
+     * @param cubic Whether the file stores tangents around each value.
+     * @param times The key times in the file.
+     * @param kept The keys expected, by their place in the file.
+     * @throws IOException If the file can't be written.
+     */
+    private void checkKeys(boolean cubic, float[] times, int... kept) throws IOException {
+        ImportedCharacter.ClipData clip =
+                GltfImporter.read(smallCharacterBuilt(1, glb -> setKeys(glb, cubic, times)))
+                        .clip("walk");
+        String keys = Arrays.toString(times) + (cubic ? " cubic" : "");
+        Clip.TranslationTrack moves = clip.translations().getFirst();
+        Clip.RotationTrack turns = clip.rotations().getFirst();
+        Assertions.assertEquals(kept.length, moves.times().length, keys);
+        Assertions.assertEquals(kept.length, turns.times().length, keys);
+        Assertions.assertEquals(kept.length * 3, moves.translations().length, keys);
+        Assertions.assertEquals(kept.length * 4, turns.rotations().length, keys);
+        for (int i = 0; i < kept.length; ++i) {
+            float time = times[kept[i]] - times[0];
+            Assertions.assertEquals(time, moves.times()[i], EPSILON, keys);
+            Assertions.assertEquals(time, turns.times()[i], EPSILON, keys);
+            Assertions.assertEquals(kept[i], moves.translations()[i * 3], EPSILON, keys);
+            Assertions.assertEquals(
+                    Math.sin(kept[i] * 0.05), turns.rotations()[i * 4 + 1], EPSILON, keys);
+        }
+    }
+
+    /**
+     * A key time repeated anywhere in a track drops only the repeat, keeping the first key at that
+     * time and every later key with its own values; tracks without repeats keep every key.
+     *
+     * @throws IOException If a file can't be written.
+     */
+    @Test
+    void testRepeatedKeyTimes() throws IOException {
+        for (boolean cubic : new boolean[] {false, true}) {
+            checkKeys(cubic, new float[] {1, 2, 3, 4}, 0, 1, 2, 3);
+            checkKeys(cubic, new float[] {1, 2, 2, 3, 4}, 0, 1, 3, 4);
+            checkKeys(cubic, new float[] {1, 1, 2, 2, 2, 3}, 0, 2, 5);
+            checkKeys(cubic, new float[] {1, 2, 3, 3}, 0, 1, 2);
+            // Back in time, up to where the track had got to
+            checkKeys(cubic, new float[] {1, 3, 2, 2.5f, 4}, 0, 1, 4);
+        }
     }
 
     /**

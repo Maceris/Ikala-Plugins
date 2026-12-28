@@ -679,7 +679,8 @@ public final class GltfImporter {
             for (int k = 0; k < times.length; ++k) {
                 times[k] -= start;
             }
-            times = increasing(times);
+            int kept = keepIncreasing(times, values, values.length / times.length);
+            times = Arrays.copyOf(times, kept);
             String bone = nodeName(node, "bone");
             boolean root = node == rootNode;
             if (ROTATION.equals(path)) {
@@ -724,18 +725,30 @@ public final class GltfImporter {
     }
 
     /**
-     * Drop keys whose time isn't after the one before, which some exporters repeat.
+     * Drop keys whose time isn't after the last one kept, which some exporters repeat, moving the
+     * times and values of the keys after them down together.
      *
-     * @param times The times.
-     * @return The times, strictly increasing; the values of dropped keys are ignored, since only as
-     *     many values as times are kept, which assumes repeats come only at the end.
+     * @param times The times, changed: the ones kept come first and strictly increase.
+     * @param values The values of every key, changed to match the times.
+     * @param size How many values a key has.
+     * @return How many keys were kept.
      */
-    private static float[] increasing(float[] times) {
+    private static int keepIncreasing(float[] times, float[] values, int size) {
+        /*
+         * The first key at a time is kept: it is where the motion before was authored to arrive, so
+         * only the jump to the later one is lost, and a stray repeat at the end doesn't replace the
+         * last pose. Going by the last key kept, not the one before, also drops keys that go back
+         * in time until the track passes where it had got to.
+         */
         int count = 1;
-        while (count < times.length && times[count] > times[count - 1]) {
-            ++count;
+        for (int k = 1; k < times.length; ++k) {
+            if (times[k] > times[count - 1]) {
+                times[count] = times[k];
+                System.arraycopy(values, k * size, values, count * size, size);
+                ++count;
+            }
         }
-        return count == times.length ? times : Arrays.copyOf(times, count);
+        return count;
     }
 
     /**
