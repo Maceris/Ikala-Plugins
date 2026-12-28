@@ -183,6 +183,26 @@ class PassingTest {
         assertEquals(3, Collections.frequency(ann.told, "rules:starts"));
     }
 
+    /**
+     * What takes both several rounds and some of the way one can walk gets done, in or out of
+     * turns.
+     */
+    @Test
+    void someThingsTakeRoundsAndTheWay() {
+        act("rules:buff", TABLE);
+        tick(ROUND / 2 - 5);
+        assertTrue(isIn(TABLE, DULL));
+        tick(ROUND / 2 + 10);
+        assertTrue(isIn(TABLE, GLOWING));
+        assertTrue(ann.plans.get(mira).steps().isEmpty());
+
+        state.set(entity(TABLE), DULL);
+        ann.ask(new ToServer.TakeTurns(mira, true));
+        act("rules:buff", TABLE);
+        tick(5);
+        assertTrue(isIn(TABLE, GLOWING));
+    }
+
     /** Some things are for oneself, some for others, and most for others only. */
     @Test
     void someThingsAreForOneself() {

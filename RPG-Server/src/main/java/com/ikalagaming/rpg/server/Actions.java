@@ -440,7 +440,9 @@ final class Actions {
         if (turns == null) {
             final Work work = state.get(Parts.WORK, who);
             final int steps = work == null ? 1 : work.steps() + 1;
-            state.attach(Parts.WORK, who, new Work(step, 0, steps));
+            // The rounds it has already spent on it stay, as each takes the way again
+            final int rounds = work == null ? 0 : work.rounds();
+            state.attach(Parts.WORK, who, new Work(step, rounds, steps));
             return (long) steps * Units.THOUSAND >= (long) share * stepsPerRound;
         }
         if (turns.actionsLeft() < action.cost()) {

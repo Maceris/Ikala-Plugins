@@ -145,6 +145,10 @@ public final class TestPacks {
                 "{ patient: { tag: solid }, takes: { rounds: 4, say: starts },"
                         + " do: { set_state: glow!glowing }, say: glows }");
         write(
+                "rules/actions/buff.yml",
+                "{ patient: { tag: solid }, takes: { rounds: 2 }, move: 0.5,"
+                        + " do: { set_state: glow!glowing } }");
+        write(
                 "rules/actions/tremble.yml",
                 "{ patient: { tag: creature }, self: only, cost: 0, do: { set_state: nerve!shaky } }");
         write(
