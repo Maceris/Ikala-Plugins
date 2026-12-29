@@ -14,9 +14,13 @@ Blender's axes: z is up, the character faces -y, so +y is behind it and +x is it
 
 import math
 import pathlib
+import sys
 
 import bpy
 from mathutils import Vector
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from gltf_export import write_glb  # noqa: E402
 
 # How much longer the test tail's chain is than the rig's, and the wings' and cape's
 # (render_guides.py sets them for its stand-ins)
@@ -224,20 +228,7 @@ def export(path, objects):
     arm = armature()
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    options = {
-        "filepath": str(path),
-        "export_format": "GLB",
-        "use_selection": True,
-        "export_yup": True,
-        "export_skins": True,
-        "export_def_bones": False,
-        "export_animations": False,
-        "export_colors": False,
-        "export_extras": False,
-        "export_tangents": True,
-    }
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in known})
+    write_glb(path, use_selection=True, export_tangents=True)
     print("wrote", path)
 
 

@@ -31,7 +31,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fit_accessory as hat  # noqa: E402
 import texels  # noqa: E402
-from bodies import body_meshes, nearest, read_seams, tree, world_vertices  # noqa: E402
+from bodies import (body_meshes, merged, nearest, read_seams, tree,  # noqa: E402
+                    world_vertices)
 from shape_layer import (ARM_CHAINS, LIMBS, hang_surface, parse_cut, points_of, shape,  # noqa: E402
                          tucked_band)
 from weight_layer import transfer_weights, weight_source  # noqa: E402
@@ -372,24 +373,16 @@ def main():
     start_normals = face_normals(garment)
     carry(garment, np.load(args.from_cage), np.load(args.to_cage)["vertices"])
 
-    surface_points, surface_faces = [], []
-    offset = 0
-    for obj in bodies:
-        co, tris = world_vertices(obj)
-        surface_points.append(co)
-        surface_faces.append(tris + offset)
-        offset += len(co)
-    surface = tree(np.concatenate(surface_points), np.concatenate(surface_faces))
+    surface_points, surface_faces = merged(bodies)
+    surface = tree(surface_points, surface_faces)
     # A hanging garment is pushed out of the hull around both legs, as it was shaped
-    push_surface = (tree(*hang_surface(np.concatenate(surface_points),
-                                       np.concatenate(surface_faces), armature))
+    push_surface = (tree(*hang_surface(surface_points, surface_faces, armature))
                     if args.hang else surface)
     chains = ARM_CHAINS if args.hang else LIMBS
     if args.shell_slots:
         built, report = shell_variant(
             args, garment, push_surface, armature, bodies, cut,
-            (np.concatenate(surface_points), np.concatenate(surface_faces)) if args.hang
-            else None)
+            (surface_points, surface_faces) if args.hang else None)
         bpy.data.objects.remove(garment)
         source = weight_source(bodies)
         report["limb_weights_fixed"] = transfer_weights(

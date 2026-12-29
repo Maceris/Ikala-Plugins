@@ -23,6 +23,9 @@ import math
 import bpy
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gltf_export import write_glb  # noqa: E402
+
 # The body mesh whose height sets the scale, as export_rpg.py's default body parts do
 BODY = "human_male_body_WIP"
 
@@ -167,17 +170,7 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, args.name + ".glb")
-    options = {
-        "filepath": path,
-        "export_format": "GLB",
-        "export_yup": True,
-        "export_skins": True,
-        "export_animations": False,
-        "export_colors": False,
-        "export_extras": False,
-    }
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in known})
+    write_glb(path)
     print("Wrote", path)
 
 

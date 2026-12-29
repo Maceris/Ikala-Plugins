@@ -40,7 +40,7 @@ from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
+from bodies import body_meshes, merged, nearest, tree, world_vertices  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
 from shape_layer import (ARM_CHAINS, LEG_CHAINS, LIMBS, bone_segments, owners,  # noqa: E402
                          with_beyond)
@@ -335,27 +335,12 @@ def pose(armature, turns):
 
 def surfaces(bodies, garment):
     """The body and garment as they are now posed: points, triangles, normals and trees."""
-    points, faces, offset = [], [], 0
-    for obj in bodies:
-        co, tris = world_vertices(obj)
-        points.append(co)
-        faces.append(tris + offset)
-        offset += len(co)
-    body_points, body_faces = np.concatenate(points), np.concatenate(faces)
+    body_points, body_faces = merged(bodies)
     garment_points, garment_faces = world_vertices(garment)
     body_tree = tree(body_points, body_faces)
     garment_tree = BVHTree.FromPolygons([tuple(p) for p in garment_points],
                                         [tuple(f) for f in garment_faces])
     return body_points, body_faces, garment_points, body_tree, garment_tree
-
-
-def vertex_normals(points, faces):
-    n = np.zeros_like(points)
-    a, b, c = points[faces[:, 0]], points[faces[:, 1]], points[faces[:, 2]]
-    face = np.cross(b - a, c - a)
-    for k in range(3):
-        np.add.at(n, faces[:, k], face)
-    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
 def triangles_of(points, faces):

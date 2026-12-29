@@ -325,7 +325,7 @@ def main():
     image.pack()
     material(cape, image, args.name)
     fit_extension.weight(cape, bones, root, scaled)
-    fit_extension.attach(cape, armature)
+    blend.attach(cape, armature)
     out.parent.mkdir(parents=True, exist_ok=True)
     blend.export(str(out), cape, armature)
     if args.tints:

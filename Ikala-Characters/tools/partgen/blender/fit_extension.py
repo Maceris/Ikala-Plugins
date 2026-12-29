@@ -391,15 +391,6 @@ def weight(low, bones, root, scaled):
             groups[name].add([i], w, "REPLACE")
 
 
-def attach(low, armature):
-    modifier = low.modifiers.new("Armature", "ARMATURE")
-    modifier.object = armature
-    world = low.matrix_world.copy()
-    low.parent = armature
-    low.matrix_parent_inverse = armature.matrix_world.inverted()
-    low.matrix_world = world
-
-
 def mirrored_copy(low, name):
     """The other side's copy: mirrored across the body's middle, its faces turned back out, and
     weighted to the other side's bones."""
@@ -494,12 +485,12 @@ def main():
         texels.surface_maps(low, base.size[0]))
     base.pack()
     weight(low, bones, root, scaled)
-    attach(low, armature)
+    blend.attach(low, armature)
     out.parent.mkdir(parents=True, exist_ok=True)
     blend.export(str(out), low, armature)
     if args.mirror:
         other = mirrored_copy(low, args.mirror)
-        attach(other, armature)
+        blend.attach(other, armature)
         # Named like --out with the other side's name, so each body's copy keeps its own file
         other_out = out.with_name(out.name.replace(args.name, args.mirror, 1))
         blend.export(str(other_out), other, armature)

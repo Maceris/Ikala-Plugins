@@ -44,7 +44,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sectors  # noqa: E402
-from bodies import body_meshes, nearest, tree, world_vertices  # noqa: E402
+from bodies import body_meshes, merged, nearest, tree, world_vertices  # noqa: E402
 from fit_body import plan_slots  # noqa: E402
 from shape_layer import hang_surface, shape  # noqa: E402
 import blend  # noqa: E402
@@ -260,14 +260,7 @@ def main():
     bodies = body_meshes()
     garment = import_skinned(args.mesh)
 
-    surface_points, surface_faces = [], []
-    start = 0
-    for obj in bodies:
-        co, tris = world_vertices(obj)
-        surface_points.append(co)
-        surface_faces.append(tris + start)
-        start += len(co)
-    surface_points, surface_faces = np.concatenate(surface_points), np.concatenate(surface_faces)
+    surface_points, surface_faces = merged(bodies)
     if args.hang:
         surface_points, surface_faces = hang_surface(surface_points, surface_faces, armature)
     surface = tree(surface_points, surface_faces)

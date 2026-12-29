@@ -531,7 +531,6 @@ def main():
     parser.add_argument("--cut", help="seam,above|below,offset (see shape_layer.py).")
     parser.add_argument("--slots", required=True, help="Comma-separated body slots the layer "
                         "covers, which the shell is made of.")
-    parser.add_argument("--bare", default="", help="Unused: the slots decide what is covered.")
     parser.add_argument("--flap", help="width,lift: fold a flap back along the neck opening, "
                         "like a jacket's lapels and collar (see flaps.py).")
     parser.add_argument("--cuffs", help="width,lift: a band folded back along the sleeves' ends.")

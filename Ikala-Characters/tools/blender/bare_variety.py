@@ -38,7 +38,7 @@ import tempfile
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -146,14 +146,6 @@ def posed_variant(gender, proxy_name, variant):
         triangles = np.array([tuple(t.vertices) for t in obj.data.loop_triangles])
         result.append((mannequin.vertices(obj), triangles))
     return result
-
-
-def placed(points, factor, ground):
-    """Points stood on the proxy's ground and scaled as mannequin.py places the proxy (its
-    ground taken off after scaling, so scaled twice)."""
-    out = points * factor
-    out[:, 2] -= ground * factor * factor
-    return out
 
 
 class Surface:
@@ -456,8 +448,8 @@ def make_pieces(body, variants, folder, out):
     factor = FACTORS.setdefault(
         "factor", mannequin.MALE_HEIGHT / float(skin_points[:, 2].max() - skin_points[:, 2].min()))
     ground = float(skin_points[:, 2].min())
-    skin = Surface(placed(skin_points, factor, ground), skin_triangles)
-    eyes = Surface(placed(eye_points, factor, ground), eye_triangles)
+    skin = Surface(mannequin.placed(skin_points, ground, factor), skin_triangles)
+    eyes = Surface(mannequin.placed(eye_points, ground, factor), eye_triangles)
     height = float(skin.points[:, 2].max())
     fade = FADE * height / mannequin.MALE_HEIGHT
 
@@ -485,8 +477,8 @@ def place_variants(body, variants, built, pieces, references, skin, eyes, factor
         name = variant["name"]
         (points, _), (eye_points_v, _) = built[name]
         variant_ground = float(points[:, 2].min())
-        skin_moves = placed(points, factor, variant_ground) - skin.points
-        eye_moves = placed(eye_points_v, factor, variant_ground) - eyes.points
+        skin_moves = mannequin.placed(points, variant_ground, factor) - skin.points
+        eye_moves = mannequin.placed(eye_points_v, variant_ground, factor) - eyes.points
         for slot in variant.get("slots") or sorted(pieces):
             piece = pieces[slot]
             moved, reach = piece.moved(skin, eyes, skin_moves, eye_moves, fade)

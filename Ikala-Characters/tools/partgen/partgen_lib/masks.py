@@ -277,17 +277,14 @@ def chain_guides(config, part, rule):
               str(TOOLS / "blender" / "render_guides.py"), "--", "--body", str(body),
               "--chain", part["chain"], "--chain-scale", "%.4f" % part["scale"], "--view", view]
     scout = folder / "scout"
-    for out, size, extra in ((scout, 256, []), (folder, SDXL_SIZE, None)):
-        if extra is None:
-            # Joined, since a frame starting with a minus would read as an option
-            extra = ["--frame=%.4f,%.4f,%.4f" % chain_frame(scout, roll)]
-            extra += ["--roll", str(roll)] if roll else []
-        fresh(out, ["guide.json"])
-        result = subprocess.run(common + ["--out", str(out), "--size", str(size)] + extra,
-                                capture_output=True, text=True)
-        if result.returncode != 0 or not (out / "guide.json").exists():
-            raise SystemExit("Rendering the chain guides failed:\n" + result.stdout[-2000:]
-                             + result.stderr[-2000:])
+    fresh(scout, ["guide.json"])
+    render(common + ["--out", str(scout), "--size", "256"])
+    # Joined, since a frame starting with a minus would read as an option
+    render(common + ["--out", str(folder), "--size", str(SDXL_SIZE),
+                     "--frame=%.4f,%.4f,%.4f" % chain_frame(scout, roll)]
+           + (["--roll", str(roll)] if roll else []))
+    if not source.exists():
+        raise SystemExit("Rendering the guides wrote no " + str(source))
     return folder
 
 

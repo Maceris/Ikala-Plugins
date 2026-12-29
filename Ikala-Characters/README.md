@@ -21,8 +21,10 @@ male is the rig's reference body: the rig definition's rest skeleton, which part
 and clips from other rigs are moved onto and socket accessories are placed about,
 is his. After rebuilding him, copy it again with `gradlew
 :Ikala-Characters:writeRigRest -Pbody=<path to male.glb>` (TestCharacterBuilds
-fails until then). The female's bones point the same ways at rest, so clips
-retargeted onto him fit her too. It needs Blender 5 or later
+fails until then). Whatever is made from the mannequins has to be made again too:
+the cages, the bare parts and the generated parts (`partgen.py fit <batch> --redo
+--all`, see below), then baked. The female's bones point the same ways at rest, so
+clips retargeted onto him fit her too. It needs Blender 5 or later
 with the MPFB extension (`blender --online-mode --command extension install -s
 -e mpfb`) and the MakeHuman system asset pack unpacked into MPFB's user data, and
 writes to the asset editor's `test_content` folder, which isn't in git:

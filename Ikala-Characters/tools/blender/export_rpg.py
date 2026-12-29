@@ -23,6 +23,9 @@ import sys
 
 import bpy
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gltf_export import CLIPS, write_glb  # noqa: E402
+
 # Meshes whose height sets the scale, by the end of their names
 BODY_PARTS = ("_body_default", "_head_default", "_feet_default")
 
@@ -163,25 +166,6 @@ def texture_materials(folder):
         print("Textured", material.name, "with", os.path.basename(path))
 
 
-def export(path):
-    options = {
-        "filepath": path,
-        "export_format": "GLB",
-        "export_yup": True,
-        "export_skins": True,
-        "export_def_bones": False,
-        "export_animations": True,
-        "export_nla_strips": True,
-        "export_force_sampling": True,
-        "export_frame_range": False,
-        "export_colors": False,
-        "export_extras": False,
-        "export_image_format": "AUTO",
-    }
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in known})
-
-
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description="Export an RPG character as glTF.")
@@ -207,7 +191,7 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, args.name + ".glb")
-    export(path)
+    write_glb(path, **CLIPS)
     print("Wrote", path)
 
 

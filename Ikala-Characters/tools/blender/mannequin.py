@@ -35,6 +35,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 from bl_ext.blender_org.mpfb.services.humanservice import HumanService
 from bl_ext.blender_org.mpfb.services.locationservice import LocationService
@@ -269,6 +270,14 @@ def group_center(obj, name):
     return Vector(co[members].mean(0))
 
 
+def placed(points, ground, factor):
+    """An array of a posed body's points, stood on the ground from the height its feet are at and
+    then scaled."""
+    out = np.array(points, dtype=float)
+    out[:, 2] -= ground
+    return out * factor
+
+
 def smooth_ramp(x, a, b):
     """0 below a, 1 above b, smooth between."""
     t = np.clip((x - a) / (b - a), 0, 1)
@@ -369,14 +378,24 @@ def a_pose(rig, meshes):
     return joints
 
 
-def surface(skin, x, z, side, band=0.02):
-    """The y of the body's front (side -1) or back (+1) surface near a point."""
-    near = skin[(np.abs(skin[:, 0] - x) < band) & (np.abs(skin[:, 2] - z) < band)]
-    return float(near[:, 1].min() if side < 0 else near[:, 1].max())
+def surface(tree, z, way):
+    """Where the body's skin is at a height, the given way out from its middle. The faces are
+    asked rather than the vertices, which the low-poly body has few of: none may be near."""
+    hit = tree.ray_cast(Vector((0, 0, z)) + way, -way)[0]
+    if hit is None:
+        raise SystemExit("The body has no skin at the height %.3f" % z)
+    return hit
 
 
-def layout(joints, marks, skin, height):
-    """Where each ikala:biped bone's head and tail go, from MPFB's joints and the landmarks."""
+def hip_side(tree, belt, out, scale):
+    """The side of the hips at the belt's height: looked for from halfway to the hands, which hang
+    farther out."""
+    return surface(tree, belt, Vector((out * 0.3 * scale, 0, 0)))
+
+
+def layout(joints, marks, skin, tree, height):
+    """Where each ikala:biped bone's head and tail go, from MPFB's joints, the landmarks and the
+    skin, as its vertices and as a tree of its faces."""
     def head(name):
         return Vector(joints[name][0])
 
@@ -431,14 +450,16 @@ def layout(joints, marks, skin, height):
                                                                 0.05)),
         "socket.aura_center": ((0, 0, height / 2), (0, 0, height / 2 + 0.05)),
     }
-    belly_front = surface(skin, 0, belly_z, -1)
+    front, back = Vector((0, -1, 0)), Vector((0, 1, 0))
+    belly_front = surface(tree, belly_z, front).y
     bones["belly"] = (Vector((0, belly_front + 0.06 * scale, belly_z)),
                       Vector((0, belly_front, belly_z)))
-    for name, z, side in (("socket.back", chest_mid, 1), ("socket.chest_emblem", chest_mid, -1),
-                          ("socket.hip_back", head("pelvis").z, 1),
-                          ("socket.belt_front", head("pelvis").z, -1)):
-        y = surface(skin, 0, z, side)
-        bones[name] = (Vector((0, y, z)), Vector((0, y + 0.05 * side, z)))
+    for name, z, way in (("socket.back", chest_mid, back),
+                         ("socket.chest_emblem", chest_mid, front),
+                         ("socket.hip_back", head("pelvis").z, back),
+                         ("socket.belt_front", head("pelvis").z, front)):
+        point = surface(tree, z, way)
+        bones[name] = (point, point + way * 0.05)
 
     for s, side, out in (("l", "L", 1), ("r", "R", -1)):
         e = marks[s + "-eye"]
@@ -490,15 +511,12 @@ def layout(joints, marks, skin, height):
         mount = head("lowerarm_" + s).lerp(head("hand_" + s), 0.5) + above_arm * 0.05 * scale
         bones["socket.forearm_mount." + side] = (mount, mount + above_arm * 0.05)
         # On the side of the hips at the belt's height, pointing out, for a lantern, pouch or
-        # scabbard hung there: the furthest out of the skin there, the hands left out
-        belt = head("pelvis").z
-        hips = skin[(np.abs(skin[:, 1]) < 0.03 * scale) & (np.abs(skin[:, 2] - belt) < 0.02 * scale)
-                    & (skin[:, 0] * out > 0) & (skin[:, 0] * out < 0.3 * scale)]
-        hip = Vector((float((hips[:, 0] * out).max()) * out, 0, belt))
+        # scabbard hung there
+        hip = hip_side(tree, head("pelvis").z, out, scale)
         bones["socket.hip_side." + side] = (hip, hip + Vector((out * 0.05, 0, 0)))
 
     # Wings, cape and tail keep their shape, sized to the body and moved onto its back
-    shift = surface(skin, 0, chest_mid, 1) - 0.11 * scale
+    shift = surface(tree, chest_mid, back).y - 0.11 * scale
 
     def chain(points, name, mirror=1):
         placed = [Vector((mirror * p[0] * scale, p[1] * scale + shift, p[2] * scale))
@@ -669,7 +687,7 @@ def share_out(weights, bones, marks, scale):
 
 
 def scale_to(objects, factor):
-    """Scale objects about the origin, and stand them on the ground."""
+    """Scale objects about the origin."""
     for obj in objects:
         obj.matrix_world = Matrix.Scale(factor, 4) @ obj.matrix_world
         select_only(obj)
@@ -806,21 +824,24 @@ def build(gender_name, gender, proxy_name, rig_definition, plan, factor=None, di
     ground = float(skin[:, 2].min())
 
     def place(p):
-        return Vector(((p[0]) * factor, p[1] * factor, (p[2] - ground) * factor))
+        return Vector(placed([p], ground, factor)[0])
 
     joints = {k: (place(a), place(b)) for k, (a, b) in joints.items()}
     for key, value in list(marks.items()):
-        marks[key] = (np.column_stack([value[:, 0], value[:, 1], value[:, 2] - ground]) * factor
-                      if isinstance(value, np.ndarray) else place(value))
+        marks[key] = (placed(value, ground, factor) if isinstance(value, np.ndarray)
+                      else place(value))
+    # As placed does it: down to the ground before scaling
     for obj in (proxy, eyes):
-        obj.matrix_world = Matrix.Translation((0, 0, -ground * factor)) @ obj.matrix_world
+        obj.matrix_world = Matrix.Translation((0, 0, -ground)) @ obj.matrix_world
     scale_to([proxy, eyes], factor)
     skin = vertices(proxy)
     height = float(skin[:, 2].max())
     print("[mannequin] %s: %.3f m, %d triangles" % (
         gender_name, height, sum(len(p.vertices) - 2 for p in proxy.data.polygons)))
 
-    bones = point_like(layout(joints, marks, skin, height), conventional_directions())
+    tree = BVHTree.FromPolygons([Vector(p) for p in skin],
+                                [tuple(p.vertices) for p in proxy.data.polygons])
+    bones = point_like(layout(joints, marks, skin, tree, height), conventional_directions())
     if directions is not None:
         bones = point_like(bones, directions)
     for obj in (basemesh, mpfb_rig):

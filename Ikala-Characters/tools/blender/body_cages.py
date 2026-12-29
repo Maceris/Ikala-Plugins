@@ -56,9 +56,7 @@ def cage(gender, proxy_name, factor):
     if factor is None:
         factor = mannequin.MALE_HEIGHT / float(skin[:, 2].max() - skin[:, 2].min())
     ground = float(skin[:, 2].min())
-    co = mannequin.vertices(basemesh)
-    co[:, 2] -= ground
-    co *= factor
+    co = mannequin.placed(mannequin.vertices(basemesh), ground, factor)
 
     triangles = body_triangles(basemesh, keep)
     used = np.flatnonzero(keep)

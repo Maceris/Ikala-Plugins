@@ -3,8 +3,12 @@ import bmesh
 import bpy
 import math
 import os
+import sys
 import numpy as np
 from mathutils import Vector
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "blender"))
+from gltf_export import write_glb  # noqa: E402
 
 
 def vertices(obj):
@@ -69,12 +73,8 @@ def new_image(name, size, color, fill=(0, 0, 0, 1)):
     return image
 
 
-def rig(low, armature, bone):
-    """Weight every vertex to the socket's bone and put the mesh on the armature."""
-    if bone not in armature.data.bones:
-        raise SystemExit("The mannequin has no bone " + bone)
-    group = low.vertex_groups.new(name=bone)
-    group.add(range(len(low.data.vertices)), 1.0, "REPLACE")
+def attach(low, armature):
+    """Put a weighted mesh on the armature where it stands."""
     modifier = low.modifiers.new("Armature", "ARMATURE")
     modifier.object = armature
     world = low.matrix_world.copy()
@@ -83,26 +83,24 @@ def rig(low, armature, bone):
     low.matrix_world = world
 
 
-def export(path, low, armature):
-    select_only(low, armature)
-    options = {
-        "filepath": path,
-        "export_format": "GLB",
-        "use_selection": True,
-        "export_yup": True,
-        "export_skins": True,
-        "export_def_bones": False,
-        "export_animations": False,
-        "export_colors": False,
-        "export_extras": False,
-        "export_tangents": True,  # normal maps follow them
-        # Morph targets (a layer's form targets) whole: the character code reads no sparse ones
-        "export_try_sparse_sk": False,
-        "export_morph_normal": False,
-        "export_image_format": "AUTO",
-    }
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in known})
+def rig(low, armature, bone):
+    """Weight every vertex to the socket's bone and put the mesh on the armature."""
+    if bone not in armature.data.bones:
+        raise SystemExit("The mannequin has no bone " + bone)
+    group = low.vertex_groups.new(name=bone)
+    group.add(range(len(low.data.vertices)), 1.0, "REPLACE")
+    attach(low, armature)
+
+
+def export(path, low, armature, *more):
+    """Write a rigged mesh, and any more with it, as a glb."""
+    select_only(low, armature, *more)
+    write_glb(path, use_selection=True,
+              export_tangents=True,  # normal maps follow them
+              # Morph targets (a layer's form targets) whole: the character code reads no sparse
+              # ones
+              export_try_sparse_sk=False, export_morph_normal=False,
+              export_image_format="AUTO")
     print("[fit] wrote", path)
 
 

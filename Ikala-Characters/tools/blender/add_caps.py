@@ -22,7 +22,9 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gltf_export import CLIPS, write_glb  # noqa: E402
 
 # What joins a slot mesh's name to a seam's in its cap's name; the character plugin finds caps by it
 CAP_INFIX = "_cap_"
@@ -38,21 +40,7 @@ PREFIX = "mannequin_"
 
 def export(path):
     """Write everything as a binary glTF file, with all bones and every clip."""
-    options = {
-        "filepath": path,
-        "export_format": "GLB",
-        "export_yup": True,
-        "export_skins": True,
-        "export_def_bones": False,
-        "export_animations": True,
-        "export_nla_strips": True,
-        "export_force_sampling": True,
-        "export_frame_range": False,
-        "export_colors": False,
-        "export_extras": False,
-    }
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in known})
+    write_glb(path, **CLIPS)
 
 
 def open_loops(mesh):

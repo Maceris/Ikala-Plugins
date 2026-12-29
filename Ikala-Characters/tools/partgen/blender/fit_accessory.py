@@ -43,7 +43,8 @@ from bodies import clearing, nearest, skin_surface  # noqa: E402
 from shell_layer import conform, push_faces, skin_shell  # noqa: E402
 import solid  # noqa: E402
 import texels  # noqa: E402
-from blend import apply_modifier, export, import_glb, rig, select_only, vertices  # noqa: E402
+from blend import (apply_modifier, attach, export, import_glb, rig, select_only,  # noqa: E402
+                   vertices)
 from baking import bake, fill_unbaked  # noqa: E402
 from tints import matched_tints, tint_masks  # noqa: E402
 
@@ -79,8 +80,10 @@ SPAN_PERCENTILES = (2, 98)
 # Resting an accessory on the body, the share of its points let come nearer than the gap, so a
 # strap end pressing in doesn't hold the rest of it away
 CONTACT_PERCENTILE = 3
-# How far out an accessory starts before it is moved in onto the body, in meters
-DROP_START = 0.5
+# How far out an accessory starts before it is moved in onto the body, and the body's surface is
+# looked for from, in meters: past anything of the body near it, but short of the hands, which
+# hang beside the hips
+DROP_START = 0.25
 # Which way each side an accessory may sit on points, in Blender's space (the mannequin faces -Y)
 SIDES = {"front": (0, -1, 0), "back": (0, 1, 0), "up": (0, 0, 1)}
 # Slices the mesh is cut into to find its crown, and the points a slice needs to count
@@ -565,7 +568,8 @@ def place_against_body(high, mannequin, armature, bone, rule):
 
     # The body's surface beside the socket: the first hit coming in from outside along the side
     tree = body_tree(mannequin)
-    hit, _, _, _ = tree.ray_cast(head + Vector(drop.tolist()) * 2.0, Vector((-drop).tolist()))
+    hit, _, _, _ = tree.ray_cast(
+        head + Vector(drop.tolist()) * DROP_START, Vector((-drop).tolist()))
     surface = hit if hit is not None else head
 
     # Across and up it centers on the socket, and starts well out from the surface
@@ -1155,12 +1159,7 @@ def rig_skin(low, armature, mannequin, slots):
             if bone not in groups:
                 groups[bone] = low.vertex_groups.new(name=bone)
             groups[bone].add([vertex.index], weight / total, "REPLACE")
-    modifier = low.modifiers.new("Armature", "ARMATURE")
-    modifier.object = armature
-    world = low.matrix_world.copy()
-    low.parent = armature
-    low.matrix_parent_inverse = armature.matrix_world.inverted()
-    low.matrix_world = world
+    attach(low, armature)
     print("[fit] weighted from the skin of %s: %s" % (", ".join(slots), ", ".join(sorted(groups))))
 
 

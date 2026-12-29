@@ -193,14 +193,7 @@ def main():
     with open(os.path.join(args.preview, "variant.json"), "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
 
-    blend.select_only(part, armature, *caps)
-    options = {"filepath": os.path.abspath(args.out), "export_format": "GLB",
-               "use_selection": True, "export_yup": True, "export_skins": True,
-               "export_def_bones": False, "export_animations": False, "export_colors": False,
-               "export_extras": False, "export_tangents": True,
-               "export_image_format": "AUTO"}
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{k: v for k, v in options.items() if k in known})
+    blend.export(os.path.abspath(args.out), part, armature, *caps)
 
     replaced = {PREFIX + n for n in names}
     for obj in bpy.data.objects:

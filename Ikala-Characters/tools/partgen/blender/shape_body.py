@@ -50,6 +50,9 @@ from blend import import_figure, pieces, render  # noqa: E402
 # in voxels, so their thinnest parts survive
 VOXEL = 0.005
 THICKNESS = 2.0
+# The share of the biggest connected piece's area that another needs, to be weighed as the solid's
+# outer surface (see keep_biggest)
+BIG_PIECE = 0.5
 # A head's solid is first cut this far inside its neck's planes, negative being past them, in meters
 # (see cut_neck)
 NECK_ROUGH = -0.005
@@ -213,13 +216,23 @@ def solidify(obj, segments, bones, outward=False, by_sight=False):
     return len(obj.data.loop_triangles)
 
 
+def room(piece):
+    """The volume of the box around some faces."""
+    corners = np.array([v.co for face in piece for v in face.verts])
+    return float(np.prod(np.ptp(corners, axis=0)))
+
+
 def keep_biggest(obj):
-    """Keep only a mesh's biggest connected piece, by area: the inner walls of a voxel solid come
-    out as closed surfaces of their own, inside the outer one."""
+    """Keep only a mesh's biggest connected piece: the inner walls of a voxel solid come out as
+    closed surfaces of their own, inside the outer one. An inner wall can have more area than the
+    outer surface, as it is rougher, so of the pieces with much area the one that takes the most
+    room is kept, which the outer surface always does."""
     mesh = bmesh.new()
     mesh.from_mesh(obj.data)
     found = pieces(mesh)
-    outer = max(found, key=lambda p: sum(f.calc_area() for f in p))
+    areas = [sum(f.calc_area() for f in piece) for piece in found]
+    outer = max((piece for piece, area in zip(found, areas) if area >= BIG_PIECE * max(areas)),
+                key=room)
     inner = [f for p in found if p is not outer for f in p]
     bmesh.ops.delete(mesh, geom=inner, context="FACES")
     mesh.to_mesh(obj.data)

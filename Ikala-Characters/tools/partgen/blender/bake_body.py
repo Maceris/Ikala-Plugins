@@ -440,14 +440,7 @@ def main():
     print("[bake_body]", json.dumps(report))
     with open(out / "bake.json", "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
-    blend.select_only(low, armature, *caps)
-    options = {"filepath": str(out / "baked.glb"), "export_format": "GLB",
-               "use_selection": True, "export_yup": True, "export_skins": True,
-               "export_def_bones": False, "export_animations": False, "export_colors": False,
-               "export_extras": False, "export_tangents": True,
-               "export_image_format": "AUTO"}
-    known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
-    bpy.ops.export_scene.gltf(**{k: v for k, v in options.items() if k in known})
+    blend.export(str(out / "baked.glb"), low, armature, *caps)
 
     # The exported base color is white where it is recolorable; preview the original colors
     base_image.pixels.foreach_set(original.ravel().astype(np.float32))

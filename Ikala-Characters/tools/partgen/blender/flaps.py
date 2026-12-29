@@ -15,7 +15,6 @@ line drawn on. The flap is part of the garment's mesh, so it bakes, takes weight
 the rest.
 """
 
-import heapq
 
 import bmesh
 import bpy
@@ -111,29 +110,6 @@ def opening_distances(points, segments):
         nearest = starts + share[..., None] * span
         best[chunk:chunk + 512] = np.sqrt(((p - nearest) ** 2).sum(2)).min(1)
     return best
-
-
-def surface_distances(mesh, sources, limit):
-    """Each vertex's distance from some vertices along the mesh's edges, up to a limit;
-    infinity past it."""
-    mesh.verts.ensure_lookup_table()
-    distance = np.full(len(mesh.verts), np.inf)
-    queue = [(0.0, v.index) for v in sources]
-    for _, index in queue:
-        distance[index] = 0.0
-    heapq.heapify(queue)
-    while queue:
-        d, index = heapq.heappop(queue)
-        if d > distance[index] or d > limit:
-            continue
-        vertex = mesh.verts[index]
-        for edge in vertex.link_edges:
-            other = edge.other_vert(vertex)
-            nd = d + edge.calc_length()
-            if nd < distance[other.index]:
-                distance[other.index] = nd
-                heapq.heappush(queue, (nd, other.index))
-    return distance
 
 
 def sleeve_ends(mesh):
