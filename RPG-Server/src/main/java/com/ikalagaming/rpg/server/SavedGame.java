@@ -23,18 +23,21 @@ import java.util.TreeMap;
  * @param rolls Where the dice are.
  * @param characters The characters that are in the party or have something to do.
  * @param clocks How long things have been in their states.
+ * @param accounts Who has ever joined over a network.
  */
 record SavedGame(
         @NonNull Session session,
         @NonNull Encounters encounters,
         @NonNull Rolls rolls,
         @NonNull List<SavedCharacter> characters,
-        @NonNull List<SavedClocks> clocks) {
+        @NonNull List<SavedClocks> clocks,
+        @NonNull List<Accounts.Account> accounts) {
 
     /** Makes the lists unchangeable. */
     SavedGame {
         characters = List.copyOf(characters);
         clocks = List.copyOf(clocks);
+        accounts = List.copyOf(accounts);
     }
 
     /**
@@ -118,7 +121,8 @@ record SavedGame(
                 state.shared(Parts.ENCOUNTERS),
                 state.shared(Parts.ROLLS),
                 characters,
-                clocks);
+                clocks,
+                state.shared(Parts.ACCOUNTS).all());
     }
 
     /**
@@ -131,6 +135,7 @@ record SavedGame(
         state.share(Parts.SESSION, session);
         state.share(Parts.ENCOUNTERS, encounters);
         state.share(Parts.ROLLS, rolls);
+        state.share(Parts.ACCOUNTS, new Accounts(accounts));
         for (SavedClocks one : clocks) {
             final SortedMap<String, Integer> steps = new TreeMap<>();
             one.states().forEach(clock -> steps.put(clock.state(), clock.steps()));

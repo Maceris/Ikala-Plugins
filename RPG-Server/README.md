@@ -24,6 +24,16 @@ game.tick();
 its `submit`.
 
 `receive` trusts that a request comes from the player it names, so whoever opens the connection has to make sure of that.
+`GameHost` does for players on other computers:
+
+```java
+try (GameLoop loop = new GameLoop(game);
+        GameHost host = new GameHost(game, loop, identity, password, new InetSocketAddress(RpgNetwork.DEFAULT_PORT),
+                PacketEndpoint.Settings.DEFAULT, 0)) {   // closed before the loop
+    loop.start();
+    ...
+}
+```
 
 ## Packages
 

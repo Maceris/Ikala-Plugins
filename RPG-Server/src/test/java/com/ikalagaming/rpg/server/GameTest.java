@@ -555,18 +555,52 @@ class GameTest extends GameFixture {
         assertEquals(Mode.REAL_TIME, ann.mode(tom));
     }
 
-    /** A player who left keeps nobody waiting once the host has their characters. */
+    /** A player who left keeps nobody waiting, and is in it again after coming back. */
     @Test
     void absentPlayersDontBlockTurns() {
         ann.ask(new ToServer.TakeTurns(mira, true));
         tick(1);
+        ann.ask(new ToServer.EndTurn(mira));
+        tick(10);
+        assertEquals(Mode.TURN, ann.mode(mira), "Ben is still thinking");
         game.leave("ben");
+        until(() -> ann.member(mira).round() == 2);
+        tick(10);
+        assertEquals(2, ann.member(mira).round(), "Ann isn't done");
+
+        ben.join(game);
         ann.ask(new ToServer.EndTurn(mira));
         tick(10);
         assertEquals(Mode.TURN, ann.mode(mira));
-        ann.ask(new ToServer.Give(tom, "ann"));
-        ann.ask(new ToServer.EndTurn(tom));
-        until(() -> ann.member(mira).round() == 2);
+        ben.ask(new ToServer.EndTurn(tom));
+        until(() -> ann.member(mira).round() == 3);
+    }
+
+    /** Turns that only someone who left wanted can still be ended. */
+    @Test
+    void absentPlayersDontWantTurns() {
+        ben.ask(new ToServer.TakeTurns(tom, true));
+        tick(1);
+        assertEquals(Mode.TURN, ann.mode(mira));
+        game.leave("ben");
+        ann.ask(new ToServer.EndTurn(mira));
+        until(() -> ann.mode(mira) == Mode.REAL_TIME);
+    }
+
+    /** A game played alone can get its player's name before others come. */
+    @Test
+    void hostsCanBeRenamed() throws Exception {
+        final Path save = folder.resolve("one.save");
+        game.save(save);
+        final Game loaded = Game.load(save, packs.library());
+        assertThrows(IllegalArgumentException.class, () -> loaded.callHost("Ben"));
+        loaded.callHost("Nan");
+        assertEquals("Nan", loaded.getHost());
+        assertFalse(loaded.hasCharacter("ann"));
+        final TestPlayer nan = new TestPlayer(loaded, "Nan");
+        assertEquals("Nan", nan.member(mira).player());
+        assertEquals("ben", nan.member(tom).player());
+        assertThrows(IllegalStateException.class, () -> loaded.callHost("ann"));
     }
 
     /**

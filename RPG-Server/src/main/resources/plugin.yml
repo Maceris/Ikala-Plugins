@@ -4,4 +4,4 @@ version: 0.0.1-alpha
 description: Runs the RPG, deciding what happens and telling each player what they could know
 authors: [maceris]
 main-class: com.ikalagaming.rpg.server.RpgServerPlugin
-dependencies: [RPG-Core, Ikala-Content, EntityComponentSystem]
+dependencies: [RPG-Core, Ikala-Content, Ikala-Networking, EntityComponentSystem]

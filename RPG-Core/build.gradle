@@ -11,6 +11,7 @@ apply from: '../gradle/plugin.gradle'
 dependencies {
 	compileOnly project(':Ikala-Core')
 	compileOnly project(':Ikala-Content')
+	compileOnly project(':Ikala-Networking')
 	compileOnly project(':EntityComponentSystem')
 	compileOnly project(':Text-Command')
 	// Pack files; Ikala-Core brings it at runtime
@@ -19,6 +20,7 @@ dependencies {
 	// Testing
 	testImplementation project(':Ikala-Core')
 	testImplementation project(':Ikala-Content')
+	testImplementation project(':Ikala-Networking')
 	testImplementation project(':EntityComponentSystem')
 	testImplementation project(':Text-Command')
 }

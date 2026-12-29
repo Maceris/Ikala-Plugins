@@ -37,6 +37,9 @@ class BrokenPacksTest {
                     ProblemKind.SAVE_DIFFERS,
                     // Needs a second folder of packs, see aPackCanOnlyBeInOnePlace
                     ProblemKind.PACK_TWICE,
+                    // About packs somewhere else, see PackPrintTest
+                    ProblemKind.PACK_OTHER_VERSION,
+                    ProblemKind.PACK_OTHER_CONTENTS,
                     // About saves, see SaveFileTest
                     ProblemKind.SAVE_UNREADABLE,
                     ProblemKind.SAVE_NEWER,

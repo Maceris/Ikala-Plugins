@@ -8,3 +8,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Playing a campaign in a console, with saved games
 - Playing from a file of lines, faster than usual
+- Hosting a game for others, with a password or without, and joining one

@@ -57,6 +57,7 @@ packs.rules().facts(blueprint);                                       // the num
 | `state` | What is where now, and saves |
 | `language` | The words of packs, what players mean by them, and what they are told. `Text-Command` does the understanding and the grammar |
 | `message` | What a server and its players tell each other, and turning records into bytes |
+| `network` | Playing over a network: messages for joining, the codec, passwords, names and addresses, and comparing packs |
 | `check` | What can be wrong with packs that load |
 | `tool` | The `packs` command: listing, checking, drawing maps from above, showing cards, and explaining how a text is understood |
 

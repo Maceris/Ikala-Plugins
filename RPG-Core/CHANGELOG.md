@@ -30,3 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Areas and ways to other maps as something to talk about, and proper names for one's own party
 - Wording for questions about what was typed, and what is on or in a thing one looks at
 - Whom one plays in a campaign (`start.party`)
+- Messages for joining a game over a network, how they travel, and the name in players' keys
+- Comparing packs with those of a game elsewhere
+- Passwords for joining, which are proven instead of sent

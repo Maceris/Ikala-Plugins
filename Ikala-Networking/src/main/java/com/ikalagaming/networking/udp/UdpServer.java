@@ -139,7 +139,8 @@ public final class UdpServer<M> implements AutoCloseable {
             Thread.currentThread().interrupt();
             group.shutdownGracefully();
             throw new IllegalStateException("Interrupted while binding " + bind, e);
-        } catch (RuntimeException e) {
+        } catch (Exception e) { // NOSONAR
+            // Not only runtime ones: Netty throws a BindException without declaring it
             group.shutdownGracefully();
             throw new IllegalStateException("Could not listen on " + bind, e);
         }

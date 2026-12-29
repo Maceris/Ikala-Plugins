@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /** The characters players are in charge of. */
 @RequiredArgsConstructor
@@ -23,6 +24,9 @@ final class Party {
 
     /** What is around characters. */
     private final Surroundings surroundings;
+
+    /** Whether a player isn't here. */
+    private final Predicate<String> absence;
 
     /** Tells players what happened. */
     private final Narrator narrator;
@@ -58,6 +62,17 @@ final class Party {
     boolean isOf(long who, @NonNull String player) {
         final Control control = state.get(Parts.CONTROL, who);
         return control != null && control.player().equals(player);
+    }
+
+    /**
+     * Whether a character's player isn't here, so nobody should have to wait for it.
+     *
+     * @param who The character.
+     * @return True if so.
+     */
+    boolean isAway(long who) {
+        final Control control = state.get(Parts.CONTROL, who);
+        return control != null && absence.test(control.player());
     }
 
     /**

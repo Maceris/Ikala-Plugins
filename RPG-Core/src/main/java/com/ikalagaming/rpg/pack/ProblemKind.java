@@ -35,6 +35,10 @@ public enum ProblemKind {
     PACK_BAD_RANGE(true),
     /** A pack that is needed has the wrong version. */
     PACK_WRONG_VERSION(true),
+    /** A pack isn't of the version that a game elsewhere has. */
+    PACK_OTHER_VERSION(true),
+    /** A pack isn't the same as in a game elsewhere. */
+    PACK_OTHER_CONTENTS(true),
     /** Packs need each other. */
     PACK_LOOP(true),
     /** A campaign doesn't say where it starts. */

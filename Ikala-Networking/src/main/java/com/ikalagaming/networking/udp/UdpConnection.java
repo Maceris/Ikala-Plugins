@@ -15,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.SplittableRandom;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 /**
@@ -152,7 +153,24 @@ public final class UdpConnection<M> implements Connection<M> {
 
     @Override
     public void disconnect() {
-        channel.eventLoop().execute(() -> close(true));
+        onNetworkThread(() -> close(true));
+    }
+
+    /**
+     * Do something on the network thread, unless the connection has closed. A client's thread stops
+     * with its connection, which can happen at any moment.
+     *
+     * @param task What to do.
+     */
+    private void onNetworkThread(@NonNull Runnable task) {
+        if (closed) {
+            return;
+        }
+        try {
+            channel.eventLoop().execute(task);
+        } catch (RejectedExecutionException e) {
+            log.debug("The connection to {} closed just now", remote, e);
+        }
     }
 
     @Override
@@ -174,17 +192,15 @@ public final class UdpConnection<M> implements Connection<M> {
             return;
         }
         if (codec.isStateful(message)) {
-            channel.eventLoop()
-                    .execute(
-                            () -> {
-                                if (!closed) {
-                                    encoded(message).ifPresent(bytes -> queue(message, bytes));
-                                }
-                            });
+            onNetworkThread(
+                    () -> {
+                        if (!closed) {
+                            encoded(message).ifPresent(bytes -> queue(message, bytes));
+                        }
+                    });
             return;
         }
-        encoded(message)
-                .ifPresent(bytes -> channel.eventLoop().execute(() -> queue(message, bytes)));
+        encoded(message).ifPresent(bytes -> onNetworkThread(() -> queue(message, bytes)));
     }
 
     /**

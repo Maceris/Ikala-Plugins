@@ -197,6 +197,17 @@ final class Turns {
     }
 
     /**
+     * Whether there have to be turns because of a character. For one whose player isn't here, they
+     * would never end.
+     *
+     * @param member The character.
+     * @return True if so.
+     */
+    private boolean isAsking(long member) {
+        return state.get(Parts.IN_TURNS, member).asked() && !party.isAway(member);
+    }
+
+    /**
      * No longer want turns. Once nobody in an encounter does, it is over, but not before the world
      * has had its turn if anyone has used theirs. Otherwise, starting and stopping again and again
      * would let the party walk while the world stands still.
@@ -211,7 +222,7 @@ final class Turns {
         }
         ask(turns.encounter(), player, false);
         final List<Long> members = members(turns.encounter());
-        if (members.stream().anyMatch(member -> state.get(Parts.IN_TURNS, member).asked())) {
+        if (members.stream().anyMatch(this::isAsking)) {
             return;
         }
         final boolean untouched =
@@ -310,13 +321,18 @@ final class Turns {
         }
     }
 
-    /** Give the world its turn wherever everyone has ended theirs. */
+    /** Give the world its turn wherever everyone who is here has ended theirs. */
     void passTurns() {
         for (Encounter encounter : encounters().all()) {
             final boolean done =
                     members(encounter.id()).stream()
-                            .map(member -> state.get(Parts.IN_TURNS, member))
-                            .allMatch(turns -> !turns.joined() || turns.ended());
+                            .allMatch(
+                                    member -> {
+                                        final InTurns turns = state.get(Parts.IN_TURNS, member);
+                                        return !turns.joined()
+                                                || turns.ended()
+                                                || party.isAway(member);
+                                    });
             if (!encounter.worldTurn() && done) {
                 state.share(
                         Parts.ENCOUNTERS,
@@ -361,7 +377,7 @@ final class Turns {
             // A bit further than for joining, so nobody goes in and out all the time
             final List<Long> group = group(left.getFirst(), left, rules().near() * 1.5);
             left.removeAll(group);
-            if (group.stream().anyMatch(member -> state.get(Parts.IN_TURNS, member).asked())) {
+            if (group.stream().anyMatch(this::isAsking)) {
                 groups.add(group);
             } else {
                 release(group);

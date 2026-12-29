@@ -83,6 +83,9 @@ public final class TextPlayer {
     /** What isn't clear and was asked, or null. */
     private Asked asked;
 
+    /** Whether the character's turn has begun and the player wasn't told yet. */
+    private boolean isTurnNews;
+
     /** What is left to do once the character is done with what it does now. */
     private Waiting waiting;
 
@@ -156,6 +159,7 @@ public final class TextPlayer {
                             .forEach(
                                     map -> places.addAll(Places.seen(packs, map, things.values())));
                     arrive();
+                    tellTurn();
                 }
                 case ToClient.Forgotten forgotten -> forgotten.things().forEach(things::remove);
                 case ToClient.Situation now -> clock(now);
@@ -170,7 +174,22 @@ public final class TextPlayer {
     }
 
     /**
-     * Take in something the player types.
+     * Whether the player knows whom they play and where that is. Until then, what they type means
+     * nothing.
+     *
+     * @return True once the server told them.
+     */
+    public boolean isReady() {
+        lock.lock();
+        try {
+            return self != null && things.containsKey(self);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Take in something the player types. It is ignored before they are {@link #isReady ready}.
      *
      * @param typed What.
      */
@@ -178,7 +197,7 @@ public final class TextPlayer {
         lock.lock();
         try {
             final String text = typed.strip();
-            if (self != null && things.containsKey(self) && !text.isEmpty()) {
+            if (isReady() && !text.isEmpty()) {
                 understand(text);
             }
         } finally {
@@ -194,8 +213,7 @@ public final class TextPlayer {
     public boolean isIdle() {
         lock.lock();
         try {
-            return self != null
-                    && things.containsKey(self)
+            return isReady()
                     && checked == checks
                     && (situation.paused()
                             || waiting == null && own().stream().allMatch(this::isStill));
@@ -278,17 +296,30 @@ public final class TextPlayer {
                         || !before.who().equals(after.who())
                         || before.mode() != ToClient.Mode.TURN
                         || before.round() != after.round())) {
+            isTurnNews = true;
+            tellTurn();
+        }
+    }
+
+    /**
+     * Tell that the character's turn has begun, once. Someone who joins in the middle of one hears
+     * about the clock before they know who they are.
+     */
+    private void tellTurn() {
+        final ToClient.Member now = member(self);
+        if (isTurnNews && now != null && things.containsKey(self)) {
+            isTurnNews = false;
             say(
                     MessageIds.TURNS_NOW,
                     Map.of(
                             MessageIds.WHO,
-                            after.who(),
+                            now.who(),
                             MessageIds.ROUND,
-                            after.round(),
+                            now.round(),
                             MessageIds.METERS,
-                            BigDecimal.valueOf(after.moveLeft(), DECIMALS).stripTrailingZeros(),
+                            BigDecimal.valueOf(now.moveLeft(), DECIMALS).stripTrailingZeros(),
                             MessageIds.ACTIONS,
-                            after.actionsLeft()));
+                            now.actionsLeft()));
         }
     }
 

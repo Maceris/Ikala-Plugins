@@ -23,6 +23,18 @@ player.isIdle();            // whether all of that is done
 `TextPlayer` keeps what the player was told, the character that is typed for, what "it" means, and the question that is
 open. The server and the player can use it from different threads.
 
+## Playing on another computer's game
+
+```java
+RemoteGame remote = RemoteGame.connect(address, signIn, password, PacketEndpoint.Settings.DEFAULT, 0);
+LoadedPacks packs = LoadedPacks.load(PackPrint.find(remote.getPacks(), library));   // names what is missing
+TextPlayer player = new TextPlayer(packs, languages, surface);                      // which sends with remote.send
+remote.getEnded().thenAccept(why -> ...);                                           // a Parting, to put into words
+remote.enter(null, player::hear);
+```
+
+What is typed before `player.isReady()` is ignored, so wait for that.
+
 ## Rules for changes
 
 - **All it knows comes in messages.** Whatever is missing has to be told by the server, never looked up in the game.

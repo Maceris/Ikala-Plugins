@@ -36,6 +36,10 @@ final class Parts {
     static final ComponentType<Session> SESSION =
             ComponentType.simulated("rpg:session", Session.class);
 
+    /** Who has ever joined over a network. */
+    static final ComponentType<Accounts> ACCOUNTS =
+            ComponentType.simulated("rpg:accounts", Accounts.class);
+
     /** The encounters. */
     static final ComponentType<Encounters> ENCOUNTERS =
             ComponentType.simulated("rpg:encounters", Encounters.class);

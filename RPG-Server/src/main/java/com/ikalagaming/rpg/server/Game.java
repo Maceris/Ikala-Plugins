@@ -31,9 +31,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Collectors;
 
 /**
  * A playthrough that is being played, alone or together. It decides everything: players ask for
@@ -115,6 +118,8 @@ public final class Game {
                 new Party(
                         state,
                         surroundings,
+                        // A game without anyone waits for whoever comes first
+                        player -> !players.isEmpty() && !players.containsKey(player),
                         (player, told) -> {
                             final Teller teller = players.get(player);
                             if (teller != null) {
@@ -151,6 +156,7 @@ public final class Game {
         state.share(Parts.SESSION, new Session(host, 0, false, false));
         state.share(Parts.ENCOUNTERS, new Encounters(List.of(), 0));
         state.share(Parts.ROLLS, new Rolls(seed));
+        state.share(Parts.ACCOUNTS, Accounts.NONE);
         return new Game(state);
     }
 
@@ -236,6 +242,112 @@ public final class Game {
         return state.getPacks().packs().campaign().orElseThrow().start().party().stream()
                 .map(blueprint -> enter(blueprint, player))
                 .toList();
+    }
+
+    /**
+     * Whom a player gets who doesn't say whom they want to play.
+     *
+     * @return The blueprint of the first the campaign starts with who isn't in the party. If all
+     *     are, that is the very first again, and empty if the campaign names nobody.
+     */
+    public Optional<String> nextCharacter() {
+        final List<String> all = state.getPacks().packs().campaign().orElseThrow().start().party();
+        final Set<String> there =
+                party.members().stream()
+                        .map(who -> state.blueprint(who).id())
+                        .collect(Collectors.toSet());
+        return all.stream()
+                .filter(blueprint -> !there.contains(blueprint))
+                .findFirst()
+                .or(() -> all.stream().findFirst());
+    }
+
+    /**
+     * Whether a player has anyone to play.
+     *
+     * @param player The player's ID.
+     * @return True if they are in charge of a character.
+     */
+    public boolean hasCharacter(@NonNull String player) {
+        return !party.of(player).isEmpty();
+    }
+
+    /**
+     * Find a player who joined over a network before.
+     *
+     * @param key Their public key as Base64 text.
+     * @return The player's ID, or empty if nobody has that key.
+     */
+    public Optional<String> playerWith(@NonNull String key) {
+        return state.shared(Parts.ACCOUNTS).all().stream()
+                .filter(account -> account.key().equals(key))
+                .map(Accounts.Account::player)
+                .findFirst();
+    }
+
+    /**
+     * Whether someone is called that already, or so much like it that nobody could tell them apart.
+     *
+     * @param player What a new player wants for an ID.
+     * @return True if so.
+     */
+    public boolean isTaken(@NonNull String player) {
+        return player.equalsIgnoreCase(session().host())
+                || isGuest(player)
+                || party.members().stream()
+                        .anyMatch(
+                                who ->
+                                        state.get(Parts.CONTROL, who)
+                                                .player()
+                                                .equalsIgnoreCase(player));
+    }
+
+    private boolean isGuest(@NonNull String player) {
+        return state.shared(Parts.ACCOUNTS).all().stream()
+                .anyMatch(account -> account.player().equalsIgnoreCase(player));
+    }
+
+    /**
+     * Remember a new player by their key, so that they are the same one when they come back.
+     *
+     * @param player The player's ID, which others see.
+     * @param key Their public key as Base64 text.
+     */
+    public void register(@NonNull String player, @NonNull String key) {
+        if (isGuest(player) || playerWith(key).isPresent()) {
+            throw new IllegalArgumentException(player + " is registered already");
+        }
+        state.share(
+                Parts.ACCOUNTS,
+                state.shared(Parts.ACCOUNTS).with(new Accounts.Account(player, key)));
+    }
+
+    /**
+     * Whose game it is.
+     *
+     * @return The ID of that player.
+     */
+    public String getHost() {
+        return session().host();
+    }
+
+    /**
+     * Give the player whose game it is another ID, as when others are to join a game that was
+     * played alone. Their characters stay theirs. Nobody may be here yet.
+     *
+     * @param player The new ID.
+     * @throws IllegalArgumentException If someone else has it.
+     */
+    public void callHost(@NonNull String player) {
+        if (!players.isEmpty()) {
+            throw new IllegalStateException("Someone is playing already");
+        }
+        final Session now = session();
+        if (!player.equalsIgnoreCase(now.host()) && isTaken(player)) {
+            throw new IllegalArgumentException("Someone else is called " + player);
+        }
+        party.of(now.host()).forEach(who -> state.attach(Parts.CONTROL, who, new Control(player)));
+        state.share(Parts.SESSION, new Session(player, now.time(), now.paused(), now.hostPauses()));
     }
 
     /**

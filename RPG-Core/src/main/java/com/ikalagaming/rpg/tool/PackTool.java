@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 
@@ -71,6 +72,9 @@ public final class PackTool {
     /** The most pixels in a meter. */
     private static final int BIGGEST_SCALE = 1000;
 
+    /** Counts warnings as errors. */
+    private static final String STRICT = "--strict";
+
     /** Where to report. */
     private final PrintStream out;
 
@@ -78,7 +82,7 @@ public final class PackTool {
     private final PrintStream err;
 
     /** What was asked. */
-    private final PackOptions options = new PackOptions("--strict", this::readOption);
+    private final PackOptions options = new PackOptions(Set.of(STRICT), this::readOption);
 
     /** Where to draw to, or null for a name from the map. */
     private Path output;
@@ -249,7 +253,7 @@ public final class PackTool {
         if (errors > 0) {
             out.println(RpgStrings.format("PACKS_AGAIN"));
         }
-        return errors > 0 || options.isFlagged() && warnings > 0 ? BAD : GOOD;
+        return errors > 0 || options.has(STRICT) && warnings > 0 ? BAD : GOOD;
     }
 
     /**

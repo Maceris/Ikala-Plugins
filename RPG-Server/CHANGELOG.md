@@ -16,3 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages carry a number that decides between ways to say them
 - Walking into areas, bringing in the party a campaign starts with, and telling players when the server is up to date
 - A loop that runs a game at its own speed (`GameLoop`)
+- Hosting: players on other computers can join a running game, and get their characters back by their key (`GameHost`), with a password if the host wants one
+### Changed
+- Turns no longer wait for players who left

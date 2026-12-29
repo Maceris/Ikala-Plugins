@@ -112,8 +112,7 @@ public record LoadedPacks(
                     campaign.start().area());
         }
         for (String id : campaign.start().party()) {
-            final Blueprint kind = definitions.blueprints().get(id);
-            if (kind == null || !kind.canBeMade() || !kind.has(Relation.HELD_BY.getHolderTag())) {
+            if (!canBePlayed(id)) {
                 problems.add(
                         campaign.file(),
                         "start.party",
@@ -122,6 +121,17 @@ public record LoadedPacks(
                         Relation.HELD_BY.getHolderTag());
             }
         }
+    }
+
+    /**
+     * Whether a player can be in charge of a kind of thing.
+     *
+     * @param id The ID of a blueprint, which there may not be.
+     * @return True if so.
+     */
+    public boolean canBePlayed(@NonNull String id) {
+        final Blueprint kind = definitions.blueprints().get(id);
+        return kind != null && kind.canBeMade() && kind.has(Relation.HELD_BY.getHolderTag());
     }
 
     /**

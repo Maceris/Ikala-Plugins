@@ -4,17 +4,20 @@ import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.pack.PackLibrary;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 /**
- * What programs that read packs are told on the command line: words, a flag, and options with a
+ * What programs that read packs are told on the command line: words, flags, and options with a
  * value. These are the same for all of them, and each can have more of its own:
  *
  * <pre>
@@ -39,17 +42,28 @@ public final class PackOptions {
     /** The language to use. */
     private String language = PackLanguage.SOURCE;
 
-    /** Whether the flag was given. */
-    private boolean isFlagged;
+    /** The flags that were given. */
+    @Getter(AccessLevel.NONE)
+    private final Set<String> given = new HashSet<>();
 
-    /** The one option without a value. */
-    @NonNull private final String flag;
+    /** The options without a value. */
+    @NonNull private final Set<String> flags;
 
     /**
      * Reads options of the program's own, from their names and values. It says whether they make
      * sense, and can throw an {@link IllegalArgumentException} if they don't.
      */
     @NonNull private final BiPredicate<String, String> own;
+
+    /**
+     * Whether a flag was given.
+     *
+     * @param flag The flag, as it is written.
+     * @return True if so.
+     */
+    public boolean has(@NonNull String flag) {
+        return given.contains(flag);
+    }
 
     /**
      * Read the arguments.
@@ -60,8 +74,8 @@ public final class PackOptions {
     public boolean read(@NonNull List<String> args) {
         for (int i = 0; i < args.size(); ++i) {
             final String arg = args.get(i);
-            if (flag.equals(arg)) {
-                isFlagged = true;
+            if (flags.contains(arg)) {
+                given.add(arg);
             } else if (!arg.startsWith("-")) {
                 words.add(arg);
             } else if (++i >= args.size() || !readOption(arg, args.get(i))) {

@@ -23,7 +23,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -90,14 +89,7 @@ class TestUdpLoopback {
 
         @Override
         public void close() {
-            if (connection.isClosed()) {
-                return;
-            }
-            try {
-                connection.disconnect();
-            } catch (RejectedExecutionException alreadyStopped) {
-                // Its network thread has stopped, so it has closed already
-            }
+            connection.disconnect();
         }
     }
 
@@ -261,6 +253,31 @@ class TestUdpLoopback {
             assertEquals(0, server.connectionCount());
             assertTrue(clientSawClose.await(WAIT_SECONDS, TimeUnit.SECONDS));
         }
+    }
+
+    /** A port that is taken is reported the way it says. */
+    @Test
+    void testPortTaken() {
+        try (UdpServer<String> server = quietServer(0)) {
+            final int port = server.getPort();
+            assertThrows(IllegalStateException.class, () -> quietServer(port));
+        }
+    }
+
+    /**
+     * A server that does nothing with what it gets.
+     *
+     * @param port The port to listen on.
+     * @return The server.
+     */
+    private static UdpServer<String> quietServer(int port) {
+        return new UdpServer<>(
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), port),
+                TextCodec::new,
+                connection -> text -> {},
+                connection -> {},
+                SETTINGS,
+                0);
     }
 
     /** Closing the server tells connected clients. */
