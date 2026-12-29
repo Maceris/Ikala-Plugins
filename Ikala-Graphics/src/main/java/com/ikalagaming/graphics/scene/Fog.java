@@ -8,7 +8,7 @@ import org.joml.Vector3f;
 /**
  * The scene's fog: a participating medium filling the world, thickest at and below a base height
  * and thinning above it, lit by the sun, the sky and the lights, and shadowed by the scene. It is
- * drawn as volumetric fog through every surface, opaque or not, and the sky (see {@code FogMath}).
+ * drawn as volumetric fog through every surface, opaque or not, and the sky (see {@code fog.glsl}).
  * The physical sky's air and haze can be added in, so distant land fades into the sky.
  */
 @Getter

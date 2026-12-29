@@ -205,72 +205,104 @@ class ParticleMathTest {
         assertEquals(0.02f, ParticleMath.streakLength(0.02f, -3, 0.05f), 1e-7f);
     }
 
+    /** The sphere the tests below look through: its opacity through the middle, and its radius. */
+    private static final double SPHERE_OPACITY = 0.8;
+
+    private static final double SPHERE_RADIUS = 1.7;
+
+    /** The density in the sphere's middle. */
+    private static final double SPHERE_MIDDLE =
+            ParticleMath.sphereDensity(SPHERE_OPACITY, SPHERE_RADIUS);
+
     /**
-     * A volumetric particle's density falls off smoothly to its edge, and a line through its middle
-     * loses as much light as its opacity says.
+     * The sphere's depth along part of a line, added up from its density.
+     *
+     * @param from Where the part starts.
+     * @param direction Which way it goes, of length 1.
+     * @param length How long it is.
+     * @return The depth.
+     */
+    private static double depthAlong(Vector3d from, Vector3d direction, double length) {
+        final int steps = 100_000;
+        final double step = length / steps;
+        final Vector3d point = new Vector3d();
+        double depth = 0;
+        for (int i = 0; i < steps; ++i) {
+            final double distance = from.fma((i + 0.5) * step, direction, point).length();
+            depth += SPHERE_MIDDLE * ParticleMath.sphereProfile(distance, SPHERE_RADIUS) * step;
+        }
+        return depth;
+    }
+
+    /**
+     * A sphere is thickest in its middle and thins to nothing at its edge, and a line through its
+     * middle has the opacity asked for.
      */
     @Test
     void testSphereDensity() {
-        final double opacity = 0.8;
-        final double radius = 1.7;
-        final double middle = ParticleMath.sphereDensity(opacity, radius);
-        final int steps = 100_000;
-        double depth = 0;
-        for (int i = 0; i < steps; ++i) {
-            final double s = -radius + (i + 0.5) * 2 * radius / steps;
-            depth += middle * ParticleMath.sphereProfile(Math.abs(s), radius) * 2 * radius / steps;
-        }
-        assertEquals(opacity, 1 - Math.exp(-depth), 1e-6);
-        assertEquals(1, ParticleMath.sphereProfile(0, radius), 1e-12);
-        assertEquals(0, ParticleMath.sphereProfile(radius, radius), 1e-12);
+        final double through =
+                depthAlong(
+                        new Vector3d(-SPHERE_RADIUS, 0, 0),
+                        new Vector3d(1, 0, 0),
+                        2 * SPHERE_RADIUS);
+        assertEquals(SPHERE_OPACITY, 1 - Math.exp(-through), 1e-6);
+        assertEquals(1, ParticleMath.sphereProfile(0, SPHERE_RADIUS), 1e-12);
+        assertEquals(0, ParticleMath.sphereProfile(SPHERE_RADIUS, SPHERE_RADIUS), 1e-12);
         assertTrue(
-                ParticleMath.sphereProfile(0.3, radius) > ParticleMath.sphereProfile(0.9, radius));
-        assertEquals(0, ParticleMath.sphereDensity(opacity, 0));
+                ParticleMath.sphereProfile(0.3, SPHERE_RADIUS)
+                        > ParticleMath.sphereProfile(0.9, SPHERE_RADIUS));
+        assertEquals(0, ParticleMath.sphereDensity(SPHERE_OPACITY, 0));
+    }
 
-        // The depth to the edge is the density integrated out along the radius
+    /** The depth to the edge is the density added up out along the radius. */
+    @Test
+    void testSphereDepthToEdge() {
         final double from = 0.4;
-        double outward = 0;
-        for (int i = 0; i < steps; ++i) {
-            final double s = from + (i + 0.5) * (radius - from) / steps;
-            outward += middle * ParticleMath.sphereProfile(s, radius) * (radius - from) / steps;
-        }
-        assertEquals(outward, ParticleMath.sphereDepthToEdge(middle, from, radius), 1e-9);
+        assertEquals(
+                depthAlong(new Vector3d(from, 0, 0), new Vector3d(1, 0, 0), SPHERE_RADIUS - from),
+                ParticleMath.sphereDepthToEdge(SPHERE_MIDDLE, from, SPHERE_RADIUS),
+                1e-9);
         // From the middle, half of the depth along a whole line through it
         assertEquals(
-                -Math.log(1 - opacity) / 2,
-                ParticleMath.sphereDepthToEdge(middle, 0, radius),
+                -Math.log(1 - SPHERE_OPACITY) / 2,
+                ParticleMath.sphereDepthToEdge(SPHERE_MIDDLE, 0, SPHERE_RADIUS),
                 1e-9);
-        assertEquals(0, ParticleMath.sphereDepthToEdge(middle, radius, radius));
+        assertEquals(
+                0, ParticleMath.sphereDepthToEdge(SPHERE_MIDDLE, SPHERE_RADIUS, SPHERE_RADIUS));
+    }
 
-        // Along any direction, the density integrated out to the edge
+    /** The depth along any direction is the density added up on the way out of the sphere. */
+    @Test
+    void testSphereDepthAlong() {
         final Vector3d offset = new Vector3d(0.3, -0.5, 0.2);
         final Vector3d direction = new Vector3d(0.4, 0.8, -0.3).normalize();
-        double along = 0;
-        final double step = 1e-5;
-        final Vector3d point = new Vector3d();
-        for (double t = step / 2; ; t += step) {
-            offset.fma(t, direction, point);
-            final double distance = point.length();
-            if (distance >= radius) {
-                break;
-            }
-            along += middle * ParticleMath.sphereProfile(distance, radius) * step;
-        }
-        assertEquals(along, ParticleMath.sphereDepthAlong(middle, offset, direction, radius), 1e-6);
+        // Where |offset + t * direction| is the radius
+        final double middle = -offset.dot(direction);
+        final double toEdge =
+                middle
+                        + Math.sqrt(
+                                middle * middle
+                                        - offset.lengthSquared()
+                                        + SPHERE_RADIUS * SPHERE_RADIUS);
+        assertEquals(
+                depthAlong(offset, direction, toEdge),
+                ParticleMath.sphereDepthAlong(SPHERE_MIDDLE, offset, direction, SPHERE_RADIUS),
+                1e-6);
         // Straight out it is the depth to the edge
+        final double outward =
+                ParticleMath.sphereDepthToEdge(SPHERE_MIDDLE, offset.length(), SPHERE_RADIUS);
         final Vector3d radial = new Vector3d(offset).normalize();
         assertEquals(
-                ParticleMath.sphereDepthToEdge(middle, offset.length(), radius),
-                ParticleMath.sphereDepthAlong(middle, offset, radial, radius),
+                outward,
+                ParticleMath.sphereDepthAlong(SPHERE_MIDDLE, offset, radial, SPHERE_RADIUS),
                 1e-9);
         // Toward the middle it is deeper than straight out
         assertTrue(
-                ParticleMath.sphereDepthAlong(middle, offset, radial.negate(), radius)
-                        > ParticleMath.sphereDepthToEdge(middle, offset.length(), radius));
+                ParticleMath.sphereDepthAlong(SPHERE_MIDDLE, offset, radial.negate(), SPHERE_RADIUS)
+                        > outward);
+        final Vector3d edge = new Vector3d(SPHERE_RADIUS, 0, 0);
         assertEquals(
-                0,
-                ParticleMath.sphereDepthAlong(
-                        middle, new Vector3d(radius, 0, 0), direction, radius));
+                0, ParticleMath.sphereDepthAlong(SPHERE_MIDDLE, edge, direction, SPHERE_RADIUS));
     }
 
     /** Life runs from 0 to 1, and the round shape and soft fade stay in range. */

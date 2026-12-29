@@ -60,31 +60,16 @@ import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
 import org.joml.Vector4f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Widget tests ported from the Dear ImGui test suite (imgui_tests_widgets.cpp), which is MIT
  * licensed. Each test notes the name of the upstream test it is ported from.
  */
-class IkGuiSuiteWidgetsTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteWidgetsTest extends IkGuiSuite {
     private static final float EPSILON = 0.0001f;
 
     /** widgets_button_press. */
@@ -3688,6 +3673,7 @@ class IkGuiSuiteWidgetsTest {
     /** widgets_dragdrop_clear_payload: the payload is cleared right after delivery. */
     @Test
     void testDragDropClearPayload() {
+        final int[] deliveries = {0};
         ctx.setGui(
                 () -> {
                     IkGui.begin(
@@ -3708,6 +3694,7 @@ class IkGuiSuiteWidgetsTest {
                                         "_TEST_VALUE", DragDropFlags.NONE);
                         if (payload != null && payload.delivery) {
                             justDropped = true;
+                            ++deliveries[0];
                             ctx.check(IkGuiInternal.isDragDropActive(), "active while accepting");
                         }
                         IkGui.endDragDropTarget();
@@ -3719,6 +3706,7 @@ class IkGuiSuiteWidgetsTest {
                     IkGui.end();
                 });
         ctx.itemDragAndDrop("//Test Window/Drag Me", "//Test Window/Drop Here");
+        assertEquals(1, deliveries[0]);
     }
 
     /**
@@ -4397,12 +4385,17 @@ class IkGuiSuiteWidgetsTest {
     /** widgets_menu_in_popup: menus in a regular window, without a menu bar. */
     @Test
     void testMenuInPopup() {
+        final List<String> clicked = new ArrayList<>();
         ctx.setGui(
                 () -> {
                     if (IkGui.begin("Test Window", null, WindowFlags.NO_SAVED_SETTINGS)
                             && IkGui.beginMenu("Menu1")) {
-                        IkGui.menuItem("MenuItem1");
-                        IkGui.menuItem("MenuItem2");
+                        if (IkGui.menuItem("MenuItem1")) {
+                            clicked.add("MenuItem1");
+                        }
+                        if (IkGui.menuItem("MenuItem2")) {
+                            clicked.add("MenuItem2");
+                        }
                         IkGui.endMenu();
                     }
                     IkGui.end();
@@ -4410,6 +4403,7 @@ class IkGuiSuiteWidgetsTest {
         ctx.setRef("//Test Window");
         ctx.menuClick("Menu1/MenuItem1");
         ctx.menuClick("Menu1/MenuItem2");
+        assertEquals(List.of("MenuItem1", "MenuItem2"), clicked);
     }
 
     /** widgets_menu_mouse_hold: navigating menus with the mouse button held down. */
@@ -4645,6 +4639,7 @@ class IkGuiSuiteWidgetsTest {
     /** widgets_menu_path: the ### operator in menu paths. */
     @Test
     void testMenuPath() {
+        final List<String> clicked = new ArrayList<>();
         ctx.setGui(
                 () -> {
                     IkGui.begin(
@@ -4656,17 +4651,23 @@ class IkGuiSuiteWidgetsTest {
                     if (IkGui.beginMenuBar()) {
                         if (IkGui.beginMenu("First")) {
                             if (IkGui.beginMenu("Second")) {
-                                IkGui.menuItem("Item");
+                                if (IkGui.menuItem("Item")) {
+                                    clicked.add("Second");
+                                }
                                 IkGui.endMenu();
                             }
                             if (IkGui.beginMenu("Third###Hello")) {
-                                IkGui.menuItem("Item");
+                                if (IkGui.menuItem("Item")) {
+                                    clicked.add("Third");
+                                }
                                 IkGui.endMenu();
                             }
                             IkGui.endMenu();
                         }
                         if (IkGui.beginMenu("File###Menu_File")) {
-                            IkGui.menuItem("New###Menu_FileNew");
+                            if (IkGui.menuItem("New###Menu_FileNew")) {
+                                clicked.add("New");
+                            }
                             IkGui.endMenu();
                         }
                         IkGui.endMenuBar();
@@ -4682,6 +4683,7 @@ class IkGuiSuiteWidgetsTest {
 
         ctx.menuClick("###Menu_File");
         ctx.menuClick("###Menu_File/###Menu_FileNew");
+        assertEquals(List.of("Second", "Third", "Second", "New"), clicked);
     }
 
     /** widgets_menu_separator: logging the text of a separator in a menu bar. */
@@ -5467,8 +5469,12 @@ class IkGuiSuiteWidgetsTest {
     @Test
     void testMultiSelectNested() {
         final ExampleSelection selection = new ExampleSelection();
+        final int[] nestedFrames = {0};
         ctx.setGui(
                 () -> {
+                    // The window is as tall as the viewport, so the button is only reachable from
+                    // the top
+                    IkGui.setNextWindowPos(0, 0);
                     IkGui.begin(
                             "Test Window",
                             null,
@@ -5481,6 +5487,7 @@ class IkGuiSuiteWidgetsTest {
                         IkGui.openPopup("Popup");
                     }
                     if (IkGui.beginPopup("Popup")) {
+                        ++nestedFrames[0];
                         MultiSelectIO io2 =
                                 IkGui.beginMultiSelect(
                                         MultiSelectFlags.NONE, selection.getSize(), 50);
@@ -5495,6 +5502,7 @@ class IkGuiSuiteWidgetsTest {
                     IkGui.end();
                 });
         ctx.itemClick("//Test Window/Open Popup");
+        assertNotEquals(0, nestedFrames[0], "The popup opened");
     }
 
     /** widgets_multiselect_io_lifetime: the validity of the MultiSelectIO data. */

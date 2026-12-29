@@ -7,13 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.Payload;
-import com.ikalagaming.graphics.gui.enums.Condition;
+import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.DragDropFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -33,35 +31,12 @@ class IkGuiDragDropTest extends IkGuiHeadless {
     /** Payloads delivered to the target. */
     private final List<Object> delivered = new ArrayList<>();
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
     private void moveMouse(Vector2f position) {
-        context.io.addMousePosEvent(position.x, position.y);
-    }
-
-    private void mouseDown() {
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-    }
-
-    private void mouseUp() {
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        moveMouse(position.x, position.y);
     }
 
     private static void window(Runnable body) {
-        IkGui.setNextWindowPos(50, 50, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(400, 400, Condition.FIRST_USE_EVER);
-        IkGui.begin("DragDrop");
-        body.run();
-        IkGui.end();
-    }
-
-    private static void center(Vector2f output) {
-        IkGui.getItemRectMin(output);
-        output.add(IkGui.getItemRectMax()).mul(0.5f);
+        window("DragDrop", 50, 50, 400, 400, body).run();
     }
 
     /**
@@ -73,7 +48,7 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                 window(
                         () -> {
                             IkGui.button("Source", 100, 30);
-                            center(sourceCenter);
+                            sourceCenter.set(itemCenter());
                             if (submitSource && IkGui.beginDragDropSource(sourceFlags)) {
                                 IkGui.setDragDropPayload(TYPE, payload);
                                 IkGui.text("Dragging");
@@ -81,7 +56,7 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                             }
 
                             IkGui.button("Target", 100, 30);
-                            center(targetCenter);
+                            targetCenter.set(itemCenter());
                             if (IkGui.beginDragDropTarget()) {
                                 Object accepted = IkGui.acceptDragDropPayload(TYPE);
                                 if (accepted != null) {
@@ -166,7 +141,7 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                         window(
                                 () -> {
                                     IkGui.button("Source", 100, 30);
-                                    center(sourceCenter);
+                                    sourceCenter.set(itemCenter());
                                     if (IkGui.beginDragDropSource()) {
                                         IkGui.setDragDropPayload(TYPE, 1);
                                         IkGui.endDragDropSource();
@@ -216,14 +191,14 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                         window(
                                 () -> {
                                     IkGui.button("Source", 100, 30);
-                                    center(sourceCenter);
+                                    sourceCenter.set(itemCenter());
                                     if (IkGui.beginDragDropSource()) {
                                         IkGui.setDragDropPayload(new StringBuilder("sb"));
                                         IkGui.endDragDropSource();
                                     }
 
                                     IkGui.button("Target", 100, 30);
-                                    center(targetCenter);
+                                    targetCenter.set(itemCenter());
                                     if (IkGui.beginDragDropTarget()) {
                                         StringBuilder accepted =
                                                 IkGui.acceptDragDropPayload(
@@ -246,12 +221,25 @@ class IkGuiDragDropTest extends IkGuiHeadless {
         assertFalse(context.dragDropActive);
     }
 
+    /** Whether the last frame drew the outline of a drop target around the target button. */
+    private boolean isTargetOutlined() {
+        final int color = IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.DRAG_DROP_TARGET);
+        return DrawnShape.of(find("DragDrop").drawList).stream()
+                .filter(shape -> shape.color() == color)
+                .anyMatch(shape -> shape.bounds().contains(targetCenter.x, targetCenter.y));
+    }
+
     @Test
     void testTargetRectIsDrawnWhenPreviewing() {
         Runnable ui = sourceAndTarget(1, DragDropFlags.NONE, true);
         startDragToTarget(ui);
         // The target was accepted last frame, so it shows the preview rectangle
         assertTrue(context.dragDropPayload.isPreview());
+        assertTrue(isTargetOutlined());
+
+        moveMouse(sourceCenter);
+        frames(3, ui);
+        assertFalse(isTargetOutlined());
     }
 
     @Test
@@ -262,7 +250,7 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                         window(
                                 () -> {
                                     IkGui.button("Source", 100, 30);
-                                    center(sourceCenter);
+                                    sourceCenter.set(itemCenter());
                                     if (IkGui.beginDragDropSource()) {
                                         IkGui.setDragDropPayload(TYPE, 1);
                                         IkGui.endDragDropSource();
@@ -270,7 +258,7 @@ class IkGuiDragDropTest extends IkGuiHeadless {
 
                                     IkGui.beginGroup();
                                     IkGui.button("Target", 100, 30);
-                                    center(targetCenter);
+                                    targetCenter.set(itemCenter());
                                     if (IkGui.beginDragDropTarget()) {
                                         if (IkGui.acceptDragDropPayload(TYPE) != null) {
                                             accepted.add("inner");
@@ -301,13 +289,13 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                         window(
                                 () -> {
                                     IkGui.button("Source", 100, 30);
-                                    center(sourceCenter);
+                                    sourceCenter.set(itemCenter());
                                     if (IkGui.beginDragDropSource()) {
                                         IkGui.setDragDropPayload(TYPE, 1);
                                         IkGui.endDragDropSource();
                                     }
                                     open[0] = IkGui.treeNode("Node");
-                                    center(nodeCenter);
+                                    nodeCenter.set(itemCenter());
                                     if (open[0]) {
                                         IkGui.treePop();
                                     }
@@ -337,8 +325,8 @@ class IkGuiDragDropTest extends IkGuiHeadless {
         assertTrue(open[0]);
     }
 
-    @Test
-    void testDragSourceWithoutIDRequiresFlag() {
+    /** Start dragging some text, which has no ID, and return whether that started a drag. */
+    private boolean dragText(int sourceFlags) {
         final boolean[] began = {false};
         final Vector2f textCenter = new Vector2f();
         Runnable ui =
@@ -346,9 +334,8 @@ class IkGuiDragDropTest extends IkGuiHeadless {
                         window(
                                 () -> {
                                     IkGui.text("No ID item");
-                                    center(textCenter);
-                                    if (IkGui.beginDragDropSource(
-                                            DragDropFlags.SOURCE_ALLOW_NULL_ID)) {
+                                    textCenter.set(itemCenter());
+                                    if (IkGui.beginDragDropSource(sourceFlags)) {
                                         began[0] = true;
                                         IkGui.setDragDropPayload(TYPE, "text");
                                         IkGui.endDragDropSource();
@@ -361,8 +348,20 @@ class IkGuiDragDropTest extends IkGuiHeadless {
         frames(2, ui);
         moveMouse(new Vector2f(textCenter).add(20, 0));
         frames(2, ui);
-        assertTrue(began[0]);
+        return began[0];
+    }
+
+    @Test
+    void testDragSourceWithoutIDUsesFlag() {
+        assertTrue(dragText(DragDropFlags.SOURCE_ALLOW_NULL_ID));
         assertTrue(context.dragDropActive);
         assertEquals("text", IkGui.getDragDropPayload(TYPE));
+    }
+
+    @Test
+    void testDragSourceWithoutIDRequiresFlag() {
+        expectErrors("DragDropFlags.SOURCE_ALLOW_NULL_ID");
+        assertFalse(dragText(DragDropFlags.NONE));
+        assertFalse(context.dragDropActive);
     }
 }

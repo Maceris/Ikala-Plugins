@@ -4,6 +4,7 @@ import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -179,29 +180,73 @@ class TestAim {
         assertEquals(-2, hit.z());
     }
 
-    /** Diagonal rays find the same block from both sides of a corner, in any octant. */
+    /**
+     * Diagonal rays find the same block from both sides of a corner, in any octant: turned a
+     * quarter at a time, and up or down, a block is hit by the same share of the rays about it.
+     */
     @Test
     void testDiagonals() {
-        final BlockView one = BlockView.where((x, y, z) -> x == 2 && y == 1 && z == -2);
+        // To the northeast, where yaws between north, 0, and east, a quarter turn, look
+        int x = 2;
+        int z = -2;
+        int expected = 0;
+        for (int quarter = 0; quarter < 4; ++quarter) {
+            for (int up = -1; up <= 1; up += 2) {
+                final int hits = diagonalHits(x, up, z, quarter * Angle.QUARTER);
+                if (expected == 0) {
+                    expected = hits;
+                }
+                assertTrue(hits > 0, "No ray hit " + x + " " + up + " " + z);
+                assertEquals(expected, hits, "Hits on " + x + " " + up + " " + z);
+            }
+            final int east = x;
+            x = -z;
+            z = east;
+        }
+    }
+
+    /**
+     * Cast rays about a lone block from the middle of block (0, 0, 0), checking that those that hit
+     * anything hit it.
+     *
+     * @param blockX The block's x.
+     * @param blockY The block's y, 1 or -1.
+     * @param blockZ The block's z.
+     * @param from The yaw the block's quarter of the compass starts at.
+     * @return How many rays hit it.
+     */
+    private static int diagonalHits(int blockX, int blockY, int blockZ, int from) {
+        final BlockView one =
+                BlockView.where((x, y, z) -> x == blockX && y == blockY && z == blockZ);
+        int hits = 0;
         for (int yaw = Angle.QUARTER / 4; yaw < Angle.QUARTER; yaw += Angle.QUARTER / 8) {
-            for (int pitch = -Angle.QUARTER / 2; pitch < 0; pitch += Angle.QUARTER / 16) {
+            for (int pitch = Angle.QUARTER / 16;
+                    pitch <= Angle.QUARTER / 2;
+                    pitch += Angle.QUARTER / 16) {
                 final Aim.Hit hit =
                         Aim.cast(
                                 one,
                                 Fixed.ONE / 2,
                                 Fixed.ONE / 2,
                                 Fixed.ONE / 2,
-                                yaw,
-                                pitch,
+                                from + yaw,
+                                -blockY * pitch,
                                 Fixed.ONE * 8);
                 if (hit != null) {
-                    assertEquals(2, hit.x());
-                    assertEquals(1, hit.y());
-                    assertEquals(-2, hit.z());
+                    assertEquals(blockX, hit.x());
+                    assertEquals(blockY, hit.y());
+                    assertEquals(blockZ, hit.z());
+                    ++hits;
                 }
             }
         }
-        // Aimed right at its middle
+        return hits;
+    }
+
+    /** Aimed right at a block's middle, the face toward the eyes is hit. */
+    @Test
+    void testMiddle() {
+        final BlockView one = BlockView.where((x, y, z) -> x == 2 && y == 1 && z == -2);
         final Aim.Hit middle =
                 Aim.cast(
                         one,

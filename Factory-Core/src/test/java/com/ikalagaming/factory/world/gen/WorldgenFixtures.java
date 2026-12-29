@@ -6,11 +6,19 @@ import com.ikalagaming.factory.world.gen.data.WorldgenData;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /** The test data set, and ways to build small data sets from text. */
 public final class WorldgenFixtures {
@@ -20,6 +28,9 @@ public final class WorldgenFixtures {
 
     /** A seed for tests that only need one. */
     public static final long SEED = 20261010L;
+
+    /** How long a test waits for work on other threads, in seconds. */
+    static final long WAIT_SECONDS = 120;
 
     /** The blocks the fixture uses. */
     public static final Set<String> BLOCKS =
@@ -72,6 +83,37 @@ public final class WorldgenFixtures {
                                         new IllegalStateException(
                                                 compiler.getDiagnostics().toString()));
         return new WorldGenerator(type, seed);
+    }
+
+    /**
+     * Work something out for each of some keys on a pool of threads, giving up after {@value
+     * #WAIT_SECONDS} seconds.
+     *
+     * @param <K> The type of key.
+     * @param keys The keys, in the order the threads take them.
+     * @param threads How many threads.
+     * @param work What to work out.
+     * @return What it came to for each key.
+     * @throws Exception If the work fails or doesn't finish in time.
+     */
+    static <K> Map<K, Long> onThreads(List<K> keys, int threads, Function<K, Long> work)
+            throws Exception {
+        final ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            final List<Callable<Long>> tasks = new ArrayList<>();
+            for (K key : keys) {
+                tasks.add(() -> work.apply(key));
+            }
+            // Those not finished in time are canceled, and throw when asked for
+            final List<Future<Long>> done = pool.invokeAll(tasks, WAIT_SECONDS, TimeUnit.SECONDS);
+            final Map<K, Long> out = new HashMap<>();
+            for (int i = 0; i < done.size(); ++i) {
+                out.put(keys.get(i), done.get(i).get());
+            }
+            return out;
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     /** Builds a data set from text, kind by kind. */

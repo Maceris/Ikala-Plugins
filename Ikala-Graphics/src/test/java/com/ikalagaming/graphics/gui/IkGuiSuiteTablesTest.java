@@ -35,8 +35,6 @@ import com.ikalagaming.graphics.gui.util.Hash;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -53,23 +51,7 @@ import java.util.List;
  * entries merge across clip rect changes. Our SDF draw lists add one command per shape and have no
  * clip rect merging, so those tests are not ported.
  */
-class IkGuiSuiteTablesTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteTablesTest extends IkGuiSuite {
     /** The state shared by many of the table tests, like upstream's TableTestingVars. */
     private static class TableTestingVars {
         int tableFlags = TableFlags.NONE;
@@ -3151,9 +3133,12 @@ class IkGuiSuiteTablesTest {
         assertEquals(50.0f + 80.0f + 50.0f + extraWidth, table.outerWindow.contentSize.x);
     }
 
-    /** table_reported_size_outer: the sizes a table reports to its outer window. */
-    @Test
-    void testTableReportedSizeOuter() {
+    /**
+     * Show a table with a button in it, for the table_reported_size_outer tests.
+     *
+     * @return How to show the table, which can be changed between frames.
+     */
+    private TableTestingVars showSizedTable() {
         final TableTestingVars vars = new TableTestingVars();
         vars.windowSize.set(300.0f, 300.0f);
         vars.itemSize.set(100.0f, 200.0f);
@@ -3196,10 +3181,16 @@ class IkGuiSuiteTablesTest {
                     // Upstream also shows an options window for interactive use
                 });
         ctx.setRef("Test Window");
-        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
-        // Smaller than the width of 50 set below
+        // Smaller than the smallest window
         IkGuiInternal.context.style.variable.windowMinSize.set(10.0f, 10.0f);
-        final float fltMin = Float.MIN_VALUE;
+        return vars;
+    }
+
+    /** table_reported_size_outer: the widths a table reports to its outer window. */
+    @Test
+    void testTableReportedWidths() {
+        final TableTestingVars vars = showSizedTable();
+        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
 
         // [1] Widths, non-scrolling. This uses horizontal borders only, to not interfere with the
         // widths.
@@ -3227,7 +3218,7 @@ class IkGuiSuiteTablesTest {
                         | TableFlags.BORDERS_OUTER_H
                         | TableFlags.SIZING_FIXED_FIT;
         vars.windowSize.set(300.0f, 300.0f);
-        vars.outerSize.set(-fltMin, 0.0f);
+        vars.outerSize.set(-Float.MIN_VALUE, 0.0f);
         ctx.yieldFrames(2);
         // 200 rather than 300, since outer_size.x <= 0.0f reports the best fit width
         assertEquals(200.0f, table.outerWindow.contentSize.x, "[1c]");
@@ -3262,13 +3253,20 @@ class IkGuiSuiteTablesTest {
         ctx.yieldFrames(2);
         assertEquals(300.0f, table.outerWindow.contentSize.x, "[1i]");
         assertEquals(300.0f, table.outerWindow.contentSizeIdeal.x, "[1i]");
+    }
+
+    /** table_reported_size_outer: the heights a table reports to its outer window. */
+    @Test
+    void testTableReportedHeights() {
+        final TableTestingVars vars = showSizedTable();
+        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
 
         // [2] Heights, non-scrolling
 
         // outer_size -FLT_MIN, button 200, window 300 -> layout 300, ideal 200
         vars.tableFlags = TableFlags.NO_SAVED_SETTINGS | TableFlags.BORDERS;
         vars.itemSize.set(100.0f, 200.0f);
-        vars.outerSize.set(0.0f, -fltMin);
+        vars.outerSize.set(0.0f, -Float.MIN_VALUE);
         vars.windowSize.set(300.0f, 300.0f);
         ctx.yieldFrames(2);
         assertEquals(300.0f, vars.outTableLayoutSize.y, "[2a]");
@@ -3276,7 +3274,7 @@ class IkGuiSuiteTablesTest {
 
         // outer_size -FLT_MIN, button 200, window 100 -> layout 200, ideal 200
         vars.tableFlags &= ~TableFlags.NO_HOST_EXTEND_Y;
-        vars.outerSize.set(0.0f, -fltMin);
+        vars.outerSize.set(0.0f, -Float.MIN_VALUE);
         vars.windowSize.set(300.0f, 100.0f);
         ctx.yieldFrames(2);
         assertEquals(200.0f, vars.outTableLayoutSize.y, "[2b]");
@@ -3284,7 +3282,7 @@ class IkGuiSuiteTablesTest {
 
         // With NO_HOST_EXTEND_Y -> layout 1, ideal 200
         vars.tableFlags |= TableFlags.NO_HOST_EXTEND_Y;
-        vars.outerSize.set(0.0f, -fltMin);
+        vars.outerSize.set(0.0f, -Float.MIN_VALUE);
         vars.windowSize.set(300.0f, 100.0f);
         ctx.yieldFrames(2);
         assertEquals(100.0f, vars.outTableLayoutSize.y, "[2c]");
@@ -3333,6 +3331,13 @@ class IkGuiSuiteTablesTest {
         assertEquals(300.0f, vars.outTableLayoutSize.y, "[2h]");
         assertEquals(300.0f, table.outerWindow.contentSize.y, "[2h]");
         assertTrue(table.outerWindow.scrollbarY, "[2h]");
+    }
+
+    /** table_reported_size_outer: the sizes a scrolling table reports to its outer window. */
+    @Test
+    void testTableReportedSizesWhenScrolling() {
+        final TableTestingVars vars = showSizedTable();
+        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
 
         // Widths, heights and scrolling
         for (int step = 3; step <= 5; step++) {
@@ -3381,7 +3386,7 @@ class IkGuiSuiteTablesTest {
             vars.tableFlags = TableFlags.NO_SAVED_SETTINGS | TableFlags.SCROLL_X;
             vars.windowSize.set(300.0f, 300.0f);
             // Right or bottom aligned
-            vars.outerSize.setComponent(axis, -fltMin);
+            vars.outerSize.setComponent(axis, -Float.MIN_VALUE);
             vars.outerSize.setComponent(other, 0.0f);
             ctx.yieldFrames(2);
             assertEquals(200.0f, table.innerWindow.contentSize.get(axis), d + "c");
@@ -3440,8 +3445,15 @@ class IkGuiSuiteTablesTest {
                 assertEquals(1000.0f, table.outerWindow.contentSizeIdeal.get(axis), d + "h");
             }
         }
+    }
 
-        // A table with SCROLL_Y reserves horizontal space for the vertical scrollbar (#7651)
+    /**
+     * table_reported_size_outer: a table with SCROLL_Y reserves space for the scrollbar (#7651).
+     */
+    @Test
+    void testTableReservesScrollbarWidth() {
+        final TableTestingVars vars = showSizedTable();
+        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
         vars.tableFlags = TableFlags.NO_SAVED_SETTINGS | TableFlags.SCROLL_Y;
         vars.windowFlags = WindowFlags.ALWAYS_AUTO_RESIZE;
         vars.windowSize.set(0.0f, 0.0f);
@@ -3455,8 +3467,13 @@ class IkGuiSuiteTablesTest {
                 table.outerWindow.contentSize.x,
                 "#7651");
         ctx.yieldFrame();
+    }
 
-        // #9352
+    /** table_reported_size_outer: auto-resizing a window with a scrolling table (#9352). */
+    @Test
+    void testAutoResizeAroundScrollingTable() {
+        final TableTestingVars vars = showSizedTable();
+        final Table table = IkGuiImplTables.tableFindByID(ctx.getID("table1"));
         vars.tableFlags = TableFlags.NO_SAVED_SETTINGS | TableFlags.SCROLL_X;
         vars.windowFlags = WindowFlags.NONE;
         vars.windowSize.set(0.0f, 0.0f);
@@ -3867,6 +3884,7 @@ class IkGuiSuiteTablesTest {
     @Test
     void testTableNested() {
         final int[] levels = {16};
+        final int[] tablesBegun = {0};
         ctx.setGui(
                 () -> {
                     IkGui.begin(
@@ -3874,7 +3892,7 @@ class IkGuiSuiteTablesTest {
                             null,
                             WindowFlags.NO_SAVED_SETTINGS | WindowFlags.ALWAYS_AUTO_RESIZE);
                     IkGui.sliderInt("Levels", levels, 1, 30);
-                    int tableBegunInto = 0;
+                    tablesBegun[0] = 0;
                     for (int n = 0; n < levels[0]; n++) {
                         final int columnCount = 3;
                         int flags = TableFlags.BORDERS | TableFlags.SIZING_STRETCH_SAME;
@@ -3888,7 +3906,7 @@ class IkGuiSuiteTablesTest {
                                 "table " + n, columnCount, flags, outerSize, outerSize)) {
                             break;
                         }
-                        tableBegunInto++;
+                        tablesBegun[0]++;
                         IkGui.tableSetupColumn("head " + n);
                         IkGui.tableSetupColumn(null, TableColumnFlags.WIDTH_FIXED, 20.0f);
                         IkGui.tableSetupColumn(null, TableColumnFlags.WIDTH_FIXED, 20.0f);
@@ -3898,12 +3916,13 @@ class IkGuiSuiteTablesTest {
                             IkGui.tableNextColumn();
                         }
                     }
-                    for (int n = 0; n < tableBegunInto; n++) {
+                    for (int n = 0; n < tablesBegun[0]; n++) {
                         IkGui.endTable();
                     }
                     IkGui.end();
                 });
         ctx.yieldFrames(3);
+        assertEquals(levels[0], tablesBegun[0]);
     }
 
     /** table_hidden_columns: the last item data is cleared in hidden columns. */

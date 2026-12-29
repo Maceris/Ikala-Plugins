@@ -42,13 +42,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
     }
 
     private static Runnable window(String name, float x, float y, float w, float h, int flags) {
-        return () -> {
-            IkGui.setNextWindowPos(x, y, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(w, h, Condition.FIRST_USE_EVER);
-            IkGui.begin(name, flags);
-            IkGui.text("contents");
-            IkGui.end();
-        };
+        return window(name, x, y, w, h, flags, () -> IkGui.text("contents"));
     }
 
     @Test
@@ -81,8 +75,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
                 "; comment\n[Window][Loaded]\nPos=40,50\nSize=300,200\nCollapsed=0\n\n");
         frames(2, window("Loaded", 100, 120, 200, 150, WindowFlags.NONE));
 
-        Window window = IkGuiInternal.findWindowByName("Loaded");
-        assertNotNull(window);
+        Window window = find("Loaded");
         assertEquals(40, window.position.x, DELTA);
         assertEquals(50, window.position.y, DELTA);
         assertEquals(300, window.sizeFull.x, DELTA);
@@ -100,7 +93,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
                     IkGui.begin("Loaded");
                     IkGui.end();
                 });
-        Window window = IkGuiInternal.findWindowByName("Loaded");
+        Window window = find("Loaded");
         assertEquals(10, window.position.x, DELTA);
         assertEquals(20, window.position.y, DELTA);
     }
@@ -109,7 +102,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
     void testLoadCollapsed() {
         IkGui.loadIniSettingsFromMemory("[Window][Loaded]\nPos=40,50\nSize=300,200\nCollapsed=1\n");
         frames(2, window("Loaded", 100, 120, 200, 150, WindowFlags.NONE));
-        assertTrue(IkGuiInternal.findWindowByName("Loaded").collapsed);
+        assertTrue(find("Loaded").collapsed);
     }
 
     @Test
@@ -120,7 +113,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         IkGui.loadIniSettingsFromMemory("[Window][Existing]\nPos=10,15\nSize=250,180\n");
         frames(2, ui);
 
-        Window window = IkGuiInternal.findWindowByName("Existing");
+        Window window = find("Existing");
         assertEquals(10, window.position.x, DELTA);
         assertEquals(15, window.position.y, DELTA);
         assertEquals(250, window.sizeFull.x, DELTA);
@@ -131,7 +124,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         IkGui.loadIniSettingsFromMemory(
                 "[Unknown][Thing]\nFoo=1\n[Window][Ok]\nNonsense\nPos=5,6\n[Broken\nSize=x,y\n");
         frames(1, window("Ok", 100, 120, 200, 150, WindowFlags.NONE));
-        Window window = IkGuiInternal.findWindowByName("Ok");
+        Window window = find("Ok");
         assertEquals(5, window.position.x, DELTA);
         assertEquals(6, window.position.y, DELTA);
     }
@@ -148,7 +141,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         configure();
         IkGui.loadIniSettingsFromMemory(ini);
         frames(2, window("Title B###Stable", 0, 0, 50, 50, WindowFlags.NONE));
-        assertEquals(100, IkGuiInternal.findWindowByName("Title B###Stable").position.x, DELTA);
+        assertEquals(100, find("Title B###Stable").position.x, DELTA);
     }
 
     @Test
@@ -156,7 +149,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         Path ini = directory.resolve("test.ini");
         context.io.iniFilename = ini.toString();
         frames(2, window("Disk", 100, 120, 200, 150, WindowFlags.NONE));
-        IkGuiInternal.findWindowByName("Disk").position.set(70, 80);
+        find("Disk").position.set(70, 80);
 
         // Settings are saved when the context is destroyed
         IkGui.destroyContext();
@@ -167,7 +160,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         configure();
         context.io.iniFilename = ini.toString();
         frames(2, window("Disk", 100, 120, 200, 150, WindowFlags.NONE));
-        Window window = IkGuiInternal.findWindowByName("Disk");
+        Window window = find("Disk");
         assertEquals(70, window.position.x, DELTA);
         assertEquals(80, window.position.y, DELTA);
     }
@@ -192,7 +185,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         context.settingsDirtyTimer = 0;
         context.io.wantSaveIniSettings = false;
 
-        IkGuiInternal.markIniSettingsDirty(IkGuiInternal.findWindowByName("Moving"));
+        IkGuiInternal.markIniSettingsDirty(find("Moving"));
         frame(ui);
         assertTrue(context.settingsDirtyTimer > 0);
         assertFalse(context.io.wantSaveIniSettings);
@@ -209,13 +202,13 @@ class IkGuiSettingsTest extends IkGuiHeadless {
         Runnable ui = window("Cleared", 100, 120, 200, 150, WindowFlags.NONE);
         IkGui.loadIniSettingsFromMemory("[Window][Cleared]\nPos=10,15\nSize=250,180\n");
         frames(2, ui);
-        assertEquals(10, IkGuiInternal.findWindowByName("Cleared").position.x, DELTA);
+        assertEquals(10, find("Cleared").position.x, DELTA);
 
         IkGuiInternal.clearWindowSettings("Cleared");
         assertFalse(IkGui.saveIniSettingsToMemory().contains("Cleared"));
         // FIRST_USE_EVER applies again
         frames(2, ui);
-        assertEquals(100, IkGuiInternal.findWindowByName("Cleared").position.x, DELTA);
+        assertEquals(100, find("Cleared").position.x, DELTA);
     }
 
     @Test
@@ -289,7 +282,7 @@ class IkGuiSettingsTest extends IkGuiHeadless {
     void testWindowSettingsAreFoundByID() {
         frames(2, window("Find", 100, 120, 200, 150, WindowFlags.NONE));
         IkGui.saveIniSettingsToMemory();
-        Window window = IkGuiInternal.findWindowByName("Find");
+        Window window = find("Find");
         WindowSettings settings = IkGuiInternal.findWindowSettingsByID(window.id);
         assertNotNull(settings);
         assertEquals(settings, IkGuiInternal.findWindowSettingsByWindow(window));

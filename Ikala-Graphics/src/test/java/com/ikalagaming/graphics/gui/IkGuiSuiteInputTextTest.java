@@ -24,8 +24,6 @@ import com.ikalagaming.graphics.gui.flags.KeyModFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.KeyChord;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -34,23 +32,7 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Text lengths are in Java chars rather than UTF-8 bytes.
  */
-class IkGuiSuiteInputTextTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteInputTextTest extends IkGuiSuite {
     private InputTextState state() {
         return ctx.context.inputTextState;
     }

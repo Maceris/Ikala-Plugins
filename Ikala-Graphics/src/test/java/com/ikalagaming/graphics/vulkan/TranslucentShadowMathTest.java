@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.junit.jupiter.api.Test;
 
 /** Shadows through see-through surfaces, from the moments of their depths. */
@@ -185,5 +187,72 @@ class TranslucentShadowMathTest {
         final double absorbance = -Math.log(0.4);
         assertEquals(0.4, TranslucentShadowMath.transmittanceAt(absorbance, 1), 1e-12);
         assertEquals(1, TranslucentShadowMath.transmittanceAt(absorbance, 0), 1e-12);
+    }
+
+    /** The shader finds the shares in front from the moments in the same way. */
+    @Test
+    void testShaderFindsTheSameShares() {
+        final ShaderText shadow = ShaderText.of("include/translucent_shadow.glsl");
+        assertEquals(
+                (float) TranslucentShadowMath.MOMENT_BIAS,
+                shadow.constant("TRANSLUCENT_MOMENT_BIAS"));
+        assertEquals(
+                (float) TranslucentShadowMath.MIN_ABSORBANCE,
+                shadow.constant("TRANSLUCENT_MIN_ABSORBANCE"));
+        assertEquals(
+                (float) TranslucentShadowMath.MIN_APART, shadow.constant("TRANSLUCENT_MIN_APART"));
+        shadow.function("translucentRoots")
+                .assertHas(
+                        "b = mix(moments, vec4("
+                                + TranslucentShadowMath.EVEN
+                                + "),"
+                                + " TRANSLUCENT_MOMENT_BIAS)",
+                        "l32d22 = -b.x * b.y + b.z",
+                        "d22 = -b.x * b.x + b.y",
+                        "squaredVariance = -b.y * b.y + b.w",
+                        "d33d22 = squaredVariance * d22 - l32d22 * l32d22",
+                        "c.y -= b.x; c.z -= b.y + l32 * c.y; c.y *= inverseD22;"
+                                + " c.z *= d22 / d33d22; c.y -= l32 * c.z; c.x -= dot(c.yz, b.xy);",
+                        "root = sqrt(max(0, p * p * 0.25 - q))",
+                        "z1 = -p * 0.5 - root",
+                        "z2 = -p * 0.5 + root");
+        shadow.function("translucentShareInFront")
+                .assertHas(
+                        "z2 < depth ? vec4(z1, depth, 1, 1)"
+                                + " : (z1 < depth ? vec4(depth, z1, 0, 1) : vec4(0))",
+                        "(pick.x * z2 - b.x * (pick.x + z2) + b.y)"
+                                + " / ((z2 - pick.y) * (depth - z1))",
+                        "clamp(pick.z + pick.w * quotient, 0, 1)");
+        shadow.function("translucentWeight")
+                .assertHas(
+                        "(b.y - b.x * (other1 + other2) + other1 * other2)"
+                                + " / ((at - other1) * (at - other2))");
+        shadow.function("translucentShareInFrontMedium")
+                .assertHas(
+                        "min(abs(depth - z1), min(abs(depth - z2), abs(z2 - z1)))",
+                        "(z1 < depth ? translucentWeight(b, z1, depth, z2) : 0)"
+                                + " + (z2 < depth ? translucentWeight(b, z2, depth, z1) : 0)",
+                        "clamp(least + 0.5 * translucentWeight(b, depth, z1, z2), 0, 1)");
+    }
+
+    /** The shaders drawing panes and smoke into the maps add the same moments. */
+    @Test
+    void testShadersAddTheSameMoments() {
+        ShaderText.of("translucent_shadow.frag")
+                .function("main")
+                .assertHas(
+                        "1 - alpha + alpha * clamp(color, 0, 1)",
+                        "total * vec4(z, z2, z2 * z, z2 * z2)");
+        ShaderText.of("smoke_shadow.frag")
+                .function("main")
+                .assertHas(
+                        "* left * left * sqrt(left)",
+                        "second = reach * reach * left / "
+                                + TranslucentShadowMath.SMOKE_SECOND_MOMENT,
+                        "fourth = reach * reach * reach * reach * left * left / "
+                                + TranslucentShadowMath.SMOKE_FOURTH_MOMENT,
+                        "absorbance * vec4(z, z2 + second, z2 * z + 3 * z * second,"
+                                + " z2 * z2 + 6 * z2 * second + fourth)");
+        ShaderText.of("include/lighting.glsl").assertHas("exp(-absorbance.rgb * share)");
     }
 }

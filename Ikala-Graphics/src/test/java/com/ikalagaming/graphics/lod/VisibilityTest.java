@@ -68,6 +68,7 @@ class VisibilityTest {
     void testOpenFacesAreVisible() {
         final float[] visibility =
                 Visibility.compute(box(new float[3], new float[] {1, 1, 1}, false), REACH, null);
+        assertEquals(12, visibility.length, "One for each triangle");
         for (float v : visibility) {
             assertEquals(1, v, 1e-6);
         }
@@ -78,6 +79,7 @@ class VisibilityTest {
     void testInsideOfARoomIsHidden() {
         final float[] visibility =
                 Visibility.compute(box(new float[3], new float[] {2, 2, 2}, true), REACH, null);
+        assertEquals(12, visibility.length, "One for each triangle");
         for (float v : visibility) {
             assertEquals(0, v, 1e-6);
         }

@@ -27,9 +27,9 @@ import java.nio.LongBuffer;
 
 /**
  * Composites what {@link TranslucentRender} added up over the scene color, see {@code
- * oit_resolve.frag} and {@link com.ikalagaming.graphics.vulkan.OitMath}. Leaves the scene color as
- * a color attachment. For debugging it can show a slice of the transparency volume instead, see
- * {@link com.ikalagaming.graphics.scene.debug.DebugVisualizers#getTransmittanceSlice()}.
+ * oit_resolve.frag}. Leaves the scene color as a color attachment. For debugging it can show a
+ * slice of the transparency volume instead, see {@link
+ * com.ikalagaming.graphics.scene.debug.DebugVisualizers#getTransmittanceSlice()}.
  */
 @Slf4j
 public class OitResolve implements RenderStage {

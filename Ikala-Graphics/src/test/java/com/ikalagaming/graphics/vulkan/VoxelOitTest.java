@@ -16,12 +16,10 @@ class VoxelOitTest {
 
     private static final float LOG_SCALE = VoxelOitMath.logScale(VIEW_DISTANCE);
 
-    private record Layer(Vector3f color, float alpha, float depth) {}
-
     /** Splat every layer, integrate, then weight each by what is in front of it and resolve. */
-    private static Vector3f composite(Vector3f background, Layer... layers) {
+    private static Vector3f composite(Vector3f background, OitLayer... layers) {
         int[] column = new int[VoxelOitMath.SLICES];
-        for (Layer layer : layers) {
+        for (OitLayer layer : layers) {
             VoxelOitMath.splat(
                     column,
                     layer.depth(),
@@ -31,7 +29,7 @@ class VoxelOitTest {
         float[] transmittance = VoxelOitMath.integrate(column);
         Vector4f accum = new Vector4f(0, 0, 0, 0);
         float extinction = 0;
-        for (Layer layer : layers) {
+        for (OitLayer layer : layers) {
             final float weight = VoxelOitMath.inFront(transmittance, layer.depth(), LOG_SCALE);
             extinction =
                     OitMath.addWeighted(accum, extinction, layer.color(), layer.alpha(), weight);
@@ -39,22 +37,13 @@ class VoxelOitTest {
         return OitMath.resolve(accum, extinction, new Vector3f(background));
     }
 
-    /** Ordinary back to front alpha blending, the reference. */
-    private static Vector3f sorted(Vector3f background, Layer... farToNear) {
-        Vector3f result = new Vector3f(background);
-        for (Layer layer : farToNear) {
-            result.lerp(layer.color(), layer.alpha());
-        }
-        return result;
-    }
-
     @Test
     void layersSlicesApartMatchSortedBlending() {
         Vector3f background = new Vector3f(0.2f, 0.4f, 0.9f);
-        Layer far = new Layer(new Vector3f(0, 0, 1), 0.5f, 60);
-        Layer middle = new Layer(new Vector3f(0, 1, 0), 0.6f, 20);
-        Layer near = new Layer(new Vector3f(1, 0, 0), 0.3f, 5);
-        Vector3f expected = sorted(background, far, middle, near);
+        OitLayer far = new OitLayer(new Vector3f(0, 0, 1), 0.5f, 60);
+        OitLayer middle = new OitLayer(new Vector3f(0, 1, 0), 0.6f, 20);
+        OitLayer near = new OitLayer(new Vector3f(1, 0, 0), 0.3f, 5);
+        Vector3f expected = OitLayer.sorted(background, far, middle, near);
         Vector3f anyOrder = composite(background, middle, near, far);
         assertTrue(expected.equals(anyOrder, EPSILON), expected + " vs " + anyOrder);
     }
@@ -62,8 +51,8 @@ class VoxelOitTest {
     @Test
     void layersInOneSliceMixAsAnAverage() {
         Vector3f background = new Vector3f(0, 0, 0);
-        Layer a = new Layer(new Vector3f(1, 0, 0), 0.5f, 10);
-        Layer b = new Layer(new Vector3f(0, 1, 0), 0.5f, 10.01f);
+        OitLayer a = new OitLayer(new Vector3f(1, 0, 0), 0.5f, 10);
+        OitLayer b = new OitLayer(new Vector3f(0, 1, 0), 0.5f, 10.01f);
         Vector3f result = composite(background, a, b);
         // Equal weights, so equal shares of the 75% the two cover
         assertEquals(result.x, result.y, EPSILON);

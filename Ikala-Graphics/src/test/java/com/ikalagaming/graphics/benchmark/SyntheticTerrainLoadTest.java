@@ -70,20 +70,6 @@ class SyntheticTerrainLoadTest {
         long laidOut = System.nanoTime();
         GateScene.LoadStats load = layout.load().withTriangles(bakeAll(layout, sources));
         long baked = System.nanoTime();
-        System.out.printf(
-                "Radius %d: %d sections in the sphere, %d with content in %d columns (%.2f per"
-                        + " column), %d placements, %d triangles (%.0f per section); laid out in %d"
-                        + " ms, baked in %d ms%n",
-                RADIUS,
-                load.sectionsInSphere(),
-                load.contentSections(),
-                load.columns(),
-                load.sectionsPerColumn(),
-                load.placements(),
-                load.triangles(),
-                load.trianglesPerSection(),
-                (laidOut - start) / 1_000_000,
-                (baked - laidOut) / 1_000_000);
         log.info(
                 "Radius {}: {} sections in the sphere, {} with content in {} columns ({} per column),"
                         + " {} placements, {} triangles ({} per section); laid out in {} ms, baked in"

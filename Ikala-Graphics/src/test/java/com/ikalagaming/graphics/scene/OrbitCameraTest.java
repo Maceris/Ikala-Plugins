@@ -47,6 +47,17 @@ class OrbitCameraTest {
         assertEquals(0, seen.distance(point), CLOSE);
     }
 
+    /**
+     * How much of the view's height a sphere in its middle fills.
+     *
+     * @param radius The sphere's radius.
+     * @param distance How far away its center is.
+     * @return The fraction, over 1 if it doesn't fit.
+     */
+    private static double viewFilled(double radius, double distance) {
+        return 2 * Math.asin(radius / distance) / OrbitCamera.FIELD_OF_VIEW;
+    }
+
     /** No rotation looks down -z, and a positive pitch looks down. */
     @Test
     void testForward() {
@@ -64,11 +75,11 @@ class OrbitCameraTest {
         orbit.frame(camera, center, 5);
         assertEquals(0.4f, camera.getRotation().x);
         assertEquals(1.0f, camera.getRotation().y);
-        assertEquals(5 / Math.sin(OrbitCamera.FIELD_OF_VIEW / 2) * 1.1, orbit.getDistance(), 1e-9);
         assertLooksAt(center);
+        final double filled = viewFilled(5, orbit.getDistance());
+        assertTrue(filled > 0.85 && filled < 1, "The sphere fills " + filled + " of the view");
         orbit.setFrameMargin(1.15);
-        assertEquals(
-                5 / Math.sin(OrbitCamera.FIELD_OF_VIEW / 2) * 1.15, orbit.frameDistance(5), 1e-9);
+        assertTrue(viewFilled(5, orbit.frameDistance(5)) < filled, "A wider margin");
     }
 
     /** Turning and zooming keep looking at the point. */

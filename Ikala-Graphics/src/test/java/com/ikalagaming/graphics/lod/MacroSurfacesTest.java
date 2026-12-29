@@ -23,26 +23,6 @@ class MacroSurfacesTest {
     private static final float LENGTH = 8;
 
     /**
-     * A flat grid of unit cells on the xz plane.
-     *
-     * @return The mesh.
-     */
-    private static LodMesh grid() {
-        final LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        for (int x = 0; x < GRID; ++x) {
-            for (int z = 0; z < GRID; ++z) {
-                final int a = builder.vertex(x, 0, z);
-                final int b = builder.vertex(x + 1, 0, z);
-                final int c = builder.vertex(x + 1, 0, z + 1);
-                final int d = builder.vertex(x, 0, z + 1);
-                builder.triangle(a, d, c, 0);
-                builder.triangle(a, c, b, 0);
-            }
-        }
-        return builder.build();
-    }
-
-    /**
      * A tube along x.
      *
      * @param radius Its radius.
@@ -100,21 +80,7 @@ class MacroSurfacesTest {
      */
     private static LodMesh cube(float side) {
         final LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        final int[] v = new int[8];
-        for (int i = 0; i < 8; ++i) {
-            v[i] =
-                    builder.vertex(
-                            (i & 1) != 0 ? side : 0,
-                            (i & 2) != 0 ? side : 0,
-                            (i & 4) != 0 ? side : 0);
-        }
-        final int[][] faces = {
-            {0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}
-        };
-        for (int[] f : faces) {
-            builder.triangle(v[f[0]], v[f[1]], v[f[2]], 0);
-            builder.triangle(v[f[0]], v[f[2]], v[f[3]], 0);
-        }
+        LodMeshes.cube(builder, 0, 0, 0, side, 0);
         return builder.build();
     }
 
@@ -137,7 +103,8 @@ class MacroSurfacesTest {
     /** A flat surface wider than the resolution is a macro-surface everywhere, edges too. */
     @Test
     void testFlatGridIsMacro() {
-        assertTrue(all(MacroSurfaces.classify(grid(), RADIUS), true));
+        assertTrue(
+                all(MacroSurfaces.classify(LodMeshes.flat(GRID, LodMeshes.PLAIN), RADIUS), true));
     }
 
     /**

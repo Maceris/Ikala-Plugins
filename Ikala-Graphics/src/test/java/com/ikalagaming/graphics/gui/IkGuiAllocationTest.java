@@ -8,10 +8,10 @@ import com.ikalagaming.graphics.gui.data.GuiInputTextCallbackData;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkString;
+import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Direction;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ChildFlags;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
@@ -116,7 +116,7 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     void setUp() {
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
         // Resting over the scene's first widgets
-        context.io.addMousePosEvent(140, 150);
+        moveMouse(140, 150);
     }
 
     @ParameterizedTest
@@ -167,7 +167,7 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                 // The title bar of the loose window
                 moveMouse(DRAGGED_X + 60, DRAGGED_Y + 8);
                 frame(ui);
-                mouseButton(MouseButton.LEFT, true);
+                mouseDown();
                 frames(2, ui);
                 moveMouse(300, 300);
                 frames(5, ui);
@@ -195,6 +195,7 @@ class IkGuiAllocationTest extends IkGuiHeadless {
      * @param family The family.
      */
     private void checkPrepared(Family family) {
+        final Window scene = find("Scene");
         final boolean shown =
                 switch (family) {
                     case OPEN_MENUS -> context.openPopupStack.size() == 2;
@@ -204,7 +205,13 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                     case FLOATING_DOCK_NODES -> splitNodeID != 0;
                     case DOCK_PREVIEW -> context.dragDropActive;
                     case WINDOW_LIST -> context.navWindowingTarget != null;
-                    default -> true;
+                    case EMPTY_WINDOW -> scene.active;
+                        // Wide enough for the menus
+                    case MENU_BAR -> scene.menuBarOffset.x > 60;
+                    case POPUP_AND_TOOLTIP -> context.openPopupStack.size() == 1;
+                    case DOCKING -> find(ROW_LABELS[0]).dockIsActive;
+                        // Anything that didn't begin would leave the window empty
+                    default -> scene.contentSize.y > 0;
                 };
         assertTrue(shown, family + " wasn't shown as meant");
     }

@@ -2,6 +2,7 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
@@ -14,7 +15,9 @@ import com.ikalagaming.factory.world.World;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +52,9 @@ class TestEdits {
 
     /** How likely a cell in that band is to hold a floating block. */
     private static final double LEDGE_CHANCE = 0.04;
+
+    /** How long to wait for another thread. */
+    private static final Duration WAIT = Duration.ofSeconds(30);
 
     /**
      * A profile of a size class with the player's numbers.
@@ -186,22 +192,35 @@ class TestEdits {
         hierarchy.edited(List.of(new int[] {x, y, z}));
         final int before = hierarchy.partialBuilds();
 
-        final Thread builder = new Thread(() -> hierarchy.groups(pos));
+        final Thread builder = new Thread(() -> hierarchy.groups(pos), "Test builder");
+        builder.setDaemon(true);
         hierarchy.edited(
                 List.of(new int[] {x + last, y + last, z + last}),
                 box -> {
                     if (builder.getState() == Thread.State.NEW) {
                         builder.start();
-                        // It has built once it waits to keep what it built
-                        while (builder.getState() != Thread.State.WAITING) {
-                            Thread.onSpinWait();
-                        }
+                        awaitWaiting(builder);
                     }
                 });
-        builder.join();
+        builder.join(WAIT.toMillis());
+        assertFalse(builder.isAlive(), "The build never finished");
         assertEquals(before + 1, hierarchy.partialBuilds());
         assertTrue(hierarchy.groups(pos).isPresent());
         assertEquals(before + 2, hierarchy.partialBuilds(), "The second edit was forgotten");
+    }
+
+    /**
+     * Wait until a thread building groups waits to keep what it built.
+     *
+     * @param builder The thread.
+     */
+    private static void awaitWaiting(Thread builder) {
+        final long deadline = System.nanoTime() + WAIT.toNanos();
+        while (builder.getState() != Thread.State.WAITING) {
+            assertTrue(builder.isAlive(), "The build didn't wait for the edit");
+            assertTrue(System.nanoTime() < deadline, "The build never got to keeping its groups");
+            Thread.onSpinWait();
+        }
     }
 
     /**
@@ -266,7 +285,7 @@ class TestEdits {
             changed.forEach((pos, chunk) -> copies.put(pos, chunk.copy()));
             navigation.blocksChanged(copies, cells);
             for (Hierarchy hierarchy : hierarchies) {
-                assertMatchesFresh(navigation, hierarchy, middle, frame);
+                assertMatchesFresh(navigation, hierarchy, middle, "frame " + frame);
             }
         }
         for (Hierarchy hierarchy : hierarchies) {
@@ -295,15 +314,56 @@ class TestEdits {
     }
 
     /**
+     * Set a block of stone in a world after a profile's hierarchy over it was built, and check the
+     * hierarchy built again matches a fresh one.
+     *
+     * @param world The world.
+     * @param profile The profile.
+     * @param block Where the block goes, as x, y and z.
+     */
+    static void assertStoneMatchesFresh(
+            Map<ChunkPos, Chunk> world, MovementProfile profile, int[] block) {
+        final Navigation navigation = TestHierarchy.navigation(world);
+        final Hierarchy hierarchy = navigation.hierarchy(profile);
+        final List<ChunkPos> chunks = List.copyOf(world.keySet());
+        chunks.forEach(hierarchy::groups);
+        for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
+            hierarchy.upper(level, 0, 0, 0);
+        }
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, block);
+        assertMatchesFresh(navigation, hierarchy, chunks, "stone at " + Arrays.toString(block));
+    }
+
+    /**
+     * Cells some way in from each face of the middle chunk of the layer over the origin's.
+     *
+     * @param in How far in.
+     * @return The six cells, as x, y and z.
+     */
+    static int[][] inFromFaces(int in) {
+        final int mid = World.CHUNK_SIZE / 2;
+        final int last = World.CHUNK_SIZE - 1;
+        final int low = World.CHUNK_SIZE;
+        return new int[][] {
+            {in, low + mid, mid},
+            {last - in, low + mid, mid},
+            {mid, low + in, mid},
+            {mid, low + last - in, mid},
+            {mid, low + mid, in},
+            {mid, low + mid, last - in}
+        };
+    }
+
+    /**
      * Check a hierarchy against one built fresh from the same nav chunks.
      *
      * @param navigation The navigation.
      * @param hierarchy The hierarchy, rebuilt after edits.
      * @param chunks The chunks to compare.
-     * @param frame The frame, for messages.
+     * @param when What was edited, for messages.
      */
     static void assertMatchesFresh(
-            Navigation navigation, Hierarchy hierarchy, List<ChunkPos> chunks, int frame) {
+            Navigation navigation, Hierarchy hierarchy, List<ChunkPos> chunks, String when) {
         final Hierarchy fresh =
                 new Hierarchy(
                         hierarchy.size(),
@@ -312,7 +372,7 @@ class TestEdits {
                         hierarchy.top(),
                         pos -> navigation.chunk(pos).orElse(null),
                         box -> true);
-        final String where = hierarchy.size() + " after frame " + frame;
+        final String where = hierarchy.size() + " after " + when;
         for (ChunkPos pos : chunks) {
             final Optional<ChunkGroups> edited = hierarchy.groups(pos);
             final Optional<ChunkGroups> built = fresh.groups(pos);

@@ -59,6 +59,7 @@ class SkinnedSimplifierTest {
     void testSamePlaceSameWeights() {
         final SkinnedSimplifier.Mesh out = SkinnedSimplifier.simplify(tube(null), TARGET);
         final Map<String, Integer> first = new HashMap<>();
+        int shared = 0;
         for (int v = 0; v < out.vertexCount(); ++v) {
             final int at = v * SkinnedSimplifier.FLOATS;
             final String place =
@@ -71,6 +72,7 @@ class SkinnedSimplifierTest {
             if (other == null) {
                 continue;
             }
+            ++shared;
             for (int b = 0; b < SkinnedSimplifier.BONES; ++b) {
                 Assertions.assertEquals(
                         out.joints()[other * SkinnedSimplifier.BONES + b],
@@ -80,6 +82,7 @@ class SkinnedSimplifierTest {
                         out.weights()[v * SkinnedSimplifier.BONES + b]);
             }
         }
+        Assertions.assertTrue(shared > 0, "No two vertices in one place");
     }
 
     /** The open ends, where the next part would meet it, keep every vertex. */

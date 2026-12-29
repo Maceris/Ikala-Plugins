@@ -16,6 +16,8 @@ buildscript {
 	}
 }
 
+import java.time.Duration
+
 import org.yaml.snakeyaml.Yaml
 
 java {
@@ -87,6 +89,11 @@ tasks.register('delombok', delombokType) {
 tasks.withType(Test).configureEach {
 	// Where the source is, for tests that check the code itself, wherever the tests run from
 	systemProperty 'ikala.mainSource', file('src/main/java').absolutePath
+	// A test that waits forever fails and says which it was, except under a debugger. One that is
+	// busy forever can't be interrupted, so the whole task has a limit too
+	systemProperty 'junit.jupiter.execution.timeout.default', '5 m'
+	systemProperty 'junit.jupiter.execution.timeout.mode', 'disabled_on_debug'
+	timeout = Duration.ofHours(1)
 	testLogging {
 		exceptionFormat = 'full'
 		events = ['skipped', 'failed']

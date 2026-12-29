@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.junit.jupiter.api.Test;
 
 /** The math of volumetric fog, against cases with known answers. */
@@ -251,5 +253,82 @@ class FogMathTest {
         assertEquals(1, FogMath.edgeWeight(-3, 2), 1e-12);
         assertEquals(0.5, FogMath.edgeWeight(-1, 2), 1e-12);
         assertEquals(1, FogMath.edgeWeight(-0.01, 0), 1e-12);
+    }
+
+    /** The shaders have the same math for scattering. */
+    @Test
+    void testShaderScattersTheSame() {
+        final ShaderText fog = ShaderText.of("include/fog.glsl");
+        assertEquals(FogMath.SCATTER_OCTAVES, fog.constant("SCATTER_OCTAVES"));
+        assertEquals((float) FogMath.SCATTER_ATTENUATION, fog.constant("SCATTER_ATTENUATION"));
+        assertEquals((float) FogMath.SCATTER_CONTRIBUTION, fog.constant("SCATTER_CONTRIBUTION"));
+        assertEquals((float) FogMath.SCATTER_ECCENTRICITY, fog.constant("SCATTER_ECCENTRICITY"));
+        fog.function("henyeyGreenstein")
+                .assertHas(
+                        "gg = g * g",
+                        "denominator = 1 + gg - 2 * g * cosTheta",
+                        "(1 - gg) / (4 * 3.14159265359 * denominator * sqrt(denominator))");
+        final String scattered = "scattered = albedo * (1 - exp(-thickness))";
+        final String attenuation = "attenuation *= SCATTER_ATTENUATION";
+        final String contribution = "contribution *= SCATTER_CONTRIBUTION * scattered";
+        fog.function("multipleScattering")
+                .assertHas(
+                        scattered,
+                        "total += contribution * henyeyGreenstein(cosTheta, g * eccentricity)"
+                                + " * exp(-attenuation * opticalDepth)",
+                        attenuation,
+                        contribution,
+                        "eccentricity *= SCATTER_ECCENTRICITY");
+        fog.function("ambientScattering")
+                .assertHas(
+                        scattered,
+                        "total += contribution * exp(-attenuation * opticalDepth)",
+                        "weights += contribution",
+                        attenuation,
+                        contribution,
+                        "return total / weights");
+    }
+
+    /** The shaders have the same slices, and sum them and lay them over surfaces the same way. */
+    @Test
+    void testShadersIntegrateTheSame() {
+        assertEquals(
+                VoxelOitMath.FIRST_DEPTH,
+                ShaderText.of("include/oit_volume.glsl").constant("FIRST_DEPTH"));
+        final ShaderText fog = ShaderText.of("include/fog.glsl");
+        fog.function("sliceDepth").assertHas("FIRST_DEPTH * exp(slice / logScale)");
+        fog.function("fogApply").assertHas("color * seen.through + seen.light");
+        final ShaderText integrate = ShaderText.of("fog_integrate.comp");
+        assertEquals((float) FogMath.CLEAR, integrate.constant("CLEAR"));
+        integrate
+                .function("main")
+                .assertHas(
+                        "slab = exp(-extinction * segment)",
+                        "within = mix(light * (1 - slab) / max(extinction, vec3(CLEAR)),"
+                                + " light * segment, lessThan(extinction, vec3(CLEAR)))",
+                        "gathered += through * within; through *= slab;");
+    }
+
+    /** The shaders have the same height fog and shapes. */
+    @Test
+    void testShadersShapeMediaTheSame() {
+        ShaderText.of("include/fog_inject_main.glsl")
+                .assertHas(
+                        "fog.density * exp(-fog.shape.x"
+                                + " * max(0, renderPosition.y - fog.shape.y))");
+        ShaderText.of("include/fog.glsl")
+                .function("edgeWeight")
+                .assertHas(
+                        "return signedDistance <= 0 ? 1 : 0",
+                        "t = clamp(-signedDistance / edge, 0, 1)",
+                        "return t * t * (3 - 2 * t)");
+        ShaderText.of("include/media_shapes.glsl")
+                .function("shapeDistance")
+                .assertHas(
+                        "q = abs(p) - halfSize",
+                        "length(max(q, 0)) + min(max(q.x, max(q.y, q.z)), 0)",
+                        "length(p) - halfSize.x",
+                        "d = vec2(length(p.xz) - halfSize.x, abs(p.y) - halfSize.y)",
+                        "length(max(d, 0)) + min(max(d.x, d.y), 0)");
     }
 }

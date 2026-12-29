@@ -17,70 +17,31 @@ import com.ikalagaming.rpg.state.ThingId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
-import java.util.function.BooleanSupplier;
 
 /** Tests moving things around, with a ruleset that counts bulk instead of weight. */
-class CarryingTest {
+class CarryingTest extends GameFixture {
 
     private static final String GRAB = "rules:grab";
     private static final String LEAVE = "rules:leave";
     private static final String STORE = "rules:store";
     private static final String HAND = "rules:hand";
-    private static final ThingId TABLE = new ThingId(TestPacks.HOUSE, "table");
-    private static final ThingId MUG = new ThingId(TestPacks.HOUSE, "mug");
     private static final ThingId CRATE = new ThingId(TestPacks.HOUSE, "crate");
-    private static final ThingId HIDDEN = new ThingId(TestPacks.HOUSE, "hidden_mug");
-    private static final ThingId DOOR = new ThingId(TestPacks.HOUSE, "middle");
 
-    @TempDir Path folder;
-    private Game game;
-    private GameState state;
-    private TestPlayer ann;
-    private ThingId mira;
     private ThingId tom;
 
     @BeforeEach
-    void start() {
-        game = Game.start(new TestPacks(folder).load(), "ann", 1);
-        state = game.getState();
-        mira = game.enter("rules:person", "ann");
-        tom = game.enter("rules:person", "ann");
-        ann = new TestPlayer(game, "ann");
+    void enter() {
+        tom = game.enter(PERSON, "ann");
         state.move(entity(mira), at(4000, 5500));
         state.move(entity(tom), at(1000, 7000));
-        game.tick();
-    }
-
-    private static Position at(int x, int y) {
-        return new Position(TestPacks.HOUSE, new Point(x, y), 0, 0);
-    }
-
-    private long entity(ThingId id) {
-        return state.find(id).orElseThrow();
-    }
-
-    private ThingId made(String blueprint, Position position) {
-        final long made = state.make(blueprint, position);
-        game.tick();
-        return state.get(GameState.KIND, made).id();
-    }
-
-    private void until(BooleanSupplier isSo) {
-        for (int i = 0; i < 1000 && !isSo.getAsBoolean(); ++i) {
-            game.tick();
-        }
-        assertTrue(isSo.getAsBoolean(), () -> "It never happened. Told " + ann.told);
+        tick(1);
     }
 
     private void act(String action, ThingId patient, ThingId instrument) {
         ann.told.clear();
         ann.ask(new ToServer.Order(mira, new Step.Act(action, patient, instrument), false));
-        game.tick();
         until(() -> ann.plans.get(mira).steps().isEmpty());
-        game.tick();
+        tick(1);
     }
 
     private ThingId holder(ThingId thing) {
@@ -112,7 +73,7 @@ class CarryingTest {
     @Test
     void needsAreChecked() {
         state.move(entity(mira), at(17_000, 3500));
-        game.tick();
+        tick(1);
         // The crate, one mug on it and one in it
         act(GRAB, CRATE, null);
         assertEquals(mira, holder(CRATE));
@@ -126,7 +87,7 @@ class CarryingTest {
     @Test
     void takingIsFreeInTurns() {
         ann.ask(new ToServer.TakeTurns(mira, true));
-        game.tick();
+        tick(1);
         act(GRAB, MUG, null);
         act(LEAVE, MUG, null);
         act(GRAB, MUG, null);
@@ -138,34 +99,34 @@ class CarryingTest {
     @Test
     void containersCanBeLookedInto() {
         state.move(entity(mira), at(14_000, 3000));
-        game.tick();
+        tick(1);
         assertTrue(ann.things.containsKey(CRATE));
-        assertFalse(ann.things.containsKey(HIDDEN));
+        assertFalse(ann.things.containsKey(HIDDEN_MUG));
         ann.goTo(mira, CRATE);
-        until(() -> ann.things.containsKey(HIDDEN));
-        assertEquals(CRATE, ann.things.get(HIDDEN).holder());
+        until(() -> ann.things.containsKey(HIDDEN_MUG));
+        assertEquals(CRATE, ann.things.get(HIDDEN_MUG).holder());
         ann.walk(mira, 14_000, 3000);
         until(() -> new Point(14_000, 3000).equals(ann.at(mira)));
-        assertFalse(ann.things.get(HIDDEN).inSight());
-        act(GRAB, HIDDEN, null);
-        assertEquals(mira, holder(HIDDEN));
+        assertFalse(ann.things.get(HIDDEN_MUG).inSight());
+        act(GRAB, HIDDEN_MUG, null);
+        assertEquals(mira, holder(HIDDEN_MUG));
     }
 
     /** What was taken out while nobody looked is only missed by looking again. */
     @Test
     void containersCanSurprise() {
         state.move(entity(mira), at(17_000, 3000));
-        game.tick();
+        tick(1);
         ann.goTo(mira, CRATE);
-        until(() -> ann.things.containsKey(HIDDEN));
+        until(() -> ann.things.containsKey(HIDDEN_MUG));
         ann.walk(mira, 12_000, 3000);
         until(() -> new Point(12_000, 3000).equals(ann.at(mira)));
-        state.move(entity(HIDDEN), new Position(TestPacks.FIELD, new Point(1000, 1000), 0, 0));
-        game.tick();
-        assertTrue(ann.things.containsKey(HIDDEN));
-        act(GRAB, HIDDEN, null);
+        state.move(entity(HIDDEN_MUG), new Position(TestPacks.FIELD, new Point(1000, 1000), 0, 0));
+        tick(1);
+        assertTrue(ann.things.containsKey(HIDDEN_MUG));
+        act(GRAB, HIDDEN_MUG, null);
         assertTrue(ann.told.contains(MessageIds.THING_GONE));
-        assertFalse(ann.things.containsKey(HIDDEN));
+        assertFalse(ann.things.containsKey(HIDDEN_MUG));
     }
 
     /** A lid hides what is under it, also from whoever carries it. */
@@ -174,7 +135,7 @@ class CarryingTest {
         final ThingId chest = made("rules:chest", at(4000, 6500));
         final ThingId mug = made("rules:mug", at(6000, 6000));
         state.put(entity(mug), new Held(Relation.IN, entity(chest), Point.ZERO, 0));
-        game.tick();
+        tick(1);
         assertFalse(ann.things.containsKey(mug));
         act(GRAB, chest, null);
         assertFalse(ann.things.containsKey(mug));
@@ -222,7 +183,7 @@ class CarryingTest {
         final ThingId boulder = made("rules:boulder", at(4000, 6500));
         act(GRAB, boulder, null);
         state.move(entity(mira), at(500, 2000));
-        game.tick();
+        tick(1);
         act(LEAVE, boulder, null);
         assertNull(holder(boulder));
         assertTrue(state.whereIs(entity(boulder)).at().x() >= 600, "The wall is at 0");

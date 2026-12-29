@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -39,6 +40,7 @@ import com.ikalagaming.graphics.gui.util.RectFloat;
 import org.joml.Vector2f;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -1086,6 +1088,11 @@ class IkGuiTestContext implements TestEngineHooks {
                 item.rectClipped.getWidth() > 0 && item.rectClipped.getHeight() > 0
                         ? item.rectClipped
                         : item.rect;
+        assertTrue(
+                platform != null
+                        || new RectFloat(0, 0, context.io.displaySize.x, context.io.displaySize.y)
+                                .contains(target.getCenterX(), target.getCenterY()),
+                description + " is outside the display");
         // Moving to the item always moves the mouse, like a user would
         if (mousePosition.x == target.getCenterX() && mousePosition.y == target.getCenterY()) {
             mouseMoveToPos(mousePosition.x + 1, mousePosition.y);
@@ -2901,6 +2908,12 @@ class IkGuiTestContext implements TestEngineHooks {
         final String lastRef = menuAction(path, false);
         if (itemInfo(lastRef).has(ItemStatusFlags.CHECKED) != checked) {
             mouseClick(MouseButton.LEFT);
+            popupCloseAll();
+            // The click may have closed the menu, so look at the item again
+            assertEquals(
+                    checked,
+                    itemInfo(menuAction(path, false)).has(ItemStatusFlags.CHECKED),
+                    "Whether " + path + " is checked");
         }
         popupCloseAll();
     }
@@ -2911,30 +2924,37 @@ class IkGuiTestContext implements TestEngineHooks {
      *
      * @param menuPath The path of the menu, like "Examples".
      * @param checked True to check the items, false to uncheck them.
+     * @param actions Labels of items that do something when clicked, but never stay checked. They
+     *     are clicked once.
      */
-    void menuSetAllChecked(String menuPath, boolean checked) {
+    void menuSetAllChecked(String menuPath, boolean checked, String... actions) {
         final int depth = splitPath(menuPath).size() - 1;
-        final java.util.Set<Integer> done = new java.util.HashSet<>();
-        for (int attempt = 0; attempt < 100; ++attempt) {
+        final java.util.Set<Integer> clicked = new java.util.HashSet<>();
+        while (true) {
             menuClick(menuPath);
             final Window menu = getWindowByRef(String.format("//###Menu_%02d", depth));
-            ItemInfo next = null;
-            for (ItemInfo info : items.values()) {
-                if (info.window == menu
-                        && info.frame == lastSubmittedFrame()
-                        && info.has(ItemStatusFlags.CHECKABLE)
-                        && info.has(ItemStatusFlags.CHECKED) != checked
-                        && !done.contains(info.id)
-                        && (next == null || info.rect.getTop() < next.rect.getTop())) {
-                    next = info;
-                }
-            }
-            if (next == null) {
+            final List<ItemInfo> checkable =
+                    items.values().stream()
+                            .filter(info -> info.window == menu)
+                            .filter(info -> info.frame == lastSubmittedFrame())
+                            .filter(info -> info.has(ItemStatusFlags.CHECKABLE))
+                            .toList();
+            assertFalse(checkable.isEmpty(), "Nothing can be checked in " + menuPath);
+            final var next =
+                    checkable.stream()
+                            .filter(info -> info.has(ItemStatusFlags.CHECKED) != checked)
+                            .filter(
+                                    info ->
+                                            !clicked.contains(info.id)
+                                                    || !List.of(actions).contains(info.label))
+                            .min(Comparator.comparingDouble(info -> info.rect.getTop()));
+            if (next.isEmpty()) {
                 popupCloseAll();
                 return;
             }
-            done.add(next.id);
-            itemClick(next.id);
+            final int id = next.get().id;
+            assertTrue(clicked.add(id), "Clicking item " + id + " in " + menuPath + " did nothing");
+            itemClick(id);
             popupCloseAll();
         }
     }
@@ -2954,6 +2974,7 @@ class IkGuiTestContext implements TestEngineHooks {
                 ids.add(info.id);
             }
         }
+        assertFalse(ids.isEmpty(), "No items in combo " + ref);
         popupCloseAll();
         for (int id : ids) {
             itemClick(ref);
@@ -2964,7 +2985,8 @@ class IkGuiTestContext implements TestEngineHooks {
 
     /**
      * Open the closed openable items in a window and its child windows, like upstream's
-     * ItemOpenAll(). Each pass opens the items that are showing, which shows more of them.
+     * ItemOpenAll(). Each pass opens the items that are showing, which shows more of them. Fails if
+     * nothing opened.
      *
      * @param ref The window reference, "" for the current reference.
      * @param maxPasses The maximum number of passes, or -1 for no limit.
@@ -2972,6 +2994,7 @@ class IkGuiTestContext implements TestEngineHooks {
     void itemOpenAll(String ref, int maxPasses) {
         final Window window = windowByRef(ref);
         final java.util.Set<Integer> tried = new java.util.HashSet<>();
+        int opened = 0;
         for (int pass = 0; maxPasses < 0 ? pass < 100 : pass < maxPasses; ++pass) {
             final List<ItemInfo> closed = new ArrayList<>();
             for (ItemInfo info : items.values()) {
@@ -2985,7 +3008,7 @@ class IkGuiTestContext implements TestEngineHooks {
                 }
             }
             if (closed.isEmpty()) {
-                return;
+                break;
             }
             closed.sort((a, b) -> Float.compare(a.rect.getTop(), b.rect.getTop()));
             for (ItemInfo info : closed) {
@@ -2998,16 +3021,21 @@ class IkGuiTestContext implements TestEngineHooks {
                 }
                 itemClick(info.id);
                 yieldFrame();
-                final ItemInfo after = items.get(info.id);
+                ItemInfo after = items.get(info.id);
                 if (after != null && !after.has(ItemStatusFlags.OPENED)) {
                     // Some tree nodes only open from their arrow
                     mouseMoveToPos(after.rect.getLeft() + 1, after.rect.getCenterY());
                     mouseClick(MouseButton.LEFT);
                     yieldFrame();
+                    after = items.get(info.id);
+                }
+                if (after != null && after.has(ItemStatusFlags.OPENED)) {
+                    ++opened;
                 }
                 popupCloseAll();
             }
         }
+        assertNotEquals(0, opened, "Nothing opened in " + ref);
     }
 
     /**
@@ -3142,26 +3170,24 @@ class IkGuiTestContext implements TestEngineHooks {
                 description + ": expected " + expected + " but was " + actual);
     }
 
+    private final ErrorLog errors = new ErrorLog();
+
     /**
-     * Expect the library to report errors, like upstream's NoRecoveryWarnings flag, so they don't
-     * fail the test. Failed checks still do.
+     * Expect the library to report errors, like upstream's NoRecoveryWarnings flag. All of them
+     * have to be reported, any number of times, and no others may be.
+     *
+     * @param messages Part of the message of each error.
      */
-    void expectErrors() {
-        errorsExpected = true;
+    void expectErrors(String... messages) {
+        errors.expect(messages);
     }
 
-    /** Whether errors reported by the library are expected, see {@link #expectErrors()}. */
-    private boolean errorsExpected = false;
-
-    /** Check that the library did not report any errors, and no checks from UI code failed. */
+    /**
+     * Check that the library reported no errors other than the expected ones, and no checks from UI
+     * code failed.
+     */
     void assertNoErrors() {
         assertTrue(failedChecks.isEmpty(), "Failed checks: " + failedChecks);
-        if (errorsExpected) {
-            return;
-        }
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
+        errors.check(context);
     }
 }

@@ -55,12 +55,7 @@ class TestCreatureFlight {
      * @return Where it ends.
      */
     private static Movement move(Movement from, Gait gait, int buttons, int frames) {
-        Movement movement = from;
-        final PlayerInput input = new PlayerInput(buttons, 0, 0);
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.move(movement, input, ROOM, BODY, gait);
-        }
-        return movement;
+        return SimFixtures.move(from, new PlayerInput(buttons, 0, 0), frames, ROOM, BODY, gait);
     }
 
     /** Only profiles with a flying speed fly, at that speed. */

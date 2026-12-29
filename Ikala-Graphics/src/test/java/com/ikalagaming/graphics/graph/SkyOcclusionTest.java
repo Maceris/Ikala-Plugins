@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.joml.Vector3d;
-import org.joml.Vector4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 /** Where the sky occlusion map is kept, what of it is drawn again, and how covered points fade. */
@@ -16,29 +16,6 @@ class SkyOcclusionTest {
         final CascadeShadowSplit view = new CascadeShadowSplit();
         sky.plan(view, camera, VIEW_DISTANCE);
         return view;
-    }
-
-    /**
-     * Where a world point lands in the map, in texels, and its depth.
-     *
-     * @param view The view.
-     * @param camera The camera it was planned for.
-     * @param world The point.
-     * @return The texel coordinates and depth.
-     */
-    private static Vector4f texelOf(CascadeShadowSplit view, Vector3d camera, Vector3d world) {
-        final Vector4f clip =
-                new Vector4f(
-                                (float) (world.x - camera.x),
-                                (float) (world.y - camera.y),
-                                (float) (world.z - camera.z),
-                                1)
-                        .mul(view.getProjViewMatrix());
-        return new Vector4f(
-                (clip.x / clip.w * 0.5f + 0.5f) * view.getMapSize(),
-                (clip.y / clip.w * 0.5f + 0.5f) * view.getMapSize(),
-                clip.z / clip.w,
-                0);
     }
 
     @Test
@@ -70,12 +47,14 @@ class SkyOcclusionTest {
                                     (corner & 1) == 0 ? -VIEW_DISTANCE : VIEW_DISTANCE,
                                     0,
                                     (corner & 2) == 0 ? -VIEW_DISTANCE * 0.7 : VIEW_DISTANCE * 0.7);
-            final Vector4f texel = texelOf(view, camera, world);
+            final Vector3f texel = ShadowFixtures.texelOf(view, camera, world);
             assertTrue(texel.x >= 0 && texel.x <= view.getMapSize(), "Corner " + corner);
             assertTrue(texel.y >= 0 && texel.y <= view.getMapSize(), "Corner " + corner);
         }
-        final Vector4f high = texelOf(view, camera, new Vector3d(camera).add(0, 10, 0));
-        final Vector4f low = texelOf(view, camera, new Vector3d(camera).add(0, -10, 0));
+        final Vector3f high =
+                ShadowFixtures.texelOf(view, camera, new Vector3d(camera).add(0, 10, 0));
+        final Vector3f low =
+                ShadowFixtures.texelOf(view, camera, new Vector3d(camera).add(0, -10, 0));
         assertTrue(high.z < low.z && high.z > 0 && low.z < 1);
         // Depth over the range is meters
         assertEquals(20, (low.z - high.z) * view.getDepthRange(), 1e-2);
@@ -90,7 +69,7 @@ class SkyOcclusionTest {
         final CascadeShadowSplit view = plan(sky, camera);
         assertEquals(SunShadowCache.Redraw.PART, view.getRedraw());
         final int[] rect = view.getRedrawRect();
-        final Vector4f corner = texelOf(view, camera, new Vector3d(24, 8, 40));
+        final Vector3f corner = ShadowFixtures.texelOf(view, camera, new Vector3d(24, 8, 40));
         assertTrue(corner.x >= rect[0] && corner.x <= rect[2]);
         assertTrue(corner.y >= rect[1] && corner.y <= rect[3]);
         assertTrue((rect[2] - rect[0]) * (rect[3] - rect[1]) < 200 * 200);

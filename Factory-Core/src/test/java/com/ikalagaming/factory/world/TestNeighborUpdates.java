@@ -9,12 +9,10 @@ import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
 
-import lombok.NonNull;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +28,9 @@ class TestNeighborUpdates {
 
     /** Stone. */
     private static final String STONE = "t:stone";
+
+    /** More runs than any cascade here takes. */
+    private static final int MOST_RUNS = 100;
 
     /** The blocks: those of {@link TestStateTable}, and the two that need support. */
     private static final Map<String, BlockDefinition> DEFINITIONS = definitions();
@@ -86,51 +87,6 @@ class TestNeighborUpdates {
         return out;
     }
 
-    /** Blocks in a map: air where nothing was set, unknown in the cells marked so. */
-    private static final class Grid implements NeighborUpdates.Blocks {
-        /** The blocks set. */
-        private final Map<List<Integer>, Block> blocks = new HashMap<>();
-
-        /** Cells that aren't known, as in chunks not loaded. */
-        private final Set<List<Integer>> unknown = new HashSet<>();
-
-        @Override
-        public Block block(int x, int y, int z) {
-            final List<Integer> at = List.of(x, y, z);
-            return unknown.contains(at) ? null : blocks.getOrDefault(at, World.AIR);
-        }
-
-        @Override
-        public void set(int x, int y, int z, @NonNull Block block) {
-            blocks.put(List.of(x, y, z), block);
-        }
-
-        /**
-         * Set a block by name and state.
-         *
-         * @param x Its x.
-         * @param y Its y.
-         * @param z Its z.
-         * @param name Its name.
-         * @param values Its state values, as text.
-         */
-        void put(int x, int y, int z, String name, String values) {
-            set(x, y, z, STATES.block(name, values));
-        }
-
-        /**
-         * The name of the block somewhere.
-         *
-         * @param x Its x.
-         * @param y Its y.
-         * @param z Its z.
-         * @return The name.
-         */
-        String name(int x, int y, int z) {
-            return block(x, y, z).getName();
-        }
-    }
-
     /**
      * Whether a block is supported where it is in a grid.
      *
@@ -140,7 +96,7 @@ class TestNeighborUpdates {
      * @param z Its z.
      * @return True if supported.
      */
-    private static boolean supported(Grid grid, int x, int y, int z) {
+    private static boolean supported(BlockGrid grid, int x, int y, int z) {
         return STATES.supported(STATES.id(grid.block(x, y, z)), x, y, z, grid);
     }
 
@@ -158,7 +114,7 @@ class TestNeighborUpdates {
     /** A ladder hangs on a whole face: stone or a stair's back, not air or a slab's side. */
     @Test
     void testSupported() {
-        final Grid grid = new Grid();
+        final BlockGrid grid = new BlockGrid(STATES);
         grid.put(0, 0, 0, LADDER, "facing=north");
         assertFalse(supported(grid, 0, 0, 0), "nothing to the north");
         grid.put(0, 0, -1, STONE, "");
@@ -169,7 +125,7 @@ class TestNeighborUpdates {
         assertFalse(supported(grid, 0, 0, 0), "a stair's front is stepped");
         grid.put(0, 0, -1, TestStateTable.STAIRS, "facing=south,half=bottom,shape=straight");
         assertTrue(supported(grid, 0, 0, 0), "a stair's back is whole");
-        grid.unknown.add(List.of(0, 0, -1));
+        grid.forget(0, 0, -1);
         assertTrue(supported(grid, 0, 0, 0), "unknown places hold, as at the edge of loading");
         grid.put(5, 5, 5, STONE, "");
         assertTrue(supported(grid, 5, 5, 5), "stone needs nothing");
@@ -178,7 +134,7 @@ class TestNeighborUpdates {
     /** Placing a block where it would have no support is refused. */
     @Test
     void testPlacingNeedsSupport() {
-        final Grid grid = new Grid();
+        final BlockGrid grid = new BlockGrid(STATES);
         // The south face of the block to the north of the origin was clicked
         final Aim.Hit hit = new Aim.Hit(0, 0, -1, Aim.SOUTH, Fixed.ONE, Fixed.ONE / 2);
         final Placing.Target origin = new Placing.Target(0, 0, 0);
@@ -193,7 +149,7 @@ class TestNeighborUpdates {
     /** Taking out a ladder's wall drops that ladder alone, in the same run. */
     @Test
     void testLadderFallsWithItsWall() {
-        final Grid grid = new Grid();
+        final BlockGrid grid = new BlockGrid(STATES);
         for (int y = 0; y < 3; ++y) {
             grid.put(0, y, -1, STONE, "");
             grid.put(0, y, 0, LADDER, "facing=north");
@@ -215,13 +171,13 @@ class TestNeighborUpdates {
     }
 
     /**
-     * Grid of posts on a stone floor, each on the one below.
+     * Posts on a stone floor, each on the one below.
      *
      * @param height How many posts.
      * @return The grid.
      */
-    private static Grid tower(int height) {
-        final Grid grid = new Grid();
+    private static BlockGrid tower(int height) {
+        final BlockGrid grid = new BlockGrid(STATES);
         grid.put(0, 0, 0, STONE, "");
         for (int y = 1; y <= height; ++y) {
             grid.put(0, y, 0, POST, "");
@@ -232,7 +188,7 @@ class TestNeighborUpdates {
     /** A tower falls from the bottom up; a small budget spreads it over runs, in the same order. */
     @Test
     void testCascadeAndBudget() {
-        final Grid all = tower(10);
+        final BlockGrid all = tower(10);
         final NeighborUpdates updates = new NeighborUpdates(STATES, RULES);
         all.set(0, 0, 0, World.AIR);
         updates.changed(0, 0, 0);
@@ -245,17 +201,18 @@ class TestNeighborUpdates {
         }
         assertTrue(updates.idle());
 
-        final Grid slow = tower(10);
+        final BlockGrid slow = tower(10);
         final NeighborUpdates budgeted = new NeighborUpdates(STATES, RULES);
         slow.set(0, 0, 0, World.AIR);
         budgeted.changed(0, 0, 0);
         final List<NeighborUpdates.Change> spread = new ArrayList<>();
         int runs = 0;
-        while (!budgeted.idle()) {
+        while (!budgeted.idle() && runs < MOST_RUNS) {
             final int used = budgeted.run(slow, 4, spread::add);
             assertTrue(used <= 4);
             ++runs;
         }
+        assertTrue(budgeted.idle(), "it never finished");
         assertTrue(runs > 1, "it took more than one run");
         assertEquals(once, spread, "the same changes in the same order");
     }
@@ -263,7 +220,7 @@ class TestNeighborUpdates {
     /** Stairs take the corners their neighbors give them, as reshaping does when placing. */
     @Test
     void testStairsFollow() {
-        final Grid grid = new Grid();
+        final BlockGrid grid = new BlockGrid(STATES);
         grid.put(0, 0, 0, TestStateTable.STAIRS, "facing=north,half=bottom,shape=straight");
         grid.put(0, 0, -1, TestStateTable.STAIRS, "facing=west,half=bottom,shape=straight");
         final List<Placing.Change> expected = RULES.reshapedAround(0, 0, -1, grid);
@@ -282,7 +239,7 @@ class TestNeighborUpdates {
     /** A block the table doesn't know is left alone, and holds what hangs on it. */
     @Test
     void testUnknownBlocks() {
-        final Grid grid = new Grid();
+        final BlockGrid grid = new BlockGrid(STATES);
         grid.set(0, 0, -1, new Block("t:mystery", null));
         grid.put(0, 0, 0, LADDER, "facing=north");
         final NeighborUpdates updates = new NeighborUpdates(STATES, RULES);

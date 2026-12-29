@@ -30,8 +30,6 @@ import com.ikalagaming.graphics.gui.util.KeyChord;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,23 +44,7 @@ import org.junit.jupiter.api.Test;
  * <p>Upstream clears the docking state of the windows on the first frame of many tests, so other
  * tests don't affect them. Every test here starts with a fresh context, so that's left out.
  */
-class IkGuiSuiteDockingTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteDockingTest extends IkGuiSuite {
     /** The state shared by many of the docking tests, like upstream's DockingTestsGenericVars. */
     private static class DockingTestsGenericVars {
         int step = 0;
@@ -2240,6 +2222,9 @@ class IkGuiSuiteDockingTest {
                     IkGui.end();
                 });
         ctx.yieldFrames(3);
+        assertEquals(1, ctx.context.openPopupStack.size());
+        assertNotNull(ctx.getWindowByRef("//WindowWithPopup").dockNode);
+        assertNotNull(ctx.getWindowByRef("//WindowAfterPopup").dockNode);
     }
 
     /** docking_dockspace_tab_amend: amending the tab bar of a dockspace node (#5515). */

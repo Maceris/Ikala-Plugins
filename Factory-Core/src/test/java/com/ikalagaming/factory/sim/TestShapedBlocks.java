@@ -2,6 +2,7 @@ package com.ikalagaming.factory.sim;
 
 import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
 import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
+import static com.ikalagaming.factory.sim.SimFixtures.run;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,23 +10,6 @@ import org.junit.jupiter.api.Test;
 
 /** Tests for walking among shaped blocks: standing on them, stepping up, and bumping into them. */
 class TestShapedBlocks {
-
-    /**
-     * Step one input for a number of frames.
-     *
-     * @param start Where to start.
-     * @param input The input, every frame.
-     * @param frames How many frames.
-     * @param blocks The blocks.
-     * @return Where it ends.
-     */
-    private static Movement run(Movement start, PlayerInput input, int frames, BlockView blocks) {
-        Movement movement = start;
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-        }
-        return movement;
-    }
 
     /** Standing on a slab rests on its top, half a block up. */
     @Test

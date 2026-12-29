@@ -1,23 +1,22 @@
 package com.ikalagaming.factory.world.gen;
 
+import static com.ikalagaming.factory.world.gen.StructureFixtures.apart;
+import static com.ikalagaming.factory.world.gen.StructureFixtures.hasCode;
+import static com.ikalagaming.factory.world.gen.StructureFixtures.inside;
+import static com.ikalagaming.factory.world.gen.StructureFixtures.insideAny;
+import static com.ikalagaming.factory.world.gen.StructureFixtures.overlap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.gen.StructureFixtures.Blocks;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
-import com.ikalagaming.factory.world.gen.data.Kind;
-import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /** Tests for villages: houses along lanes walked out from a green. */
 class TestStructureVillages {
@@ -50,16 +49,7 @@ class TestStructureVillages {
      * @return The placements that hold a village.
      */
     private static List<Structures.Placement> villages(Structures structures) {
-        final List<Structures.Placement> out = new ArrayList<>();
-        for (int cz = -CELLS; cz <= CELLS; ++cz) {
-            for (int cx = -CELLS; cx <= CELLS; ++cx) {
-                final Structures.Placement placement = structures.placement(0, cx, cz);
-                if (placement.structure() != null) {
-                    out.add(placement);
-                }
-            }
-        }
-        return out;
+        return StructureFixtures.placed(structures, 0, CELLS);
     }
 
     /**
@@ -68,12 +58,8 @@ class TestStructureVillages {
      */
     @Test
     void testHousesLineTheLanes() {
-        final Structures structures = TestStructures.generator("villages").getStructures();
-        final List<Structures.Placement> villages = villages(structures);
-        assertFalse(
-                villages.isEmpty(),
-                () -> "Some village should fit the fixture's plains: " + reasons(structures));
-        for (Structures.Placement village : villages) {
+        final Structures structures = StructureFixtures.generator("villages").getStructures();
+        for (Structures.Placement village : villages(structures)) {
             final List<Structures.Instance> pieces = village.pieces();
             assertEquals("vil:post", pieces.getFirst().structure().id());
             final long houses =
@@ -97,22 +83,13 @@ class TestStructureVillages {
             for (int i = 0; i < pieces.size(); ++i) {
                 final Footprint a = pieces.get(i).bounds();
                 for (int j = 0; j < i; ++j) {
-                    final Footprint b = pieces.get(j).bounds();
-                    assertTrue(
-                            a.minX() - GAP > b.maxX()
-                                    || a.maxX() + GAP < b.minX()
-                                    || a.minZ() - GAP > b.maxZ()
-                                    || a.maxZ() + GAP < b.minZ(),
-                            "Two pieces are too close");
+                    assertTrue(apart(a, pieces.get(j).bounds(), GAP), "Two pieces are too close");
                 }
                 if (i > 0) {
                     for (Structures.Lane lane : village.lanes()) {
                         for (int p = 0; lane.from() < 0 && p < lane.xs().length; ++p) {
                             assertFalse(
-                                    lane.xs()[p] >= a.minX()
-                                            && lane.xs()[p] <= a.maxX()
-                                            && lane.zs()[p] >= a.minZ()
-                                            && lane.zs()[p] <= a.maxZ(),
+                                    inside(a, lane.xs()[p], lane.zs()[p]),
                                     "A lane runs through a piece");
                         }
                     }
@@ -125,28 +102,12 @@ class TestStructureVillages {
         }
     }
 
-    /**
-     * Why each cell around the origin holds no village, for a failure's message.
-     *
-     * @param structures The layer.
-     * @return The reasons.
-     */
-    private static String reasons(Structures structures) {
-        final List<String> out = new ArrayList<>();
-        for (int cz = -CELLS; cz <= CELLS; ++cz) {
-            for (int cx = -CELLS; cx <= CELLS; ++cx) {
-                out.add(cx + " " + cz + ": " + structures.placement(0, cx, cz).reason());
-            }
-        }
-        return String.join(", ", out);
-    }
-
     /** Lanes lie on top of the ground along their points, and houses' doors have paths. */
     @Test
     void testLanesLieOnTheGround() {
-        final WorldGenerator generator = TestStructures.generator("villages");
+        final WorldGenerator generator = StructureFixtures.generator("villages");
         final Structures structures = generator.getStructures();
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final Blocks blocks = new Blocks(generator);
         for (Structures.Placement village : villages(structures)) {
             int points = 0;
             int found = 0;
@@ -159,7 +120,7 @@ class TestStructureVillages {
                         continue;
                     }
                     ++points;
-                    if (laneAt(generator, chunks, lane.xs()[p], lane.ys()[p], lane.zs()[p])) {
+                    if (laneAt(blocks, lane.xs()[p], lane.ys()[p], lane.zs()[p])) {
                         ++found;
                     }
                 }
@@ -171,7 +132,9 @@ class TestStructureVillages {
             for (int i = 1; i < village.pieces().size() && doors < MIN_HOUSES; ++i) {
                 final Structures.Instance piece = village.pieces().get(i);
                 if (HOUSE.equals(piece.structure().id())) {
-                    assertTrue(pathNear(generator, chunks, piece), "No path leaves a house");
+                    assertTrue(
+                            blocks.beside(piece, SLACK, Set.of(PATH, LANE)),
+                            "No path leaves a house");
                     ++doors;
                 }
             }
@@ -182,66 +145,17 @@ class TestStructureVillages {
      * Whether a lane block lies on the ground at a lane's point, with open air above it. A door's
      * path may end on it instead.
      *
-     * @param generator The generator.
-     * @param chunks Chunks already made.
+     * @param blocks The world.
      * @param x The point's x.
      * @param y The ground's height there, as the lane was walked.
      * @param z The point's z.
      * @return True if so.
      */
-    private static boolean laneAt(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
+    private static boolean laneAt(Blocks blocks, long x, long y, long z) {
         for (long at = y - SLACK - 1; at <= y + SLACK; ++at) {
-            final String name = blockAt(generator, chunks, x, at, z).getName();
+            final String name = blocks.nameAt(x, at, z);
             if (LANE.equals(name) || PATH.equals(name)) {
-                return World.AIR.equals(blockAt(generator, chunks, x, at + 1, z));
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Whether a column is inside any of a village's pieces.
-     *
-     * @param village The village.
-     * @param x The column's x.
-     * @param z The column's z.
-     * @return True if inside one.
-     */
-    private static boolean insideAny(Structures.Placement village, long x, long z) {
-        for (Structures.Instance piece : village.pieces()) {
-            final Footprint in = piece.bounds();
-            if (x >= in.minX() && x <= in.maxX() && z >= in.minZ() && z <= in.maxZ()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Whether a path or lane block is in the ring of columns just outside a piece.
-     *
-     * @param generator The generator.
-     * @param chunks Chunks already made.
-     * @param piece The piece.
-     * @return True if one is.
-     */
-    private static boolean pathNear(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, Structures.Instance piece) {
-        final Footprint in = piece.bounds();
-        for (long z = in.minZ() - 1; z <= in.maxZ() + 1; ++z) {
-            for (long x = in.minX() - 1; x <= in.maxX() + 1; ++x) {
-                final boolean inside =
-                        x >= in.minX() && x <= in.maxX() && z >= in.minZ() && z <= in.maxZ();
-                if (inside) {
-                    continue;
-                }
-                for (long y = in.minY() - SLACK; y <= in.maxY() + SLACK; ++y) {
-                    final String name = blockAt(generator, chunks, x, y, z).getName();
-                    if (PATH.equals(name) || LANE.equals(name)) {
-                        return true;
-                    }
-                }
+                return World.AIR.equals(blocks.at(x, at + 1, z));
             }
         }
         return false;
@@ -253,7 +167,7 @@ class TestStructureVillages {
      */
     @Test
     void testFootprintsAreItsParts() {
-        final Structures structures = TestStructures.generator("villages").getStructures();
+        final Structures structures = StructureFixtures.generator("villages").getStructures();
         for (Structures.Placement village : villages(structures)) {
             final Structures.Instance middle = village.pieces().getFirst();
             final long y = middle.y() + middle.structure().ground();
@@ -283,7 +197,7 @@ class TestStructureVillages {
     @Test
     void testVillagesComeFirst() {
         final Structures structures =
-                TestStructures.generator("villages", "hamlets").getStructures();
+                StructureFixtures.generator("villages", "hamlets").getStructures();
         assertEquals("vil:villages", structures.sets().get(0).id());
         assertEquals("ham:hamlets", structures.sets().get(1).id());
         final List<Structures.Placement> villages = villages(structures);
@@ -345,44 +259,13 @@ class TestStructureVillages {
     }
 
     /**
-     * Compile a village whose piece {@code test:p} is a one-block template, beside a group {@code
-     * test:g} that a village may not hold.
+     * Compile a village.
      *
      * @param village The village's {@code village} field.
      * @return The errors.
      */
     private static List<Diagnostic> compileVillage(String village) {
-        final WorldgenCompiler compiler =
-                new WorldgenFixtures.Text()
-                        .add(
-                                Kind.TEMPLATE,
-                                "test:t",
-                                "{palette:[N;{key:\"#\", block:\"test:stone\"}],"
-                                        + " layers:[N;{rows:[T;\"#\"]}]}")
-                        .add(Kind.STRUCTURE, "test:p", "{type:\"template\", template:\"test:t\"}")
-                        .add(
-                                Kind.STRUCTURE,
-                                "test:g",
-                                "{type:\"group\", group:{pieces:[N;{id:\"test:p\"}]}}")
-                        .add(
-                                Kind.STRUCTURE,
-                                "test:x",
-                                "{type:\"village\", village:" + village + "}")
-                        .compileAll();
-        return compiler.getDiagnostics().stream()
-                .filter(d -> d.severity() == Diagnostic.Severity.ERROR)
-                .toList();
-    }
-
-    /**
-     * Whether any diagnostic has a code.
-     *
-     * @param diagnostics The diagnostics.
-     * @param code The code.
-     * @return True if one has it.
-     */
-    private static boolean hasCode(List<Diagnostic> diagnostics, String code) {
-        return diagnostics.stream().anyMatch(d -> code.equals(d.code()));
+        return StructureFixtures.compileStructure("village", village);
     }
 
     /**
@@ -399,38 +282,5 @@ class TestStructureVillages {
                 && outer.maxY() >= inner.maxY()
                 && outer.minZ() <= inner.minZ()
                 && outer.maxZ() >= inner.maxZ();
-    }
-
-    /**
-     * Whether two boxes overlap.
-     *
-     * @param a One box.
-     * @param b The other.
-     * @return True if they do.
-     */
-    private static boolean overlap(Footprint a, Footprint b) {
-        return a.minX() <= b.maxX()
-                && a.maxX() >= b.minX()
-                && a.minY() <= b.maxY()
-                && a.maxY() >= b.minY()
-                && a.minZ() <= b.maxZ()
-                && a.maxZ() >= b.minZ();
-    }
-
-    /**
-     * The block at a position, generating its chunk once.
-     *
-     * @param generator The generator.
-     * @param chunks Chunks already made.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block blockAt(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
-        final int mask = World.CHUNK_SIZE - 1;
-        return chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate)
-                .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }
 }

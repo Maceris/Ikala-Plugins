@@ -171,7 +171,7 @@ class SaveFileTest {
         assertEquals(new Point(1, 1), state.whereIs(find("goose")).at());
     }
 
-    /** What an update took away is reported, and what was on it stays where it was. */
+    /** A pool keeps what was lost of it, unless an update took the pool away. */
     @Test
     void lostPoolsComeBack() throws IOException, PackException {
         state.lose(find("table"), "grit", 2500);
@@ -181,6 +181,7 @@ class SaveFileTest {
         assertEquals(List.of(ProblemKind.SAVE_POOL_GONE), notesAfterLoading());
     }
 
+    /** What an update took away is reported, and what was on it stays where it was. */
     @Test
     void missingThingsAreReported() throws IOException, PackException {
         state.set(find("cook"), new State("mood", "angry"));

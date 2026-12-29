@@ -119,7 +119,7 @@ class EditHistoryTest {
             set(history, "a", i, false);
         }
         int undone = 0;
-        while (history.undo() != null) {
+        while (undone <= EditHistory.DEPTH && history.undo() != null) {
             ++undone;
         }
         assertEquals(EditHistory.DEPTH, undone);

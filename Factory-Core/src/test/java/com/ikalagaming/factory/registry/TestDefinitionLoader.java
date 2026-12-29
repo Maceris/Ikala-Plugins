@@ -22,6 +22,7 @@ import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.gen.WorldgenFixtures;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,6 +38,19 @@ import java.util.Set;
  * @author Ches Burks
  */
 class TestDefinitionLoader {
+
+    /** Holds the plugins' folders. */
+    @TempDir private Path base;
+
+    /** The content folder of the {@code Test} plugin. */
+    private Path folder;
+
+    private final Registries registries = new Registries();
+
+    @BeforeEach
+    void setUp() {
+        folder = base.resolve("Test/data");
+    }
 
     /**
      * Write a definition file.
@@ -55,49 +69,73 @@ class TestDefinitionLoader {
     }
 
     /**
+     * Write a block of the {@code Test} plugin.
+     *
+     * @param name The block's name, without its namespace.
+     * @param text The file's contents.
+     * @throws IOException If it can't be written.
+     */
+    private void block(String name, String text) throws IOException {
+        write(folder, DefinitionLoader.BLOCKS_FOLDER, name, text);
+    }
+
+    /**
+     * Write a movement profile of the {@code Test} plugin.
+     *
+     * @param name The profile's name, without its namespace.
+     * @param text The file's contents.
+     * @throws IOException If it can't be written.
+     */
+    private void movement(String name, String text) throws IOException {
+        write(folder, DefinitionLoader.MOVEMENT_FOLDER, name, text);
+    }
+
+    /**
+     * Write a creature kind of the {@code Test} plugin.
+     *
+     * @param name The kind's name, without its namespace.
+     * @param text The file's contents.
+     * @throws IOException If it can't be written.
+     */
+    private void creature(String name, String text) throws IOException {
+        write(folder, DefinitionLoader.CREATURES_FOLDER, name, text);
+    }
+
+    /**
+     * A block that was loaded.
+     *
+     * @param name Its full name.
+     * @return Its definition.
+     */
+    private BlockDefinition loaded(String name) {
+        return registries.getBlockRegistry().find(name).orElseThrow();
+    }
+
+    /**
      * Tags, then blocks and their items, load in order from a folder, a file for each block.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testLoadAll(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
+    void testLoadAll() throws IOException {
         Files.createDirectories(folder);
         Files.writeString(
                 folder.resolve(TagFile.FILE_NAME), "solid: # Solid things\n  aaa_rock:\nliquid:\n");
         write(folder, ContentLoader.MATERIALS_FOLDER, "metal", "{tags:[T;\"solid\"]}");
         write(folder, ContentLoader.MATERIALS_FOLDER, "bronze", "{parent:\"metal\"}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "stone",
-                "{tags:[T;\"solid\", \"aaa_rock\"]}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "water",
-                "{tags:[T;\"liquid\"], item:false, collision:\"none\"}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "odd", "{item:false, collision:\"wobbly\"}");
+        block("stone", "{tags:[T;\"solid\", \"aaa_rock\"]}");
+        block("water", "{tags:[T;\"liquid\"], item:false, collision:\"none\"}");
+        block("odd", "{item:false, collision:\"wobbly\"}");
         write(folder, DefinitionLoader.ITEMS_FOLDER, "gear", "{material:\"bronze\"}");
-        Registries registries = new Registries();
         DefinitionLoader.loadAll(List.of(folder), registries);
 
         assertTrue(registries.getTagRegistry().findTag("aaa_rock").isPresent());
         assertTrue(registries.getMaterialRegistry().findMaterial("bronze").isPresent());
-        assertEquals(
-                List.of("solid", "aaa_rock"),
-                registries.getBlockRegistry().find("test:stone").orElseThrow().tags());
-        assertEquals(
-                BlockShape.FULL,
-                registries.getBlockRegistry().find("test:stone").orElseThrow().shape());
-        assertEquals(
-                BlockShape.EMPTY,
-                registries.getBlockRegistry().find("test:water").orElseThrow().shape());
+        assertEquals(List.of("solid", "aaa_rock"), loaded("test:stone").tags());
+        assertEquals(BlockShape.FULL, loaded("test:stone").shape());
+        assertEquals(BlockShape.EMPTY, loaded("test:water").shape());
         // A collision this doesn't know is full, so nothing unknown can be walked through
-        assertEquals(
-                BlockShape.FULL,
-                registries.getBlockRegistry().find("test:odd").orElseThrow().shape());
+        assertEquals(BlockShape.FULL, loaded("test:odd").shape());
         // Stone registers its item by default, water doesn't, and gear is an item of its own
         assertTrue(registries.getItemRegistry().containsKey("test:stone"));
         assertFalse(registries.getItemRegistry().containsKey("test:water"));
@@ -109,11 +147,10 @@ class TestDefinitionLoader {
      * A later plugin replaces an earlier one's block through its overrides, and its own blocks are
      * in its own namespace.
      *
-     * @param base A temporary folder, holding the plugins' folders.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testOverrides(@TempDir Path base) throws IOException {
+    void testOverrides() throws IOException {
         final Path game = base.resolve("Game/data");
         final Path mod = base.resolve("Mod2/data");
         write(game, DefinitionLoader.BLOCKS_FOLDER, "stone", "{}");
@@ -123,7 +160,6 @@ class TestDefinitionLoader {
                 ContentFolders.OVERRIDES_FOLDER + "/game/" + DefinitionLoader.BLOCKS_FOLDER,
                 "stone",
                 "{item:false}");
-        Registries registries = new Registries();
         DefinitionLoader.loadAll(List.of(game, mod), registries);
 
         assertEquals(
@@ -136,92 +172,57 @@ class TestDefinitionLoader {
      * Collision boxes and media load; boxes that aren't whole steps inside the cell leave the block
      * out, and a medium this doesn't know is air.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testShapesAndMedia(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
+    void testShapesAndMedia() throws IOException {
+        block(
                 "stairs",
                 "{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
                         + " {from:[I;0,8,0], to:[I;16,16,8]}]}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "water",
-                "{collision:\"none\", medium:\"fluid\"}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "goo", "{medium:\"sticky\"}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "tuft",
-                "{collision:\"none\", outline:[N;{from:[I;2,0,2], to:[I;14,13,14]}]}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
+        block("water", "{collision:\"none\", medium:\"fluid\"}");
+        block("goo", "{medium:\"sticky\"}");
+        block("tuft", "{collision:\"none\", outline:[N;{from:[I;2,0,2], to:[I;14,13,14]}]}");
+        block(
                 "ladder",
                 "{collision:[N;{from:[I;0,0,0], to:[I;16,16,2]}], climb:\"front\","
                         + " support:\"front\"}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "huge",
-                "{collision:[N;{from:[I;0,0,0], to:[I;16,32,16]}]}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "bits",
-                "{collision:[N;{from:[F;0.5,0,0], to:[I;16,8,16]}]}");
-        Registries registries = new Registries();
+        block("huge", "{collision:[N;{from:[I;0,0,0], to:[I;16,32,16]}]}");
+        block("bits", "{collision:[N;{from:[F;0.5,0,0], to:[I;16,8,16]}]}");
         DefinitionLoader.loadAll(List.of(folder), registries);
-        final BlockRegistry blocks = registries.getBlockRegistry();
 
         assertEquals(
                 BlockShape.of(0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8),
-                blocks.find("test:stairs").orElseThrow().shape());
-        assertEquals(Medium.AIR, blocks.find("test:stairs").orElseThrow().medium());
-        assertEquals(BlockShape.EMPTY, blocks.find("test:water").orElseThrow().shape());
-        assertEquals(Medium.FLUID, blocks.find("test:water").orElseThrow().medium());
-        assertNull(blocks.find("test:water").orElseThrow().outline());
-        assertEquals(0, blocks.find("test:water").orElseThrow().climb());
-        assertEquals(1 << Aim.NORTH, blocks.find("test:ladder").orElseThrow().climb());
-        assertEquals(1 << Aim.NORTH, blocks.find("test:ladder").orElseThrow().support());
-        assertEquals(0, blocks.find("test:water").orElseThrow().support());
-        assertEquals(BlockShape.EMPTY, blocks.find("test:tuft").orElseThrow().shape());
-        assertEquals(
-                BlockShape.of(2, 0, 2, 14, 13, 14),
-                blocks.find("test:tuft").orElseThrow().outline());
-        assertEquals(Medium.AIR, blocks.find("test:goo").orElseThrow().medium());
-        assertFalse(blocks.containsKey("test:huge"));
-        assertFalse(blocks.containsKey("test:bits"));
+                loaded("test:stairs").shape());
+        assertEquals(Medium.AIR, loaded("test:stairs").medium());
+        assertEquals(BlockShape.EMPTY, loaded("test:water").shape());
+        assertEquals(Medium.FLUID, loaded("test:water").medium());
+        assertNull(loaded("test:water").outline());
+        assertEquals(0, loaded("test:water").climb());
+        assertEquals(1 << Aim.NORTH, loaded("test:ladder").climb());
+        assertEquals(1 << Aim.NORTH, loaded("test:ladder").support());
+        assertEquals(0, loaded("test:water").support());
+        assertEquals(BlockShape.EMPTY, loaded("test:tuft").shape());
+        assertEquals(BlockShape.of(2, 0, 2, 14, 13, 14), loaded("test:tuft").outline());
+        assertEquals(Medium.AIR, loaded("test:goo").medium());
+        assertFalse(registries.getBlockRegistry().containsKey("test:huge"));
+        assertFalse(registries.getBlockRegistry().containsKey("test:bits"));
     }
 
     /**
      * Movement profiles load with defaults for what they leave out, and a bad size is skipped.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testMovement(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        write(
-                folder,
-                DefinitionLoader.MOVEMENT_FOLDER,
+    void testMovement() throws IOException {
+        movement(
                 "spider",
                 "{size:\"small\", jump_height:2.5, gap:4, climbing:\"any\", climb_speed:1.5}");
-        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "walker", "{size:\"medium\"}");
-        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "blob", "{size:\"enormous\"}");
-        write(
-                folder,
-                DefinitionLoader.MOVEMENT_FOLDER,
-                "villager",
-                "{size:\"medium\", doors:true, harmful:\"refuse\", harmful_cost:200}");
-        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "salamander", "{harmful:\"swim\"}");
-        final Registries registries = new Registries();
+        movement("walker", "{size:\"medium\"}");
+        movement("blob", "{size:\"enormous\"}");
+        movement("villager", "{size:\"medium\", doors:true, harmful:\"refuse\", harmful_cost:200}");
+        movement("salamander", "{harmful:\"swim\"}");
         DefinitionLoader.loadAll(List.of(folder), registries);
         final MovementRegistry movement = registries.getMovementRegistry();
 
@@ -250,29 +251,20 @@ class TestDefinitionLoader {
      * no profile, or too big for its profile's size, is left out, and one without a color gets one
      * from its name.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testCreatures(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "critter", "{size:\"small\"}");
-        write(folder, DefinitionLoader.MOVEMENT_FOLDER, "person", "{size:\"medium\"}");
-        write(
-                folder,
-                DefinitionLoader.CREATURES_FOLDER,
+    void testCreatures() throws IOException {
+        movement("critter", "{size:\"small\"}");
+        movement("person", "{size:\"medium\"}");
+        creature(
                 "rat",
                 "{movement:\"test:critter\", width:0.4, height:0.3, eye_height:0.2,"
                         + " color:\"#806040\"}");
-        write(folder, DefinitionLoader.CREATURES_FOLDER, "villager", "{movement:\"test:person\"}");
-        write(
-                folder,
-                DefinitionLoader.CREATURES_FOLDER,
-                "ogre",
-                "{movement:\"test:critter\", width:0.9, height:1.8, eye_height:1.6}");
-        write(folder, DefinitionLoader.CREATURES_FOLDER, "ghost", "{movement:\"test:nobody\"}");
-        write(folder, DefinitionLoader.CREATURES_FOLDER, "drifter", "{}");
-        final Registries registries = new Registries();
+        creature("villager", "{movement:\"test:person\"}");
+        creature("ogre", "{movement:\"test:critter\", width:0.9, height:1.8, eye_height:1.6}");
+        creature("ghost", "{movement:\"test:nobody\"}");
+        creature("drifter", "{}");
         DefinitionLoader.loadAll(List.of(folder), registries);
         final CreatureRegistry creatures = registries.getCreatureRegistry();
 
@@ -292,47 +284,31 @@ class TestDefinitionLoader {
      * Break rules load with defaults for what they leave out; a file without one gets the default
      * and a negative tier leaves the block out.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testBreakRules(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "dirt",
-                "{break:{action:\"dig\", hardness:0.15}}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "steel", "{break:{tier:1, hardness:5}}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "plain", "{}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "odd", "{break:{tier:-1}}");
-        final Registries registries = new Registries();
+    void testBreakRules() throws IOException {
+        block("dirt", "{break:{action:\"dig\", hardness:0.15}}");
+        block("steel", "{break:{tier:1, hardness:5}}");
+        block("plain", "{}");
+        block("odd", "{break:{tier:-1}}");
         DefinitionLoader.loadAll(List.of(folder), registries);
-        final BlockRegistry blocks = registries.getBlockRegistry();
 
-        assertEquals(
-                new BreakRule(BreakRule.DIG, 0, 150),
-                blocks.find("test:dirt").orElseThrow().breaking());
-        assertEquals(
-                new BreakRule(BreakRule.BREAK, 1, 5000),
-                blocks.find("test:steel").orElseThrow().breaking());
-        assertEquals(BreakRule.DEFAULT, blocks.find("test:plain").orElseThrow().breaking());
-        assertFalse(blocks.containsKey("test:odd"));
+        assertEquals(new BreakRule(BreakRule.DIG, 0, 150), loaded("test:dirt").breaking());
+        assertEquals(new BreakRule(BreakRule.BREAK, 1, 5000), loaded("test:steel").breaking());
+        assertEquals(BreakRule.DEFAULT, loaded("test:plain").breaking());
+        assertFalse(registries.getBlockRegistry().containsKey("test:odd"));
     }
 
     /**
      * States, orient kinds, forms and place kinds load; a block whose kind lacks what it needs, or
      * names a kind there isn't, is left out.
      *
-     * @param base A temporary folder, holding the {@code Test} plugin's folder.
      * @throws IOException If the files can't be written.
      */
     @Test
-    void testStates(@TempDir Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
+    void testStates() throws IOException {
+        block(
                 "stairs",
                 "{states:{facing:[T;\"north\",\"east\",\"south\",\"west\"],"
                         + " half:[T;\"bottom\",\"top\"],"
@@ -345,22 +321,12 @@ class TestDefinitionLoader {
                         + " {from:[I;0,8,0], to:[I;16,16,8]}, {from:[I;0,8,8], to:[I;8,16,16]}]},"
                         + " outer:{collision:[N;{from:[I;0,0,0], to:[I;16,8,16]},"
                         + " {from:[I;0,8,0], to:[I;8,16,8]}]}}}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "log",
-                "{states:{axis:[T;\"y\",\"x\",\"z\"]}, orient:\"axis\", place:\"axis_face\"}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "broken_stairs",
-                "{states:{facing:[T;\"north\"]}, orient:\"stairs\"}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "odd", "{orient:\"sideways\"}");
-        final Registries registries = new Registries();
+        block("log", "{states:{axis:[T;\"y\",\"x\",\"z\"]}, orient:\"axis\", place:\"axis_face\"}");
+        block("broken_stairs", "{states:{facing:[T;\"north\"]}, orient:\"stairs\"}");
+        block("odd", "{orient:\"sideways\"}");
         DefinitionLoader.loadAll(List.of(folder), registries);
-        final BlockRegistry blocks = registries.getBlockRegistry();
 
-        final BlockDefinition stairs = blocks.find("test:stairs").orElseThrow();
+        final BlockDefinition stairs = loaded("test:stairs");
         assertEquals(OrientKind.STAIRS, stairs.states().orient());
         assertEquals(PlaceKind.STAIRS, stairs.states().place());
         assertEquals(40, stairs.states().list().count());
@@ -370,12 +336,12 @@ class TestDefinitionLoader {
                 stairs.states().forms().keySet());
         // The default state's form is the block's shape
         assertEquals(stairs.states().forms().get(OrientKind.STRAIGHT), stairs.shape());
-        final BlockDefinition log = blocks.find("test:log").orElseThrow();
+        final BlockDefinition log = loaded("test:log");
         assertEquals(OrientKind.AXIS, log.states().orient());
         assertEquals(PlaceKind.AXIS_FACE, log.states().place());
         assertEquals(BlockShape.FULL, log.shape());
-        assertFalse(blocks.containsKey("test:broken_stairs"));
-        assertFalse(blocks.containsKey("test:odd"));
+        assertFalse(registries.getBlockRegistry().containsKey("test:broken_stairs"));
+        assertFalse(registries.getBlockRegistry().containsKey("test:odd"));
     }
 
     /** The world generation fixture's blocks come from its own definitions. */
@@ -386,13 +352,9 @@ class TestDefinitionLoader {
                 DefinitionLoader.blockIds(List.of(WorldgenFixtures.folder())));
     }
 
-    /**
-     * A folder with no blocks defines none, without errors.
-     *
-     * @param base A temporary folder.
-     */
+    /** A folder with no blocks defines none, without errors. */
     @Test
-    void testNoDefinitions(@TempDir Path base) {
+    void testNoDefinitions() {
         assertEquals(Set.of(), DefinitionLoader.blockIds(List.of(base.resolve("Empty/data"))));
     }
 }

@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.lod;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,24 +39,9 @@ class LodDagCacheTest {
         final LodDag read = LodDagCache.build(cache, meshes, OPTIONS);
         assertEquals(1, cache.stats().hits());
 
-        assertEquals(built.clusters().size(), read.clusters().size());
-        assertEquals(built.groups().size(), read.groups().size());
-        assertEquals(built.getLevels(), read.getLevels());
-        assertEquals(built.getLeafEdge(), read.getLeafEdge());
-        for (LodDag.Group a : built.groups()) {
-            final LodDag.Group b = read.groups().get(a.id());
-            assertArrayEquals(a.children(), b.children());
-            assertArrayEquals(a.outputs(), b.outputs());
-            assertArrayEquals(a.bakeTiles(), b.bakeTiles(), "Group " + a.id() + "'s bake tiles");
-        }
+        LodFixtures.assertSameDag(built, read);
         int bakes = 0;
         for (LodDag.Cluster a : built.clusters()) {
-            final LodDag.Cluster b = read.clusters().get(a.id());
-            assertArrayEquals(a.corners(), b.corners());
-            assertArrayEquals(a.materials(), b.materials());
-            assertArrayEquals(a.attributes(), b.attributes());
-            assertEquals(a.error(), b.error());
-            assertEquals(a.producer(), b.producer());
             final BakeTexels bake = built.bakeOf(a.id());
             if (bake == null) {
                 continue;

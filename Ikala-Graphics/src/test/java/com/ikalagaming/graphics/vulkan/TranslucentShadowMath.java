@@ -26,7 +26,7 @@ public final class TranslucentShadowMath {
     public static final double MOMENT_BIAS = 3e-5;
 
     /** The moments of an even spread over 0 to 1 the bias pulls toward, rounded as the paper's. */
-    private static final double EVEN = 0.5;
+    static final double EVEN = 0.5;
 
     /** How little absorbance counts as nothing in the way. */
     public static final double MIN_ABSORBANCE = 1e-4;
@@ -38,10 +38,10 @@ public final class TranslucentShadowMath {
     public static final double MIN_APART = 1e-7;
 
     /** A smoke ball's second moment of depth along a line is left over this times the reach^2. */
-    private static final double SMOKE_SECOND_MOMENT = 7;
+    static final double SMOKE_SECOND_MOMENT = 7;
 
     /** A smoke ball's fourth moment of depth along a line is left^2 over this times the reach^4. */
-    private static final double SMOKE_FOURTH_MOMENT = 21;
+    static final double SMOKE_FOURTH_MOMENT = 21;
 
     /** Static math only. */
     private TranslucentShadowMath() {}

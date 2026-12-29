@@ -64,8 +64,7 @@ class IkGuiGamepadTest extends IkGuiHeadless {
     }
 
     private Window host() {
-        final Window window = IkGuiInternal.findWindowByName("Host");
-        assertNotNull(window);
+        final Window window = find("Host");
         return window;
     }
 

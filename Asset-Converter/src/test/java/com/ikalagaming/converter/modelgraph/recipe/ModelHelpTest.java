@@ -1,6 +1,7 @@
 package com.ikalagaming.converter.modelgraph.recipe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,9 +27,15 @@ class ModelHelpTest {
      * @return Them.
      */
     private List<NodeTypes.NodeType> types() {
-        return library.getNodeTypes().all().stream()
-                .filter(type -> type.id().startsWith("model/") || type.id().startsWith("field/"))
-                .toList();
+        final List<NodeTypes.NodeType> types =
+                library.getNodeTypes().all().stream()
+                        .filter(
+                                type ->
+                                        type.id().startsWith("model/")
+                                                || type.id().startsWith("field/"))
+                        .toList();
+        assertFalse(types.isEmpty());
+        return types;
     }
 
     /** Every node type and setting has help text. */

@@ -145,7 +145,7 @@ class TestSettlementStyles {
                         WorldgenData.load(
                                 List.of(
                                         WorldgenFixtures.folder(),
-                                        TestStructures.mod("hamlets"),
+                                        StructureFixtures.mod("hamlets"),
                                         data)),
                         WorldgenFixtures.SEED,
                         null);

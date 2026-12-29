@@ -4,13 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
-import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
@@ -20,7 +17,6 @@ import com.ikalagaming.factory.world.World;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -49,9 +45,9 @@ class TestRepair {
     private static final int WALL = 9;
 
     /** The chunk at the origin and its neighbors, with a stone floor at y 0 in the origin chunk. */
-    private final Map<ChunkPos, Chunk> world = new HashMap<>();
+    private final Map<ChunkPos, Chunk> world = NavFixtures.airAroundOrigin();
 
-    /** Navigation over it, its builds and searches run at once on this thread. */
+    /** Navigation over it. */
     private final Navigation navigation;
 
     /** The blocks, for movement: the same chunks, changed in place. */
@@ -59,20 +55,9 @@ class TestRepair {
 
     /** Make the world and load it. */
     TestRepair() {
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dz = -1; dz <= 1; ++dz) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    world.put(new ChunkPos(dx, dy, dz), NavFixtures.air());
-                }
-            }
-        }
-        for (int z = 0; z < World.CHUNK_SIZE; ++z) {
-            for (int x = 0; x < World.CHUNK_SIZE; ++x) {
-                NavFixtures.set(world, x, 0, z, NavFixtures.STONE);
-            }
-        }
-        navigation = new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
-        world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk.copy()));
+        final int last = World.CHUNK_SIZE - 1;
+        NavFixtures.fill(world, 0, last, 0, 0, 0, last, NavFixtures.STONE);
+        navigation = TestHierarchy.navigation(world);
         blocks = NavFixtures.blocks(world);
         // The class's groups exist before any edit, as they would once anything searched
         navigation.hierarchy(PLAYER);
@@ -88,13 +73,10 @@ class TestRepair {
         final List<int[]> cells = new ArrayList<>();
         for (int z = minZ; z <= maxZ; ++z) {
             for (int y = 1; y <= 2; ++y) {
-                NavFixtures.set(world, WALL, y, z, NavFixtures.STONE);
                 cells.add(new int[] {WALL, y, z});
             }
         }
-        final Map<ChunkPos, Chunk> copies = new HashMap<>();
-        copies.put(new ChunkPos(0, 0, 0), world.get(new ChunkPos(0, 0, 0)).copy());
-        navigation.blocksChanged(copies, cells);
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, cells.toArray(int[][]::new));
     }
 
     /**
@@ -105,18 +87,7 @@ class TestRepair {
      * @return Its movement.
      */
     private Movement standingAt(int x, int z) {
-        final int feet = navigation.view().feet(x, 1, z);
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                (long) feet * Fixed.ONE / BlockShape.CELL,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
+        return NavFixtures.standingAt(x, navigation.view().feet(x, 1, z), z);
     }
 
     /**
@@ -138,10 +109,7 @@ class TestRepair {
         final long version = navigation.version();
         assertFalse(navigation.changedAhead(version, path.moves(), 1));
         // Far enough from the row that no move along it could change
-        final List<int[]> far = List.of(new int[] {TO, 1, 0});
-        NavFixtures.set(world, TO, 1, 0, NavFixtures.STONE);
-        navigation.blocksChanged(
-                Map.of(new ChunkPos(0, 0, 0), world.get(new ChunkPos(0, 0, 0)).copy()), far);
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, new int[] {TO, 1, 0});
         assertTrue(navigation.version() > version);
         assertFalse(navigation.changedAhead(version, path.moves(), 1));
         wall(ROW, ROW);
@@ -245,24 +213,25 @@ class TestRepair {
      * @return The body's furthest x.
      */
     private double walkWithWall(GoTo goTo, int minZ, int maxZ) {
-        Movement movement = standingAt(FROM, ROW);
-        boolean built = false;
-        double furthest = 0;
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final PlayerInput input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-            final double x = (double) movement.x() / Fixed.ONE;
-            furthest = Math.max(furthest, x);
-            if (!built && x > FROM + 3) {
-                wall(minZ, maxZ);
-                built = true;
-            }
-        }
-        assertTrue(built);
-        return furthest;
+        final boolean[] built = {false};
+        final double[] furthest = {0};
+        NavFixtures.follow(
+                goTo,
+                standingAt(FROM, ROW),
+                FRAMES,
+                (before, input) -> {
+                    final Movement movement =
+                            PlayerSimulation.step(before, input, blocks, GameMode.SURVIVAL);
+                    final double x = (double) movement.x() / Fixed.ONE;
+                    furthest[0] = Math.max(furthest[0], x);
+                    if (!built[0] && x > FROM + 3) {
+                        wall(minZ, maxZ);
+                        built[0] = true;
+                    }
+                    return movement;
+                });
+        assertTrue(built[0]);
+        return furthest[0];
     }
 
     /** A wall put up across a bot's way mid-walk: it mends its path, walks around and arrives. */

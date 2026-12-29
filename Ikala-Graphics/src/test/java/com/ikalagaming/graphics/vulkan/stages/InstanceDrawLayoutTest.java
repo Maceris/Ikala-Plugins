@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.MeshKind;
 import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.vulkan.InstanceTable;
+import com.ikalagaming.graphics.vulkan.Models;
 
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -25,25 +26,7 @@ class InstanceDrawLayoutTest {
     }
 
     private static MeshData mesh(int slot, MeshKind kind) {
-        MeshData mesh =
-                new MeshData(
-                        new Vector3f(),
-                        new Vector3f(),
-                        0,
-                        new float[0],
-                        new int[0],
-                        0,
-                        new byte[0]);
-        if (slot >= 0) {
-            mesh.setMesh(new MeshHandle(slot, 0, 0, 0, new Vector3f(), new Vector3f(), kind));
-        }
-        return mesh;
-    }
-
-    private static Model model(String id, MeshData... meshes) {
-        Model model = new Model(id);
-        model.getMeshDataList().addAll(List.of(meshes));
-        return model;
+        return Models.mesh(new MeshHandle(slot, 0, 0, 0, new Vector3f(), new Vector3f(), kind));
     }
 
     /** Room for each kind: the given standard slots, the given baked slots for each baked kind. */
@@ -59,8 +42,8 @@ class InstanceDrawLayoutTest {
     @Test
     void everyMeshGetsRoomForEveryInstanceOfItsModel() {
         // A two mesh model in slots 0 and 3, and a one mesh model in slot 1
-        Model house = model("house", mesh(0), mesh(3));
-        Model tree = model("tree", mesh(1));
+        Model house = Models.of("house", mesh(0), mesh(3));
+        Model tree = Models.of("tree", mesh(1));
         int[][] first = room(5, 0);
         int total =
                 InstanceDrawUpdate.countVisible(
@@ -76,8 +59,8 @@ class InstanceDrawLayoutTest {
     @Test
     void sharedSlotsAddUpAndUnregisteredMeshesTakeNoRoom() {
         // A released mesh's slot reused by another model: both get room, culling fills one
-        Model old = model("old", mesh(0), mesh(-1));
-        Model reused = model("reused", mesh(0));
+        Model old = Models.of("old", mesh(0), Models.mesh());
+        Model reused = Models.of("reused", mesh(0));
         int[][] first = room(2, 0);
         int total =
                 InstanceDrawUpdate.countVisible(
@@ -92,9 +75,9 @@ class InstanceDrawLayoutTest {
     @Test
     void bakedMeshesGetRoomInTheirKindsBlock() {
         // A tree, and a section with opaque and translucent buckets in baked slots 1 and 0
-        Model tree = model("tree", mesh(0));
+        Model tree = Models.of("tree", mesh(0));
         Model section =
-                model(
+                Models.of(
                         "section",
                         mesh(1, MeshKind.BAKED_OPAQUE),
                         mesh(0, MeshKind.BAKED_TRANSLUCENT));

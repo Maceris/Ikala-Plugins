@@ -3,10 +3,7 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.ikalagaming.graphics.gui.data.Window;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,14 +24,7 @@ class IkGuiClickToRenameTest extends IkGuiHeadless {
 
     private float itemX;
 
-    private final Runnable ui =
-            () -> {
-                IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-                IkGui.setNextWindowSize(300, 300, Condition.FIRST_USE_EVER);
-                IkGui.begin("Host", null, WindowFlags.NONE);
-                IkGuiDemo.showWidgetsClickToRename();
-                IkGui.end();
-            };
+    private final Runnable ui = host(IkGuiDemo::showWidgetsClickToRename);
 
     @BeforeEach
     void setUp() {
@@ -56,13 +46,13 @@ class IkGuiClickToRenameTest extends IkGuiHeadless {
 
     /** Move the mouse down the window, recording where each new item starts being hovered. */
     private void findItems() {
-        final Window window = IkGuiInternal.findWindowByName("Host");
+        final Window window = find("Host");
         itemX = window.position.x + context.style.variable.windowPadding.x + 20;
         int lastHovered = 0;
         final List<Float> starts = new ArrayList<>();
         final List<Float> ends = new ArrayList<>();
         for (float y = window.position.y; y < window.position.y + 200; y += 1) {
-            context.io.addMousePosEvent(itemX, y);
+            moveMouse(itemX, y);
             frame();
             final int hovered = context.hoveredID;
             if (hovered != lastHovered) {
@@ -143,13 +133,13 @@ class IkGuiClickToRenameTest extends IkGuiHeadless {
         click(3);
         frames(20);
         // Already selected, but a double click opens it instead of renaming
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(20);
         assertEquals(originalNames[3], IkGuiDemo.renameLastOpened);
         assertEquals(-1, IkGuiDemo.renameEditing);

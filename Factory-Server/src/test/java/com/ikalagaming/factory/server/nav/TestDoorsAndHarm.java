@@ -10,9 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
-import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
@@ -291,18 +289,19 @@ class TestDoorsAndHarm {
         assertNotEquals(before.level1(door), before.level1(ChunkGroups.index(5, 1, 4)));
         assertNotEquals(before.level1(door), before.level1(ChunkGroups.index(5, 1, 6)));
 
-        NavFixtures.set(world, 5, 1, 5, NavFixtures.door("east", true));
-        NavFixtures.set(world, 5, 2, 5, NavFixtures.door("east", true));
-        navigation.blocksChanged(
-                Map.of(origin, world.get(origin).copy()),
-                List.of(new int[] {5, 1, 5}, new int[] {5, 2, 5}));
+        NavFixtures.edit(
+                navigation,
+                world,
+                NavFixtures.door("east", true),
+                new int[] {5, 1, 5},
+                new int[] {5, 2, 5});
         assertEquals(Hierarchy.Answer.YES, navigation.reachable(WALKER, start, goal));
         assertTrue(hierarchy.groups(origin).orElseThrow().sameAs(before));
     }
 
     /**
      * A bot that opens doors walks up to the closed door, presses the place button at it once, as a
-     * player would, and goes through; one that doesn't open doors never gets there.
+     * player would, and goes through; one that doesn't open doors gives up.
      */
     @Test
     void testBotOpensDoor() {
@@ -314,19 +313,16 @@ class TestDoorsAndHarm {
         run(goTo, world, navigation, blocks, presses);
         assertEquals(GoTo.Status.ARRIVED, goTo.status());
         assertEquals(1, presses[0]);
-        assertTrue(
-                NavFixtures.BLOCKS.cell(world.get(new ChunkPos(0, 0, 0)).getBlock(5, 1, 5)).door());
-        assertFalse(
-                NavFixtures.BLOCKS
-                        .cell(world.get(new ChunkPos(0, 0, 0)).getBlock(5, 1, 5))
-                        .closedDoor());
+        final NavCell door = NavFixtures.BLOCKS.cell(NavFixtures.block(world, 5, 1, 5));
+        assertTrue(door.door());
+        assertFalse(door.closedDoor());
 
         final Map<ChunkPos, Chunk> shut = doors(false);
         final Navigation again = TestHierarchy.navigation(shut);
         final GoTo walker = new GoTo(again, WALKER, 5, 1, 8);
         presses[0] = 0;
         run(walker, shut, again, NavFixtures.blocks(shut), presses);
-        assertNotEquals(GoTo.Status.ARRIVED, walker.status());
+        assertEquals(GoTo.Status.GAVE_UP, walker.status());
         assertEquals(0, presses[0]);
     }
 
@@ -347,41 +343,39 @@ class TestDoorsAndHarm {
             Navigation navigation,
             BlockView blocks,
             int[] presses) {
-        Movement movement =
-                new Movement(
-                        MoveMode.WALKING,
-                        Fixed.ONE * 5 + Fixed.ONE / 2,
-                        Fixed.ONE,
-                        Fixed.ONE * 2 + Fixed.ONE / 2,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        true);
-        final ChunkPos origin = new ChunkPos(0, 0, 0);
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final PlayerInput input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                return;
-            }
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-            if (!input.held(PlayerInput.PLACE)) {
-                continue;
-            }
-            ++presses[0];
-            final Aim.Hit hit = Aim.from(blocks, movement, GameMode.SURVIVAL);
-            if (hit == null
-                    || !NavFixtures.BLOCKS
-                            .cell(world.get(origin).getBlock(hit.x(), hit.y(), hit.z()))
-                            .door()) {
-                continue;
-            }
-            NavFixtures.set(world, hit.x(), 1, hit.z(), NavFixtures.door("east", true));
-            NavFixtures.set(world, hit.x(), 2, hit.z(), NavFixtures.door("east", true));
-            navigation.blocksChanged(
-                    Map.of(origin, world.get(origin).copy()),
-                    List.of(new int[] {hit.x(), 1, hit.z()}, new int[] {hit.x(), 2, hit.z()}));
+        NavFixtures.follow(
+                goTo,
+                NavFixtures.standing(5, 1, 2),
+                FRAMES,
+                (before, input) -> {
+                    final Movement movement =
+                            PlayerSimulation.step(before, input, blocks, GameMode.SURVIVAL);
+                    if (input.held(PlayerInput.PLACE)) {
+                        ++presses[0];
+                        press(world, navigation, Aim.from(blocks, movement, GameMode.SURVIVAL));
+                    }
+                    return movement;
+                });
+    }
+
+    /**
+     * Press the place button at a block, opening it if it is a door.
+     *
+     * @param world The world.
+     * @param navigation The navigation over it.
+     * @param hit The block aimed at, or null for none.
+     */
+    private static void press(Map<ChunkPos, Chunk> world, Navigation navigation, Aim.Hit hit) {
+        if (hit != null
+                && NavFixtures.BLOCKS
+                        .cell(NavFixtures.block(world, hit.x(), hit.y(), hit.z()))
+                        .door()) {
+            NavFixtures.edit(
+                    navigation,
+                    world,
+                    NavFixtures.door("east", true),
+                    new int[] {hit.x(), 1, hit.z()},
+                    new int[] {hit.x(), 2, hit.z()});
         }
     }
 
@@ -409,9 +403,7 @@ class TestDoorsAndHarm {
      */
     @Test
     void testMatchesPlainSearch() {
-        int found = 0;
-        int missed = 0;
-        double ratios = 0;
+        final LevelTrips trips = new LevelTrips();
         for (long seed = 1; seed <= 2; ++seed) {
             final Map<ChunkPos, Chunk> world = TestHierarchy.generated(seed, SIDE);
             final int size = SIDE * World.CHUNK_SIZE;
@@ -419,14 +411,8 @@ class TestDoorsAndHarm {
             for (int z = 0; z < size; ++z) {
                 for (int x = 0; x < size; ++x) {
                     final int y = TestHierarchy.FLOOR;
-                    final boolean floor =
-                            NavFixtures.STONE.equals(
-                                    world.get(ChunkPos.containing(x, y, z))
-                                            .getBlock(
-                                                    Math.floorMod(x, World.CHUNK_SIZE),
-                                                    Math.floorMod(y, World.CHUNK_SIZE),
-                                                    Math.floorMod(z, World.CHUNK_SIZE)));
-                    if (floor && random.nextDouble() < MAGMA_CHANCE) {
+                    if (NavFixtures.STONE.equals(NavFixtures.block(world, x, y, z))
+                            && random.nextDouble() < MAGMA_CHANCE) {
                         NavFixtures.set(world, x, y, z, NavFixtures.MAGMA);
                     }
                 }
@@ -449,43 +435,11 @@ class TestDoorsAndHarm {
             final Navigation navigation = TestHierarchy.navigation(world);
             final List<Long> places = TestHierarchy.places(navigation, TestHierarchy.middle(SIDE));
             for (MovementProfile profile : List.of(WALKER, OPENER, REFUSER)) {
-                final Hierarchy hierarchy = navigation.hierarchy(profile);
-                int trips = 0;
-                while (trips < TRIPS) {
-                    final long start = places.get(random.nextInt(places.size()));
-                    final long goal = places.get(random.nextInt(places.size()));
-                    if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                        continue;
-                    }
-                    ++trips;
-                    final NavPath best =
-                            PathSearch.search(navigation.view(), profile, start, goal, 1_000_000);
-                    final TestLevelSearch.Trip trip =
-                            TestLevelSearch.trip(
-                                    hierarchy,
-                                    navigation.view(),
-                                    profile,
-                                    start,
-                                    goal,
-                                    LevelSearch.NEAR);
-                    final String what = profile.name() + " " + seed + ": " + start + " to " + goal;
-                    assertEquals(best.reached(), trip.reached(), what);
-                    final Hierarchy.Answer answer = navigation.reachable(profile, start, goal);
-                    if (answer != Hierarchy.Answer.UNKNOWN) {
-                        assertEquals(best.reached(), answer == Hierarchy.Answer.YES, what);
-                    }
-                    if (best.reached()) {
-                        ++found;
-                        assertTrue(trip.cost() >= best.cost(), what);
-                        ratios += (double) trip.cost() / best.cost();
-                    } else {
-                        ++missed;
-                    }
-                }
+                trips.check(navigation, profile, random, TRIPS, places, places);
             }
         }
-        assertTrue(found > 0);
-        assertTrue(missed > 0);
-        assertTrue(ratios / found <= MEAN_RATIO, "mean ratio " + ratios / found);
+        assertTrue(trips.found() > 0);
+        assertTrue(trips.missed() > 0);
+        assertTrue(trips.meanRatio() <= MEAN_RATIO, "mean ratio " + trips.meanRatio());
     }
 }

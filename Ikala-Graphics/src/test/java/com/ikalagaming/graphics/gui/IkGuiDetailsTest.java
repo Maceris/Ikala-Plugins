@@ -7,9 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
-import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.data.InputTextState;
 import com.ikalagaming.graphics.gui.data.ListClipper;
@@ -44,7 +42,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Tests for smaller details of how widgets, windows and the mouse behave and look. Headless. */
@@ -55,72 +52,6 @@ class IkGuiDetailsTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.io.configInputTrickleEventQueue = false;
-    }
-
-    /**
-     * A shape in a draw list.
-     *
-     * @param type What it is.
-     * @param points Its points, 4 numbers each. A rectangle has one: its center and its size.
-     * @param color The color of its first detail.
-     */
-    private record Shape(int type, float[] points, int color) {
-        private float centerY() {
-            return points[1];
-        }
-
-        private float height() {
-            return points[3];
-        }
-    }
-
-    /**
-     * The shapes added to a draw list that is still being filled.
-     *
-     * @param list The draw list.
-     * @param from Where the commands to read start, in bytes.
-     * @return The shapes added after that.
-     */
-    private static List<Shape> shapesSince(DrawList list, int from) {
-        final List<Shape> shapes = new ArrayList<>();
-        for (int offset = from;
-                offset < list.commandBuffer.position();
-                offset += DrawData.SIZE_OF_DRAW_COMMAND) {
-            final int point = list.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-            final int detail =
-                    list.commandBuffer.getInt(offset + 4) * DrawData.SIZE_OF_POINT_DETAIL;
-            final float[] points = new float[list.commandBuffer.getInt(offset + 8) * 4];
-            for (int i = 0; i < points.length; ++i) {
-                points[i] = list.pointBuffer.getFloat(point + i * Float.BYTES);
-            }
-            shapes.add(
-                    new Shape(
-                            list.commandBuffer.getInt(offset + 16),
-                            points,
-                            list.pointDetailBuffer.getInt(detail + 2 * Float.BYTES)));
-        }
-        return shapes;
-    }
-
-    /** Begin a window of a fixed size at 100, 100. */
-    private static void beginHost(int windowFlags) {
-        IkGui.setNextWindowPos(100, 100, Condition.ALWAYS);
-        IkGui.setNextWindowSize(400, 300, Condition.ALWAYS);
-        IkGui.begin("Host", null, windowFlags);
-    }
-
-    private static Runnable host(Runnable body) {
-        return () -> {
-            beginHost(WindowFlags.NONE);
-            body.run();
-            IkGui.end();
-        };
-    }
-
-    private Window find(String name) {
-        final Window window = IkGuiInternal.findWindowByName(name);
-        assertNotNull(window, "No window named " + name);
-        return window;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -152,7 +83,7 @@ class IkGuiDetailsTest extends IkGuiHeadless {
                     }
                 };
         frame(ui);
-        mouseButton(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         for (int i = 0; i < 5; ++i) {
             // Over 1000 frames a second, several frames share a millisecond
@@ -212,7 +143,7 @@ class IkGuiDetailsTest extends IkGuiHeadless {
 
         moveMouse(1279, 300);
         frame(ui);
-        mouseButton(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         assertEquals(window.getID("#SCROLLY"), context.activeID);
     }
@@ -338,9 +269,9 @@ class IkGuiDetailsTest extends IkGuiHeadless {
         final boolean[] found = new boolean[1];
         final Runnable ui =
                 () -> {
-                    beginHost(WindowFlags.UNSAVED_DOCUMENT);
+                    beginWindow("Host", 100, 100, 400, 300, WindowFlags.UNSAVED_DOCUMENT);
                     found[0] =
-                            shapesSince(context.windowCurrent.drawList, 0).stream()
+                            DrawnShape.since(context.windowCurrent.drawList, 0).stream()
                                     .anyMatch(shape -> shape.color() == marker);
                     IkGui.end();
                 };
@@ -672,9 +603,9 @@ class IkGuiDetailsTest extends IkGuiHeadless {
                             final DrawList list = context.windowCurrent.drawList;
                             final int from = list.commandBuffer.position();
                             IkGui.separatorText("##empty");
-                            final Shape shape = shapesSince(list, from).getFirst();
-                            line[0] = shape.centerY() - shape.height() / 2;
-                            line[1] = shape.height();
+                            final DrawnShape shape = DrawnShape.since(list, from).getFirst();
+                            line[0] = shape.bounds().getTop();
+                            line[1] = shape.bounds().getHeight();
                             item[0] = IkGui.getItemRectMinY();
                             item[1] = IkGui.getItemRectMaxY();
                             IkGui.popStyleVar();
@@ -702,9 +633,9 @@ class IkGuiDetailsTest extends IkGuiHeadless {
                             final Table table = context.currentTable;
                             columns[0] = table.columns[0].maxX + table.borderSize / 2;
                             columns[1] = table.columns[1].maxX + table.borderSize / 2;
-                            final int line = DrawList.ElementType.LINE_STRAIGHT.getTypeID();
-                            final List<Shape> lines =
-                                    shapesSince(list, 0).stream()
+                            final var line = DrawList.ElementType.LINE_STRAIGHT;
+                            final List<DrawnShape> lines =
+                                    DrawnShape.since(list, 0).stream()
                                             .filter(shape -> shape.type() == line)
                                             .toList();
                             // The last two, as the title bar has an arrow made of lines
@@ -730,7 +661,7 @@ class IkGuiDetailsTest extends IkGuiHeadless {
                             final DrawList list = context.windowCurrent.drawList;
                             final int from = list.commandBuffer.position();
                             IkGuiImplMetrics.debugRenderKeyboardPreview(list);
-                            shapes[round[0]] = shapesSince(list, from).size();
+                            shapes[round[0]] = DrawnShape.since(list, from).size();
                         });
         frames(2, ui);
         round[0] = 1;
@@ -750,7 +681,7 @@ class IkGuiDetailsTest extends IkGuiHeadless {
                     final DrawList list = new DrawList("Test");
                     IkGuiImplDragDrop.renderDragDropTargetRectEx(
                             list, new RectFloat(0, 0, 50, 50), 0);
-                    colors[0] = shapesSince(list, 0).getLast().color();
+                    colors[0] = DrawnShape.since(list, 0).getLast().color();
                     IkGui.popStyleVar();
                     IkGui.popStyleColor();
                 });
@@ -814,26 +745,5 @@ class IkGuiDetailsTest extends IkGuiHeadless {
     void testDisplayTextsOfPasswordsAreShared() {
         assertSame(InputTextState.passwordText("abc"), InputTextState.passwordText("xyz"));
         assertEquals(300, InputTextState.passwordText("a".repeat(300)).length());
-    }
-
-    @Test
-    void testArrayComboPicksItems() {
-        final IkInt chosen = new IkInt(0);
-        final String[] items = {"Zero", "One", "Two"};
-        final float[] at = new float[2];
-        final Runnable ui =
-                host(
-                        () -> {
-                            IkGui.combo("Combo", chosen, items);
-                            at[0] = IkGui.getItemRectMinX() + 5;
-                            at[1] = IkGui.getItemRectMinY() + 5;
-                        });
-        frames(2, ui);
-        click(at[0], at[1], ui);
-        frames(2, ui);
-        final Window popup = context.openPopupStack.getLast().window;
-        final float rowHeight = IkGuiImplLayout.getTextLineHeightWithSpacing();
-        click(popup.position.x + 15, popup.position.y + popup.padding.y + rowHeight * 2 + 3, ui);
-        assertEquals(2, chosen.get());
     }
 }

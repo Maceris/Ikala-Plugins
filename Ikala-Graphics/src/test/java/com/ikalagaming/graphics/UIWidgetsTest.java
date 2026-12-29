@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.util.RectFloat;
@@ -20,11 +19,9 @@ import com.ikalagaming.graphics.ui.Selectable;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.TextInput;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -37,26 +34,16 @@ class UIWidgetsTest {
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create().navigation();
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
-
     /** A fixed size surface in the top left, holding some content. */
     private void show(String id, Column content) {
-        manager.add(
-                owner,
-                new Surface(id)
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(400))
-                        .height(Sizing.fixed(300))
-                        .content(content));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface(id)
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(400))
+                                .height(Sizing.fixed(300))
+                                .content(content));
     }
 
     @Test
@@ -67,7 +54,7 @@ class UIWidgetsTest {
         ui.frames(2);
 
         ui.click(input.getRect());
-        context.io.addInputCharacters("abc");
+        ui.context().io.addInputCharacters("abc");
         ui.frame();
         assertEquals("abc", input.text());
         assertTrue(submitted.isEmpty(), "Typing alone doesn't submit");
@@ -85,7 +72,7 @@ class UIWidgetsTest {
         ui.frames(2);
 
         ui.click(input.getRect());
-        context.io.addInputCharacters("!");
+        ui.context().io.addInputCharacters("!");
         ui.frame();
         ui.click(other.getRect());
 
@@ -100,7 +87,8 @@ class UIWidgetsTest {
         show("list", new Column("content").add(row));
         ui.frames(2);
 
-        assertEquals(400 - 2 * context.style.variable.windowPadding.x, row.getRect().getWidth(), 1);
+        assertEquals(
+                400 - 2 * ui.context().style.variable.windowPadding.x, row.getRect().getWidth(), 1);
         ui.click(row.getRect());
 
         assertEquals(1, clicks[0]);
@@ -134,9 +122,9 @@ class UIWidgetsTest {
         float bottomBefore = last.getRect().getBottom();
         assertTrue(bottomBefore > 300, "The last row starts out of view");
 
-        context.io.addMousePosEvent(100, 100);
+        ui.context().io.addMousePosEvent(100, 100);
         ui.frame();
-        context.io.addMouseWheelEvent(0, -200);
+        ui.context().io.addMouseWheelEvent(0, -200);
         ui.frames(3);
 
         assertTrue(last.getRect().getBottom() < bottomBefore, "Scrolled up into view");
@@ -195,15 +183,16 @@ class UIWidgetsTest {
                         .contextMenu(
                                 new MenuItem("Clear", () -> chosen.add("clear")),
                                 new MenuItem("Open", () -> chosen.add("open")));
-        manager.add(
-                owner,
-                new Surface("drag")
-                        .anchors(Anchors.topLeft())
-                        .content(
-                                new Column("root")
-                                        .gap(40)
-                                        .width(Sizing.fixed(300))
-                                        .add(source, target)));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("drag")
+                                .anchors(Anchors.topLeft())
+                                .content(
+                                        new Column("root")
+                                                .gap(40)
+                                                .width(Sizing.fixed(300))
+                                                .add(source, target)));
         driver.frames(2);
         RectFloat from = source.getRect();
         RectFloat to = target.getRect();

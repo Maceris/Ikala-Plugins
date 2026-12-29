@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.content.TagFile;
-import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
@@ -18,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -58,20 +55,6 @@ class TestFencePlacing {
     private static final String NORTH_ONLY = "east=false,north=true,south=false,west=false";
 
     /**
-     * Write a definition file.
-     *
-     * @param folder The data folder.
-     * @param name The block's file name, without its extension.
-     * @param text What it holds.
-     * @throws IOException If it can't be written.
-     */
-    private static void block(Path folder, String name, String text) throws IOException {
-        final Path file = folder.resolve(DefinitionLoader.BLOCKS_FOLDER).resolve(name + ".kvt");
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
-
-    /**
      * A fence definition with some of the forms.
      *
      * @param forms The form names to give it.
@@ -103,43 +86,36 @@ class TestFencePlacing {
      * @throws IOException If the files can't be written.
      */
     private static Registries load(Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        Files.createDirectories(folder);
-        Files.writeString(folder.resolve(TagFile.FILE_NAME), "solid:\n");
-        block(folder, "stone", "{}");
-        block(folder, "post", "{collision:\"none\"}");
-        block(
-                folder,
-                "fence",
-                fence(
-                        List.of(
-                                OrientKind.POST,
-                                OrientKind.END,
-                                OrientKind.STRAIGHT,
-                                OrientKind.CORNER,
-                                OrientKind.TEE,
-                                OrientKind.CROSS)));
-        block(
-                folder,
-                "broken",
-                fence(
-                        List.of(
-                                OrientKind.POST,
-                                OrientKind.END,
-                                OrientKind.STRAIGHT,
-                                OrientKind.CORNER,
-                                OrientKind.TEE)));
-        block(
-                folder,
-                "gate",
-                "{states:{facing:[T;\"north\", \"east\", \"south\", \"west\"],"
-                        + " open:[T;\"false\", \"true\"]}, orient:\"gate\","
-                        + " place:\"facing_player\", forms:{"
-                        + " closed:{collision:[N;{from:[I;0, 0, 6], to:[I;16, 16, 10]}]},"
-                        + " opened:{collision:\"none\"}}}");
-        final Registries registries = new Registries();
-        DefinitionLoader.loadAll(List.of(folder), registries);
-        return registries;
+        return BlockFiles.load(
+                base,
+                Map.of(
+                        "stone",
+                        "{}",
+                        "post",
+                        "{collision:\"none\"}",
+                        "fence",
+                        fence(
+                                List.of(
+                                        OrientKind.POST,
+                                        OrientKind.END,
+                                        OrientKind.STRAIGHT,
+                                        OrientKind.CORNER,
+                                        OrientKind.TEE,
+                                        OrientKind.CROSS)),
+                        "broken",
+                        fence(
+                                List.of(
+                                        OrientKind.POST,
+                                        OrientKind.END,
+                                        OrientKind.STRAIGHT,
+                                        OrientKind.CORNER,
+                                        OrientKind.TEE)),
+                        "gate",
+                        "{states:{facing:[T;\"north\", \"east\", \"south\", \"west\"],"
+                                + " open:[T;\"false\", \"true\"]}, orient:\"gate\","
+                                + " place:\"facing_player\", forms:{"
+                                + " closed:{collision:[N;{from:[I;0, 0, 6], to:[I;16, 16, 10]}]},"
+                                + " opened:{collision:\"none\"}}}"));
     }
 
     /**

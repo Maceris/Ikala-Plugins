@@ -254,7 +254,7 @@ public final class ParticleMath {
     /** The size of the control buffer. */
     public static final int CONTROL_SIZE = 80;
 
-    /** Opacity is kept below this, so its optical depth stays finite; matches OitMath. */
+    /** Opacity is kept below this, so its optical depth stays finite; matches surfaces'. */
     public static final double MAX_OPACITY = 0.999;
 
     /** Vertices in a particle's billboard, two triangles. */

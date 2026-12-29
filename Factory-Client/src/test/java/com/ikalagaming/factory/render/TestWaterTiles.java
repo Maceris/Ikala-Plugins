@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.content.kvt.TreeStringSerialization;
 import com.ikalagaming.factory.render.looks.WaterLooks;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
@@ -141,8 +140,8 @@ class TestWaterTiles {
     }
 
     /**
-     * Water looks read real units and the fetch, fall back to the default look, then to a built-in
-     * body.
+     * Water looks read real units and the fetch. Biomes without a look, or with a broken one, use
+     * the default look, then a built-in body.
      *
      * @param base A scratch folder, holding the Lotomation plugin's folder.
      */
@@ -164,7 +163,15 @@ class TestWaterTiles {
         final WaterLooks withDefault = new WaterLooks(List.of(folder));
         assertEquals(2, withDefault.bodyFor("lotomation:plains").chlorophyll());
         assertEquals(Float.POSITIVE_INFINITY, withDefault.bodyFor("lotomation:plains").fetch());
-        assertTrue(TreeStringSerialization.fromString("{a:1}").isPresent());
+        // Neither a tree nor a number where one is needed
+        for (String broken : List.of("chlorophyll", "{chlorophyll:\"green\"}")) {
+            Files.writeString(looks.resolve("swamp.kvt"), broken);
+            final WaterLooks withBroken = new WaterLooks(List.of(folder));
+            assertEquals(
+                    withDefault.bodyFor(WaterLooks.DEFAULT),
+                    withBroken.bodyFor("lotomation:swamp"),
+                    broken);
+        }
     }
 
     /** A change the tiles are said not to need leaves them just as they were. */

@@ -71,14 +71,11 @@ class AssetActionsTest {
     }
 
     @Test
-    void variantsAndCopies() throws IOException {
+    void aTextureGraphsVariantIsAnInstanceAndSoIsThatOnes() throws IOException {
         write(
                 temp.resolve("art/textures/block/rock.texgraph.yml"),
                 "texture graph: 1\ntexture: 'block/rock'\n");
-        write(temp.resolve("plugins/Base/data/materials/rock.kvt"), "{}");
-        write(temp.resolve("plugins/Base/data/blocks/rock.kvt"), "{material:\"rock\"}");
         final AssetIndex.Snapshot snapshot = scan();
-
         final AssetActions.Made instance =
                 AssetActions.duplicateOf(
                         entry(snapshot, art.resolve("textures/block/rock.texgraph.yml")));
@@ -87,26 +84,35 @@ class AssetActionsTest {
         assertTrue(instance.text().contains("parent: 'rock.texgraph.yml'"), instance.text());
         assertTrue(instance.text().contains("texture: 'block/rock_variant'"), instance.text());
         instance.write();
-
-        // An instance's variant is a child of it, with a texture of its own
-        final AssetIndex.Snapshot again = scan();
-        final AssetActions.Made child = AssetActions.duplicateOf(entry(again, instance.file()));
-        assertNotNull(child);
-        assertEquals("rock_variant_variant.texinst.yml", child.file().getFileName().toString());
-        assertTrue(child.text().contains("texture: 'block/rock_variant_variant'"), child.text());
         assertEquals(
                 List.of(),
                 TextureInstance.chain(instance.file()).problems(),
                 "The variant finds its graph");
 
+        // An instance's variant is a child of it, with a texture of its own
+        final AssetActions.Made child = AssetActions.duplicateOf(entry(scan(), instance.file()));
+        assertNotNull(child);
+        assertEquals("rock_variant_variant.texinst.yml", child.file().getFileName().toString());
+        assertTrue(child.text().contains("texture: 'block/rock_variant_variant'"), child.text());
+    }
+
+    @Test
+    void aMaterialsVariantHasItAsParent() throws IOException {
+        write(temp.resolve("plugins/Base/data/materials/rock.kvt"), "{}");
+        final AssetIndex.Snapshot snapshot = scan();
         final AssetActions.Made material =
-                AssetActions.duplicateOf(entry(again, data.resolve("materials/rock.kvt")));
+                AssetActions.duplicateOf(entry(snapshot, data.resolve("materials/rock.kvt")));
         assertNotNull(material);
         assertEquals("{parent:\"rock\"}", material.text());
         assertEquals("rock_variant.kvt", material.file().getFileName().toString());
+    }
 
+    @Test
+    void aBlocksCopyTakesTheNextFreeName() throws IOException {
+        write(temp.resolve("plugins/Base/data/blocks/rock.kvt"), "{material:\"rock\"}");
+        final AssetIndex.Snapshot snapshot = scan();
         final AssetActions.Made copy =
-                AssetActions.duplicateOf(entry(again, data.resolve("blocks/rock.kvt")));
+                AssetActions.duplicateOf(entry(snapshot, data.resolve("blocks/rock.kvt")));
         assertNotNull(copy);
         assertEquals("copy", copy.what());
         assertEquals("rock_copy.kvt", copy.file().getFileName().toString());

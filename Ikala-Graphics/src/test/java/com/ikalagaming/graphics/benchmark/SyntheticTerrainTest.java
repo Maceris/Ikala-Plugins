@@ -73,8 +73,10 @@ class SyntheticTerrainTest {
     void placementsMatchTheirNeighborsAcrossBorders() {
         SyntheticTerrain terrain = terrain(SyntheticTerrain.Recipe.TERRAIN, 3);
         final int size = SyntheticTerrain.SECTION;
+        int placed = 0;
         for (int sectionY = -1; sectionY <= 1; ++sectionY) {
             SyntheticTerrain.Placements placements = terrain.placements(2, sectionY, -1);
+            placed += placements.count();
             for (int i = 0; i < placements.count(); ++i) {
                 final int x = 2 * size + SectionBaker.unpack(placements.packedPositions()[i], 0);
                 final int y =
@@ -100,6 +102,7 @@ class SyntheticTerrainTest {
                 assertNotEquals(0b111111, expected, "A buried cube was placed");
             }
         }
+        assertTrue(placed > 0, "Nothing placed");
     }
 
     @Test

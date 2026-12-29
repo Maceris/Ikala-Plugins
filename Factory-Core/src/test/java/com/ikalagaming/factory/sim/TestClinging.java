@@ -93,12 +93,7 @@ class TestClinging {
      */
     private static Movement walk(
             Movement from, Gait gait, int buttons, int frames, BlockView blocks) {
-        Movement movement = from;
-        final PlayerInput input = new PlayerInput(buttons, 0, 0);
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.walk(movement, input, blocks, BODY, gait);
-        }
-        return movement;
+        return SimFixtures.walk(from, new PlayerInput(buttons, 0, 0), frames, blocks, BODY, gait);
     }
 
     /** Only profiles that climb any surface cling. */

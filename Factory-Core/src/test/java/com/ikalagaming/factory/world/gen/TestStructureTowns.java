@@ -1,23 +1,17 @@
 package com.ikalagaming.factory.world.gen;
 
+import static com.ikalagaming.factory.world.gen.StructureFixtures.insideAny;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.gen.StructureFixtures.Blocks;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
-import com.ikalagaming.factory.world.gen.data.Kind;
-import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Tests for towns: villages with a paved square, wide main streets and a core of other houses. */
 class TestStructureTowns {
@@ -56,17 +50,7 @@ class TestStructureTowns {
      * @return The placements that hold a town.
      */
     private static List<Structures.Placement> towns(Structures structures) {
-        final List<Structures.Placement> out = new ArrayList<>();
-        for (int cz = -CELLS; cz <= CELLS; ++cz) {
-            for (int cx = -CELLS; cx <= CELLS; ++cx) {
-                final Structures.Placement placement = structures.placement(0, cx, cz);
-                if (placement.structure() != null) {
-                    out.add(placement);
-                }
-            }
-        }
-        assertFalse(out.isEmpty(), "Some town should fit the fixture's plains");
-        return out;
+        return StructureFixtures.placed(structures, 0, CELLS);
     }
 
     /**
@@ -75,7 +59,7 @@ class TestStructureTowns {
      */
     @Test
     void testSquareAndStreets() {
-        final Structures structures = TestStructures.generator("towns").getStructures();
+        final Structures structures = StructureFixtures.generator("towns").getStructures();
         boolean sides = false;
         for (Structures.Placement town : towns(structures)) {
             final Structures.Lane square = town.lanes().getFirst();
@@ -105,7 +89,7 @@ class TestStructureTowns {
     /** Houses whose lane point is within the core's radius are the core's; the rest aren't. */
     @Test
     void testCoreHousesNearTheMiddle() {
-        final Structures structures = TestStructures.generator("towns").getStructures();
+        final Structures structures = StructureFixtures.generator("towns").getStructures();
         int core = 0;
         int outer = 0;
         for (Structures.Placement town : towns(structures)) {
@@ -133,8 +117,8 @@ class TestStructureTowns {
     /** The square is flat and paved between the pieces standing on it. */
     @Test
     void testSquareIsPaved() {
-        final WorldGenerator generator = TestStructures.generator("towns");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final WorldGenerator generator = StructureFixtures.generator("towns");
+        final Blocks blocks = new Blocks(generator);
         for (Structures.Placement town : towns(generator.getStructures())) {
             final Structures.Lane square = town.lanes().getFirst();
             final long x0 = square.xs()[0];
@@ -148,7 +132,7 @@ class TestStructureTowns {
                         continue;
                     }
                     ++columns;
-                    if (pavedAt(generator, chunks, x0 + dx, y0, z0 + dz)) {
+                    if (pavedAt(blocks, x0 + dx, y0, z0 + dz)) {
                         ++paved;
                     }
                 }
@@ -162,7 +146,7 @@ class TestStructureTowns {
     /** No house stands on the square, and core houses stand wall to wall in rows. */
     @Test
     void testRowsOffTheSquare() {
-        final Structures structures = TestStructures.generator("towns").getStructures();
+        final Structures structures = StructureFixtures.generator("towns").getStructures();
         int touching = 0;
         for (Structures.Placement town : towns(structures)) {
             final Structures.Lane square = town.lanes().getFirst();
@@ -203,8 +187,8 @@ class TestStructureTowns {
      */
     @Test
     void testStepsAroundTheSquare() {
-        final WorldGenerator generator = TestStructures.generator("towns");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final WorldGenerator generator = StructureFixtures.generator("towns");
+        final Blocks blocks = new Blocks(generator);
         int steps = 0;
         for (Structures.Placement town : towns(generator.getStructures())) {
             final Structures.Lane square = town.lanes().getFirst();
@@ -216,8 +200,7 @@ class TestStructureTowns {
                     continue;
                 }
                 for (long y = y0 - 3; y <= y0 + 1; ++y) {
-                    final Block block = blockAt(generator, chunks, x, y, z);
-                    if (STEPS.equals(block.getName())) {
+                    if (STEPS.equals(blocks.nameAt(x, y, z))) {
                         assertEquals(1, Math.abs(y - (y0 - 1)), "A first step isn't a block off");
                         ++steps;
                     }
@@ -239,79 +222,26 @@ class TestStructureTowns {
     }
 
     /**
-     * Compile a town whose piece {@code test:p} is a one-block template.
+     * Compile a town.
      *
      * @param village The town's {@code village} field.
      * @return The errors.
      */
     private static List<Diagnostic> compileTown(String village) {
-        final WorldgenCompiler compiler =
-                new WorldgenFixtures.Text()
-                        .add(
-                                Kind.TEMPLATE,
-                                "test:t",
-                                "{palette:[N;{key:\"#\", block:\"test:stone\"}],"
-                                        + " layers:[N;{rows:[T;\"#\"]}]}")
-                        .add(Kind.STRUCTURE, "test:p", "{type:\"template\", template:\"test:t\"}")
-                        .add(
-                                Kind.STRUCTURE,
-                                "test:x",
-                                "{type:\"village\", village:" + village + "}")
-                        .compileAll();
-        return compiler.getDiagnostics().stream()
-                .filter(d -> d.severity() == Diagnostic.Severity.ERROR)
-                .toList();
+        return StructureFixtures.compileStructure("village", village);
     }
 
     /**
      * Whether the square's block is the top of the ground in a column at the square's height, with
      * open air above it: the square is flat, and streets and paths aren't laid over it.
      *
-     * @param generator The generator.
-     * @param chunks Chunks already made.
+     * @param blocks The world.
      * @param x The column's x.
      * @param y The square's height: the first open position above it.
      * @param z The column's z.
      * @return True if so.
      */
-    private static boolean pavedAt(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
-        return SQUARE.equals(blockAt(generator, chunks, x, y - 1, z).getName())
-                && World.AIR.equals(blockAt(generator, chunks, x, y, z));
-    }
-
-    /**
-     * Whether a column is inside any of a town's pieces.
-     *
-     * @param town The town.
-     * @param x The column's x.
-     * @param z The column's z.
-     * @return True if inside one.
-     */
-    private static boolean insideAny(Structures.Placement town, long x, long z) {
-        for (Structures.Instance piece : town.pieces()) {
-            final Footprint in = piece.bounds();
-            if (x >= in.minX() && x <= in.maxX() && z >= in.minZ() && z <= in.maxZ()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * The block at a position, generating its chunk if needed.
-     *
-     * @param generator The generator.
-     * @param chunks Chunks already made.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block blockAt(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
-        final int mask = World.CHUNK_SIZE - 1;
-        return chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate)
-                .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
+    private static boolean pavedAt(Blocks blocks, long x, long y, long z) {
+        return SQUARE.equals(blocks.nameAt(x, y - 1, z)) && World.AIR.equals(blocks.at(x, y, z));
     }
 }

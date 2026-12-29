@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
@@ -30,17 +29,11 @@ class TestGoTo {
     /** The moves world. */
     private final Map<ChunkPos, Chunk> world = NavFixtures.world("moves.txt");
 
-    /** Navigation over it, its builds and searches run at once on this thread. */
-    private final Navigation navigation =
-            new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
+    /** Navigation over it. */
+    private final Navigation navigation = TestHierarchy.navigation(world);
 
     /** The blocks, for movement. */
     private final BlockView blocks = NavFixtures.blocks(world);
-
-    /** Load the world, which builds the nav chunk at the origin. */
-    TestGoTo() {
-        world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk.copy()));
-    }
 
     /**
      * A body standing in the middle of a place.
@@ -51,18 +44,7 @@ class TestGoTo {
      * @return Its movement.
      */
     private Movement standingAt(int x, int y, int z) {
-        final int feet = navigation.view().feet(x, y, z);
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                (long) feet * Fixed.ONE / BlockShape.CELL,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
+        return NavFixtures.standingAt(x, navigation.view().feet(x, y, z), z);
     }
 
     /**
@@ -73,15 +55,11 @@ class TestGoTo {
      * @return Where the body ends.
      */
     private Movement run(GoTo goTo, Movement start) {
-        Movement movement = start;
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final var input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-        }
-        return movement;
+        return NavFixtures.follow(
+                goTo,
+                start,
+                FRAMES,
+                (body, input) -> PlayerSimulation.step(body, input, blocks, GameMode.SURVIVAL));
     }
 
     /** From the far corner, a bot walks and jumps up onto the platform, and stops there. */

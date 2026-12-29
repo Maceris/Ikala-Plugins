@@ -3,19 +3,15 @@ package com.ikalagaming.graphics.lod;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
-
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
+import java.util.Arrays;
 
 /** Tests for the DAG builder, grouping, cut selection and the crack check. */
 @Tag("slow")
 class DagTest {
-
-    /** Section size. */
-    private static final int SECTION = SyntheticTerrain.SECTION;
 
     /**
      * A bumpy height field cut into sections, each with its own origin.
@@ -23,31 +19,11 @@ class DagTest {
      * @param columns Sections along x and z.
      * @return The meshes.
      */
-    static List<LodMesh> heightField(int columns) {
-        List<LodMesh> meshes = new ArrayList<>();
-        for (int sx = 0; sx < columns; ++sx) {
-            for (int sz = 0; sz < columns; ++sz) {
-                LodMesh.Builder builder =
-                        LodMesh.builder(new double[] {sx * SECTION, 0, sz * SECTION});
-                int[][] index = new int[SECTION + 1][SECTION + 1];
-                for (int x = 0; x <= SECTION; ++x) {
-                    for (int z = 0; z <= SECTION; ++z) {
-                        final double wx = sx * SECTION + x;
-                        final double wz = sz * SECTION + z;
-                        index[x][z] =
-                                builder.vertex(
-                                        x,
-                                        (float) (3 * Math.sin(wx * 0.31) * Math.cos(wz * 0.23)),
-                                        z);
-                    }
-                }
-                for (int x = 0; x < SECTION; ++x) {
-                    for (int z = 0; z < SECTION; ++z) {
-                        builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], 0);
-                        builder.triangle(index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], 0);
-                    }
-                }
-                meshes.add(builder.build());
+    private static List<LodMesh> heightField(int columns) {
+        final List<LodMesh> meshes = new ArrayList<>();
+        for (int x = 0; x < columns; ++x) {
+            for (int z = 0; z < columns; ++z) {
+                meshes.add(LodMeshes.hills(x, z, 3, LodMeshes.PLAIN).build());
             }
         }
         return meshes;
@@ -74,21 +50,7 @@ class DagTest {
     /** A group's error is at least its children's, and its sphere holds theirs. */
     @Test
     void testErrorsAndSpheresAreSaturated() {
-        final LodDag dag = DagBuilder.build(LodFixtures.terrain(2), OPTIONS);
-        for (LodDag.Group group : dag.groups()) {
-            for (int child : group.children()) {
-                final LodDag.Cluster c = dag.clusters().get(child);
-                assertTrue(group.error() >= c.error(), "Group " + group.id());
-                final double[] g = group.bound();
-                final double[] s = c.bound();
-                final double d =
-                        Math.sqrt(
-                                (g[0] - s[0]) * (g[0] - s[0])
-                                        + (g[1] - s[1]) * (g[1] - s[1])
-                                        + (g[2] - s[2]) * (g[2] - s[2]));
-                assertTrue(d + s[3] <= g[3] + 1e-6, "Group " + group.id() + " sphere");
-            }
-        }
+        LodFixtures.assertSaturated(DagBuilder.build(LodFixtures.terrain(2), OPTIONS));
     }
 
     /**
@@ -288,6 +250,7 @@ class DagTest {
                     });
             lockedPerLevel.add(locked);
         }
+        int checked = 0;
         for (int level = 0; level + 2 < lockedPerLevel.size(); ++level) {
             final Set<Grouping.Corner> here = lockedPerLevel.get(level);
             if (here.size() < 20) {
@@ -303,15 +266,17 @@ class DagTest {
                     "Level %d: %d locked, %.1f%% still locked one level up, %.1f%% two%n",
                     level, here.size(), 100 * oneUp, 100 * twoUp);
             assertTrue(twoUp < 0.25, "Level " + level + " kept " + twoUp);
+            ++checked;
         }
+        assertTrue(checked > 0, "No level had enough locked corners");
     }
 
     /**
-     * Build terrain and log the numbers: levels, group spread, locked share, build times, and edit
-     * footprints for one block and for spheres of radius 8, 16 and 32.
+     * One block's edit makes fewer of terrain's groups again than a sphere's, and a larger sphere's
+     * makes more. Logs levels, group spread, locked share, build times and those edits.
      */
     @Test
-    void testComparisonLogged() {
+    void testLargerEditsReachMoreGroups() {
         final List<LodMesh> sections = LodFixtures.terrain(4);
         final long start = System.nanoTime();
         final LodDag dag = DagBuilder.build(sections, DagBuilder.Options.defaults());
@@ -340,5 +305,11 @@ class DagTest {
                                 + " ms",
                         dag,
                         footprints));
+
+        final int[] groups = footprints.stream().mapToInt(LodStats.Footprint::groups).toArray();
+        final String all = Arrays.toString(groups) + " of " + dag.groups().size();
+        assertTrue(groups[0] > 0 && groups[1] > 0, all);
+        assertTrue(Math.max(groups[0], groups[1]) < groups[2], all);
+        assertTrue(groups[2] < groups[3] && groups[3] <= groups[4], all);
     }
 }

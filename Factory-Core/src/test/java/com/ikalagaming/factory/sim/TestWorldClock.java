@@ -13,6 +13,9 @@ import java.util.List;
 /** Tests for the world's clock: which world frames and ticks each command frame runs. */
 class TestWorldClock {
 
+    /** More world frames than any sprint here takes. */
+    private static final int MOST_FRAMES = 100;
+
     /**
      * Run command frames.
      *
@@ -113,7 +116,7 @@ class TestWorldClock {
         assertEquals(0, clock.framesDue());
         assertEquals(0, clock.effectiveRate());
         int worldFrames = 0;
-        while (clock.isSprinting()) {
+        while (clock.isSprinting() && worldFrames < MOST_FRAMES) {
             clock = clock.afterWorldFrame();
             ++worldFrames;
         }

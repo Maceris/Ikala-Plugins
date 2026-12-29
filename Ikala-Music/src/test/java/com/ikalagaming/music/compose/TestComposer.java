@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -69,11 +70,11 @@ class TestComposer {
         Files.writeString(
                 folder.resolve("short" + GenreLibrary.GENRE_SUFFIX),
                         """
-                tempo: [80, 90]
-                beats: %d
-                scales: [minor]
-                parts: {pad: {patch: upright, range: [50, 70]}}
-                """
+                        tempo: [80, 90]
+                        beats: %d
+                        scales: [minor]
+                        parts: {pad: {patch: upright, range: [50, 70]}}
+                        """
                         .formatted(beats));
         final GenreLibrary library = GenreLibrary.load(folder);
         assertEquals(List.of(), library.problems());
@@ -122,13 +123,18 @@ class TestComposer {
     @ParameterizedTest
     @MethodSource("tuneful")
     void tuneStartsOnChordNotes(String genre) {
+        int downbeats = 0;
         for (int seed = 0; seed < SEEDS; ++seed) {
             for (Bar bar : bars(new Composer(LIBRARY, seed, target(genre, 7)), 64)) {
-                bar.notes().stream()
-                        .filter(note -> note.role() == Role.LEAD && note.beat() == 0)
-                        .forEach(note -> assertTrue(onChord(bar, note.pitch()), bar.toString()));
+                for (Note note : bar.notes()) {
+                    if (note.role() == Role.LEAD && note.beat() == 0) {
+                        ++downbeats;
+                        assertTrue(onChord(bar, note.pitch()), bar.toString());
+                    }
+                }
             }
         }
+        assertTrue(downbeats > 0, "The tune never plays a downbeat");
     }
 
     private static boolean onChord(Bar bar, double pitch) {
@@ -173,12 +179,15 @@ class TestComposer {
     /** The second guitar leaves the riff to the first, and neither stumbles over a downbeat. */
     @Test
     void guitarsStayOutOfEachOthersWay() {
+        final Set<Role> heard = new HashSet<>();
         for (int seed = 0; seed < SEEDS; ++seed) {
             for (Bar bar : bars(new Composer(LIBRARY, seed, target("rock", 6)), 48)) {
                 assertTrue(starts(bar, Role.ARP).size() <= 3, bar.toString());
                 assertFalse(starts(bar, Role.KEYS).contains(1L), bar.toString());
+                bar.notes().forEach(note -> heard.add(note.role()));
             }
         }
+        assertTrue(heard.containsAll(List.of(Role.ARP, Role.KEYS)), "Only heard " + heard);
     }
 
     /** When a part's notes start, in sixteenths. */
@@ -224,6 +233,7 @@ class TestComposer {
     @ParameterizedTest
     @ValueSource(ints = {2, 4, 6, 9})
     void startsWithSomebody(int energy) {
+        int entrances = 0;
         for (String from : List.of("rock", BLUES)) {
             for (String to : LIBRARY.genres().keySet()) {
                 final Composer composer = new Composer(LIBRARY, 3, target(from, energy));
@@ -235,6 +245,7 @@ class TestComposer {
                     after = composer.takeCrossfade();
                 }
                 if (after != null && after.isEntrance()) {
+                    ++entrances;
                     final Bar first = after.next();
                     final Set<Role> heard = new HashSet<>();
                     first.mix().stream()
@@ -246,6 +257,7 @@ class TestComposer {
                 }
             }
         }
+        assertTrue(entrances > 0, "Nobody ended a song before another");
     }
 
     private static List<Note> drums(Bar bar) {
@@ -310,6 +322,7 @@ class TestComposer {
     @ParameterizedTest
     @ValueSource(strings = {"piano", "quartet", "orchestra"})
     void pullsHome(String genre) {
+        int cadences = 0;
         for (int seed = 0; seed < SEEDS; ++seed) {
             final Composer composer = new Composer(LIBRARY, seed, target(genre, 5));
             composer.setControls(Controls.DEFAULT.withGaps(false));
@@ -322,11 +335,13 @@ class TestComposer {
                     assertEquals(11, leading, 1e-6, bar.toString());
                 }
                 if (bar.inPhrase() == bar.phraseBars() - 2) {
+                    ++cadences;
                     assertEquals(FIFTH, bar.chord().root(), bar.toString());
                 }
             }
             assertTrue(homes.size() <= 2, homes.toString());
         }
+        assertTrue(cadences > 0, "No phrase got to its end");
     }
 
     /** What is drafted is what gets played when nothing changes. */
@@ -405,7 +420,7 @@ class TestComposer {
 
         final Set<Map<Role, String>> mixtures = new HashSet<>();
         for (Bar bar : bars(composer, 14)) {
-            final Map<Role, String> mixture = new java.util.EnumMap<>(Role.class);
+            final Map<Role, String> mixture = new EnumMap<>(Role.class);
             bar.sources().forEach((role, genre) -> mixture.put(role, genre.id()));
             mixtures.add(mixture);
         }
@@ -588,6 +603,7 @@ class TestComposer {
         bars(composer, 8);
         final Bar bar = composer.next();
         assertFalse(bar.sources().containsKey(Role.KICK));
+        assertTrue(bar.sources().containsKey(Role.PAD));
     }
 
     /** After a fight, parts leave one after another instead of all together. */
@@ -600,7 +616,7 @@ class TestComposer {
         composer.setTarget(target("techno", 2));
         final List<Bar> bars = bars(composer, 12);
 
-        final Map<Role, Long> gone = new java.util.EnumMap<>(Role.class);
+        final Map<Role, Long> gone = new EnumMap<>(Role.class);
         for (Bar bar : bars) {
             bar.mix().stream()
                     .filter(mix -> mix.levelStart() > 0 && mix.levelEnd() == 0)
@@ -645,6 +661,8 @@ class TestComposer {
         composer.setControls(Controls.DEFAULT.withGaps(false));
         bars(composer, 42);
         composer.setTarget(new Target("dnb", 9, 7, false));
+        int fast = 0;
+        int intervals = 0;
         for (Bar bar : bars(composer, 60)) {
             final Map<Double, List<Double>> hits =
                     bar.notes().stream()
@@ -653,14 +671,20 @@ class TestComposer {
                                     Collectors.groupingBy(
                                             Note::beat,
                                             Collectors.mapping(Note::pitch, Collectors.toList())));
-            assertTrue(bar.bpm() < 160 || hits.size() <= 4, bar.index() + ": " + hits.keySet());
+            if (bar.bpm() >= 160 && !hits.isEmpty()) {
+                ++fast;
+                assertTrue(hits.size() <= 4, bar.index() + ": " + hits.keySet());
+            }
             for (List<Double> chord : hits.values()) {
                 final List<Double> rising = chord.stream().distinct().sorted().toList();
                 for (int i = 1; i < rising.size(); ++i) {
+                    ++intervals;
                     assertTrue(
                             rising.get(i) - rising.get(i - 1) > 1.5, bar.index() + ": " + rising);
                 }
             }
         }
+        assertTrue(fast > 0, "No chords hit in a fast bar");
+        assertTrue(intervals > 0, "No chord had two notes");
     }
 }

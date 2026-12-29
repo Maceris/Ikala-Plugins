@@ -1,7 +1,8 @@
 package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.ikalagaming.graphics.GraphicsPlugin;
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
@@ -43,12 +44,13 @@ class LiveLodCloseTest {
         final LiveLod live =
                 new LiveLod(new double[3], SyntheticTerrain.SECTION, 1, OPTIONS, batches::add);
         live.start();
+        final List<Thread> started = builders();
+        started.removeAll(before);
 
         live.close();
 
-        final List<Thread> after = builders();
-        after.removeAll(before);
-        assertTrue(after.isEmpty(), "The builder is still running after close");
+        assertEquals(1, started.size(), "One builder ran");
+        assertFalse(started.getFirst().isAlive(), "The builder is still running after close");
     }
 
     @Test

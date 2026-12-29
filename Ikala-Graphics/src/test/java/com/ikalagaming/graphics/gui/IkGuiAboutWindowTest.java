@@ -1,7 +1,6 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 
@@ -30,11 +28,6 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         context.platformIO.openInShellFunction = path -> true;
     }
 
-    private boolean anyErrors() {
-        return context.debugLogBuffer.snapshot().stream()
-                .anyMatch(line -> line.contains("[ikgui-error]"));
-    }
-
     private Runnable aboutUI(IkBoolean open) {
         return () -> {
             IkGui.setNextWindowPos(10, 10, Condition.FIRST_USE_EVER);
@@ -53,8 +46,7 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         for (int i = 0; i < 3; ++i) {
             frame(ui);
         }
-        final Window window = IkGuiInternal.findWindowByName("About IkGui");
-        assertNotNull(window);
+        final Window window = find("About IkGui");
         final float collapsedHeight = window.size.y;
         assertTrue(window.size.x > 0 && collapsedHeight > 0);
 
@@ -64,7 +56,6 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         }
         // Auto-resized to fit the information
         assertTrue(window.size.y > collapsedHeight);
-        assertFalse(anyErrors(), context.debugLogBuffer.getText());
         assertTrue(open.get());
     }
 
@@ -75,14 +66,13 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         for (int i = 0; i < 3; ++i) {
             frame(ui);
         }
-        final Window window = IkGuiInternal.findWindowByName("About IkGui");
-        assertNotNull(window);
+        final Window window = find("About IkGui");
 
         // Move down the left side of the window until the button is hovered
         final float x = window.position.x + context.style.variable.windowPadding.x + 4;
         boolean found = false;
         for (float y = window.position.y; y < window.position.y + window.size.y; y += 4) {
-            context.io.addMousePosEvent(x, y);
+            moveMouse(x, y);
             frame(ui);
             if (context.hoveredID == copyButtonID) {
                 found = true;
@@ -90,9 +80,9 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
             }
         }
         assertTrue(found, "Couldn't find the copy button");
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
         frame(ui);
 
@@ -101,7 +91,6 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         assertTrue(copied.contains("IkGui, ported from Dear ImGui " + IkGui.DEAR_IMGUI_VERSION));
         assertTrue(copied.contains("Java: " + System.getProperty("java.version")), copied);
         assertTrue(copied.contains("style.itemSpacing"), copied);
-        assertFalse(anyErrors(), context.debugLogBuffer.getText());
     }
 
     @Test
@@ -124,6 +113,5 @@ class IkGuiAboutWindowTest extends IkGuiHeadless {
         frame(IkGui::showDemoWindow);
         assertNotNull(IkGuiInternal.findWindowByName("About IkGui"));
         assertNotNull(IkGuiInternal.findWindowByName("IkGui Demo Window"));
-        assertFalse(anyErrors(), context.debugLogBuffer.getText());
     }
 }

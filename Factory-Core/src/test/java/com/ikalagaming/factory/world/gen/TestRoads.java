@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.world.gen;
 
+import static com.ikalagaming.factory.world.gen.StructureFixtures.inside;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -8,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.gen.StructureFixtures.Blocks;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,12 +31,13 @@ import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
- * Tests for the roads between settlements, over the fixture's terrain. Every test makes its own
- * generator, so they can run at the same time.
+ * Tests for the roads between settlements, over the fixture's terrain. They run at the same time,
+ * and those that only look at what was built share one world; those about the order things are
+ * worked out in, or about threads, make their own.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class TestRoads {
@@ -145,12 +147,18 @@ class TestRoads {
     private static final int THREADS = 4;
 
     /**
-     * The road layer over the fixture with the roads mod.
-     *
-     * @return A new layer, with empty caches.
+     * The fixture with the roads mod, for tests that don't care what was worked out before them.
      */
-    private static Roads roads() {
-        final Roads roads = TestStructures.generator("roads").getStructures().roads();
+    private static final Blocks SHARED = new Blocks(StructureFixtures.generator("roads"));
+
+    /**
+     * A world's road layer.
+     *
+     * @param generator The world's generator.
+     * @return The layer.
+     */
+    private static Roads roads(WorldGenerator generator) {
+        final Roads roads = generator.getStructures().roads();
         assertNotNull(roads, "The fixture has kinds of road, so there should be a road layer");
         return roads;
     }
@@ -176,7 +184,7 @@ class TestRoads {
     /** Kinds are read in priority order and name their sets. */
     @Test
     void testKinds() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         assertEquals(2, roads.kinds().size());
         final RoadKind road = roads.kinds().get(ROAD_KIND);
         assertEquals(RoadKind.Link.NEIGHBORS, road.link());
@@ -197,7 +205,7 @@ class TestRoads {
      */
     @Test
     void testNeighborsAreJoined() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         final List<Roads.Site> sites = new ArrayList<>();
         for (long cz = -4; cz <= 4; ++cz) {
             for (long cx = -4; cx <= 4; ++cx) {
@@ -225,7 +233,7 @@ class TestRoads {
     /** Each path joins a smaller place to the post nearest it. */
     @Test
     void testPathsGoToTheNearestPost() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         final int posts = posts(roads);
         for (Roads.RoadKey key : keys(roads, PATH_KIND)) {
             final boolean postFirst = key.setA() == posts;
@@ -259,7 +267,7 @@ class TestRoads {
      */
     @Test
     void testBedsKeepTheirGrade() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         int built = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
             final Roads.Route route = roads.routeOf(key);
@@ -293,9 +301,8 @@ class TestRoads {
      */
     @Test
     void testRoadIsLaid() {
-        final WorldGenerator generator = TestStructures.generator("roads");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
-        final Roads roads = generator.getStructures().roads();
+        final Roads roads = roads(SHARED.generator());
+        int tried = 0;
         int checked = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
             final Roads.Route route = roads.routeOf(key);
@@ -307,13 +314,14 @@ class TestRoads {
                         || Math.abs(route.beds()[i] - route.grounds()[i]) > Roads.FILL_LIMIT) {
                     continue;
                 }
+                ++tried;
                 final long x = Math.round(route.xs()[i]);
                 final long z = Math.round(route.zs()[i]);
                 if (Math.hypot(x - route.xs()[i], z - route.zs()[i]) > 0.5) {
                     continue;
                 }
                 final int bed = route.beds()[i];
-                final String below = block(generator, chunks, x, bed - 1L, z).getName();
+                final String below = SHARED.nameAt(x, bed - 1L, z);
                 if (below.startsWith("rds:") || "test:stone".equals(below)) {
                     continue;
                 }
@@ -327,17 +335,19 @@ class TestRoads {
                                 + z
                                 + ", found "
                                 + below);
-                assertEquals(World.AIR, block(generator, chunks, x, bed, z), "The bed isn't open");
+                assertEquals(World.AIR, SHARED.at(x, bed, z), "The bed isn't open");
                 ++checked;
             }
         }
-        assertTrue(checked > 0, "No point was checked, so this tests nothing");
+        assertTrue(
+                checked * 2 > tried,
+                "Only " + checked + " of " + tried + " points near the ground had road to check");
     }
 
     /** The same chunks along the roads come out the same in any order and on any threads. */
     @Test
     void testOrderAndThreadsDontMatter() throws Exception {
-        final Roads layout = roads();
+        final Roads layout = roads(SHARED.generator());
         final Set<ChunkPos> area = new LinkedHashSet<>();
         for (Roads.RoadKey key : keys(layout, ROAD_KIND)) {
             final Roads.Route route = layout.routeOf(key);
@@ -353,28 +363,18 @@ class TestRoads {
             }
         }
         assertFalse(area.isEmpty(), "No road chunks, so this tests nothing");
-        final WorldGenerator first = TestStructures.generator("roads");
+        final WorldGenerator first = StructureFixtures.generator("roads");
         final Map<ChunkPos, Long> forward = new HashMap<>();
         for (ChunkPos pos : area) {
             forward.put(pos, first.generate(pos).contentHash());
         }
         final List<ChunkPos> shuffled = new ArrayList<>(area);
         Collections.shuffle(shuffled, new Random(WorldgenFixtures.SEED));
-        final WorldGenerator shared = TestStructures.generator("roads");
-        final ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        try {
-            final Map<ChunkPos, Future<Long>> futures = new HashMap<>();
-            for (ChunkPos pos : shuffled) {
-                futures.put(pos, pool.submit(() -> shared.generate(pos).contentHash()));
-            }
-            final Map<ChunkPos, Long> threaded = new HashMap<>();
-            for (Map.Entry<ChunkPos, Future<Long>> entry : futures.entrySet()) {
-                threaded.put(entry.getKey(), entry.getValue().get());
-            }
-            assertEquals(forward, threaded);
-        } finally {
-            pool.shutdownNow();
-        }
+        final WorldGenerator shared = StructureFixtures.generator("roads");
+        assertEquals(
+                forward,
+                WorldgenFixtures.onThreads(
+                        shuffled, THREADS, pos -> shared.generate(pos).contentHash()));
     }
 
     /**
@@ -383,7 +383,7 @@ class TestRoads {
      */
     @Test
     void testChunksNeedNotWaitForRoads() throws Exception {
-        final WorldGenerator reference = TestStructures.generator("roads");
+        final WorldGenerator reference = SHARED.generator();
         final Roads layout = reference.getStructures().roads();
         ChunkPos crossed = null;
         for (Roads.RoadKey key : keys(layout, ROAD_KIND)) {
@@ -402,7 +402,7 @@ class TestRoads {
         }
         assertNotNull(crossed, "No chunk a road changes, so this tests nothing");
 
-        final WorldGenerator fresh = TestStructures.generator("roads");
+        final WorldGenerator fresh = StructureFixtures.generator("roads");
         assertFalse(fresh.roadsReady(crossed), "No road was routed yet");
         assertEquals(
                 reference.generateWithoutRoads(crossed).contentHash(),
@@ -410,7 +410,7 @@ class TestRoads {
         assertFalse(fresh.roadsReady(crossed), "Generating without roads routed them");
         final ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         try {
-            fresh.prepareRoads(crossed, pool).get();
+            fresh.prepareRoads(crossed, pool).get(WorldgenFixtures.WAIT_SECONDS, TimeUnit.SECONDS);
         } finally {
             pool.shutdownNow();
         }
@@ -426,7 +426,7 @@ class TestRoads {
      */
     @Test
     void testCutOffGoalIsGivenUpQuickly() {
-        final WorldGenerator generator = TestStructures.generator("roads");
+        final WorldGenerator generator = SHARED.generator();
         final WorldType type = generator.getWorldType();
         final Roads layout = generator.getStructures().roads();
         Roads.Route built = null;
@@ -505,9 +505,9 @@ class TestRoads {
     /** Two layers work out the same routes, whichever roads are asked for first. */
     @Test
     void testRoutesDontDependOnOrder() {
-        final Roads one = roads();
+        final Roads one = roads(StructureFixtures.generator("roads"));
         final List<Roads.RoadKey> keys = keys(one, ROAD_KIND);
-        final Roads other = roads();
+        final Roads other = roads(StructureFixtures.generator("roads"));
         final List<Roads.RoadKey> reversed = new ArrayList<>(keys);
         Collections.reverse(reversed);
         for (Roads.RoadKey key : reversed) {
@@ -569,8 +569,8 @@ class TestRoads {
      */
     @Test
     void testTunnelIsLaid() {
-        final WorldGenerator generator = TestStructures.generator("roads", "tunnels");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final WorldGenerator generator = StructureFixtures.generator("roads", "tunnels");
+        final Blocks blocks = new Blocks(generator);
         final Roads roads = generator.getStructures().roads();
         final double half = 3 / 2.0;
         int checked = 0;
@@ -588,19 +588,19 @@ class TestRoads {
                 final long x = Math.round(route.xs()[i]);
                 final long z = Math.round(route.zs()[i]);
                 final int bed = route.beds()[i];
-                final String below = block(generator, chunks, x, bed - 1L, z).getName();
+                final String below = blocks.nameAt(x, bed - 1L, z);
                 assertTrue(
                         ROAD.equals(below) || EDGE.equals(below),
                         "Expected the road under the tunnel's bed at " + x + " " + bed + " " + z);
                 for (int y = bed; y < bed + Roads.HEADROOM; ++y) {
-                    final Block inside = block(generator, chunks, x, y, z);
+                    final Block inside = blocks.at(x, y, z);
                     assertTrue(
                             World.AIR.equals(inside) || LAMP.equals(inside.getName()),
                             "The tunnel isn't open at " + x + " " + y + " " + z);
                 }
                 assertEquals(
                         LINING,
-                        block(generator, chunks, x, (long) bed + Roads.HEADROOM, z).getName(),
+                        blocks.nameAt(x, (long) bed + Roads.HEADROOM, z),
                         "No ceiling at " + x + " " + z);
                 ++checked;
                 // Look across for the walls and any light
@@ -612,24 +612,15 @@ class TestRoads {
                     for (int k = 1; k <= (int) half + 4 && !wall; ++k) {
                         final long wx = acrossX ? x + side * k : x;
                         final long wz = acrossX ? z : z + side * k;
-                        wall = LINING.equals(block(generator, chunks, wx, bed, wz).getName());
-                        final Block light =
-                                block(
-                                        generator,
-                                        chunks,
-                                        wx,
-                                        (long) bed + RoadLayer.LIGHT_HEIGHT,
-                                        wz);
+                        wall = LINING.equals(blocks.nameAt(wx, bed, wz));
+                        final Block light = blocks.at(wx, (long) bed + RoadLayer.LIGHT_HEIGHT, wz);
                         if (LAMP.equals(light.getName())) {
                             assertEquals(
                                     LINING,
-                                    block(
-                                                    generator,
-                                                    chunks,
-                                                    acrossX ? wx + side : wx,
-                                                    (long) bed + RoadLayer.LIGHT_HEIGHT,
-                                                    acrossX ? wz : wz + side)
-                                            .getName(),
+                                    blocks.nameAt(
+                                            acrossX ? wx + side : wx,
+                                            (long) bed + RoadLayer.LIGHT_HEIGHT,
+                                            acrossX ? wz : wz + side),
                                     "A light should hang on the wall at " + wx + " " + wz);
                             ++lights;
                         }
@@ -648,7 +639,7 @@ class TestRoads {
      */
     @Test
     void testRoadsKeepOutOfStructures() {
-        final WorldGenerator generator = TestStructures.generator("roads", "structures");
+        final WorldGenerator generator = StructureFixtures.generator("roads", "structures");
         final Structures structures = generator.getStructures();
         final Roads roads = structures.roads();
         int checked = 0;
@@ -672,10 +663,7 @@ class TestRoads {
                 for (Footprint piece :
                         structures.pieceBounds(new Footprint(bx, 0, bz, bx, 0, bz))) {
                     assertFalse(
-                            bx >= piece.minX()
-                                    && bx <= piece.maxX()
-                                    && bz >= piece.minZ()
-                                    && bz <= piece.maxZ(),
+                            inside(piece, bx, bz),
                             "The road runs through a piece at " + bx + " " + bz);
                 }
                 ++checked;
@@ -691,9 +679,7 @@ class TestRoads {
      */
     @Test
     void testRoadStops() {
-        final WorldGenerator generator = TestStructures.generator("roads");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
-        final Roads roads = generator.getStructures().roads();
+        final Roads roads = roads(SHARED.generator());
         final RoadKind.Stops wanted = roads.kinds().get(ROAD_KIND).stops();
         assertNotNull(wanted, "The fixture's roads have stops");
         int count = 0;
@@ -716,12 +702,7 @@ class TestRoads {
                 for (int i = 0; i < route.xs().length; ++i) {
                     final long x = Math.round(route.xs()[i]);
                     final long z = Math.round(route.zs()[i]);
-                    assertFalse(
-                            x >= keep.minX()
-                                    && x <= keep.maxX()
-                                    && z >= keep.minZ()
-                                    && z <= keep.maxZ(),
-                            "A stop stands on its road at " + x + " " + z);
+                    assertFalse(inside(keep, x, z), "A stop stands on its road at " + x + " " + z);
                     nearest = Math.min(nearest, Math.hypot(x - midX, z - midZ));
                 }
                 assertTrue(
@@ -729,7 +710,7 @@ class TestRoads {
                         "A stop at " + midX + " " + midZ + " is " + nearest + " from its road");
                 assertEquals(
                         INN,
-                        block(generator, chunks, midX, piece.y() + INN_ROOF, midZ).getName(),
+                        SHARED.nameAt(midX, piece.y() + INN_ROOF, midZ),
                         "The stop's roof isn't in the world at " + midX + " " + midZ);
                 ++count;
             }
@@ -744,7 +725,7 @@ class TestRoads {
     @Test
     void testStopsPastTheirRoad(@TempDir Path folder) throws IOException {
         // The roads mod, but its inns are wider than a road's earthworks
-        final Path roadsMod = TestStructures.mod("roads");
+        final Path roadsMod = StructureFixtures.mod("roads");
         final Path data = folder.resolve("Rds").resolve(roadsMod.getFileName().toString());
         try (Stream<Path> files = Files.walk(roadsMod)) {
             for (Path file : files.filter(Files::isRegularFile).toList()) {
@@ -769,7 +750,7 @@ class TestRoads {
                     structure, Files.readString(structure).replace("max_step:3", "max_step:16"));
         }
         final Roads roads =
-                TestStructures.generator(List.of(WorldgenFixtures.folder(), data))
+                StructureFixtures.generator(List.of(WorldgenFixtures.folder(), data))
                         .getStructures()
                         .roads();
         int past = 0;
@@ -802,7 +783,7 @@ class TestRoads {
     /** Stops at a road's ends stand near its first and last points, at most one each. */
     @Test
     void testStopsAtEnds() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         int count = 0;
         for (Roads.RoadKey key : keys(roads, PATH_KIND)) {
             final Roads.Route route = roads.routeOf(key);
@@ -827,7 +808,7 @@ class TestRoads {
     /** A stop that stands at bridges is beside a bridge's end. */
     @Test
     void testTollHousesAtBridges() {
-        final Roads roads = roads();
+        final Roads roads = roads(SHARED.generator());
         int tolls = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
             final Roads.Route route = roads.routeOf(key);
@@ -884,8 +865,8 @@ class TestRoads {
     /** A lake too deep to ford is bridged from shore to shore, its deck over the water. */
     @Test
     void testLakeIsBridged() {
-        final WorldGenerator generator = TestStructures.generator("roads", "waters");
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final WorldGenerator generator = StructureFixtures.generator("roads", "waters");
+        final Blocks blocks = new Blocks(generator);
         final List<Roads.Route> routes = crossing(generator, LAKE);
         assertFalse(routes.isEmpty(), "No road crosses the lake, so this tests nothing");
         for (Roads.Route route : routes) {
@@ -897,9 +878,7 @@ class TestRoads {
                 assertTrue(route.beds()[i] > 0, "The deck is under the water");
                 if (Math.abs(route.xs()[i] - LAKE) < 1) {
                     final Block deck =
-                            block(
-                                    generator,
-                                    chunks,
+                            blocks.at(
                                     Math.round(route.xs()[i]),
                                     route.beds()[i] - 1L,
                                     Math.round(route.zs()[i]));
@@ -913,7 +892,7 @@ class TestRoads {
     @Test
     void testPuddleIsForded() {
         final List<Roads.Route> routes =
-                crossing(TestStructures.generator("roads", "waters"), PUDDLE);
+                crossing(StructureFixtures.generator("roads", "waters"), PUDDLE);
         assertFalse(routes.isEmpty(), "No road crosses the puddle, so this tests nothing");
         for (Roads.Route route : routes) {
             for (int i = 0; i < route.xs().length; ++i) {
@@ -934,7 +913,7 @@ class TestRoads {
     @Test
     void testSteepSlopeGetsSwitchbacks() {
         final List<Roads.Route> routes =
-                crossing(TestStructures.generator("roads", "scarp"), SCARP);
+                crossing(StructureFixtures.generator("roads", "scarp"), SCARP);
         assertFalse(routes.isEmpty(), "No road climbs the slope, so this tests nothing");
         for (Roads.Route route : routes) {
             int first = -1;
@@ -969,7 +948,7 @@ class TestRoads {
     /** Two sites with a sea between them aren't joined, and the road says why. */
     @Test
     void testSeaLeavesSitesUnjoined() {
-        final Roads roads = TestStructures.generator("roads", "sea").getStructures().roads();
+        final Roads roads = StructureFixtures.generator("roads", "sea").getStructures().roads();
         int cut = 0;
         for (Roads.RoadKey key : keys(roads, ROAD_KIND)) {
             final Roads.Site a = roads.links().site(key.setA(), key.ax(), key.az());
@@ -991,8 +970,8 @@ class TestRoads {
     /** Every road's stops are the same whichever roads are worked out first. */
     @Test
     void testStopsAgree() {
-        final Roads forward = roads();
-        final Roads backward = roads();
+        final Roads forward = roads(StructureFixtures.generator("roads"));
+        final Roads backward = roads(StructureFixtures.generator("roads"));
         final List<Roads.RoadKey> keys = keys(forward, ROAD_KIND);
         final Map<Roads.RoadKey, List<String>> first = new HashMap<>();
         for (Roads.RoadKey key : keys) {
@@ -1031,7 +1010,8 @@ class TestRoads {
     @Test
     void testBadKinds() {
         final Block block = new Block("test:road", null);
-        final List<Structure> inns = roads().kinds().get(ROAD_KIND).stops().structures();
+        final List<Structure> inns =
+                roads(SHARED.generator()).kinds().get(ROAD_KIND).stops().structures();
         final double[] one = {1};
         final List<RoadKind.Place> anywhere = List.of(RoadKind.Place.ANYWHERE);
         assertThrows(
@@ -1132,23 +1112,5 @@ class TestRoads {
             }
         }
         throw new IllegalStateException("No set " + id);
-    }
-
-    /**
-     * The block at a position, generating its chunk the first time.
-     *
-     * @param generator The generator.
-     * @param chunks The chunks generated so far.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block block(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
-        final Chunk chunk =
-                chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate);
-        final int mask = World.CHUNK_SIZE - 1;
-        return chunk.getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }
 }

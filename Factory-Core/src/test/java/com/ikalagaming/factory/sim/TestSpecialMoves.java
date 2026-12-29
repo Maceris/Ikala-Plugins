@@ -306,7 +306,8 @@ class TestSpecialMoves {
         do {
             movement = PlayerSimulation.move(movement, leap, GROUND, TINY, FROG.gait());
             ++frames;
-        } while (!movement.onGround());
+        } while (!movement.onGround() && frames < FRAMES);
+        assertTrue(movement.onGround(), "never landed: " + movement);
         assertEquals(frames, Gait.airFrames(speed, 0));
         assertEquals(-1, Gait.airFrames(speed, Gait.rise(speed) + 1));
         assertTrue(Gait.airFrames(speed, Meters.units(1)) < frames);

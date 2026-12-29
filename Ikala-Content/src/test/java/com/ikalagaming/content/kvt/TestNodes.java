@@ -18,53 +18,25 @@ class TestNodes {
     @SuppressWarnings("unchecked")
     @Test
     void testArrayNodes() {
-        KVT tree = new Node();
+        KVT tree = KvtTrees.everyType();
 
-        tree.addBooleanArray("bool", List.of(true, false));
-        tree.addByteArray("byte", List.of((byte) 1));
-        tree.addDoubleArray("double", List.of(1.02));
-        tree.addFloatArray("float", List.of(2.34f));
-        tree.addIntegerArray("int", List.of(3));
-        tree.addLongArray("long", List.of(4L));
-        tree.addShortArray("short", List.of((short) 5));
-        tree.addStringArray("string", List.of("test"));
-
-        assertTrue(((List<Boolean>) tree.get("bool")).getFirst());
-        assertEquals(1, (byte) ((List<Byte>) tree.get("byte")).getFirst());
-        assertEquals(1.02, ((List<Double>) tree.get("double")).getFirst());
-        assertEquals(2.34f, (float) ((List<Float>) tree.get("float")).getFirst());
-        assertEquals(3, (int) ((List<Integer>) tree.get("int")).getFirst());
-        assertEquals(4L, (long) ((List<Long>) tree.get("long")).getFirst());
-        assertEquals(5, (short) ((List<Short>) tree.get("short")).getFirst());
-        assertEquals("test", ((List<String>) tree.get("string")).getFirst());
+        assertTrue(((List<Boolean>) tree.get("boolArray")).getFirst());
+        assertEquals(1, (byte) ((List<Byte>) tree.get("byteArray")).getFirst());
+        assertEquals(1.02, ((List<Double>) tree.get("doubleArray")).getFirst());
+        assertEquals(2.34f, (float) ((List<Float>) tree.get("floatArray")).getFirst());
+        assertEquals(3, (int) ((List<Integer>) tree.get("intArray")).getFirst());
+        assertEquals(4L, (long) ((List<Long>) tree.get("longArray")).getFirst());
+        assertEquals(5, (short) ((List<Short>) tree.get("shortArray")).getFirst());
+        assertEquals("test", ((List<String>) tree.get("stringArray")).getFirst());
     }
 
     @Test
     void testGetKeys() {
-        KVT tree = new Node();
-
-        tree.addBoolean("bool", true);
-        tree.addByte("byte", (byte) 1);
-        tree.addDouble("double", 1.02);
-        tree.addFloat("float", 2.34f);
-        tree.addInteger("int", 3);
-        tree.addLong("long", 4L);
-        tree.addShort("short", (short) 5);
-        tree.addString("string", "test");
-        tree.addNode("child1.child2");
-
-        tree.addBooleanArray("boolArray", List.of(true, false));
-        tree.addByteArray("byteArray", List.of((byte) 1));
-        tree.addDoubleArray("doubleArray", List.of(1.02));
-        tree.addFloatArray("floatArray", List.of(2.34f));
-        tree.addIntegerArray("intArray", List.of(3));
-        tree.addLongArray("longArray", List.of(4L));
-        tree.addShortArray("shortArray", List.of((short) 5));
-        tree.addStringArray("stringArray", List.of("test"));
-        tree.addNodeArray("childArray");
+        KVT tree = KvtTrees.everyType();
 
         var expectedKeys =
                 Stream.of(
+                                KvtTrees.AWKWARD_KEY,
                                 "bool",
                                 "byte",
                                 "double",
@@ -91,27 +63,7 @@ class TestNodes {
 
     @Test
     void testGetTypes() {
-        KVT tree = new Node();
-
-        tree.addBoolean("bool", true);
-        tree.addByte("byte", (byte) 1);
-        tree.addDouble("double", 1.02);
-        tree.addFloat("float", 2.34f);
-        tree.addInteger("int", 3);
-        tree.addLong("long", 4L);
-        tree.addShort("short", (short) 5);
-        tree.addString("string", "test");
-        tree.addNode("child1.child2");
-
-        tree.addBooleanArray("boolArray", List.of(true, false));
-        tree.addByteArray("byteArray", List.of((byte) 1));
-        tree.addDoubleArray("doubleArray", List.of(1.02));
-        tree.addFloatArray("floatArray", List.of(2.34f));
-        tree.addIntegerArray("intArray", List.of(3));
-        tree.addLongArray("longArray", List.of(4L));
-        tree.addShortArray("shortArray", List.of((short) 5));
-        tree.addStringArray("stringArray", List.of("test"));
-        tree.addNodeArray("childArray");
+        KVT tree = KvtTrees.everyType();
 
         assertEquals(Optional.of(NodeType.BOOLEAN), tree.getType("bool"));
         assertEquals(Optional.of(NodeType.BYTE), tree.getType("byte"));
@@ -160,30 +112,7 @@ class TestNodes {
     /** Check that the toString functionality works. */
     @Test
     void testToString() {
-        KVT tree = new Node();
-
-        tree.addString(
-                "annoying name 7!@#$%^ %^&_+'-={}|[]\\\\*()\\\"",
-                "annoying value 7!@#$%^ %^&_+'-={}|[]\\\\*()\\\"");
-        tree.addBoolean("bool", true);
-        tree.addByte("byte", (byte) 1);
-        tree.addDouble("double", 1.02);
-        tree.addFloat("float", 2.34f);
-        tree.addInteger("int", 3);
-        tree.addLong("long", 4L);
-        tree.addShort("short", (short) 5);
-        tree.addString("string", "test");
-        tree.addNode("child1.child2");
-
-        tree.addBooleanArray("boolArray", List.of(true, false));
-        tree.addByteArray("byteArray", List.of((byte) 1));
-        tree.addDoubleArray("doubleArray", List.of(1.02));
-        tree.addFloatArray("floatArray", List.of(2.34f));
-        tree.addIntegerArray("intArray", List.of(3));
-        tree.addLongArray("longArray", List.of(4L));
-        tree.addShortArray("shortArray", List.of((short) 5));
-        tree.addStringArray("stringArray", List.of("test"));
-        tree.addNodeArray("childArray");
+        KVT tree = KvtTrees.everyType();
 
         final String expected =
                 String.format(
@@ -219,16 +148,7 @@ class TestNodes {
     /** Check if we can store regular values. */
     @Test
     void testValueNodes() {
-        KVT tree = new Node();
-
-        tree.addBoolean("bool", true);
-        tree.addByte("byte", (byte) 1);
-        tree.addDouble("double", 1.02);
-        tree.addFloat("float", 2.34f);
-        tree.addInteger("int", 3);
-        tree.addLong("long", 4L);
-        tree.addShort("short", (short) 5);
-        tree.addString("string", "test");
+        KVT tree = KvtTrees.everyType();
 
         assertTrue((boolean) tree.get("bool"));
         assertEquals(1, (byte) tree.get("byte"));
@@ -243,16 +163,7 @@ class TestNodes {
     /** Check if we can fetch regular values. */
     @Test
     void testValueNodesGetters() {
-        KVT tree = new Node();
-
-        tree.addBoolean("bool", true);
-        tree.addByte("byte", (byte) 1);
-        tree.addDouble("double", 1.02);
-        tree.addFloat("float", 2.34f);
-        tree.addInteger("int", 3);
-        tree.addLong("long", 4L);
-        tree.addShort("short", (short) 5);
-        tree.addString("string", "test");
+        KVT tree = KvtTrees.everyType();
 
         assertTrue(tree.getBoolean("bool"));
         assertEquals(1, tree.getByte("byte"));

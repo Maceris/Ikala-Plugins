@@ -14,7 +14,7 @@
 // media, which a ray query doesn't give, and is exact for one medium of even light. Each medium is
 // lit at one point, as a froxel is: the sun through the shadow cascades there (the sky map stands in
 // past them), with its phase and light scattered more than once in it, the sky's light dimmed under
-// cover, and its own glow. FogMath.heightFogDepth has the fog's depth in Java, with tests.
+// cover, and its own glow.
 //
 // Include after lighting.glsl, with the occupancy and environment sets, and rt_scene.glsl.
 
@@ -50,7 +50,7 @@ float rtMediaReach()
 
 // The optical depth of height fog along a ray: even at and below its base height, thinning by e
 // every 1 / falloff meters above it; from a height, climbing by dy a meter along the ray, over a
-// length. See FogMath.heightFogDepth.
+// length.
 float rtHeightFogDepth(float y0, float dy, float len, float density, float falloff, float base)
 {
     if (len <= 0.0 || density <= 0.0) {

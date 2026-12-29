@@ -2,9 +2,10 @@ package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.ContentFixture;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
@@ -21,8 +22,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /** Making a subgraph from part of a graph changes nothing it makes. */
 class SubgraphMakerTest {
@@ -41,7 +42,7 @@ class SubgraphMakerTest {
         final String renamed =
                 SubgraphMaker.renameTypes(
                         text,
-                        java.util.Map.of(
+                        Map.of(
                                 "subgraph:sub/a.texgraph.yml", "subgraph:a.texgraph.yml",
                                 "subgraph:a.texgraph.yml", "subgraph:../a.texgraph.yml"));
         assertEquals(
@@ -68,11 +69,7 @@ class SubgraphMakerTest {
 
     @Test
     void everyStarterMakesTheSamePixelsWithHalfOfItAsASubgraph() throws Exception {
-        final List<Path> files;
-        try (Stream<Path> list = Files.list(STARTERS)) {
-            files = list.filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).sorted().toList();
-        }
-        assertFalse(files.isEmpty(), "The starters are in the test resources");
+        final List<Path> files = ContentFixture.starters();
         for (Path starter : files) {
             final String name = starter.getFileName().toString();
             final Path file = folder.resolve(name);
@@ -104,15 +101,17 @@ class SubgraphMakerTest {
         graph.put("c", "math/abs", 400, 0);
         graph.link("a", "value", "b", "value");
         graph.link("b", "result", "c", "value");
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        SubgraphMaker.make(
-                                texture,
-                                folder,
-                                Set.of("a", "c"),
-                                folder.resolve("x.texgraph.yml")),
-                "b is fed by a and feeds c");
+        // b is fed by a and feeds c
+        final IllegalArgumentException refused =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                SubgraphMaker.make(
+                                        texture,
+                                        folder,
+                                        Set.of("a", "c"),
+                                        folder.resolve("x.texgraph.yml")));
+        assertTrue(refused.getMessage().contains("The chosen nodes feed b"), refused.getMessage());
     }
 
     /** Part of a graph that is itself a subgraph: what that graph is read by stays in it. */
@@ -176,7 +175,7 @@ class SubgraphMakerTest {
         final Evaluator evaluator = new Evaluator(texture.getLibrary());
         final Baker.Maps maps = Baker.maps(texture, evaluator, folder, null, problems);
         assertEquals(List.of(), problems, name);
-        assertEquals(java.util.Map.of(), evaluator.getErrors(), name);
+        assertEquals(Map.of(), evaluator.getErrors(), name);
         assertNotNull(maps.color(), name);
         return new BufferedImage[] {maps.color(), maps.normal()};
     }
@@ -185,6 +184,7 @@ class SubgraphMakerTest {
             BufferedImage[] expected, BufferedImage[] got, String what) {
         for (int i = 0; i < expected.length; ++i) {
             if (expected[i] == null) {
+                assertNull(got[i], what + " map " + i);
                 continue;
             }
             assertNotNull(got[i], what);

@@ -14,9 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /**
  * World generation must be a pure function of the seed, the chunk position and the data. These
@@ -189,27 +186,12 @@ class TestDeterminism {
         for (long seed : SEEDS) {
             generators.put(seed, WorldgenFixtures.generator(seed));
         }
-        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        try {
-            Map<Key, Future<Long>> futures = new HashMap<>();
-            for (Key key : shuffled) {
-                futures.put(
-                        key,
-                        pool.submit(
-                                () ->
-                                        generators
-                                                .get(key.seed())
-                                                .generate(key.pos())
-                                                .contentHash()));
-            }
-            Map<Key, Long> threaded = new HashMap<>();
-            for (Map.Entry<Key, Future<Long>> entry : futures.entrySet()) {
-                threaded.put(entry.getKey(), entry.getValue().get());
-            }
-            assertEquals(inOrder, threaded);
-        } finally {
-            pool.shutdownNow();
-        }
+        assertEquals(
+                inOrder,
+                WorldgenFixtures.onThreads(
+                        shuffled,
+                        THREADS,
+                        key -> generators.get(key.seed()).generate(key.pos()).contentHash()));
     }
 
     /**
@@ -230,7 +212,7 @@ class TestDeterminism {
                 }
             }
         }
-        final WorldGenerator first = TestStructures.generator(mods);
+        final WorldGenerator first = StructureFixtures.generator(mods);
         final Map<ChunkPos, Long> forward = new HashMap<>();
         boolean anyStructure = false;
         for (ChunkPos pos : area) {
@@ -241,28 +223,18 @@ class TestDeterminism {
 
         final List<ChunkPos> shuffled = new ArrayList<>(area);
         Collections.shuffle(shuffled, new Random(WorldgenFixtures.SEED));
-        final WorldGenerator second = TestStructures.generator(mods);
+        final WorldGenerator second = StructureFixtures.generator(mods);
         final Map<ChunkPos, Long> backward = new HashMap<>();
         for (ChunkPos pos : shuffled) {
             backward.put(pos, second.generate(pos).contentHash());
         }
         assertEquals(forward, backward);
 
-        final WorldGenerator shared = TestStructures.generator(mods);
-        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        try {
-            Map<ChunkPos, Future<Long>> futures = new HashMap<>();
-            for (ChunkPos pos : shuffled) {
-                futures.put(pos, pool.submit(() -> shared.generate(pos).contentHash()));
-            }
-            Map<ChunkPos, Long> threaded = new HashMap<>();
-            for (Map.Entry<ChunkPos, Future<Long>> entry : futures.entrySet()) {
-                threaded.put(entry.getKey(), entry.getValue().get());
-            }
-            assertEquals(forward, threaded);
-        } finally {
-            pool.shutdownNow();
-        }
+        final WorldGenerator shared = StructureFixtures.generator(mods);
+        assertEquals(
+                forward,
+                WorldgenFixtures.onThreads(
+                        shuffled, THREADS, pos -> shared.generate(pos).contentHash()));
     }
 
     /** The seed matters: no two seeds make the same chunks. */

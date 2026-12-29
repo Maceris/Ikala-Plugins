@@ -2,16 +2,11 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.Window;
-import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for list boxes. These run headless, without fonts loaded. */
@@ -32,37 +27,13 @@ class IkGuiListBoxTest extends IkGuiHeadless {
         "Watermelon"
     };
 
-    /** The bounding box of the last item, recorded by the UI code in tests. */
-    private final Vector2f itemMin = new Vector2f();
-
-    private final Vector2f itemMax = new Vector2f();
-
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private Runnable window(Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(500, 400, Condition.FIRST_USE_EVER);
-            IkGui.begin("Host", null, WindowFlags.NONE);
-            body.run();
-            IkGui.getItemRectMin(itemMin);
-            IkGui.getItemRectMax(itemMax);
-            IkGui.end();
-        };
-    }
-
     /**
      * Find the child window that hosts a list box.
      *
      * @return The list box window.
      */
     private Window listBoxWindow() {
-        final Window host = IkGuiInternal.findWindowByName("Host");
-        assertNotNull(host);
+        final Window host = find("Host");
         assertEquals(1, host.childWindows.size());
         return host.childWindows.getFirst();
     }
@@ -71,7 +42,7 @@ class IkGuiListBoxTest extends IkGuiHeadless {
     void testListBoxSelectsClickedItem() {
         final IkInt current = new IkInt(0);
         final boolean[] changed = {false};
-        Runnable ui = window(() -> changed[0] |= IkGui.listBox("Fruit", current, ITEMS, 4));
+        Runnable ui = host(() -> changed[0] |= IkGui.listBox("Fruit", current, ITEMS, 4));
         frames(3, ui);
         assertFalse(changed[0]);
 
@@ -99,7 +70,7 @@ class IkGuiListBoxTest extends IkGuiHeadless {
         final IkInt current = new IkInt(0);
         final boolean[] hovered = {false};
         Runnable ui =
-                window(
+                host(
                         () -> {
                             IkGui.listBox("A label", current, ITEMS);
                             hovered[0] = IkGui.isItemHovered();
@@ -111,7 +82,7 @@ class IkGuiListBoxTest extends IkGuiHeadless {
         assertTrue(itemMax.x > list.position.x + list.size.x);
 
         // Hovering the label counts as hovering the list box
-        context.io.addMousePosEvent(itemMax.x - 2, itemMin.y + 4);
+        moveMouse(itemMax.x - 2, itemMin.y + 4);
         frames(2, ui);
         assertTrue(hovered[0]);
     }
@@ -119,7 +90,7 @@ class IkGuiListBoxTest extends IkGuiHeadless {
     @Test
     void testDefaultHeightFitsAboutSevenItems() {
         Runnable ui =
-                window(
+                host(
                         () -> {
                             if (IkGui.beginListBox("##custom")) {
                                 for (String item : ITEMS) {
@@ -142,7 +113,7 @@ class IkGuiListBoxTest extends IkGuiHeadless {
     @Test
     void testCustomWidthAndHeight() {
         Runnable ui =
-                window(
+                host(
                         () -> {
                             if (IkGui.beginListBox("Sized", 120, 60)) {
                                 IkGui.text("Inside");

@@ -1,5 +1,6 @@
 package com.ikalagaming.content;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,11 +68,9 @@ class TestRegistryConstants {
     /** Check that we properly combine names to the fully qualified format. */
     @Test
     void testCombineName() {
-        var modName = "mod";
-        var itemName = "item_name";
+        var combined = RegistryConstants.combineName("mod", "item_name");
 
-        var combined = RegistryConstants.combineName(modName, itemName);
-
+        assertEquals("mod:item_name", combined);
         assertTrue(combined.matches(RegistryConstants.FULLY_QUALIFIED_NAME_FORMAT));
     }
 

@@ -31,7 +31,7 @@ class TestSettlements {
         final WorldgenCompiler compiler =
                 new WorldgenCompiler(
                         WorldgenData.load(
-                                List.of(WorldgenFixtures.folder(), TestStructures.mod("roads"))),
+                                List.of(WorldgenFixtures.folder(), StructureFixtures.mod("roads"))),
                         WorldgenFixtures.SEED,
                         null,
                         level);

@@ -76,22 +76,29 @@ class BrowserTest {
         final AssetIndex.Snapshot snapshot =
                 ContentFixture.index().scan(List.of(AssetIndex.Root.of(data)), null);
         final Path cache = temp.resolve("thumbnails");
+        Path newest = null;
         try (Thumbnails thumbnails = new Thumbnails(cache, 600)) {
             for (int i = 0; i < 4; ++i) {
-                thumbnails
-                        .make(
-                                snapshot.entry(data.resolve("textures/block/t" + i + ".png")),
-                                snapshot)
-                        .get(10, TimeUnit.SECONDS);
+                newest =
+                        thumbnails
+                                .make(
+                                        snapshot.entry(
+                                                data.resolve("textures/block/t" + i + ".png")),
+                                        snapshot)
+                                .get(10, TimeUnit.SECONDS);
             }
         }
         long total = 0;
+        final List<Path> kept;
         try (var files = Files.list(cache)) {
-            for (Path file : files.toList()) {
-                total += Files.size(file);
-            }
+            kept = files.toList();
+        }
+        for (Path file : kept) {
+            total += Files.size(file);
         }
         assertTrue(total <= 600, "Kept under its size: " + total);
+        assertTrue(kept.size() < 4, "Nothing was dropped");
+        assertTrue(kept.contains(newest), "The newest is kept: " + kept);
     }
 
     @Test

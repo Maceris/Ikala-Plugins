@@ -8,10 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 /** Tests for building level of detail in region cells. */
 @Tag("slow")
@@ -27,15 +31,35 @@ class LodStoreTest {
     /** Clusters a cell stops at. */
     private static final int STOP_AT = 4;
 
+    /** Columns of terrain along x and z. */
+    private static final int COLUMNS = 4;
+
+    /** The terrain. */
+    private static List<LodMesh> sections;
+
+    /** A store of the terrain in one-section cells, built. Tests only read it. */
+    private static LodStore built;
+
+    /** What it flattens to. */
+    private static LodDag builtDag;
+
+    /** Build the terrain once, as it takes seconds. */
+    @BeforeAll
+    static void build() {
+        sections = LodFixtures.terrain(COLUMNS);
+        built = store(sections);
+        built.rebuild();
+        builtDag = built.snapshot();
+    }
+
     /**
-     * A store of terrain sections.
+     * A store of terrain sections in one-section cells.
      *
      * @param sections The sections.
-     * @param cellSections Sections along each side of a level 0 cell.
      * @return The store, not yet built.
      */
-    private static LodStore store(List<LodMesh> sections, int cellSections) {
-        final LodStore store = new LodStore(new double[3], SECTION, cellSections, STOP_AT, OPTIONS);
+    private static LodStore store(List<LodMesh> sections) {
+        final LodStore store = new LodStore(new double[3], SECTION, 1, STOP_AT, OPTIONS);
         for (LodMesh mesh : sections) {
             store.put(LodFixtures.position(mesh), mesh);
         }
@@ -45,42 +69,21 @@ class LodStoreTest {
     /** Cells meet without cracks in any cut, over several levels of cells. */
     @Test
     void testCellsMeetWithoutCracks() {
-        final LodStore store = store(LodFixtures.terrain(4), 1);
-        store.rebuild();
-        assertTrue(store.cellCount() > 8, store.cellCount() + " cells");
-        final LodDag dag = store.snapshot();
-        LodFixtures.assertCutsCrackFree(dag, 4);
-        System.out.print(LodStats.report("cells", dag, List.of()));
+        assertTrue(built.cellCount() > 8, built.cellCount() + " cells");
+        LodFixtures.assertCutsCrackFree(builtDag, COLUMNS);
+        System.out.print(LodStats.report("cells", builtDag, List.of()));
     }
 
     /** A parent's error is at least each child's, and its sphere holds theirs, across cells. */
     @Test
     void testSaturatedAcrossCells() {
-        final LodStore store = store(LodFixtures.terrain(4), 1);
-        store.rebuild();
-        final LodDag dag = store.snapshot();
-        for (LodDag.Group group : dag.groups()) {
-            for (int child : group.children()) {
-                final LodDag.Cluster c = dag.clusters().get(child);
-                assertTrue(group.error() >= c.error(), "Group " + group.id());
-                final double[] g = group.bound();
-                final double[] s = c.bound();
-                final double d =
-                        Math.sqrt(
-                                (g[0] - s[0]) * (g[0] - s[0])
-                                        + (g[1] - s[1]) * (g[1] - s[1])
-                                        + (g[2] - s[2]) * (g[2] - s[2]));
-                assertTrue(d + s[3] <= g[3] + 1e-6, "Group " + group.id() + " sphere");
-            }
-        }
+        LodFixtures.assertSaturated(builtDag);
     }
 
     /** Adding a section later and rebuilding gives what building with it from the start does. */
     @Test
     void testRebuildMatchesFresh() {
-        final List<LodMesh> sections = LodFixtures.terrain(4);
-        final LodDag fresh = withAll(store(sections, 1));
-        final LodStore later = store(sections.subList(0, sections.size() - 1), 1);
+        final LodStore later = store(sections.subList(0, sections.size() - 1));
         later.rebuild();
         final LodMesh last = sections.getLast();
         later.put(LodFixtures.position(last), last);
@@ -89,19 +92,12 @@ class LodStoreTest {
         for (int i = 1; i < rebuilt.size(); ++i) {
             assertEquals(rebuilt.get(i - 1).level() + 1, rebuilt.get(i).level(), "" + rebuilt);
         }
-        final LodDag after = later.snapshot();
-        assertEquals(fresh.clusters().size(), after.clusters().size());
-        for (int i = 0; i < fresh.clusters().size(); ++i) {
-            assertArrayEquals(
-                    fresh.clusters().get(i).corners(), after.clusters().get(i).corners(), "" + i);
-            assertEquals(fresh.clusters().get(i).error(), after.clusters().get(i).error(), 1e-9);
-        }
+        LodFixtures.assertSameBuild(builtDag, later.snapshot());
     }
 
     /** Building several cells at once gives exactly what building them one at a time does. */
     @Test
     void testCellsAtOnceMatchOneAtATime() {
-        final List<LodMesh> sections = LodFixtures.terrain(4);
         final LodStore serial =
                 new LodStore(
                         new double[3],
@@ -126,40 +122,22 @@ class LodStoreTest {
         parallel.rebuild();
         assertEquals(List.copyOf(serial.cellKeys()), List.copyOf(parallel.cellKeys()));
         assertTrue(serial.cellKeys().stream().anyMatch(key -> key.level() > 0), "Parents built");
-        final LodDag one = serial.snapshot();
-        final LodDag many = parallel.snapshot();
-        assertEquals(one.clusters().size(), many.clusters().size());
-        for (int i = 0; i < one.clusters().size(); ++i) {
-            assertArrayEquals(one.clusters().get(i).corners(), many.clusters().get(i).corners());
-            assertEquals(one.clusters().get(i).error(), many.clusters().get(i).error(), 0);
-            assertEquals(one.consumer(i), many.consumer(i), "" + i);
-        }
-    }
-
-    /**
-     * Build a store and flatten it.
-     *
-     * @param store The store.
-     * @return Its snapshot.
-     */
-    private static LodDag withAll(LodStore store) {
-        store.rebuild();
-        return store.snapshot();
+        LodFixtures.assertSameBuild(serial.snapshot(), parallel.snapshot());
     }
 
     /** Taking every section out leaves no cells. */
     @Test
     void testRemovingSectionsFreesCells() {
-        final List<LodMesh> sections = LodFixtures.terrain(2);
-        final LodStore store = store(sections, 1);
+        final List<LodMesh> few = LodFixtures.terrain(2);
+        final LodStore store = store(few);
         store.rebuild();
         assertTrue(store.cellCount() > 0);
-        for (int i = 1; i < sections.size(); ++i) {
-            assertTrue(store.remove(LodFixtures.position(sections.get(i))));
+        for (LodMesh mesh : few.subList(1, few.size())) {
+            assertTrue(store.remove(LodFixtures.position(mesh)));
         }
         store.rebuild();
         assertEquals(1, store.cellCount(), "One section's cell is its own root");
-        assertTrue(store.remove(LodFixtures.position(sections.getFirst())));
+        assertTrue(store.remove(LodFixtures.position(few.getFirst())));
         store.rebuild();
         assertEquals(0, store.cellCount());
         assertEquals(0, store.snapshot().clusters().size());
@@ -168,7 +146,7 @@ class LodStoreTest {
     /** A limited rebuild takes the nearest cells first, and leaves parents until none is dirty. */
     @Test
     void testLimitedRebuildNearestFirst() {
-        final LodStore store = store(LodFixtures.terrain(4), 1);
+        final LodStore store = store(sections);
         final double[] near = {0, 0, 0};
         LodStore.Rebuilt first = store.rebuild(2, near);
         assertEquals(2, first.built().size());
@@ -178,20 +156,20 @@ class LodStoreTest {
         }
         assertTrue(store.isDirty());
         LodStore.Rebuilt last = first;
-        while (store.isDirty()) {
+        // Each rebuild with work left builds a cell at least
+        for (int i = 0; store.isDirty(); ++i) {
+            assertTrue(i < built.cellCount(), "Still not done");
             last = store.rebuild(2, near);
         }
         assertTrue(last.built().stream().anyMatch(key -> key.level() > 0), "Parents come last");
         assertTrue(last.stale().isEmpty());
-        final LodDag all = withAll(store(LodFixtures.terrain(4), 1));
-        assertEquals(all.clusters().size(), store.snapshot().clusters().size());
+        LodFixtures.assertSameBuild(builtDag, store.snapshot());
     }
 
     /** Ancestors of a rebuilt cell whose parents wait are stale until they are rebuilt. */
     @Test
     void testStaleAncestors() {
-        final List<LodMesh> sections = LodFixtures.terrain(4);
-        final LodStore store = store(sections, 1);
+        final LodStore store = store(sections);
         store.rebuild();
         final LodMesh a = sections.getFirst();
         final LodMesh b = sections.getLast();
@@ -212,18 +190,15 @@ class LodStoreTest {
     /** Pieces, cell by cell, give every cluster the same parent as the flattened DAG. */
     @Test
     void testPiecesMatchSnapshot() {
-        final LodStore store = store(LodFixtures.terrain(4), 1);
-        store.rebuild();
-        final LodDag dag = store.snapshot();
         int id = 0;
         int leaves = 0;
-        for (LodStore.CellKey key : store.cellKeys()) {
-            for (LodStore.PieceCluster piece : store.piece(key)) {
-                final LodDag.Cluster cluster = dag.clusters().get(id);
+        for (LodStore.CellKey key : built.cellKeys()) {
+            for (LodStore.PieceCluster piece : built.piece(key)) {
+                final LodDag.Cluster cluster = builtDag.clusters().get(id);
                 assertArrayEquals(cluster.corners(), piece.body().corners(), "" + id);
-                assertEquals(dag.parentError(id), piece.parentError(), 0, "" + id);
-                assertArrayEquals(dag.parentBound(id), piece.parentBound(), 0, "" + id);
-                assertEquals(dag.consumer(id) < 0, piece.parentCell() == null, "" + id);
+                assertEquals(builtDag.parentError(id), piece.parentError(), 0, "" + id);
+                assertArrayEquals(builtDag.parentBound(id), piece.parentBound(), 0, "" + id);
+                assertEquals(builtDag.consumer(id) < 0, piece.parentCell() == null, "" + id);
                 if (cluster.level() == 0) {
                     assertNotNull(piece.section());
                     ++leaves;
@@ -231,32 +206,29 @@ class LodStoreTest {
                 ++id;
             }
         }
-        assertEquals(dag.clusters().size(), id);
+        assertEquals(builtDag.clusters().size(), id);
         assertTrue(leaves > 0);
     }
 
     /** Clusters share a piece unit, their consuming group, exactly when the snapshot says so. */
     @Test
     void testUnitsMatchSnapshotGroups() {
-        final LodStore store = store(LodFixtures.terrain(4), 1);
-        store.rebuild();
-        final LodDag dag = store.snapshot();
-        final java.util.Map<String, Integer> groupOfUnit = new java.util.HashMap<>();
+        final Map<String, Integer> groupOfUnit = new HashMap<>();
         int id = 0;
-        for (LodStore.CellKey key : store.cellKeys()) {
-            for (LodStore.PieceCluster piece : store.piece(key)) {
+        for (LodStore.CellKey key : built.cellKeys()) {
+            for (LodStore.PieceCluster piece : built.piece(key)) {
                 final String unit = piece.parentCell() + "/" + piece.parentGroup();
-                final Integer group = groupOfUnit.putIfAbsent(unit, dag.consumer(id));
+                final Integer group = groupOfUnit.putIfAbsent(unit, builtDag.consumer(id));
                 assertEquals(
-                        group == null ? dag.consumer(id) : group,
-                        dag.consumer(id),
+                        group == null ? builtDag.consumer(id) : group,
+                        builtDag.consumer(id),
                         "Cluster " + id + " in unit " + unit);
                 ++id;
             }
         }
         assertEquals(
                 groupOfUnit.size(),
-                new java.util.HashSet<>(groupOfUnit.values()).size(),
+                new HashSet<>(groupOfUnit.values()).size(),
                 "Each unit is one group");
     }
 }

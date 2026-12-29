@@ -17,13 +17,10 @@ import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.Steps;
 import com.ikalagaming.graphics.ui.automation.UiAutomationException;
-import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -39,10 +36,6 @@ class UiAutomationInputTest {
 
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
-
-    private UiManager manager;
-    private GraphicsContext owner;
-    private UiTestDriver driver;
 
     /** Clicks seen by the probe, as "button x,y" with where the mouse was. */
     private final List<String> clicks = new ArrayList<>();
@@ -79,13 +72,6 @@ class UiAutomationInputTest {
 
     private static final String[] TABS = {"Body", "Costume", "Colors"};
 
-    @BeforeEach
-    void setUp() {
-        manager = ui.manager();
-        owner = ui.owner();
-        driver = ui.driver();
-    }
-
     private void show(String id, Immediate area) {
         Surface surface =
                 new Surface(id)
@@ -95,8 +81,8 @@ class UiAutomationInputTest {
                                         .width(Sizing.fixed(300))
                                         .height(Sizing.fixed(300))
                                         .add(area));
-        manager.add(owner, surface);
-        driver.frames(2);
+        ui.manager().add(ui.owner(), surface);
+        ui.frames(2);
     }
 
     /** Show a small surface whose immediate area watches the mouse, like a 3D view would. */
@@ -185,7 +171,7 @@ class UiAutomationInputTest {
     }
 
     private String failure(Consumer<Steps> build) {
-        return assertThrows(UiAutomationException.class, () -> driver.run(build)).getMessage();
+        return assertThrows(UiAutomationException.class, () -> ui.driver().run(build)).getMessage();
     }
 
     @Test
@@ -204,8 +190,8 @@ class UiAutomationInputTest {
                                 ++pressed[1];
                             }
                         }));
-        driver.run(steps -> steps.key(com.ikalagaming.graphics.gui.enums.Key.D));
-        driver.frames(30);
+        ui.driver().run(steps -> steps.key(com.ikalagaming.graphics.gui.enums.Key.D));
+        ui.frames(30);
         assertEquals(1, pressed[0], "With repeat, one press reads as pressed once");
         assertEquals(1, pressed[1], "Without repeat too");
     }
@@ -213,11 +199,12 @@ class UiAutomationInputTest {
     @Test
     void mouseClicksReachCodeReadingInputOutsideTheUi() {
         showProbe();
-        driver.run(
-                steps ->
-                        steps.mouseClick(900, 500)
-                                .mouseClick(910, 520, MouseButton.RIGHT)
-                                .mouseDoubleClick(920, 540));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.mouseClick(900, 500)
+                                        .mouseClick(910, 520, MouseButton.RIGHT)
+                                        .mouseDoubleClick(920, 540));
         assertEquals(
                 List.of("LEFT 900,500", "RIGHT 910,520", "LEFT 920,540", "LEFT 920,540"), clicks);
         assertFalse(capturedClick, "IkGui shouldn't want a click outside its windows");
@@ -227,7 +214,7 @@ class UiAutomationInputTest {
     @Test
     void mouseDragsMoveTheWholeWayWithTheButtonHeld() {
         showProbe();
-        driver.run(steps -> steps.mouseDrag(800, 400, 900, 450));
+        ui.driver().run(steps -> steps.mouseDrag(800, 400, 900, 450));
         assertEquals(List.of("LEFT 800,400"), clicks);
         assertEquals(100, dragged.x, 0.01f);
         assertEquals(50, dragged.y, 0.01f);
@@ -238,7 +225,7 @@ class UiAutomationInputTest {
     @Test
     void mouseWheelTurnsAtThePoint() {
         showProbe();
-        driver.run(steps -> steps.mouseWheel(900, 500, 2).mouseWheel(900, 500, -0.5f));
+        ui.driver().run(steps -> steps.mouseWheel(900, 500, 2).mouseWheel(900, 500, -0.5f));
         assertEquals(1.5f, wheel, 0.001f);
         assertEquals(900, IkGui.getMousePos().x, 0.01f);
         assertEquals(500, IkGui.getMousePos().y, 0.01f);
@@ -247,12 +234,13 @@ class UiAutomationInputTest {
     @Test
     void immediateButtonsAndCheckBoxesAreClickedByLabel() {
         showTools();
-        driver.run(
-                steps ->
-                        steps.clickItem("tools//controls", "Apply")
-                                .assertItemChecked("tools", "Show bounds", false)
-                                .clickItem("tools", "Show bounds")
-                                .assertItemChecked("tools", "Show bounds", true));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.clickItem("tools//controls", "Apply")
+                                        .assertItemChecked("tools", "Show bounds", false)
+                                        .clickItem("tools", "Show bounds")
+                                        .assertItemChecked("tools", "Show bounds", true));
         assertEquals(1, applied);
         assertTrue(showBounds.get());
     }
@@ -261,19 +249,20 @@ class UiAutomationInputTest {
     void tabsAreClickedByLabel() {
         showTabs();
         assertEquals("Body", openTab);
-        driver.run(
-                steps ->
-                        steps.waitForItem("tabs", "Costume")
-                                .clickItem("tabs", "Colors")
-                                .clickItem("tabs//bar", "Costume"));
-        driver.frames(1);
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.waitForItem("tabs", "Costume")
+                                        .clickItem("tabs", "Colors")
+                                        .clickItem("tabs//bar", "Costume"));
+        ui.frames(1);
         assertEquals("Costume", openTab);
     }
 
     @Test
     void slidersAreDraggedByLabel() {
         showTools();
-        driver.run(steps -> steps.dragItem("tools", "Speed", 0.1f, 0.5f, 0.9f, 0.5f));
+        ui.driver().run(steps -> steps.dragItem("tools", "Speed", 0.1f, 0.5f, 0.9f, 0.5f));
         // The slider's grab follows the mouse from near its left end to near its right
         assertTrue(speed[0] > 7 && speed[0] < 10, "speed " + speed[0]);
     }
@@ -296,10 +285,11 @@ class UiAutomationInputTest {
                                     shade,
                                     ColorEditFlags.NO_INPUTS | ColorEditFlags.NO_LABEL);
                         }));
-        driver.run(
-                steps ->
-                        steps.clickItem("colors", "##shade")
-                                .dragItem("*", "sv", 0.1f, 0.1f, 0.9f, 0.9f));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.clickItem("colors", "##shade")
+                                        .dragItem("*", "sv", 0.1f, 0.1f, 0.9f, 0.9f));
         // The bottom right of the square is dark; the other swatch is left alone
         assertTrue(shade[0] < 0.2f, "shade " + shade[0]);
         assertEquals(0.5f, tint[0], 0.0001f);
@@ -308,17 +298,18 @@ class UiAutomationInputTest {
     @Test
     void comboListsAreFoundInTheirPopup() {
         showTools();
-        driver.run(steps -> steps.clickItem("tools", "Mode").clickItem("tools", "Fine"));
+        ui.driver().run(steps -> steps.clickItem("tools", "Mode").clickItem("tools", "Fine"));
         assertEquals(1, mode);
     }
 
     @Test
     void slidersAndFieldsTakeTypedText() {
         showTools();
-        driver.run(
-                steps ->
-                        steps.typeItem("tools", "Speed", "2.5", true)
-                                .typeItem("tools", "##field", "Ada", true));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.typeItem("tools", "Speed", "2.5", true)
+                                        .typeItem("tools", "##field", "Ada", true));
         assertEquals(2.5f, speed[0], 0.0001f);
         assertEquals("Ada", name.get());
     }
@@ -326,12 +317,13 @@ class UiAutomationInputTest {
     @Test
     void labelsMatchTheirIdPartAndPlainWindowsByName() {
         showTools();
-        driver.run(
-                steps ->
-                        steps.clickItem("tools", "##second")
-                                .clickItem("tools", "Go##first")
-                                .clickItem("window=Plain tools", "Ping")
-                                .hoverItem("window=Plain tools##plain", "Ping"));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.clickItem("tools", "##second")
+                                        .clickItem("tools", "Go##first")
+                                        .clickItem("window=Plain tools", "Ping")
+                                        .hoverItem("window=Plain tools##plain", "Ping"));
         assertEquals(List.of("second", "first"), goes);
         assertEquals(1, pinged);
     }
@@ -351,10 +343,11 @@ class UiAutomationInputTest {
         assertTrue(outside.contains("is labelled 'Ping'"), outside);
 
         List<Boolean> found = new ArrayList<>();
-        driver.run(
-                steps ->
-                        steps.itemExists("*", "Ping", found::add)
-                                .itemExists("tools", "Nothing", found::add));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.itemExists("*", "Ping", found::add)
+                                        .itemExists("tools", "Nothing", found::add));
         assertEquals(List.of(true, false), found);
         assertEquals(0, applied);
     }

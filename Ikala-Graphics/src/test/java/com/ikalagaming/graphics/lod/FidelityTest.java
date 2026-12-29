@@ -23,19 +23,7 @@ class FidelityTest {
      * @return The mesh.
      */
     private static LodMesh halves(int size) {
-        LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        for (int x = 0; x < size; ++x) {
-            for (int z = 0; z < size; ++z) {
-                final int a = builder.vertex(x, 0, z);
-                final int b = builder.vertex(x + 1, 0, z);
-                final int c = builder.vertex(x + 1, 0, z + 1);
-                final int d = builder.vertex(x, 0, z + 1);
-                final int material = x < size / 2 ? 0 : 1;
-                builder.triangle(a, d, c, material);
-                builder.triangle(a, c, b, material);
-            }
-        }
-        return builder.build();
+        return LodMeshes.flat(size, (x, z) -> x < size / 2 ? 0 : 1);
     }
 
     /** Leaves are the input, so they match it exactly. */
@@ -99,10 +87,13 @@ class FidelityTest {
         }
     }
 
-    /** Two halves keep their shares, and the material changes only near the seam. */
+    /** Two halves keep their shares, and few triangles get the material they have less of. */
     @Test
     void testHalvesKeepTheirShares() {
-        final Fidelity fidelity = Fidelity.measure(DagBuilder.build(List.of(halves(48)), OPTIONS));
+        // Unmerged, or the flat grid would be just its border and have nothing to simplify
+        final Fidelity fidelity =
+                Fidelity.measure(
+                        DagBuilder.build(List.of(halves(48)), OPTIONS.withMergePlanar(false)));
         for (Fidelity.Level level : fidelity.levels()) {
             assertTrue(level.distance().outMax() < 1e-4, "Level " + level.level() + " moved");
             assertTrue(level.distance().inMax() < 1e-4, "Level " + level.level() + " lost input");
@@ -111,9 +102,7 @@ class FidelityTest {
                 assertEquals(0.5, share[2], 0.02, "Level " + level.level() + " found shares");
                 assertEquals(0.5, share[0], 0.15, "Level " + level.level() + " assigned shares");
             }
-            if (level.level() <= 2) {
-                assertTrue(level.mismatch() < 0.15, "Level " + level.level() + " mismatch");
-            }
+            assertTrue(level.assignment() < 0.15, "Level " + level.level() + " assignment");
         }
         System.out.print(fidelity.report(material -> material == 0 ? "left" : "right"));
     }
@@ -129,6 +118,7 @@ class FidelityTest {
 
     /** Log the terrain's fidelity, for judging how materials are assigned. */
     @Test
+    @Tag("measure")
     void testTerrainLogged() {
         final LodDag dag = DagBuilder.build(LodFixtures.terrain(4), OPTIONS);
         final long start = System.nanoTime();

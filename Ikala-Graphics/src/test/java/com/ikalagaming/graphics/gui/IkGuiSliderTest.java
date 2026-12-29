@@ -9,15 +9,12 @@ import com.ikalagaming.graphics.gui.data.IkDouble;
 import com.ikalagaming.graphics.gui.data.IkFloat;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.IkLong;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.SliderDataType;
 import com.ikalagaming.graphics.gui.flags.SliderFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -28,35 +25,15 @@ class IkGuiSliderTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    /** The bounding box of the last item, recorded by the UI code in tests. */
-    private final Vector2f itemMin = new Vector2f();
-
-    private final Vector2f itemMax = new Vector2f();
-
     /** The default item width of the host window, recorded by the UI code in tests. */
     private float itemWidth;
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private void mouse(MouseButton button, boolean down) {
-        context.io.addMouseButtonEvent(button, down);
-    }
-
     private Runnable window(Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(500, 400, Condition.FIRST_USE_EVER);
-            IkGui.begin("Host", null, WindowFlags.NONE);
-            itemWidth = IkGui.calculateItemWidth();
-            body.run();
-            IkGui.getItemRectMin(itemMin);
-            IkGui.getItemRectMax(itemMax);
-            IkGui.end();
-        };
+        return host(
+                () -> {
+                    itemWidth = IkGui.calculateItemWidth();
+                    body.run();
+                });
     }
 
     /**
@@ -70,14 +47,14 @@ class IkGuiSliderTest extends IkGuiHeadless {
     private void drag(float startX, float y, float distance, Runnable ui) {
         moveMouse(startX, y);
         frame(ui);
-        mouse(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         final int steps = 10;
         for (int i = 1; i <= steps; ++i) {
             moveMouse(startX + distance * i / steps, y);
             frame(ui);
         }
-        mouse(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
     }
 
@@ -238,20 +215,20 @@ class IkGuiSliderTest extends IkGuiHeadless {
         final float y = itemMin.y + 5;
         moveMouse(x, y);
         frame(ui);
-        mouse(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         for (int i = 1; i <= 5; ++i) {
             moveMouse(x + i * 10, y);
             frame(ui);
         }
         assertTrue(value[0] > 1.0f);
-        mouse(MouseButton.RIGHT, true);
+        mouseButton(MouseButton.RIGHT, true);
         frame(ui);
-        mouse(MouseButton.RIGHT, false);
+        mouseButton(MouseButton.RIGHT, false);
         frame(ui);
         assertEquals(1.0f, value[0], DELTA);
         assertEquals(0, context.activeID);
-        mouse(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
     }
 
@@ -358,7 +335,10 @@ class IkGuiSliderTest extends IkGuiHeadless {
         final float frameRight = itemMin.x + itemWidth;
         drag(itemMin.x + 2, itemMin.y + 5, frameRight - itemMin.x, ui);
         assertEquals(100.0f, value[0], DELTA);
+
         // Values are rounded to the format
+        drag(itemMin.x + 2, itemMin.y + 5, itemWidth * 0.387f, ui);
+        assertTrue(value[0] > 20 && value[0] < 60, "Dragged to " + value[0]);
         assertEquals(Math.round(value[0]), value[0], 0);
     }
 
@@ -463,19 +443,19 @@ class IkGuiSliderTest extends IkGuiHeadless {
         final float y = itemMin.y + 5;
         moveMouse(x, y);
         frame(ui);
-        mouse(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         for (int i = 1; i <= 5; ++i) {
             moveMouse(x - i * 10, y);
             frame(ui);
         }
         assertTrue(value.get() < start);
-        mouse(MouseButton.RIGHT, true);
+        mouseButton(MouseButton.RIGHT, true);
         frame(ui);
-        mouse(MouseButton.RIGHT, false);
+        mouseButton(MouseButton.RIGHT, false);
         frame(ui);
         assertEquals(start, value.get());
-        mouse(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
     }
 
@@ -515,6 +495,7 @@ class IkGuiSliderTest extends IkGuiHeadless {
 
     @Test
     void testSliderNeedsBothLimits() {
+        expectErrors("Sliders need both a min and a max");
         final IkInt value = new IkInt(3);
         final boolean[] result = {true};
         Runnable ui =
@@ -525,20 +506,13 @@ class IkGuiSliderTest extends IkGuiHeadless {
                                                 "Slider", SliderDataType.INT, value, 0, null));
         frame(ui);
         assertFalse(result[0]);
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("Sliders need both a min and a max")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
     void testNonIntegerLimitForIntegerTypeIsReported() {
+        expectErrors("is not a whole number");
         final IkInt value = new IkInt(3);
         frame(window(() -> IkGui.dragScalar("Drag", SliderDataType.INT, value, 1.0f, 0.5, 10)));
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("is not a whole number")),
-                context.debugLogBuffer.getText());
     }
 
     /** Ctrl+Click the last item, type some text and press enter. */

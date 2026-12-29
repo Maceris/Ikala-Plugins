@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.rpg.TestPacks;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,11 @@ import javax.imageio.ImageIO;
 /** Tests the pack command. */
 class PackToolTest {
 
+    private static final String HEADLESS = "java.awt.headless";
+
+    /** What the property was before these tests, null if it wasn't set. */
+    private static String headlessBefore;
+
     @TempDir private Path folder;
     private TestPacks packs;
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -31,7 +37,16 @@ class PackToolTest {
 
     @BeforeAll
     static void noScreen() {
-        System.setProperty("java.awt.headless", "true");
+        headlessBefore = System.setProperty(HEADLESS, "true");
+    }
+
+    @AfterAll
+    static void restoreScreen() {
+        if (headlessBefore == null) {
+            System.clearProperty(HEADLESS);
+        } else {
+            System.setProperty(HEADLESS, headlessBefore);
+        }
     }
 
     @BeforeEach

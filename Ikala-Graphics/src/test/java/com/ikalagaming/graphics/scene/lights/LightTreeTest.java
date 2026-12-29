@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.scene.lights;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.joml.Vector3d;
@@ -114,6 +115,7 @@ class LightTreeTest {
         for (int budget : new int[] {1, 4, 8, 16}) {
             final List<LightTree.Node> cut = tree.cut(EYE, budget, SHARE, NONE);
             assertTrue(cut.size() <= budget);
+            assertFalse(cut.isEmpty(), "Nothing for " + budget);
             final Set<Integer> seen = new HashSet<>();
             for (LightTree.Node node : cut) {
                 assertTrue(node.isLeaf() || node.extent() <= SHARE);

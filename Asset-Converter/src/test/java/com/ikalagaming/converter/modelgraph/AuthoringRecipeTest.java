@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph;
 
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertWatertight;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -19,10 +20,8 @@ import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
-import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,12 +43,6 @@ import javax.imageio.ImageIO;
  * pictures.
  */
 class AuthoringRecipeTest {
-    /** Floats in a vertex. */
-    private static final int STRIDE = MeshData.VERTEX_SIZE_IN_FLOATS;
-
-    /** Positions rounded to this many parts of a meter to compare them. */
-    private static final float POSITION_SCALE = 1 << 16;
-
     /** A fence whose values reuse part names, replace the post and remove it. */
     private static final String FENCE =
             """
@@ -155,59 +148,6 @@ class AuthoringRecipeTest {
      */
     private static BuiltMesh mesh(ModelEvaluator.Model model) {
         return ModelMesher.build(model.parts(), model.slots());
-    }
-
-    /**
-     * A vertex's position as a key.
-     *
-     * @param v The vertex data.
-     * @param at The vertex's first float.
-     * @return The key.
-     */
-    private static String position(float[] v, int at) {
-        return Math.round(v[at] * POSITION_SCALE)
-                + " "
-                + Math.round(v[at + 1] * POSITION_SCALE)
-                + " "
-                + Math.round(v[at + 2] * POSITION_SCALE);
-    }
-
-    /**
-     * Check a mesh is closed, every edge used once each way, and that each triangle winds
-     * counter-clockwise seen from where its vertices' normals point on average.
-     *
-     * @param mesh The mesh.
-     */
-    private static void assertWatertight(MeshData mesh) {
-        final float[] v = mesh.getVertexData();
-        final int[] indices = mesh.getIndices();
-        final Map<String, Integer> edges = new HashMap<>();
-        for (int t = 0; t < indices.length; t += 3) {
-            final Vector3f normal = new Vector3f();
-            for (int e = 0; e < 3; ++e) {
-                final int at = indices[t + e] * STRIDE;
-                normal.add(v[at + 3], v[at + 4], v[at + 5]);
-                final String a = position(v, at);
-                final String b = position(v, indices[t + (e + 1) % 3] * STRIDE);
-                edges.merge(a + " > " + b, 1, Integer::sum);
-            }
-            final int a = indices[t] * STRIDE;
-            final int b = indices[t + 1] * STRIDE;
-            final int c = indices[t + 2] * STRIDE;
-            final Vector3f pa = new Vector3f(v[a], v[a + 1], v[a + 2]);
-            final Vector3f ab = new Vector3f(v[b], v[b + 1], v[b + 2]).sub(pa);
-            final Vector3f ac = new Vector3f(v[c], v[c + 1], v[c + 2]).sub(pa);
-            assertTrue(
-                    ab.cross(ac, new Vector3f()).dot(normal) > 0,
-                    "triangle " + t / 3 + " winds against its normals");
-        }
-        for (Map.Entry<String, Integer> edge : edges.entrySet()) {
-            final String[] ends = edge.getKey().split(" > ");
-            assertEquals(
-                    edge.getValue(),
-                    edges.getOrDefault(ends[1] + " > " + ends[0], 0),
-                    "edge " + edge.getKey() + " has no partner");
-        }
     }
 
     /** Each value's parts have names of their own, which other values may use too. */
@@ -406,18 +346,17 @@ class AuthoringRecipeTest {
                     - lathe: {center: [8, 8], sides: 8, layers: [{from: 0, to: 8, radius: 4}]}
                     - box: {from: [0, 0, 0], to: [2, 2, 2]}
                 """;
-        assertThrows(RuntimeException.class, () -> model(combined));
-        assertThrows(
-                RuntimeException.class,
-                () ->
-                        model(
-                                """
-block model: 1
-parts:
-  - name: a
-    lathe: {center: [8, 8], axis: x, layers: [{from: 0, to: 8, radius: 4}]}
-"""),
-                "An axis needs sides");
+        final Exception mixed = assertThrows(RuntimeException.class, () -> model(combined));
+        assertTrue(mixed.getMessage().contains("can't be combined as voxels"), mixed.getMessage());
+        final String flat =
+                """
+                block model: 1
+                parts:
+                  - name: a
+                    lathe: {center: [8, 8], axis: x, layers: [{from: 0, to: 8, radius: 4}]}
+                """;
+        final Exception sides = assertThrows(RuntimeException.class, () -> model(flat));
+        assertTrue(sides.getMessage().contains("a lathe's axis needs sides"), sides.getMessage());
     }
 
     /** The build draws each mesh with its slots' picks, and flat colors where a slot has none. */

@@ -2,9 +2,9 @@ package com.ikalagaming.factory;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ikalagaming.characters.CharacterPlugin;
@@ -15,6 +15,7 @@ import com.ikalagaming.scripting.ScriptManager;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
 import java.util.Map;
@@ -40,7 +41,10 @@ class TestFactoryClientPlugin {
             manager.when(PluginManager::getInstance).thenReturn(plugins);
             contexts.when(() -> GraphicsManager.forPlugin(any())).thenReturn(graphics);
             Assertions.assertTrue(new FactoryClientPlugin().onDisable());
+            final InOrder order = inOrder(characters, SinglePlayerGame.class);
+            order.verify(characters).closeCreator();
+            order.verify(game, SinglePlayerGame::stop);
+            order.verify(game, () -> SinglePlayerGame.setMenus(null));
         }
-        verify(characters).closeCreator();
     }
 }

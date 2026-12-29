@@ -27,6 +27,9 @@ class PointShadowsTest {
     private static final Vector3d EYE = new Vector3d(0, 2, 0);
     private static final Vector3f WARM = new Vector3f(1, 0.85f, 0.6f);
 
+    /** How many faces drawing each map there can be several times over takes. */
+    private static final int MAX_FACES = 4 * PointShadows.MAX_MAPS * PointShadows.FACES;
+
     private static float[] everywhere() {
         final float[] planes = new float[FrustumPlanes.FLOATS];
         FrustumPlanes.acceptAll(planes);
@@ -50,6 +53,7 @@ class PointShadowsTest {
         int drawn = 0;
         List<PointShadows.Face> faces;
         while (!(faces = points.facesToDraw()).isEmpty()) {
+            assertTrue(drawn <= MAX_FACES, "Faces are due forever");
             faces.forEach(points::drawn);
             drawn += faces.size();
         }

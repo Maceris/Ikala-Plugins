@@ -26,17 +26,12 @@ import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
-import com.ikalagaming.graphics.ui.spec.UiSpec;
 import com.ikalagaming.graphics.ui.style.Style;
 import com.ikalagaming.graphics.ui.style.StyleKey;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 
 /** Panels docking into a dock space, keeping the user's layout, and node drag and drop. */
 class PanelDockingTest {
@@ -262,7 +257,7 @@ class PanelDockingTest {
         SpecInstance.open(
                 manager,
                 owner,
-                spec(
+                Specs.of(
                         "surface: { id: workspace, anchors: fill, transparent: true }\n"
                                 + "content:\n"
                                 + "  type: column\n"
@@ -278,14 +273,14 @@ class PanelDockingTest {
         SpecInstance.open(
                 manager,
                 owner,
-                spec(
+                Specs.of(
                         "panel: { id: files, title: Files }\n"
                                 + "content: { type: label, id: text, text: Files }\n"),
                 new SpecBindings());
         SpecInstance.open(
                 manager,
                 owner,
-                spec(
+                Specs.of(
                         "panel: { id: view, title: View }\n"
                                 + "content: { type: label, id: text, text: View }\n"),
                 new SpecBindings());
@@ -302,14 +297,14 @@ class PanelDockingTest {
         SpecInstance.open(
                 manager,
                 owner,
-                spec(
+                Specs.of(
                         "panel: { id: notes, title: Notes, onClose: closed }\n"
                                 + "content: { type: label, id: text, text: Notes }\n"),
                 new SpecBindings().handler("closed", () -> {}));
         SpecInstance.open(
                 manager,
                 owner,
-                spec(
+                Specs.of(
                         "panel: { id: fixed, title: Fixed }\n"
                                 + "content: { type: label, id: text, text: Fixed }\n"),
                 new SpecBindings());
@@ -323,23 +318,12 @@ class PanelDockingTest {
                                 SpecInstance.open(
                                         manager,
                                         owner,
-                                        spec(
+                                        Specs.of(
                                                 "panel: { id: other, title: Other, onClose: gone"
                                                         + " }\n"
                                                         + "content: { type: label, id: text,"
                                                         + " text: Other }\n"),
                                         new SpecBindings()));
         assertTrue(missing.getMessage().contains("gone"), missing.getMessage());
-    }
-
-    /**
-     * Load a spec from text.
-     *
-     * @param yaml The spec.
-     * @return The spec.
-     */
-    private static UiSpec spec(String yaml) {
-        return SpecLoader.load(
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "test");
     }
 }

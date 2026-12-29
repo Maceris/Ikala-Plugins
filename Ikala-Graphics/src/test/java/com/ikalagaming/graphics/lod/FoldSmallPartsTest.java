@@ -20,10 +20,10 @@ class FoldSmallPartsTest {
     private static final int COLUMNS = 4;
 
     /** Cells along each side of a section. */
-    private static final int SECTION = 16;
+    private static final int SECTION = LodMeshes.SECTION;
 
     /** How high the field's bumps reach. */
-    private static final double HEIGHT = 8;
+    static final double HEIGHT = 8;
 
     /** How far above the ground the parts float. */
     private static final float LIFT = 1;
@@ -56,17 +56,6 @@ class FoldSmallPartsTest {
     }
 
     /**
-     * The ground's height at a point.
-     *
-     * @param x The x.
-     * @param z The z.
-     * @return The height.
-     */
-    static double height(double x, double z) {
-        return HEIGHT * Math.sin(x * 0.31) * Math.cos(z * 0.23);
-    }
-
-    /**
      * A bumpy field cut into sections, with a small part floating free over it every few cells.
      *
      * @param shape What the parts are.
@@ -76,33 +65,9 @@ class FoldSmallPartsTest {
         final List<LodMesh> meshes = new ArrayList<>();
         for (int sx = 0; sx < COLUMNS; ++sx) {
             for (int sz = 0; sz < COLUMNS; ++sz) {
-                final LodMesh.Builder builder =
-                        LodMesh.builder(new double[] {sx * SECTION, 0, sz * SECTION});
-                final int[][] index = new int[SECTION + 1][SECTION + 1];
-                for (int x = 0; x <= SECTION; ++x) {
-                    for (int z = 0; z <= SECTION; ++z) {
-                        index[x][z] =
-                                builder.vertex(
-                                        x, (float) height(sx * SECTION + x, sz * SECTION + z), z);
-                    }
-                }
-                for (int x = 0; x < SECTION; ++x) {
-                    for (int z = 0; z < SECTION; ++z) {
-                        builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], GROUND);
-                        builder.triangle(
-                                index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], GROUND);
-                    }
-                }
-                for (int x = 1; x < SECTION; x += SPACING) {
-                    for (int z = 1; z < SECTION; z += SPACING) {
-                        final float y =
-                                (float) height(sx * SECTION + x + 0.5, sz * SECTION + z + 0.5)
-                                        + LIFT;
-                        if (shape == Shape.NONE) {
-                            continue;
-                        }
-                        cube(builder, x + 0.25f, y, z + 0.25f);
-                    }
+                final LodMesh.Builder builder = LodMeshes.hills(sx, sz, HEIGHT, (x, z) -> GROUND);
+                if (shape == Shape.CUBES) {
+                    addCubes(builder, sx * SECTION, sz * SECTION);
                 }
                 meshes.add(builder.build());
             }
@@ -111,28 +76,19 @@ class FoldSmallPartsTest {
     }
 
     /**
-     * Add a closed cube, its faces outward.
+     * Add small cubes floating over a section's ground.
      *
-     * @param builder The mesh.
-     * @param x Its lowest x.
-     * @param y Its lowest y.
-     * @param z Its lowest z.
+     * @param builder The section.
+     * @param originX Its lowest x.
+     * @param originZ Its lowest z.
      */
-    private static void cube(LodMesh.Builder builder, float x, float y, float z) {
-        final int[] v = new int[8];
-        for (int i = 0; i < 8; ++i) {
-            v[i] =
-                    builder.vertex(
-                            x + ((i & 1) != 0 ? CUBE : 0),
-                            y + ((i & 2) != 0 ? CUBE : 0),
-                            z + ((i & 4) != 0 ? CUBE : 0));
-        }
-        final int[][] faces = {
-            {0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}
-        };
-        for (int[] f : faces) {
-            builder.triangle(v[f[0]], v[f[1]], v[f[2]], PARTS);
-            builder.triangle(v[f[0]], v[f[2]], v[f[3]], PARTS);
+    private static void addCubes(LodMesh.Builder builder, int originX, int originZ) {
+        for (int x = 1; x < SECTION; x += SPACING) {
+            for (int z = 1; z < SECTION; z += SPACING) {
+                final double ground =
+                        LodMeshes.hillHeight(HEIGHT, originX + x + 0.5, originZ + z + 0.5);
+                LodMeshes.cube(builder, x + 0.25f, (float) ground + LIFT, z + 0.25f, CUBE, PARTS);
+            }
         }
     }
 

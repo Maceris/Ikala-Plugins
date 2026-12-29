@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
@@ -11,14 +12,19 @@ import com.ikalagaming.factory.world.gen.density.*;
 import com.ikalagaming.factory.world.gen.noise.SimplexNoise;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.stream.Stream;
 
 /**
  * Tests for density functions and noise.
@@ -42,96 +48,71 @@ class TestDensity {
         return compiler.density("t:d", null).orElseThrow();
     }
 
+    /**
+     * A density of an axis.
+     *
+     * @param axis The axis.
+     * @param fields The density's type and other fields.
+     * @return Its text.
+     */
+    private static String of(String axis, String fields) {
+        return "{" + fields + ", arg:{type:\"axis\", axis:\"" + axis + "\"}}";
+    }
+
+    /**
+     * Densities, places in them and the hand-worked values there.
+     *
+     * @return The density, x, y, z and value of each case.
+     */
+    static Stream<Arguments> values() {
+        final String sum =
+                "{type:\"add\", args:[N;{type:\"constant\", value:3.0},"
+                        + " {type:\"constant\", value:4.0}]}";
+        final String spline =
+                of("x", "type:\"spline\", points:[N;{x:0.0, y:0.0}, {x:2.0, y:10.0}]");
+        final String step = of("z", "type:\"step\", threshold:0.0, below:-1.0, above:1.0");
+        final String mask = of("x", "type:\"range_mask\", min:0.0, max:1.0, falloff:2.0");
+        final String sphere = "{type:\"sphere\", center:[D;0.0,0.0,0.0], radius:5.0}";
+        final String box = "{type:\"box\", center:[D;0.0,0.0,0.0], half_size:[D;2.0,2.0,2.0]}";
+        return Stream.of(
+                arguments(sum, 0, 0, 0, 7),
+                arguments(of("y", "type:\"neg\""), 1, 5, 2, -5),
+                arguments(of("x", "type:\"cube\""), 3, 0, 0, 27),
+                arguments(of("x", "type:\"clamp\", min:-1.0, max:1.0"), 9, 0, 0, 1),
+                arguments(
+                        "{type:\"remap\", from:[D;0.0,1.0], to:[D;0.0,20.0], arg:0.5}",
+                        0,
+                        0,
+                        0,
+                        10),
+                arguments(spline, 1, 0, 0, 5),
+                arguments(spline, 50, 0, 0, 10),
+                arguments(spline, -50, 0, 0, 0),
+                arguments("{type:\"lerp\", t:0.25, a:0.0, b:10.0}", 0, 0, 0, 2.5),
+                arguments(step, 0, 0, -0.5, -1),
+                arguments(step, 0, 0, 0, 1),
+                arguments(mask, 0.5, 0, 0, 1),
+                arguments(mask, 2, 0, 0, 0.5),
+                arguments(mask, 4, 0, 0, 0),
+                arguments(sphere, 0, 0, 0, 5),
+                arguments(sphere, 10, 0, 0, -5),
+                arguments("{type:\"plane\", normal:[D;0.0,2.0,0.0], offset:3.0}", 0, 2, 0, 1),
+                arguments(box, 0, 0, 0, 2),
+                arguments(box, 3, 0, 0, -1),
+                arguments(of("x", "type:\"translate\", offset:[D;10.0,0.0,0.0]"), 10, 0, 0, 0),
+                arguments(of("x", "type:\"scale\", factor:2.0"), 10, 0, 0, 5),
+                arguments(of("x", "type:\"repeat\", period:[D;4.0,0.0,0.0]"), -7, 0, 0, 1),
+                arguments(of("x", "type:\"mirror\", axes:[T;\"x\"]"), -3, 0, 0, 3),
+                arguments(of("x", "type:\"quantize\", step:[D;4.0,0.0,0.0]"), -5, 0, 0, -8),
+                arguments(of("x", "type:\"rotate\", axis:\"y\", degrees:90.0"), 0, 0, 1, -1),
+                arguments(of("x", "type:\"interpolated\", cell:4.0"), 3, 0, 0, 3));
+    }
+
     /** Hand-worked values for the arithmetic and shapes. */
-    @Test
-    void testValues() {
-        assertEquals(
-                7,
-                compile(
-                                "{type:\"add\", args:[N;{type:\"constant\", value:3.0},"
-                                        + " {type:\"constant\", value:4.0}]}")
-                        .value(0, 0, 0, null),
-                EPSILON);
-        assertEquals(
-                -5,
-                compile("{type:\"neg\", arg:{type:\"axis\", axis:\"y\"}}").value(1, 5, 2, null),
-                EPSILON);
-        assertEquals(
-                27,
-                compile("{type:\"cube\", arg:{type:\"axis\", axis:\"x\"}}").value(3, 0, 0, null),
-                EPSILON);
-        assertEquals(
-                1,
-                compile("{type:\"clamp\", min:-1.0, max:1.0, arg:{type:\"axis\", axis:\"x\"}}")
-                        .value(9, 0, 0, null),
-                EPSILON);
-        assertEquals(
-                10,
-                compile("{type:\"remap\", from:[D;0.0,1.0], to:[D;0.0,20.0], arg:0.5}")
-                        .value(0, 0, 0, null),
-                EPSILON);
-        DensityNode spline =
-                compile(
-                        "{type:\"spline\", arg:{type:\"axis\", axis:\"x\"}, points:[N;{x:0.0,"
-                                + " y:0.0}, {x:2.0, y:10.0}]}");
-        assertEquals(5, spline.value(1, 0, 0, null), EPSILON);
-        assertEquals(10, spline.value(50, 0, 0, null), EPSILON);
-        assertEquals(0, spline.value(-50, 0, 0, null), EPSILON);
-        assertEquals(
-                2.5,
-                compile("{type:\"lerp\", t:0.25, a:0.0, b:10.0}").value(0, 0, 0, null),
-                EPSILON);
-        DensityNode step =
-                compile(
-                        "{type:\"step\", threshold:0.0, below:-1.0, above:1.0, arg:{type:\"axis\","
-                                + " axis:\"z\"}}");
-        assertEquals(-1, step.value(0, 0, -0.5, null), EPSILON);
-        assertEquals(1, step.value(0, 0, 0, null), EPSILON);
-        DensityNode mask =
-                compile(
-                        "{type:\"range_mask\", min:0.0, max:1.0, falloff:2.0, arg:{type:\"axis\","
-                                + " axis:\"x\"}}");
-        assertEquals(1, mask.value(0.5, 0, 0, null), EPSILON);
-        assertEquals(0.5, mask.value(2, 0, 0, null), EPSILON);
-        assertEquals(0, mask.value(4, 0, 0, null), EPSILON);
-        DensityNode sphere = compile("{type:\"sphere\", center:[D;0.0,0.0,0.0], radius:5.0}");
-        assertEquals(5, sphere.value(0, 0, 0, null), EPSILON);
-        assertEquals(-5, sphere.value(10, 0, 0, null), EPSILON);
-        DensityNode plane = compile("{type:\"plane\", normal:[D;0.0,2.0,0.0], offset:3.0}");
-        assertEquals(1, plane.value(0, 2, 0, null), EPSILON);
-        DensityNode box =
-                compile("{type:\"box\", center:[D;0.0,0.0,0.0], half_size:[D;2.0,2.0,2.0]}");
-        assertEquals(2, box.value(0, 0, 0, null), EPSILON);
-        assertEquals(-1, box.value(3, 0, 0, null), EPSILON);
-        DensityNode translated =
-                compile(
-                        "{type:\"translate\", offset:[D;10.0,0.0,0.0], arg:{type:\"axis\","
-                                + " axis:\"x\"}}");
-        assertEquals(0, translated.value(10, 0, 0, null), EPSILON);
-        DensityNode scaled =
-                compile("{type:\"scale\", factor:2.0, arg:{type:\"axis\", axis:\"x\"}}");
-        assertEquals(5, scaled.value(10, 0, 0, null), EPSILON);
-        DensityNode repeated =
-                compile(
-                        "{type:\"repeat\", period:[D;4.0,0.0,0.0], arg:{type:\"axis\","
-                                + " axis:\"x\"}}");
-        assertEquals(1, repeated.value(-7, 0, 0, null), EPSILON);
-        DensityNode mirrored =
-                compile("{type:\"mirror\", axes:[T;\"x\"], arg:{type:\"axis\", axis:\"x\"}}");
-        assertEquals(3, mirrored.value(-3, 0, 0, null), EPSILON);
-        DensityNode quantized =
-                compile(
-                        "{type:\"quantize\", step:[D;4.0,0.0,0.0], arg:{type:\"axis\","
-                                + " axis:\"x\"}}");
-        assertEquals(-8, quantized.value(-5, 0, 0, null), EPSILON);
-        DensityNode rotated =
-                compile(
-                        "{type:\"rotate\", axis:\"y\", degrees:90.0, arg:{type:\"axis\","
-                                + " axis:\"x\"}}");
-        assertEquals(1, Math.abs(rotated.value(0, 0, 1, null)), EPSILON);
-        DensityNode interpolated =
-                compile("{type:\"interpolated\", cell:4.0, arg:{type:\"axis\", axis:\"x\"}}");
-        assertEquals(3, interpolated.value(3, 0, 0, null), EPSILON);
+    @ParameterizedTest
+    @MethodSource("values")
+    void testValues(String density, double x, double y, double z, double expected) {
+        assertEquals(expected, compile(density).value(x, y, z, null), EPSILON);
     }
 
     /**
@@ -141,7 +122,7 @@ class TestDensity {
      * @return The nodes, each once.
      */
     private static Set<DensityNode> nodes(DensityNode root) {
-        Set<DensityNode> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<DensityNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<DensityNode> todo = new ArrayDeque<>();
         todo.push(root);
         while (!todo.isEmpty()) {
@@ -153,15 +134,25 @@ class TestDensity {
         return seen;
     }
 
-    /** Every node's bounds hold every value it gives in the box, for every node type. */
-    @Test
-    void testBoundsHoldValues() {
-        WorldgenCompiler compiler = WorldgenFixtures.compiler(WorldgenFixtures.SEED);
-        Set<DensityNode> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    /**
+     * Every node in the fixture's terrain, strata and enclosure, which use every node type.
+     *
+     * @return The nodes, each once.
+     */
+    private static Set<DensityNode> fixtureNodes() {
+        final WorldgenCompiler compiler = WorldgenFixtures.compiler(WorldgenFixtures.SEED);
+        final Set<DensityNode> all = Collections.newSetFromMap(new IdentityHashMap<>());
         for (String id : new String[] {"test:terrain", "test:strata"}) {
             all.addAll(nodes(compiler.density(id, null).orElseThrow()));
         }
         all.addAll(nodes(compiler.parameter("test:enclosure", null).orElseThrow().density()));
+        return all;
+    }
+
+    /** Every node's bounds hold every value it gives in the box, for every node type. */
+    @Test
+    void testBoundsHoldValues() {
+        final Set<DensityNode> all = fixtureNodes();
         Set<String> types = new HashSet<>();
         all.forEach(node -> types.add(node.type()));
         final Set<String> catalogue =
@@ -241,12 +232,7 @@ class TestDensity {
      */
     @Test
     void testColumnBoundsHoldValues() {
-        WorldgenCompiler compiler = WorldgenFixtures.compiler(WorldgenFixtures.SEED);
-        Set<DensityNode> all = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (String id : new String[] {"test:terrain", "test:strata"}) {
-            all.addAll(nodes(compiler.density(id, null).orElseThrow()));
-        }
-        all.addAll(nodes(compiler.parameter("test:enclosure", null).orElseThrow().density()));
+        final Set<DensityNode> all = fixtureNodes();
         SplittableRandom random = new SplittableRandom(2);
         final int columns = 40;
         final int points = 40;

@@ -1,24 +1,19 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.data.FontAtlas;
 import com.ikalagaming.graphics.gui.data.FontMetrics;
-import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,15 +28,6 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
     private static final float DESCENDER = -293.0f;
 
     private static final int FONT_SIZE = 16;
-
-    /** Load the test font from the test resources, and make it the current font. */
-    private void loadTestFont() throws IOException {
-        try (InputStream stream = getClass().getResourceAsStream("/fonts/NotoSans.ttf")) {
-            assertNotNull(stream, "Missing test font");
-            assertTrue(context.io.fonts.loadFont("NotoSans", stream.readAllBytes()));
-        }
-        IkGui.setFont("NotoSans", FONT_SIZE);
-    }
 
     /** The height of a line in pixels, for a font size. */
     private float linePixels(int fontSize) {
@@ -100,6 +86,26 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
     }
 
     /**
+     * The quads drawn for some text.
+     *
+     * @param text The text.
+     * @param posY The top of the text.
+     * @return The quad of every glyph, without the spaces.
+     */
+    private static List<DrawnShape> glyphs(String text, float posY) {
+        final DrawList drawList = new DrawList("Test");
+        drawList.addText(FONT_SIZE, 10, posY, Color.WHITE, text);
+        drawList.prepareForRender();
+        return DrawnShape.of(drawList).stream()
+                .filter(shape -> shape.type() == DrawList.ElementType.TEXT)
+                .toList();
+    }
+
+    private FontAtlas.CharInfo glyphInfo(char character) {
+        return context.io.fonts.getFontMapInfo(character, FONT_SIZE).orElseThrow();
+    }
+
+    /**
      * Draw text, and find the baseline of each glyph from its quad and bearing.
      *
      * @param text The text, without spaces so that every character has a quad.
@@ -107,26 +113,12 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
      * @return The baseline of every glyph.
      */
     private List<Float> glyphBaselines(String text, float posY) {
-        final DrawList drawList = new DrawList("Test");
-        drawList.addText(FONT_SIZE, 10, posY, Color.WHITE, text);
-        drawList.prepareForRender();
-
+        final List<DrawnShape> glyphs = glyphs(text, posY);
+        assertEquals(text.length(), glyphs.size());
         final List<Float> baselines = new ArrayList<>();
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        int glyph = 0;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    != DrawList.ElementType.TEXT.getTypeID()) {
-                continue;
-            }
-            final int point = drawList.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-            final float quadMinY = drawList.pointBuffer.getFloat(point + 4);
-            final FontAtlas.CharInfo info =
-                    context.io.fonts.getFontMapInfo(text.charAt(glyph++), FONT_SIZE).orElseThrow();
-            baselines.add(quadMinY + info.bearingY);
+        for (int i = 0; i < text.length(); ++i) {
+            baselines.add(glyphs.get(i).points()[1] + glyphInfo(text.charAt(i)).bearingY);
         }
-        assertEquals(text.length(), baselines.size());
         return baselines;
     }
 
@@ -158,26 +150,14 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
      * @return The smallest top and the largest bottom.
      */
     private float[] glyphExtent(String text, float posY) {
-        final DrawList drawList = new DrawList("Test");
-        drawList.addText(FONT_SIZE, 10, posY, Color.WHITE, text);
-        drawList.prepareForRender();
-
+        final List<DrawnShape> glyphs = glyphs(text, posY);
+        assertEquals(text.length(), glyphs.size());
         float top = Float.MAX_VALUE;
         float bottom = -Float.MAX_VALUE;
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        int glyph = 0;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    != DrawList.ElementType.TEXT.getTypeID()) {
-                continue;
-            }
-            final int point = drawList.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-            final float quadMinY = drawList.pointBuffer.getFloat(point + 4);
-            final FontAtlas.CharInfo info =
-                    context.io.fonts.getFontMapInfo(text.charAt(glyph++), FONT_SIZE).orElseThrow();
+        for (int i = 0; i < text.length(); ++i) {
+            final float quadMinY = glyphs.get(i).points()[1];
             top = Math.min(top, quadMinY);
-            bottom = Math.max(bottom, quadMinY + info.height);
+            bottom = Math.max(bottom, quadMinY + glyphInfo(text.charAt(i)).height);
         }
         return new float[] {top, bottom};
     }
@@ -209,15 +189,12 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
     void testTextIsLaidOutByAdvance() throws IOException {
         loadTestFont();
         final String text = "Wa b";
-        final DrawList drawList = new DrawList("Test");
-        final int width = drawList.addText(FONT_SIZE, 10, 100, Color.WHITE, text);
-        drawList.prepareForRender();
+        final int width = new DrawList("Test").addText(FONT_SIZE, 10, 100, Color.WHITE, text);
 
-        final FontAtlas atlas = context.io.fonts;
         final FontAtlas.CharInfo[] infos = new FontAtlas.CharInfo[text.length()];
         float expectedWidth = 0;
         for (int i = 0; i < text.length(); ++i) {
-            infos[i] = atlas.getFontMapInfo(text.charAt(i), FONT_SIZE).orElseThrow();
+            infos[i] = glyphInfo(text.charAt(i));
             expectedWidth += infos[i].advance;
         }
         // NotoSans has no kerning table, so the width is just the advances
@@ -226,24 +203,15 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
                 (float) Math.ceil(expectedWidth), DrawList.calcTextWidth(FONT_SIZE, text), 0.001f);
 
         // Each glyph starts at the pen position plus its bearing, and the space has no quad
-        final List<Float> quadLefts = new ArrayList<>();
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    == DrawList.ElementType.TEXT.getTypeID()) {
-                final int point = drawList.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-                quadLefts.add(drawList.pointBuffer.getFloat(point));
-            }
-        }
-        assertEquals(3, quadLefts.size());
+        final List<DrawnShape> glyphs = glyphs(text, 100);
+        assertEquals(3, glyphs.size());
         float penX = 10;
         int glyph = 0;
         for (FontAtlas.CharInfo info : infos) {
             if (info.width > 0) {
                 assertEquals(
                         (float) Math.floor(penX + 0.5f) + info.bearingX,
-                        quadLefts.get(glyph++),
+                        glyphs.get(glyph++).points()[0],
                         0.001f,
                         "Glyph '" + info.value + "'");
             }
@@ -262,19 +230,18 @@ class IkGuiFontMetricsTest extends IkGuiHeadless {
     @Test
     void testFontAtlasShowsMetrics() throws IOException {
         loadTestFont();
-        for (int i = 0; i < 2; ++i) {
-            IkGui.newFrame();
-            IkGui.setNextWindowPos(10, 10, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(600, 600, Condition.FIRST_USE_EVER);
-            IkGui.begin("Fonts", null, WindowFlags.NONE);
-            IkGui.showFontAtlas(context.io.fonts);
-            IkGui.textLink("A link with descenders gjpqy");
-            IkGui.end();
-            IkGui.render();
-        }
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
+        frames(
+                2,
+                window(
+                        "Fonts",
+                        10,
+                        10,
+                        600,
+                        600,
+                        () -> {
+                            IkGui.showFontAtlas(context.io.fonts);
+                            assertTrue(IkGui.getCursorPosY() > 100, "Nothing about the fonts");
+                            IkGui.textLink("A link with descenders gjpqy");
+                        }));
     }
 }

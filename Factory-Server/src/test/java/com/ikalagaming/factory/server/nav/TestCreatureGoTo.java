@@ -3,12 +3,10 @@ package com.ikalagaming.factory.server.nav;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Gait;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
@@ -40,17 +38,11 @@ class TestCreatureGoTo {
     /** The crawl world. */
     private final Map<ChunkPos, Chunk> world = NavFixtures.world("crawl.txt");
 
-    /** Navigation over it, its builds and searches run at once on this thread. */
-    private final Navigation navigation =
-            new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
+    /** Navigation over it. */
+    private final Navigation navigation = TestHierarchy.navigation(world);
 
     /** The blocks, for movement. */
     private final BlockView blocks = NavFixtures.blocks(world);
-
-    /** Load the world. */
-    TestCreatureGoTo() {
-        world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk.copy()));
-    }
 
     /**
      * Walk a body to the far side of the wall with the follower.
@@ -63,26 +55,13 @@ class TestCreatureGoTo {
     private GoTo run(MovementProfile profile, Body body, Movement[] end) {
         final GoTo goTo = new GoTo(navigation, profile, body, 5, 1, GOAL_Z);
         final Gait gait = profile.gait();
-        Movement movement =
-                new Movement(
-                        MoveMode.WALKING,
-                        Fixed.ONE * 5 + Fixed.ONE / 2,
-                        (long) navigation.view().feet(5, 1, 1) * Fixed.ONE / BlockShape.CELL,
-                        Fixed.ONE + Fixed.ONE / 2,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        true);
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final var input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.walk(movement, input, blocks, body, gait);
-        }
-        end[0] = movement;
+        end[0] =
+                NavFixtures.follow(
+                        goTo,
+                        NavFixtures.standingAt(5, navigation.view().feet(5, 1, 1), 1),
+                        FRAMES,
+                        (moving, input) ->
+                                PlayerSimulation.walk(moving, input, blocks, body, gait));
         return goTo;
     }
 

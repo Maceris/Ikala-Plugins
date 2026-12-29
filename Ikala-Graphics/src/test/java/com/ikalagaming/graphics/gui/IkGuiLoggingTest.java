@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.LogFlags;
+import com.ikalagaming.graphics.gui.util.Hash;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -161,12 +162,23 @@ class IkGuiLoggingTest extends IkGuiHeadless {
 
     @Test
     void testLogButtonsAreNotLogged() {
-        IkGui.newFrame();
-        IkGui.begin("Log");
-        IkGui.logButtons();
-        IkGui.end();
-        IkGui.render();
+        final Runnable ui =
+                () -> {
+                    IkGui.begin("Log");
+                    IkGui.logButtons();
+                    IkGui.text("After");
+                    IkGui.logFinish();
+                    IkGui.end();
+                };
+        frames(2, ui);
         assertFalse(context.logEnabled);
+        assertEquals("", IkGui.getClipboardText());
+
+        // Logging starts after the buttons, in the frame when one is pressed
+        final int buttonsID = find("Log").getID("LogButtons");
+        IkGuiImplNav.activateItemByID(Hash.getID("Log To Clipboard", buttonsID));
+        frames(3, ui);
+        assertEquals("After\n", IkGui.getClipboardText());
     }
 
     @Test

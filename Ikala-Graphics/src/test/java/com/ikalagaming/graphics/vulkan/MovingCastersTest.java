@@ -9,7 +9,6 @@ import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.MeshKind;
 import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MaterialCache;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 
 import org.joml.Quaternionf;
@@ -70,27 +69,10 @@ class MovingCastersTest {
     }
 
     private static Model model(String id, int slot, float reach) {
-        final Model model = new Model(id);
-        final MeshData data =
-                new MeshData(
-                        new Vector3f(),
-                        new Vector3f(),
-                        0,
-                        new float[0],
-                        new int[0],
-                        0,
-                        new byte[0]);
-        data.setMesh(
-                new MeshHandle(
-                        slot,
-                        0,
-                        3,
-                        3,
-                        new Vector3f(),
-                        new Vector3f(reach, 0, 0),
-                        MeshKind.STANDARD));
-        model.getMeshDataList().add(data);
-        return model;
+        final Vector3f max = new Vector3f(reach, 0, 0);
+        return Models.of(
+                id,
+                Models.mesh(new MeshHandle(slot, 0, 3, 3, new Vector3f(), max, MeshKind.STANDARD)));
     }
 
     @Test

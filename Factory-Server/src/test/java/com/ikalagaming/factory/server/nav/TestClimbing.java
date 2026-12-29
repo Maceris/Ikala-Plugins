@@ -9,10 +9,8 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
-import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
@@ -89,9 +87,7 @@ class TestClimbing {
      * @return The moves.
      */
     private List<Move> movesFrom(MovementProfile profile, int x, int y, int z) {
-        final List<Move> moves = new ArrayList<>();
-        new MoveGenerator(view, profile).moves(x, y, z, moves::add);
-        return moves;
+        return NavFixtures.moves(view, profile, x, y, z);
     }
 
     /**
@@ -204,18 +200,6 @@ class TestClimbing {
     }
 
     /**
-     * A navigation over the tower world, its builds and searches run on this thread.
-     *
-     * @return The navigation.
-     */
-    private Navigation navigation() {
-        final Navigation navigation =
-                new Navigation(NavFixtures.BLOCKS, Runnable::run, Runnable::run);
-        world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk.copy()));
-        return navigation;
-    }
-
-    /**
      * A body standing or clinging in the middle of a place.
      *
      * @param x The place's x.
@@ -224,17 +208,7 @@ class TestClimbing {
      * @return Its movement.
      */
     private Movement at(int x, int y, int z) {
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                (long) view.heldFeet(x, y, z) * Fixed.ONE / BlockShape.CELL,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
+        return NavFixtures.standingAt(x, view.heldFeet(x, y, z), z);
     }
 
     /**
@@ -265,7 +239,7 @@ class TestClimbing {
      */
     @Test
     void testPaths() {
-        final Navigation navigation = navigation();
+        final Navigation navigation = TestHierarchy.navigation(world);
         final int[] ground = {1, 1, 8};
         final int[] top = {4, TOP, 3};
         final NavPath up = search(navigation, MovementProfile.PLAYER, ground, top);
@@ -317,7 +291,7 @@ class TestClimbing {
                     final int lz = z + (int) side[1];
                     if (random.nextDouble() >= LADDER_CHANCE
                             || !isStone(world, lx, floor, lz)
-                            || !World.AIR.equals(world(world, lx, floor + 1, lz))) {
+                            || !World.AIR.equals(NavFixtures.block(world, lx, floor + 1, lz))) {
                         continue;
                     }
                     for (int y = 1; y <= height; ++y) {
@@ -331,23 +305,6 @@ class TestClimbing {
     }
 
     /**
-     * The block at a place in a world.
-     *
-     * @param world The chunks.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block world(Map<ChunkPos, Chunk> world, int x, int y, int z) {
-        return world.get(ChunkPos.containing(x, y, z))
-                .getBlock(
-                        Math.floorMod(x, World.CHUNK_SIZE),
-                        Math.floorMod(y, World.CHUNK_SIZE),
-                        Math.floorMod(z, World.CHUNK_SIZE));
-    }
-
-    /**
      * Whether a place holds stone.
      *
      * @param world The chunks.
@@ -357,7 +314,7 @@ class TestClimbing {
      * @return True if it does.
      */
     private static boolean isStone(Map<ChunkPos, Chunk> world, int x, int y, int z) {
-        return NavFixtures.STONE.equals(world(world, x, y, z));
+        return NavFixtures.STONE.equals(NavFixtures.block(world, x, y, z));
     }
 
     /**
@@ -366,43 +323,15 @@ class TestClimbing {
      */
     @Test
     void testMatchesPlainSearch() {
-        final MovementProfile player = MovementProfile.PLAYER;
-        int climbs = 0;
-        int found = 0;
+        final LevelTrips trips = new LevelTrips();
         for (long seed = 1; seed <= 2; ++seed) {
             final Navigation navigation = TestHierarchy.navigation(laddered(seed));
             final List<Long> places = TestHierarchy.places(navigation, TestHierarchy.middle(SIDE));
-            final Hierarchy hierarchy = navigation.hierarchy(player);
-            final Random random = new Random(seed);
-            int trips = 0;
-            while (trips < TRIPS) {
-                final long start = places.get(random.nextInt(places.size()));
-                final long goal = places.get(random.nextInt(places.size()));
-                if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                    continue;
-                }
-                ++trips;
-                final NavPath best =
-                        PathSearch.search(navigation.view(), player, start, goal, 1_000_000);
-                final TestLevelSearch.Trip trip =
-                        TestLevelSearch.trip(
-                                hierarchy, navigation.view(), start, goal, LevelSearch.NEAR);
-                final String what = seed + ": " + start + " to " + goal;
-                assertEquals(best.reached(), trip.reached(), what);
-                final Hierarchy.Answer answer =
-                        hierarchy.reachable(Reach.of(player), start, goal, Hierarchy.DEFAULT_LIMIT);
-                if (answer != Hierarchy.Answer.UNKNOWN) {
-                    assertEquals(best.reached(), answer == Hierarchy.Answer.YES, what);
-                }
-                if (best.reached()) {
-                    ++found;
-                    assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    climbs += (int) best.moves().stream().filter(m -> m.kind().climbs()).count();
-                }
-            }
+            trips.check(
+                    navigation, MovementProfile.PLAYER, new Random(seed), TRIPS, places, places);
         }
-        assertTrue(found > 0);
-        assertTrue(climbs > 0);
+        assertTrue(trips.found() > 0);
+        assertTrue(trips.moves(Move.Kind::climbs) > 0);
     }
 
     /**
@@ -425,18 +354,16 @@ class TestClimbing {
      * @return The bot.
      */
     private GoTo run(MovementProfile profile, Movement start, int[] goal, Movement[] end) {
-        final Navigation navigation = navigation();
+        final Navigation navigation = TestHierarchy.navigation(world);
         final BlockView blocks = NavFixtures.blocks(world);
         final GoTo goTo = new GoTo(navigation, profile, goal[0], goal[1], goal[2]);
-        Movement movement = start;
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final var input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-        }
-        end[0] = movement;
+        end[0] =
+                NavFixtures.follow(
+                        goTo,
+                        start,
+                        FRAMES,
+                        (body, input) ->
+                                PlayerSimulation.step(body, input, blocks, GameMode.SURVIVAL));
         return goTo;
     }
 

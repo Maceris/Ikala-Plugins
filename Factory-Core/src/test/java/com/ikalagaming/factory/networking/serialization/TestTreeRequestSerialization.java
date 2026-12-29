@@ -26,155 +26,64 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 class TestTreeRequestSerialization {
-    private boolean expectedBoolValue;
-    private byte expectedByteValue;
-    private double expectedDoubleValue;
-    private float expectedFloatValue;
-    private int expectedIntValue;
-    private long expectedLongValue;
-    private KVT expectedKvtValue;
-    private short expectedShortValue;
-
-    private String expectedStringValue;
-    private ComplexRequest.SampleEnum expectedEnumValue;
-    private List<Boolean> expectedBoolList;
-    private List<Byte> expectedByteList;
-    private List<Double> expectedDoubleList;
-    private List<Float> expectedFloatList;
-    private List<Integer> expectedIntList;
-    private List<Long> expectedLongList;
-    private List<KVT> expectedKvtList;
-    private List<Short> expectedShortList;
-
-    private List<String> expectedStringList;
-
-    private List<ComplexRequest.SampleEnum> expectedEnumList;
-
     private ComplexRequest expectedRequest;
 
     @BeforeEach
     void setup() {
-        expectedBoolValue = true;
-        expectedByteValue = 1;
-        expectedDoubleValue = 2.01;
-        expectedFloatValue = 3.14f;
-        expectedIntValue = 5;
-        expectedLongValue = 6;
-        expectedKvtValue = new Node();
-        expectedKvtValue.addInteger("age", 5);
-        expectedKvtValue.addStringArray("steps", List.of("penguin", "dog", "whale-dog"));
-        expectedShortValue = 7;
-        expectedStringValue = "lotomation:ice";
-        expectedEnumValue = ComplexRequest.SampleEnum.COUCH;
-
-        expectedBoolList = List.of(true, false, true);
-        expectedByteList = List.of((byte) 3, (byte) 3, (byte) 3, (byte) 4, (byte) 42);
-        expectedDoubleList = List.of(4.2, .01, Double.NaN);
-        expectedFloatList = List.of(1.0f, Float.NaN, -4.3f);
-        expectedIntList = List.of(9, 0, 1);
-        expectedLongList = List.of(Long.MAX_VALUE, 123345645L);
-        KVT node1 = new Node();
-        node1.addIntegerArray("timers", List.of(4, 5, 6, -1));
-        KVT node2 = new Node();
-        node2.addFloat("elapsedTime", 0.003f);
-        expectedKvtList = List.of(node1, node2);
-        expectedShortList = List.of((short) 1234, (short) -1);
-        expectedStringList = List.of("Ice", "Fire", "Water", "Florida");
-        expectedEnumList =
-                List.of(ComplexRequest.SampleEnum.COUCH, ComplexRequest.SampleEnum.CHAIR);
+        KVT tree = new Node();
+        tree.addInteger("age", 5);
+        tree.addStringArray("steps", List.of("penguin", "dog", "whale-dog"));
+        KVT timers = new Node();
+        timers.addIntegerArray("timers", List.of(4, 5, 6, -1));
+        KVT elapsed = new Node();
+        elapsed.addFloat("elapsedTime", 0.003f);
 
         expectedRequest = new ComplexRequest();
 
-        expectedRequest.setBoolValue(expectedBoolValue);
-        expectedRequest.setByteValue(expectedByteValue);
-        expectedRequest.setDoubleValue(expectedDoubleValue);
-        expectedRequest.setFloatValue(expectedFloatValue);
-        expectedRequest.setIntValue(expectedIntValue);
-        expectedRequest.setLongValue(expectedLongValue);
-        expectedRequest.setKvtValue(expectedKvtValue);
-        expectedRequest.setShortValue(expectedShortValue);
-        expectedRequest.setStringValue(expectedStringValue);
-        expectedRequest.setEnumValue(expectedEnumValue);
+        expectedRequest.setBoolValue(true);
+        expectedRequest.setByteValue((byte) 1);
+        expectedRequest.setDoubleValue(2.01);
+        expectedRequest.setFloatValue(3.14f);
+        expectedRequest.setIntValue(5);
+        expectedRequest.setLongValue(6);
+        expectedRequest.setKvtValue(tree);
+        expectedRequest.setShortValue((short) 7);
+        expectedRequest.setStringValue("lotomation:ice");
+        expectedRequest.setEnumValue(ComplexRequest.SampleEnum.COUCH);
 
-        expectedRequest.setBoolList(expectedBoolList);
-        expectedRequest.setByteList(expectedByteList);
-        expectedRequest.setDoubleList(expectedDoubleList);
-        expectedRequest.setFloatList(expectedFloatList);
-        expectedRequest.setIntList(expectedIntList);
-        expectedRequest.setLongList(expectedLongList);
-        expectedRequest.setKvtList(expectedKvtList);
-        expectedRequest.setShortList(expectedShortList);
-        expectedRequest.setStringList(expectedStringList);
-        expectedRequest.setEnumList(expectedEnumList);
+        expectedRequest.setBoolList(List.of(true, false, true));
+        expectedRequest.setByteList(List.of((byte) 3, (byte) 3, (byte) 3, (byte) 4, (byte) 42));
+        expectedRequest.setDoubleList(List.of(4.2, .01, Double.NaN));
+        expectedRequest.setFloatList(List.of(1.0f, Float.NaN, -4.3f));
+        expectedRequest.setIntList(List.of(9, 0, 1));
+        expectedRequest.setLongList(List.of(Long.MAX_VALUE, 123345645L));
+        expectedRequest.setKvtList(List.of(timers, elapsed));
+        expectedRequest.setShortList(List.of((short) 1234, (short) -1));
+        expectedRequest.setStringList(List.of("Ice", "Fire", "Water", "Florida"));
+        expectedRequest.setEnumList(
+                List.of(ComplexRequest.SampleEnum.COUCH, ComplexRequest.SampleEnum.CHAIR));
+    }
+
+    /**
+     * Turn a request into a tree and back.
+     *
+     * @param request The request.
+     * @return What came back.
+     */
+    private static ComplexRequest roundTrip(ComplexRequest request) {
+        var encoded = TreeRequestSerialization.fromObject(request).orElseThrow();
+        return TreeRequestSerialization.toObject(encoded, ComplexRequest.class).orElseThrow();
     }
 
     @Test
     void testComplexSerialization() {
-        var encoded = TreeRequestSerialization.fromObject(expectedRequest);
-        assertNotNull(encoded);
-        assertTrue(encoded.isPresent());
-
-        var decoded = TreeRequestSerialization.toObject(encoded.get(), ComplexRequest.class);
-        assertNotNull(decoded);
-        assertTrue(decoded.isPresent());
-
-        var result = decoded.get();
-        assertEquals(expectedBoolValue, result.isBoolValue());
-        assertEquals(expectedByteValue, result.getByteValue());
-        assertEquals(expectedDoubleValue, result.getDoubleValue());
-        assertEquals(expectedFloatValue, result.getFloatValue());
-        assertEquals(expectedIntValue, result.getIntValue());
-        assertEquals(expectedLongValue, result.getLongValue());
-        assertEquals(expectedKvtValue, result.getKvtValue());
-        assertEquals(expectedShortValue, result.getShortValue());
-        assertEquals(expectedStringValue, result.getStringValue());
-        assertEquals(expectedEnumValue, result.getEnumValue());
-
-        assertArrayEquals(expectedBoolList.toArray(), result.getBoolList().toArray());
-        assertArrayEquals(expectedByteList.toArray(), result.getByteList().toArray());
-        assertArrayEquals(expectedDoubleList.toArray(), result.getDoubleList().toArray());
-        assertArrayEquals(expectedFloatList.toArray(), result.getFloatList().toArray());
-        assertArrayEquals(expectedIntList.toArray(), result.getIntList().toArray());
-        assertArrayEquals(expectedLongList.toArray(), result.getLongList().toArray());
-        assertArrayEquals(expectedKvtList.toArray(), result.getKvtList().toArray());
-        assertArrayEquals(expectedShortList.toArray(), result.getShortList().toArray());
-        assertArrayEquals(expectedStringList.toArray(), result.getStringList().toArray());
-        assertArrayEquals(expectedEnumList.toArray(), result.getEnumList().toArray());
+        assertEquals(expectedRequest, roundTrip(expectedRequest));
     }
 
+    /** Fields never set come back as their defaults. */
     @Test
     void testNullSerialization() {
-        var empty = new ComplexRequest();
-        var encoded = TreeRequestSerialization.fromObject(empty);
-        assertNotNull(encoded);
-        assertTrue(encoded.isPresent());
-
-        var decoded = TreeRequestSerialization.toObject(encoded.get(), ComplexRequest.class);
-        assertNotNull(decoded);
-        assertTrue(decoded.isPresent());
-
-        var result = decoded.get();
-        assertFalse(result.isBoolValue());
-        assertEquals((byte) 0, result.getByteValue());
-        assertEquals(0d, result.getDoubleValue());
-        assertEquals(0f, result.getFloatValue());
-        assertEquals(0, result.getIntValue());
-        assertEquals(0L, result.getLongValue());
-        assertNull(result.getKvtValue());
-        assertEquals((short) 0, result.getShortValue());
-        assertNull(result.getStringValue());
-        assertNull(result.getEnumValue());
-
-        assertNull(result.getBoolList());
-        assertNull(result.getByteList());
-        assertNull(result.getDoubleList());
-        assertNull(result.getFloatList());
-        assertNull(result.getIntList());
-        assertNull(result.getLongList());
-        assertNull(result.getKvtList());
-        assertNull(result.getShortList());
-        assertNull(result.getStringList());
-        assertNull(result.getEnumList());
+        assertEquals(new ComplexRequest(), roundTrip(new ComplexRequest()));
     }
 
     /**
@@ -196,30 +105,18 @@ class TestTreeRequestSerialization {
         final int rounds = 200;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
-            List<Future<Boolean>> results = new ArrayList<>();
+            List<Future<?>> results = new ArrayList<>();
             for (int t = 0; t < threads; ++t) {
                 results.add(
                         pool.submit(
                                 () -> {
                                     for (int r = 0; r < rounds; ++r) {
-                                        var encoded =
-                                                TreeRequestSerialization.fromObject(
-                                                        expectedRequest);
-                                        var decoded =
-                                                TreeRequestSerialization.toObject(
-                                                        encoded.orElseThrow(),
-                                                        ComplexRequest.class);
-                                        if (decoded.isEmpty()
-                                                || decoded.get().getIntValue()
-                                                        != expectedIntValue) {
-                                            return false;
-                                        }
+                                        assertEquals(expectedRequest, roundTrip(expectedRequest));
                                     }
-                                    return true;
                                 }));
             }
-            for (Future<Boolean> result : results) {
-                assertTrue(result.get(30, TimeUnit.SECONDS));
+            for (Future<?> result : results) {
+                result.get(30, TimeUnit.SECONDS);
             }
         } finally {
             pool.shutdownNow();

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.MeshKind;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 
 import org.joml.Quaternionf;
@@ -33,11 +32,7 @@ class SkyCastersTest {
     private final Set<MeshHandle> uploaded = new HashSet<>();
 
     private static Model model(MeshKind kind, Vector3f min, Vector3f max) {
-        Model model = new Model("crate");
-        MeshData data = new MeshData(min, max, 0, new float[0], new int[0], 0, new byte[0]);
-        data.setMesh(new MeshHandle(0, 0, 3, 3, min, max, kind));
-        model.getMeshDataList().add(data);
-        return model;
+        return Models.of("crate", Models.mesh(new MeshHandle(0, 0, 3, 3, min, max, kind)));
     }
 
     private void change(int slot, boolean alive, Vector3d at, Model model, boolean moving) {

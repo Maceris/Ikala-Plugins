@@ -9,14 +9,11 @@ import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.TabBar;
 import com.ikalagaming.graphics.gui.data.TabItem;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.TabBarFlags;
 import com.ikalagaming.graphics.gui.flags.TabItemFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -28,20 +25,8 @@ class IkGuiTabBarTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
     private static Runnable fixedWindow(float width, Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(width, 300, Condition.FIRST_USE_EVER);
-            IkGui.begin("Host", null, WindowFlags.NONE);
-            body.run();
-            IkGui.end();
-        };
+        return window("Host", 100, 100, width, 300, body);
     }
 
     /**
@@ -350,7 +335,7 @@ class IkGuiTabBarTest extends IkGuiHeadless {
 
         moveMouse(start.x + 3, start.y + 3);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         for (float x = start.x + 13; x < targetX; x += 10) {
             moveMouse(x, start.y + 3);
@@ -358,7 +343,7 @@ class IkGuiTabBarTest extends IkGuiHeadless {
         }
         moveMouse(targetX, start.y + 3);
         frames(2, ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(2, ui);
 
         assertEquals("Avocado", tabBar.tabs.getLast().name);

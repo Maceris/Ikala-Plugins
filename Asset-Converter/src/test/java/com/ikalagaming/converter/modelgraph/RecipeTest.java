@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.ikalagaming.converter.modelgraph.export.ModelExport;
 import com.ikalagaming.converter.modelgraph.grid.Box;
@@ -19,6 +20,9 @@ import com.ikalagaming.graphics.ui.graph.model.GraphFile;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Tests text recipes: compiling, evaluating, the graph file round trip and the build command. */
 class RecipeTest {
@@ -227,14 +232,84 @@ class RecipeTest {
     }
 
     /**
-     * Build one recipe that should fail, and check the message's file, line and text.
+     * Recipes with one mistake each.
      *
-     * @param folder A temporary folder.
-     * @param text The recipe.
-     * @param expected What the message should start with, after the file name.
-     * @throws IOException If the recipe can't be written.
+     * @return What is wrong, the recipe, and its error, from its line on.
      */
-    private static void fails(Path folder, String text, String expected) throws IOException {
+    static Stream<Arguments> mistakes() {
+        return Stream.of(
+                arguments(
+                        "a slot the model doesn't list",
+                        """
+                        block model: 1
+                        parts:
+                          - name: base
+                            box: {from: [0, 0, 0], to: [16, 1, 16]}
+                          - name: top
+                            box: {from: [0, 1, 0], to: [16, 2, 16]}
+                            slot: lid
+                        """,
+                        "5: part top: slot lid is not one of the model's slots"),
+                arguments(
+                        "a box whose corners are the wrong way round",
+                        """
+                        block model: 1
+                        parts:
+                          - name: flat
+                            box: {from: [0, 4, 0], to: [16, 4, 16]}
+                        """,
+                        "3: part flat: "),
+                arguments(
+                        "a copy that lands outside the footprint",
+                        """
+                        block model: 1
+                        parts:
+                          - name: step
+                            box: {from: [0, 0, 0], to: [4, 4, 4]}
+                            repeat: {count: 5, step: [4, 0, 0]}
+                        """,
+                        "3: part step.4: "),
+                arguments(
+                        "a division that isn't exact",
+                        """
+                        block model: 1
+                        parameters:
+                          half: 5
+                        parts:
+                          - name: slab
+                            box: {from: [0, 0, 0], to: [16, "half / 2", 16]}
+                        """,
+                        "5: part slab: "),
+                arguments(
+                        "two variants making one mesh",
+                        """
+                        block model: 1
+                        variants:
+                          size: [1, 2]
+                          color: [3, 4]
+                        name: pot_{size}
+                        parts:
+                          - name: pot
+                            box: {from: [4, 0, 4], to: [12, "size * 4", 12]}
+                        """,
+                        "1: variants {size=1, color=3} and {size=1, color=4} both make pot_1"),
+                arguments(
+                        "a key a part can't have",
+                        """
+                        block model: 1
+                        parts:
+                          - name: base
+                            box: {from: [0, 0, 0], to: [16, 1, 16]}
+                            colour: red
+                        """,
+                        "5: part base can't have colour"));
+    }
+
+    /** A mistake fails the build, naming its line and its part. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mistakes")
+    void testMistake(String what, String text, String expected, @TempDir Path folder)
+            throws IOException {
         final Path recipes = Files.createDirectories(folder.resolve("recipes"));
         Files.writeString(recipes.resolve("broken.model.yml"), text);
         final Run run = build(recipes.toString(), folder.resolve("out").toString());
@@ -242,101 +317,6 @@ class RecipeTest {
         assertTrue(
                 run.err().startsWith("broken.model.yml:" + expected),
                 "expected broken.model.yml:" + expected + " but got " + run.err());
-    }
-
-    /** A slot the model doesn't list is named with the part and its line. */
-    @Test
-    void testUnknownSlot(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                parts:
-                  - name: base
-                    box: {from: [0, 0, 0], to: [16, 1, 16]}
-                  - name: top
-                    box: {from: [0, 1, 0], to: [16, 2, 16]}
-                    slot: lid
-                """,
-                "5: part top: slot lid is not one of the model's slots");
-    }
-
-    /** A box whose corners are the wrong way round. */
-    @Test
-    void testBadBox(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                parts:
-                  - name: flat
-                    box: {from: [0, 4, 0], to: [16, 4, 16]}
-                """,
-                "3: part flat: ");
-    }
-
-    /** A copy that lands outside the footprint names its part's line. */
-    @Test
-    void testOutsideFootprint(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                parts:
-                  - name: step
-                    box: {from: [0, 0, 0], to: [4, 4, 4]}
-                    repeat: {count: 5, step: [4, 0, 0]}
-                """,
-                "3: part step.4: ");
-    }
-
-    /** Division must be exact. */
-    @Test
-    void testInexactDivision(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                parameters:
-                  half: 5
-                parts:
-                  - name: slab
-                    box: {from: [0, 0, 0], to: [16, "half / 2", 16]}
-                """,
-                "5: part slab: ");
-    }
-
-    /** Two variants can't make one mesh. */
-    @Test
-    void testVariantNameClash(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                variants:
-                  size: [1, 2]
-                  color: [3, 4]
-                name: pot_{size}
-                parts:
-                  - name: pot
-                    box: {from: [4, 0, 4], to: [12, "size * 4", 12]}
-                """,
-                "1: variants {size=1, color=3} and {size=1, color=4} both make pot_1");
-    }
-
-    /** A key a part can't have is reported on its line. */
-    @Test
-    void testUnknownKey(@TempDir Path folder) throws IOException {
-        fails(
-                folder,
-                """
-                block model: 1
-                parts:
-                  - name: base
-                    box: {from: [0, 0, 0], to: [16, 1, 16]}
-                    colour: red
-                """,
-                "5: part base can't have colour");
     }
 
     /** Building again writes nothing; a check passes until a recipe changes. */

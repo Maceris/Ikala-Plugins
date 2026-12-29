@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan.ultra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link BurleyMath}. */
@@ -53,5 +55,24 @@ class BurleyMathTest {
     void testReachKeepsMostLight() {
         final double left = BurleyMath.beyond(BurleyMath.REACH);
         assertTrue(left < 0.015, "Past the reach: " + left);
+    }
+
+    /** The shader samples the same profile, to the same reach. */
+    @Test
+    void testShaderHasTheSameMath() {
+        final ShaderText scatter = ShaderText.of("include/ultra/rt_scatter.glsl");
+        assertEquals(BurleyMath.REACH, scatter.constant("RT_SCATTER_REACH"));
+        scatter.assertHas(
+                "RT_SCATTER_KEPT = 1 - (0.25 * exp(-RT_SCATTER_REACH)"
+                        + " + 0.75 * exp(-RT_SCATTER_REACH / 3))");
+        scatter.function("burleyRadius")
+                .assertHas(
+                        "root = sqrt(4 * share * share + 1)",
+                        // The second cube root is of a negative number, so it is turned around
+                        "pow(2 * share + root, 1 / 3) - pow(root - 2 * share, 1 / 3)",
+                        "return -3 * log(");
+        scatter.function("burleyRadialDensity")
+                .assertHas("(exp(-r / d) + exp(-r / (3 * d))) / (4 * d)");
+        scatter.function("rtScatter").assertHas("burleyRadialDensity(apart, d) / (2 * PI * apart)");
     }
 }

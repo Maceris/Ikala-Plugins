@@ -1,7 +1,6 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.Storage;
@@ -106,9 +105,5 @@ class IkGuiDemoTablesTest extends IkGuiHeadless {
                 };
         frames(3, ui);
         assertTrue(context.windowStack.isEmpty());
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
     }
 }

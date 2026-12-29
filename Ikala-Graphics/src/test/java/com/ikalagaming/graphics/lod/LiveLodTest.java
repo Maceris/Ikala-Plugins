@@ -26,6 +26,9 @@ class LiveLodTest {
     private static final DagBuilder.Options OPTIONS =
             new DagBuilder.Options(0.5, false, 2, false, 0);
 
+    /** More steps than any test's world needs, each building a batch. */
+    private static final int MAX_STEPS = 1000;
+
     /** A live world whose batches are kept, built by stepping. */
     private static final class Kept {
         /** The batches, in order. */
@@ -68,8 +71,10 @@ class LiveLodTest {
          */
         List<LiveLod.Batch> settle() {
             final int from = batches.size();
+            // Each step publishes one batch
+            int steps = 0;
             while (live.step()) {
-                // Each step publishes one batch
+                assertTrue(++steps < MAX_STEPS, "It never runs out of work");
             }
             final List<LiveLod.Batch> out = batches.subList(from, batches.size());
             for (LiveLod.Batch batch : out) {

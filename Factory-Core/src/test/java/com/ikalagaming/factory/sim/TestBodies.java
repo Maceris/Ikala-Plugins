@@ -3,6 +3,7 @@ package com.ikalagaming.factory.sim;
 import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
 import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
+import static com.ikalagaming.factory.sim.SimFixtures.walk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,25 +74,6 @@ class TestBodies {
         return hash;
     }
 
-    /**
-     * Walk a body from {@link #STANDING} for a number of frames.
-     *
-     * @param body The body.
-     * @param gait Its gait.
-     * @param input The input, every frame.
-     * @param frames How many frames.
-     * @param blocks The blocks.
-     * @return Where it ends.
-     */
-    private static Movement walk(
-            Body body, Gait gait, PlayerInput input, int frames, BlockView blocks) {
-        Movement movement = STANDING;
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.walk(movement, input, blocks, body, gait);
-        }
-        return movement;
-    }
-
     /** The player moves exactly as before bodies and gaits. */
     @Test
     void testPlayerUnchanged() {
@@ -101,9 +83,9 @@ class TestBodies {
     /** A small body walks under a 1 m gap that stops a player. */
     @Test
     void testSmallBodyUnderGap() {
-        final Movement player = walk(Body.PLAYER, Gait.PLAYER, FORWARD, 120, LOW_GAP);
+        final Movement player = walk(STANDING, FORWARD, 120, LOW_GAP, Body.PLAYER, Gait.PLAYER);
         assertEquals(-2 * Fixed.ONE + PlayerSimulation.HALF_WIDTH, player.z());
-        final Movement small = walk(SMALL, Gait.PLAYER, FORWARD, 120, LOW_GAP);
+        final Movement small = walk(STANDING, FORWARD, 120, LOW_GAP, SMALL, Gait.PLAYER);
         assertTrue(small.z() < -4 * Fixed.ONE, "small body reached " + small.z());
         assertEquals(0, small.y());
     }
@@ -112,7 +94,7 @@ class TestBodies {
     @Test
     void testGaitSpeed() {
         final Gait slow = new Gait(Meters.perFrame(1), Meters.perFrame(2), 0, 0, 0, 0);
-        final Movement movement = walk(SMALL, slow, FORWARD, 60, FLOOR);
+        final Movement movement = walk(STANDING, FORWARD, 60, FLOOR, SMALL, slow);
         assertEquals(-slow.walkSpeed(), movement.vz());
     }
 

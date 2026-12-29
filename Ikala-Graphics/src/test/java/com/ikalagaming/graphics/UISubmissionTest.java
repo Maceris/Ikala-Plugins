@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
 import com.ikalagaming.graphics.gui.IkGuiInternal;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
@@ -22,7 +21,6 @@ import com.ikalagaming.graphics.ui.Layer;
 import com.ikalagaming.graphics.ui.Length;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 import com.ikalagaming.graphics.ui.style.Style;
 import com.ikalagaming.graphics.ui.style.StyleKey;
@@ -30,7 +28,6 @@ import com.ikalagaming.graphics.ui.style.StyleState;
 import com.ikalagaming.graphics.ui.style.Theme;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -65,20 +62,10 @@ class UISubmissionTest {
         }
     }
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
     private final int[] presses = new int[3];
     private Button first;
     private Button second;
     private Slot slot;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
 
     /** A menu of two buttons and a custom slot, with the first button taking focus. */
     private Surface menu(String id) {
@@ -91,7 +78,7 @@ class UISubmissionTest {
     }
 
     private void show(Surface surface) {
-        manager.add(owner, surface);
+        ui.manager().add(ui.owner(), surface);
     }
 
     @Test
@@ -142,7 +129,7 @@ class UISubmissionTest {
         ui.frames(2);
 
         RectFloat rect = slot.getRect();
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
+        ui.context().io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
         ui.frame();
         assertTrue(slot.lastState.hovered());
         ui.click(rect.getCenterX(), rect.getCenterY());
@@ -192,18 +179,18 @@ class UISubmissionTest {
         IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
         ui.frames(2);
         ui.press(Key.GAMEPAD_DPAD_DOWN);
-        int focused = context.navID;
+        int focused = ui.context().navID;
 
         // A new tree with the same IDs keeps the focused item
         show(menu("menu"));
         ui.frames(2);
-        assertEquals(focused, context.navID);
+        assertEquals(focused, ui.context().navID);
         ui.press(Key.GAMEPAD_FACE_DOWN);
         assertEquals(1, presses[1]);
     }
 
     private int displayIndex(String name) {
-        return context.windowDisplayOrder.indexOf(IkGuiInternal.findWindowByName(name));
+        return ui.context().windowDisplayOrder.indexOf(IkGuiInternal.findWindowByName(name));
     }
 
     @Test
@@ -224,11 +211,11 @@ class UISubmissionTest {
         ui.frame(tool);
 
         // Clicking the backdrop focuses it, but it stays at the back
-        context.io.addMousePosEvent(900, 600);
+        ui.context().io.addMousePosEvent(900, 600);
         ui.frame(tool);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, true);
         ui.frame(tool);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, false);
         ui.frame(tool);
 
         assertTrue(displayIndex(UiTestDriver.surfaceWindowName("backdrop")) < displayIndex("Tool"));
@@ -261,7 +248,7 @@ class UISubmissionTest {
     void labelsAreMeasuredAtTheFontSizeTheyAreDrawnWith() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/fonts/NotoSans.ttf")) {
             assertNotNull(stream);
-            assertTrue(context.io.fonts.loadFont("NotoSans", stream.readAllBytes()));
+            assertTrue(ui.context().io.fonts.loadFont("NotoSans", stream.readAllBytes()));
         }
         IkGui.setFont("NotoSans", 12);
         Label label = new Label("label", "top right");
@@ -282,12 +269,12 @@ class UISubmissionTest {
         ui.frame();
         IkGui.setWindowFocus(UiTestDriver.surfaceWindowName("menu"));
         ui.frames(2);
-        assertTrue(context.io.wantCaptureKeyboard, "Keyboard nav captures keys while focused");
+        assertTrue(ui.context().io.wantCaptureKeyboard, "Keyboard nav captures keys while focused");
 
-        manager.setVisible(owner, "menu", false);
+        ui.manager().setVisible(ui.owner(), "menu", false);
         ui.frames(3);
 
-        assertFalse(context.io.wantCaptureKeyboard, "Camera keys work again");
+        assertFalse(ui.context().io.wantCaptureKeyboard, "Camera keys work again");
     }
 
     @Test
@@ -308,14 +295,14 @@ class UISubmissionTest {
                                 "button",
                                 Style.builder().color(StyleKey.BACKGROUND, 0xFF0000FF).build())
                         .build();
-        manager.useTheme(owner, theme);
+        ui.manager().useTheme(ui.owner(), theme);
         show(menu("menu"));
         ui.frames(2);
         assertEquals(0x112233FF, slot.lastBackground);
         UiTestDriver.assertStacksBalanced();
 
         RectFloat rect = slot.getRect();
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
+        ui.context().io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
         ui.frames(2);
 
         assertEquals(0x445566FF, slot.lastBackground, "The hovered state's color");
@@ -325,67 +312,73 @@ class UISubmissionTest {
     @Test
     void unloadingDropsThatPluginsTheme() {
         Theme theme = Theme.builder("test").build();
-        manager.useTheme(owner, theme);
+        ui.manager().useTheme(ui.owner(), theme);
         show(menu("menu"));
         ui.frame();
-        assertEquals(theme, manager.getActiveTheme().getTheme());
+        assertEquals(theme, ui.manager().getActiveTheme().getTheme());
 
-        manager.removeAllOwnedBy(owner);
+        ui.manager().removeAllOwnedBy(ui.owner());
         ui.frames(2);
 
-        assertEquals(manager.getDefaultTheme(), manager.getActiveTheme().getTheme());
+        assertEquals(ui.manager().getDefaultTheme(), ui.manager().getActiveTheme().getTheme());
     }
 
     @Test
     void unloadingRemovesOnlyThatPluginsSurfaces() {
         GraphicsContext other = new GraphicsContext("Other-Plugin", null);
         show(new Surface("mine"));
-        manager.add(other, new Surface("theirs"));
+        ui.manager().add(other, new Surface("theirs"));
 
-        manager.removeAllOwnedBy(owner);
-        assertEquals(2, manager.surfaceCount(), "Removal waits for the next frame");
+        ui.manager().removeAllOwnedBy(ui.owner());
+        assertEquals(2, ui.manager().surfaceCount(), "Removal waits for the next frame");
         ui.frame();
 
-        assertEquals(1, manager.surfaceCount());
-        assertNotNull(manager.get("theirs"));
+        assertEquals(1, ui.manager().surfaceCount());
+        assertNotNull(ui.manager().get("theirs"));
     }
 
     @Test
     void toolsAreListedUntilTheirPluginUnloads() {
         GraphicsContext other = new GraphicsContext("Other-Plugin", null);
         int[] opened = {0};
-        manager.addTool(owner, new com.ikalagaming.graphics.ui.Tool("a", "A", () -> opened[0]++));
-        manager.addTool(other, new com.ikalagaming.graphics.ui.Tool("b", "B", () -> {}));
+        ui.manager()
+                .addTool(
+                        ui.owner(),
+                        new com.ikalagaming.graphics.ui.Tool("a", "A", () -> opened[0]++));
+        ui.manager().addTool(other, new com.ikalagaming.graphics.ui.Tool("b", "B", () -> {}));
         assertEquals(
                 List.of("a", "b"),
-                manager.getTools().get().stream()
+                ui.manager().getTools().get().stream()
                         .map(com.ikalagaming.graphics.ui.Tool::id)
                         .toList());
 
         // The same ID replaces, and opening runs the tool's callback
-        manager.addTool(owner, new com.ikalagaming.graphics.ui.Tool("a", "A2", () -> opened[0]++));
-        assertEquals(2, manager.getTools().get().size());
+        ui.manager()
+                .addTool(
+                        ui.owner(),
+                        new com.ikalagaming.graphics.ui.Tool("a", "A2", () -> opened[0]++));
+        assertEquals(2, ui.manager().getTools().get().size());
         int[] back = {0};
-        manager.getTools().get().get(1).open().accept(() -> back[0]++);
+        ui.manager().getTools().get().get(1).open().accept(() -> back[0]++);
         assertEquals(1, opened[0]);
         assertEquals(1, back[0], "A tool given a plain action leaves the menu up");
 
-        manager.removeAllOwnedBy(owner);
+        ui.manager().removeAllOwnedBy(ui.owner());
         ui.frame();
         assertEquals(
                 List.of("b"),
-                manager.getTools().get().stream()
+                ui.manager().getTools().get().stream()
                         .map(com.ikalagaming.graphics.ui.Tool::id)
                         .toList());
-        manager.removeTool(other, "b");
-        assertEquals(List.of(), manager.getTools().get());
+        ui.manager().removeTool(other, "b");
+        assertEquals(List.of(), ui.manager().getTools().get());
     }
 
     @Test
     void postedChangesRunInOrderOnTheNextFrame() {
         List<Integer> order = new ArrayList<>();
-        manager.post(() -> order.add(1));
-        manager.post(() -> order.add(2));
+        ui.manager().post(() -> order.add(1));
+        ui.manager().post(() -> order.add(2));
         assertTrue(order.isEmpty());
 
         ui.frame();
@@ -395,8 +388,8 @@ class UISubmissionTest {
 
     @Test
     void closedContextsCantShowSurfaces() {
-        owner.close();
+        ui.owner().close();
         show(new Surface("late"));
-        assertEquals(0, manager.surfaceCount());
+        assertEquals(0, ui.manager().surfaceCount());
     }
 }

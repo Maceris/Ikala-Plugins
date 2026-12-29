@@ -10,9 +10,17 @@ import com.ikalagaming.graphics.graph.Material;
 import com.ikalagaming.graphics.graph.MaterialCache;
 import com.ikalagaming.graphics.vulkan.LodBakes;
 
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.function.IntToDoubleFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** Tests for building with far groups baked into texture tiles. */
 class BakingTest {
@@ -27,87 +35,177 @@ class BakingTest {
     private static final DagBuilder.Options OPTIONS =
             AttributesTest.OPTIONS.withBakeTile(TILE).withBakeDensity(1);
 
+    /** A textured sphere with its far groups baked. Tests only read it. */
+    private static LodDag dag;
+
     /**
-     * Far groups of a textured sphere bake: each cluster gets the tile its layout at its error
-     * needs, texels within the error unless it took a tile larger than the options' to fit, and is
-     * laid out in it inside the gaps and without overlapping, their normals still point out from
-     * the sphere, and their tangents are at right angles to them.
+     * A cluster drawn from its tile.
+     *
+     * @param cluster The cluster.
+     * @param group The group that baked it.
+     * @param width The tile's width, in texels.
+     * @param height The tile's height.
      */
-    @Test
-    void testFarGroupsBakeIntoTiles() {
-        final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
-        int baked = 0;
-        final float[] normal = new float[3];
-        final float[] tangent = new float[3];
-        for (LodDag.Cluster cluster : dag.clusters()) {
-            if (cluster.producer() < 0
-                    || dag.groups().get(cluster.producer()).bakedClusters() == 0) {
-                continue;
+    private record Tiled(LodDag.Cluster cluster, LodDag.Group group, int width, int height) {}
+
+    /** Build the sphere once. */
+    @BeforeAll
+    static void build() {
+        dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
+    }
+
+    /**
+     * The baked clusters of a DAG, of which there must be some.
+     *
+     * @param dag The DAG.
+     * @return The clusters with their tiles.
+     */
+    private static List<Tiled> baked(LodDag dag) {
+        final List<Tiled> out = new ArrayList<>();
+        for (LodDag.Group group : dag.groups()) {
+            for (int i = 0; i < group.bakeTiles().length; ++i) {
+                out.add(
+                        new Tiled(
+                                dag.clusters().get(group.outputs()[i]),
+                                group,
+                                LodDag.tileWidth(group.bakeTiles()[i]),
+                                LodDag.tileHeight(group.bakeTiles()[i])));
             }
-            ++baked;
-            final LodDag.Group group = dag.groups().get(cluster.producer());
-            int tile = -1;
-            for (int i = 0; i < group.outputs().length; ++i) {
-                if (group.outputs()[i] == cluster.id()) {
-                    tile = group.bakeTiles()[i];
-                }
-            }
-            final int width = LodDag.tileWidth(tile);
-            final int height = LodDag.tileHeight(tile);
+        }
+        assertFalse(out.isEmpty(), "Nothing baked");
+        return out;
+    }
+
+    /**
+     * Check each baked cluster has the tile its layout needs, with texels as wide as asked unless
+     * it took a tile larger than the options' to fit, by how large its triangles are in the tile.
+     *
+     * @param dag The DAG.
+     * @param density How many texels across the error were asked for.
+     */
+    private static void assertTilesHoldTexels(LodDag dag, double density) {
+        int measured = 0;
+        for (Tiled tiled : baked(dag)) {
+            final int width = tiled.width();
+            final int height = tiled.height();
             assertTrue(
                     width > 0 && height > 0 && width <= 2 * TILE && height <= 2 * TILE,
                     width + " by " + height);
-            final double texel = cluster.error();
-            final BakeLayout layout = BakeLayout.at(cluster.corners(), texel, 2 * TILE);
-            assertTrue(layout.width() == width && layout.height() == height);
-            assertTrue(
-                    Math.max(width, height) > TILE || layout.texelSize() <= texel * (1 + 1e-9),
-                    "Texel " + layout.texelSize() + " for error " + cluster.error());
-            final double marginU = (BakeLayout.GUTTER - 1e-3) / width;
-            final double marginV = (BakeLayout.GUTTER - 1e-3) / height;
-            final int[] attributes = cluster.attributes();
-            final float[] corners = cluster.corners();
-            final int triangles = cluster.triangleCount();
-            final double[] uv = new double[triangles * 6];
-            for (int t = 0; t < triangles; ++t) {
-                for (int c = 0; c < 3; ++c) {
-                    final int at = t * Attributes.PER_TRIANGLE + c * Attributes.VALUES;
-                    final float[] place = Attributes.textureCoordinates(attributes, at);
-                    // Half floats near 1 are coarse, so allow a little
-                    assertTrue(place[0] >= marginU - 1e-3 && place[0] <= 1 - marginU + 1e-3);
-                    assertTrue(place[1] >= marginV - 1e-3 && place[1] <= 1 - marginV + 1e-3);
-                    uv[t * 6 + c * 2] = place[0];
-                    uv[t * 6 + c * 2 + 1] = place[1];
-                    Attributes.decodeDirection(attributes[at], normal);
-                    Attributes.decodeDirection(Attributes.tangentBits(attributes[at + 1]), tangent);
-                    final int p = t * 9 + c * 3;
-                    final double length =
-                            Math.sqrt(
-                                    corners[p] * corners[p]
-                                            + corners[p + 1] * corners[p + 1]
-                                            + corners[p + 2] * corners[p + 2]);
-                    final double out =
-                            (normal[0] * corners[p]
-                                            + normal[1] * corners[p + 1]
-                                            + normal[2] * corners[p + 2])
-                                    / length;
-                    assertTrue(out > 0.8, "Normal off by " + out);
-                    final double across =
-                            normal[0] * tangent[0]
-                                    + normal[1] * tangent[1]
-                                    + normal[2] * tangent[2];
-                    assertTrue(Math.abs(across) < 0.05, "Tangent off by " + across);
-                }
+            final double texel = tiled.cluster().error() / density;
+            final BakeLayout layout = BakeLayout.at(tiled.cluster().corners(), texel, 2 * TILE);
+            assertEquals(layout.width(), width);
+            assertEquals(layout.height(), height);
+            if (Math.max(width, height) <= TILE) {
+                assertEquals(texel, texelSize(tiled), 0.1 * texel, "Texels' size");
+                ++measured;
             }
-            for (int a = 0; a < triangles; ++a) {
-                for (int b = a + 1; b < triangles; ++b) {
-                    assertFalse(
-                            BakeLayout.overlap(uv, a * 6, uv, b * 6),
-                            "Cluster " + cluster.id() + " triangles " + a + " and " + b);
+        }
+        assertTrue(measured > 0, "Every cluster needed a larger tile");
+    }
+
+    /**
+     * How much of the world a baked cluster's texels span, from its longest edges. A triangle
+     * leaning away from its chart's plane is shortened in the tile, so the least of them is it.
+     *
+     * @param tiled The cluster.
+     * @return The size, in world units.
+     */
+    private static double texelSize(Tiled tiled) {
+        final double[] uv = places(tiled.cluster());
+        double least = Double.POSITIVE_INFINITY;
+        for (int t = 0; t < tiled.cluster().triangleCount(); ++t) {
+            for (int c = 0; c < 3; ++c) {
+                final double world =
+                        corner(tiled.cluster(), t * 3 + c)
+                                .distance(corner(tiled.cluster(), t * 3 + (c + 1) % 3));
+                final int p = t * 6 + c * 2;
+                final int q = t * 6 + (c + 1) % 3 * 2;
+                final double texels =
+                        Math.hypot(
+                                (uv[p] - uv[q]) * tiled.width(),
+                                (uv[p + 1] - uv[q + 1]) * tiled.height());
+                // Short edges are lost in the coordinates' rounding
+                if (texels > 1) {
+                    least = Math.min(least, world / texels);
                 }
             }
         }
-        assertTrue(baked > 0, "Nothing baked");
+        return least;
+    }
+
+    /**
+     * Where a baked cluster's corners are in its tile.
+     *
+     * @param cluster The cluster.
+     * @return Each corner's u and v, from 0 to 1.
+     */
+    private static double[] places(LodDag.Cluster cluster) {
+        final double[] uv = new double[cluster.triangleCount() * 6];
+        for (int corner = 0; corner < cluster.triangleCount() * 3; ++corner) {
+            final float[] place =
+                    Attributes.textureCoordinates(cluster.attributes(), attributesAt(corner));
+            uv[corner * 2] = place[0];
+            uv[corner * 2 + 1] = place[1];
+        }
+        return uv;
+    }
+
+    /**
+     * Where a corner's attributes start.
+     *
+     * @param corner The corner, three to a triangle.
+     * @return The index of its first value.
+     */
+    private static int attributesAt(int corner) {
+        return corner / 3 * Attributes.PER_TRIANGLE + corner % 3 * Attributes.VALUES;
+    }
+
+    /** Far groups of a textured sphere bake, their texels as wide as each cluster's error. */
+    @Test
+    void testFarGroupsBakeIntoTiles() {
+        assertTilesHoldTexels(dag, 1);
+    }
+
+    /** Baked clusters are laid out in their tiles inside the gaps and without overlapping. */
+    @Test
+    void testBakedTrianglesFitTheirTiles() {
+        for (Tiled tiled : baked(dag)) {
+            // Half floats near 1 are coarse, so allow a little
+            final double marginU = (BakeLayout.GUTTER - 1e-3) / tiled.width() - 1e-3;
+            final double marginV = (BakeLayout.GUTTER - 1e-3) / tiled.height() - 1e-3;
+            final double[] uv = places(tiled.cluster());
+            for (int i = 0; i < uv.length; i += 2) {
+                assertTrue(uv[i] >= marginU && uv[i] <= 1 - marginU, "u " + uv[i]);
+                assertTrue(uv[i + 1] >= marginV && uv[i + 1] <= 1 - marginV, "v " + uv[i + 1]);
+            }
+            for (int a = 0; a < uv.length; a += 6) {
+                for (int b = a + 6; b < uv.length; b += 6) {
+                    assertFalse(
+                            BakeLayout.overlap(uv, a, uv, b),
+                            "Cluster " + tiled.cluster().id() + " places " + a + " and " + b);
+                }
+            }
+        }
+    }
+
+    /** Baked clusters' normals still point out from the sphere, their tangents across them. */
+    @Test
+    void testBakedClustersKeepTheirNormals() {
+        final float[] normal = new float[3];
+        final float[] tangent = new float[3];
+        for (Tiled tiled : baked(dag)) {
+            final int[] attributes = tiled.cluster().attributes();
+            for (int corner = 0; corner < tiled.cluster().triangleCount() * 3; ++corner) {
+                final int at = attributesAt(corner);
+                Attributes.decodeDirection(attributes[at], normal);
+                Attributes.decodeDirection(Attributes.tangentBits(attributes[at + 1]), tangent);
+                final Vector3f n = new Vector3f(normal);
+                final Vector3f outward = new Vector3f(corner(tiled.cluster(), corner)).normalize();
+                assertTrue(n.dot(outward) > 0.8, "Normal off by " + n.dot(outward));
+                final float across = n.dot(new Vector3f(tangent));
+                assertTrue(Math.abs(across) < 0.05, "Tangent off by " + across);
+            }
+        }
     }
 
     /**
@@ -117,119 +215,118 @@ class BakingTest {
      */
     @Test
     void testDensityHalvesTexels() {
-        final LodDag dag =
+        final LodDag dense =
                 DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS.withBakeDensity(2));
-        int baked = 0;
-        for (LodDag.Group group : dag.groups()) {
-            for (int i = 0; i < group.bakeTiles().length; ++i) {
-                final LodDag.Cluster cluster = dag.clusters().get(group.outputs()[i]);
-                final int width = LodDag.tileWidth(group.bakeTiles()[i]);
-                final int height = LodDag.tileHeight(group.bakeTiles()[i]);
-                final BakeLayout layout =
-                        BakeLayout.at(cluster.corners(), cluster.error() / 2, 2 * TILE);
-                assertTrue(layout.width() == width && layout.height() == height);
-                assertTrue(
-                        Math.max(width, height) > TILE
-                                || layout.texelSize() <= cluster.error() / 2 * (1 + 1e-9),
-                        "Texel " + layout.texelSize() + " for error " + cluster.error());
-                ++baked;
-            }
-        }
-        assertTrue(baked > 0, "Nothing baked");
-        int firstDense = Integer.MAX_VALUE;
-        for (LodDag.Group group : dag.groups()) {
-            if (group.bakedClusters() > 0) {
-                firstDense = Math.min(firstDense, group.level());
-            }
-        }
-        final LodDag sparse = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
-        int firstSparse = Integer.MAX_VALUE;
-        for (LodDag.Group group : sparse.groups()) {
-            if (group.bakedClusters() > 0) {
-                firstSparse = Math.min(firstSparse, group.level());
-            }
-        }
+        assertTilesHoldTexels(dense, 2);
+        final int firstDense = firstBakedLevel(dense);
+        final int firstSparse = firstBakedLevel(dag);
         assertTrue(firstDense >= firstSparse, firstDense + " before " + firstSparse);
     }
 
     /**
+     * The lowest level a DAG has baked clusters at.
+     *
+     * @param dag The DAG.
+     * @return The level of the group that baked them.
+     */
+    private static int firstBakedLevel(LodDag dag) {
+        return baked(dag).stream().mapToInt(tiled -> tiled.group().level()).min().orElseThrow();
+    }
+
+    /**
      * Every texel of a baked tile stands for a point on one of its group's children, within the
-     * group's error of the point on the baked triangle it lies on, and where the child still has
-     * the sphere's own texture coordinates they are the sphere's mapping at that point.
+     * group's error of the point on the baked triangle it lies on.
      */
     @Test
     void testTexelsMapToTheirChildren() {
-        final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
         int mapped = 0;
-        int checkedUv = 0;
         int texels = 0;
-        for (LodDag.Group group : dag.groups()) {
-            for (int i = 0; i < group.bakeTiles().length; ++i) {
-                final LodDag.Cluster cluster = dag.clusters().get(group.outputs()[i]);
-                final BakeTexels bake = dag.bakeOf(cluster.id());
-                assertTrue(
-                        bake != null
-                                && bake.width() == LodDag.tileWidth(group.bakeTiles()[i])
-                                && bake.height() == LodDag.tileHeight(group.bakeTiles()[i]));
-                texels += bake.width() * bake.height();
-                for (int texel = 0; texel < bake.width() * bake.height(); ++texel) {
-                    final int child = bake.childCluster(texel);
-                    if (child == BakeTexels.EMPTY) {
-                        continue;
-                    }
-                    ++mapped;
-                    boolean isChild = false;
-                    for (int c : group.children()) {
-                        isChild |= c == child;
-                    }
-                    assertTrue(isChild, "Texel " + texel + " maps outside its group");
-                    final LodDag.Cluster source = dag.clusters().get(child);
-                    final double[] there =
-                            point(source.corners(), bake.childTriangle(texel), bake, texel, true);
-                    final double[] here =
-                            point(cluster.corners(), bake.ownTriangle(texel), bake, texel, false);
-                    final double apart =
-                            Math.sqrt(
-                                    (there[0] - here[0]) * (there[0] - here[0])
-                                            + (there[1] - here[1]) * (there[1] - here[1])
-                                            + (there[2] - here[2]) * (there[2] - here[2]));
-                    // Gap texels reach a little past their triangle
-                    assertTrue(
-                            apart <= 2 * cluster.error() + 1e-3,
-                            "Texel " + texel + " is " + apart + " away");
-                    final boolean childBaked =
-                            source.producer() >= 0
-                                    && dag.groups().get(source.producer()).bakedClusters() > 0;
-                    final double length =
-                            Math.sqrt(
-                                    there[0] * there[0]
-                                            + there[1] * there[1]
-                                            + there[2] * there[2]);
-                    if (!childBaked && Math.abs(there[1] / length) < 0.9) {
-                        final int at = bake.childTriangle(texel) * Attributes.PER_TRIANGLE;
-                        double u = 0;
-                        for (int c = 0; c < 3; ++c) {
-                            u +=
-                                    bake.childWeight(texel, c)
-                                            * Attributes.textureCoordinates(
-                                                    source.attributes(),
-                                                    at + c * Attributes.VALUES)[0];
-                        }
-                        double expected = Math.atan2(there[2], there[0]) / (2 * Math.PI);
-                        if (expected < 0) {
-                            expected += 1;
-                        }
-                        final double du = Math.abs(expected - u);
-                        assertTrue(
-                                Math.min(du, 1 - du) < 0.05,
-                                "Texel " + texel + " u " + u + " for " + expected);
-                        ++checkedUv;
-                    }
+        for (Tiled tiled : baked(dag)) {
+            final LodDag.Cluster cluster = tiled.cluster();
+            final BakeTexels bake = dag.bakeOf(cluster.id());
+            assertNotNull(bake);
+            assertEquals(tiled.width(), bake.width());
+            assertEquals(tiled.height(), bake.height());
+            texels += bake.width() * bake.height();
+            for (int texel = 0; texel < bake.width() * bake.height(); ++texel) {
+                final int child = bake.childCluster(texel);
+                if (child == BakeTexels.EMPTY) {
+                    continue;
                 }
+                ++mapped;
+                assertTrue(
+                        IntStream.of(tiled.group().children()).anyMatch(c -> c == child),
+                        "Texel " + texel + " maps outside its group");
+                final Vector3d there = childPoint(bake, texel);
+                final Vector3d here = ownPoint(cluster, bake, texel);
+                // Gap texels reach a little past their triangle
+                assertTrue(
+                        there.distance(here) <= 2 * cluster.error() + 1e-3,
+                        "Texel " + texel + " is " + there.distance(here) + " away");
             }
         }
         assertTrue(mapped > texels / 4, mapped + " of " + texels + " texels mapped");
-        assertTrue(checkedUv > 0);
+    }
+
+    /**
+     * Where the child a texel stands for still has the sphere's own texture coordinates, they are
+     * the sphere's mapping at the texel's point.
+     */
+    @Test
+    void testTexelsKeepTheSpheresMapping() {
+        final Set<Integer> bakedIds =
+                baked(dag).stream().map(tiled -> tiled.cluster().id()).collect(Collectors.toSet());
+        int checked = 0;
+        for (Tiled tiled : baked(dag)) {
+            final BakeTexels bake = dag.bakeOf(tiled.cluster().id());
+            for (int texel = 0; texel < bake.width() * bake.height(); ++texel) {
+                final int child = bake.childCluster(texel);
+                if (child == BakeTexels.EMPTY || bakedIds.contains(child)) {
+                    continue;
+                }
+                final Vector3d there = childPoint(bake, texel);
+                if (nearPole(there)) {
+                    continue;
+                }
+                double u = 0;
+                for (int c = 0; c < 3; ++c) {
+                    u +=
+                            bake.childWeight(texel, c)
+                                    * Attributes.textureCoordinates(
+                                            dag.clusters().get(child).attributes(),
+                                            attributesAt(bake.childTriangle(texel) * 3 + c))[0];
+                }
+                assertSphereU(there, u, "Texel " + texel);
+                ++checked;
+            }
+        }
+        assertTrue(checked > 0);
+    }
+
+    /**
+     * Whether a point is near the sphere's poles, where its texture coordinates bunch up.
+     *
+     * @param point The point.
+     * @return True if it is.
+     */
+    private static boolean nearPole(Vector3d point) {
+        return Math.abs(point.y / point.length()) >= 0.9;
+    }
+
+    /**
+     * Check a texture coordinate is about the sphere's own at a point.
+     *
+     * @param point The point.
+     * @param u The coordinate.
+     * @param what What it is of, for messages.
+     */
+    private static void assertSphereU(Vector3d point, double u, String what) {
+        double expected = Math.atan2(point.z, point.x) / (2 * Math.PI);
+        if (expected < 0) {
+            expected += 1;
+        }
+        final double off = Math.abs(expected - u);
+        assertTrue(Math.min(off, 1 - off) < 0.05, what + " u " + u + " for " + expected);
     }
 
     /**
@@ -239,7 +336,6 @@ class BakingTest {
      */
     @Test
     void testBakesOverBakedChildrenSampleTheSource() {
-        final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
         final MaterialCache cache = new MaterialCache();
         final LodBakes.Plan plan = LodBakes.plan(dag, cache);
         assertNotNull(plan);
@@ -261,29 +357,14 @@ class BakingTest {
                 if (plan.of(child) == null) {
                     continue;
                 }
-                final double[] here =
-                        point(cluster.corners(), bake.ownTriangle(texel), bake, texel, false);
-                final double length =
-                        Math.sqrt(here[0] * here[0] + here[1] * here[1] + here[2] * here[2]);
-                if (Math.abs(here[1] / length) >= 0.9) {
+                final Vector3d here = ownPoint(cluster, bake, texel);
+                if (nearPole(here)) {
                     continue;
                 }
-                double expected = Math.atan2(here[2], here[0]) / (2 * Math.PI);
-                if (expected < 0) {
-                    expected += 1;
-                }
-                final double u = baked.records().getFloat(at + Integer.BYTES);
-                final double du = Math.abs(expected - u);
-                assertTrue(
-                        Math.min(du, 1 - du) < 0.05,
-                        "Cluster "
-                                + cluster.id()
-                                + " texel "
-                                + texel
-                                + " u "
-                                + u
-                                + " for "
-                                + expected);
+                assertSphereU(
+                        here,
+                        baked.records().getFloat(at + Integer.BYTES),
+                        "Cluster " + cluster.id() + " texel " + texel);
                 ++checked;
             }
         }
@@ -293,7 +374,6 @@ class BakingTest {
     /** A baked cluster needs an emission page only when a material it samples gives off light. */
     @Test
     void testEmittingSourcesMakeEmissiveBakes() {
-        final LodDag dag = DagBuilder.build(List.of(AttributesTest.sphere()), OPTIONS);
         final MaterialCache dark = new MaterialCache();
         final LodBakes.Plan darkPlan = LodBakes.plan(dag, dark);
         assertNotNull(darkPlan);
@@ -302,11 +382,7 @@ class BakingTest {
         }
         // The sphere's material, index 3, glowing
         final MaterialCache glowing = new MaterialCache();
-        Material material = null;
-        while (glowing.getMaterialIndex(material) != 3) {
-            material = new Material();
-            glowing.addMaterial(material);
-        }
+        final Material material = addMaterial(glowing, 3);
         material.getEmissive().set(2, 1, 0);
         final LodBakes.Plan glowingPlan = LodBakes.plan(dag, glowing);
         assertNotNull(glowingPlan);
@@ -333,21 +409,19 @@ class BakingTest {
             final double theta = Math.PI * (0.15 + 0.3 * (i % 4) / 4.0);
             final double phi = 2 * Math.PI * i / SPLAT_CUBES;
             final double r = SPHERE_RADIUS + CUBE_LIFT;
-            cube(
+            LodMeshes.cube(
                     cubes,
-                    (float) (r * Math.sin(theta) * Math.cos(phi)),
-                    (float) (r * Math.cos(theta)),
-                    (float) (r * Math.sin(theta) * Math.sin(phi)));
+                    (float) (r * Math.sin(theta) * Math.cos(phi)) - CUBE_SIDE / 2,
+                    (float) (r * Math.cos(theta)) - CUBE_SIDE / 2,
+                    (float) (r * Math.sin(theta) * Math.sin(phi)) - CUBE_SIDE / 2,
+                    CUBE_SIDE,
+                    CUBE_MATERIAL);
         }
-        final LodDag dag =
+        final LodDag withCubes =
                 DagBuilder.build(List.of(AttributesTest.sphere(), cubes.build()), OPTIONS);
         final MaterialCache cache = new MaterialCache();
-        Material material = null;
-        while (cache.getMaterialIndex(material) != CUBE_MATERIAL) {
-            material = new Material();
-            cache.addMaterial(material);
-        }
-        final LodBakes.Plan plan = LodBakes.plan(dag, cache);
+        final Material material = addMaterial(cache, CUBE_MATERIAL);
+        final LodBakes.Plan plan = LodBakes.plan(withCubes, cache);
         assertNotNull(plan);
         int cubeSplats = 0;
         for (LodBakes.Baked baked : plan.clusters().values()) {
@@ -383,50 +457,73 @@ class BakingTest {
     private static final int CUBE_MATERIAL = 5;
 
     /**
-     * Add a closed cube, its faces outward, centered on a point.
+     * Add materials to a cache until one has an index.
      *
-     * @param builder The mesh.
-     * @param x Its center's x.
-     * @param y Its center's y.
-     * @param z Its center's z.
+     * @param cache The cache, new.
+     * @param index The index, past the default material's.
+     * @return The material there.
      */
-    private static void cube(LodMesh.Builder builder, float x, float y, float z) {
-        final int[] v = new int[8];
-        final float half = CUBE_SIDE / 2;
-        for (int i = 0; i < 8; ++i) {
-            v[i] =
-                    builder.vertex(
-                            x + ((i & 1) != 0 ? half : -half),
-                            y + ((i & 2) != 0 ? half : -half),
-                            z + ((i & 4) != 0 ? half : -half));
+    private static Material addMaterial(MaterialCache cache, int index) {
+        Material material = null;
+        for (int i = 1; i <= index; ++i) {
+            material = new Material();
+            cache.addMaterial(material);
         }
-        final int[][] faces = {
-            {0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}
-        };
-        for (int[] f : faces) {
-            builder.triangle(v[f[0]], v[f[1]], v[f[2]], CUBE_MATERIAL);
-            builder.triangle(v[f[0]], v[f[2]], v[f[3]], CUBE_MATERIAL);
-        }
+        assertEquals(index, cache.getMaterialIndex(material));
+        return material;
     }
 
     /**
-     * The point a texel's weights give on a triangle.
+     * The point on its child a texel stands for.
      *
-     * @param corners The triangles' corners.
-     * @param triangle The triangle.
      * @param bake The mapping.
      * @param texel The texel.
-     * @param child Whether to use its child weights, or its own.
      * @return The point.
      */
-    private static double[] point(
-            float[] corners, int triangle, BakeTexels bake, int texel, boolean child) {
-        final double[] out = new double[3];
+    private static Vector3d childPoint(BakeTexels bake, int texel) {
+        return point(
+                dag.clusters().get(bake.childCluster(texel)),
+                bake.childTriangle(texel),
+                c -> bake.childWeight(texel, c));
+    }
+
+    /**
+     * The point on its own baked cluster a texel lies on.
+     *
+     * @param cluster The cluster.
+     * @param bake The mapping.
+     * @param texel The texel.
+     * @return The point.
+     */
+    private static Vector3d ownPoint(LodDag.Cluster cluster, BakeTexels bake, int texel) {
+        return point(cluster, bake.ownTriangle(texel), c -> bake.ownWeight(texel, c));
+    }
+
+    /**
+     * Where a cluster's corner is.
+     *
+     * @param cluster The cluster.
+     * @param corner The corner, three to a triangle.
+     * @return Its position.
+     */
+    private static Vector3d corner(LodDag.Cluster cluster, int corner) {
+        final float[] corners = cluster.corners();
+        return new Vector3d(corners[corner * 3], corners[corner * 3 + 1], corners[corner * 3 + 2]);
+    }
+
+    /**
+     * The point weights give on a triangle.
+     *
+     * @param cluster The triangle's cluster.
+     * @param triangle The triangle.
+     * @param weight Each corner's weight.
+     * @return The point.
+     */
+    private static Vector3d point(
+            LodDag.Cluster cluster, int triangle, IntToDoubleFunction weight) {
+        final Vector3d out = new Vector3d();
         for (int c = 0; c < 3; ++c) {
-            final float w = child ? bake.childWeight(texel, c) : bake.ownWeight(texel, c);
-            for (int axis = 0; axis < 3; ++axis) {
-                out[axis] += w * corners[triangle * 9 + c * 3 + axis];
-            }
+            out.fma(weight.applyAsDouble(c), corner(cluster, triangle * 3 + c));
         }
         return out;
     }

@@ -17,7 +17,7 @@ import java.util.List;
 class LiveCoverageVolumesTest {
 
     /** Section size. */
-    private static final int SECTION = 16;
+    private static final int SECTION = LodMeshes.SECTION;
 
     /** Sections along each side of the field. */
     private static final int COLUMNS = 8;
@@ -51,25 +51,7 @@ class LiveCoverageVolumesTest {
         for (int sx = 0; sx < COLUMNS; ++sx) {
             for (int sz = 0; sz < COLUMNS; ++sz) {
                 final LodMesh.Builder builder =
-                        LodMesh.builder(new double[] {sx * SECTION, 0, sz * SECTION});
-                final int[][] index = new int[SECTION + 1][SECTION + 1];
-                for (int x = 0; x <= SECTION; ++x) {
-                    for (int z = 0; z <= SECTION; ++z) {
-                        index[x][z] =
-                                builder.vertex(
-                                        x,
-                                        (float)
-                                                FoldSmallPartsTest.height(
-                                                        sx * SECTION + x, sz * SECTION + z),
-                                        z);
-                    }
-                }
-                for (int x = 0; x < SECTION; ++x) {
-                    for (int z = 0; z < SECTION; ++z) {
-                        builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], 0);
-                        builder.triangle(index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], 0);
-                    }
-                }
+                        LodMeshes.hills(sx, sz, FoldSmallPartsTest.HEIGHT, LodMeshes.PLAIN);
                 for (int i = 0; i < BUSHES; ++i) {
                     for (int j = 0; j < BUSHES; ++j) {
                         CoverageVolumesTest.bush(

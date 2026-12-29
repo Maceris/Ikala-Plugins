@@ -41,10 +41,8 @@ class IkGuiNavTest extends IkGuiHeadless {
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
     }
 
-    private void beginHost(String name, float x) {
-        IkGui.setNextWindowPos(x, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(300, 300, Condition.FIRST_USE_EVER);
-        IkGui.begin(name, null, WindowFlags.NONE);
+    private static void beginHost(String name, float x) {
+        beginWindow(name, x, 100, 300, 300, WindowFlags.NONE);
     }
 
     /** A window with a column of buttons. */

@@ -1,5 +1,7 @@
 package com.ikalagaming.converter.workbench;
 
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.link;
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -55,22 +57,6 @@ class PartPreviewTest {
     }
 
     /**
-     * Add a node with settings.
-     *
-     * @param graph The graph.
-     * @param type Its type.
-     * @param settings Its settings, key then value.
-     * @return Its ID.
-     */
-    private static String node(Graph graph, String type, String... settings) {
-        final Graph.Node node = graph.add(type, 0, 0);
-        for (int i = 0; i < settings.length; i += 2) {
-            graph.setParam(node.getId(), settings[i], settings[i + 1]);
-        }
-        return node.getId();
-    }
-
-    /**
      * A part graph: two spheres in two slots, meshed and output.
      *
      * @return The graph.
@@ -112,10 +98,10 @@ class PartPreviewTest {
                         "#ffffff, #000000",
                         PartNodes.REFERENCE,
                         REFERENCE);
-        graph.link(ball, ModelLibrary.FIELD, union, ModelLibrary.FIRST);
-        graph.link(nub, ModelLibrary.FIELD, union, ModelLibrary.SECOND);
-        graph.link(union, ModelLibrary.FIELD, mesh, ModelLibrary.FIELD);
-        graph.link(mesh, ModelLibrary.MESH, part, ModelLibrary.MESH);
+        link(graph, ball, ModelLibrary.FIELD, union, ModelLibrary.FIRST);
+        link(graph, nub, ModelLibrary.FIELD, union, ModelLibrary.SECOND);
+        link(graph, union, ModelLibrary.FIELD, mesh, ModelLibrary.FIELD);
+        link(graph, mesh, ModelLibrary.MESH, part, ModelLibrary.MESH);
         return graph;
     }
 

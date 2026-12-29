@@ -8,15 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Checks that nothing a plugin gave the UI keeps its classes alive after it unloads: its node
@@ -26,13 +21,6 @@ class SpecUnloadTest {
 
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create().mouseOutside();
-
-    private UiManager manager;
-
-    @BeforeEach
-    void setUp() {
-        manager = ui.manager();
-    }
 
     private static int call(Class<?> side, String method) throws ReflectiveOperationException {
         Object result = side.getMethod(method).invoke(null);
@@ -55,32 +43,26 @@ class SpecUnloadTest {
         assertNotEquals(
                 getClass().getClassLoader(), side.getClassLoader(), "Loaded by the plugin loader");
         side.getMethod("install", UiManager.class, GraphicsContext.class)
-                .invoke(null, manager, plugin);
+                .invoke(null, ui.manager(), plugin);
 
         String yaml =
                 "surface: { id: other-ui }\ncontent: { type: testplugin.slot, id: borrowed }\n";
         SpecInstance usesType =
-                SpecInstance.open(
-                        manager,
-                        other,
-                        SpecLoader.load(
-                                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)),
-                                "other"),
-                        new SpecBindings());
+                SpecInstance.open(ui.manager(), other, Specs.of(yaml, "other"), new SpecBindings());
         ui.frames(3);
-        assertEquals(2, manager.specCount());
+        assertEquals(2, ui.manager().specCount());
         assertTrue(call(side, "listeners") > 0);
 
-        manager.removeAllOwnedBy(plugin);
+        ui.manager().removeAllOwnedBy(plugin);
         ui.frames(3);
 
         assertTrue(usesType.isClosed(), "Another plugin's spec using the type was closed");
-        assertEquals(0, manager.specCount());
-        assertEquals(0, manager.surfaceCount());
+        assertEquals(0, ui.manager().specCount());
+        assertEquals(0, ui.manager().surfaceCount());
         assertEquals(0, call(side, "listeners"), "Graphics stopped listening");
         side.getMethod("poke").invoke(null);
         ui.frames(2);
-        assertEquals(0, manager.surfaceCount(), "Changes after unloading do nothing");
+        assertEquals(0, ui.manager().surfaceCount(), "Changes after unloading do nothing");
         return PluginUnloadCheck.Watch.of(loader);
     }
 
@@ -92,7 +74,7 @@ class SpecUnloadTest {
 
         PluginUnloadCheck.Watch loader = installUseAndUnload(plugin, other);
         // Graphics stays running, it just must not hold anything of the plugin's
-        assertNotNull(manager);
+        assertNotNull(ui.manager());
 
         PluginUnloadCheck.assertCollected(
                 loader, "Something in graphics still holds the unloaded plugin's classes");

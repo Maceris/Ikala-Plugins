@@ -180,15 +180,8 @@ class TestNavigation {
     /** An edit rebuilds the chunks whose places can see it, with newer versions. */
     @Test
     void testEditRebuildsNeighbors() {
-        final Map<ChunkPos, Chunk> world = new HashMap<>();
-        for (int cy = 0; cy < SIDE; ++cy) {
-            for (int cz = 0; cz < SIDE; ++cz) {
-                for (int cx = 0; cx < SIDE; ++cx) {
-                    final ChunkPos pos = new ChunkPos(cx, cy, cz);
-                    world.put(pos, NavFixtures.air());
-                }
-            }
-        }
+        final Map<ChunkPos, Chunk> world =
+                NavFixtures.air(new ChunkPos(0, 0, 0), new ChunkPos(SIDE - 1, SIDE - 1, SIDE - 1));
         world.forEach((pos, chunk) -> navigation.chunkLoaded(pos, chunk.copy()));
         drain();
         final ChunkPos low = new ChunkPos(1, 1, 1);
@@ -201,9 +194,7 @@ class TestNavigation {
         final int x = 2 * World.CHUNK_SIZE;
         final int y = World.CHUNK_SIZE + 4;
         final int z = World.CHUNK_SIZE + 4;
-        NavFixtures.set(world, x, y, z, NavFixtures.STONE);
-        navigation.blocksChanged(
-                Map.of(high, world.get(high).copy()), List.of(new int[] {x, y, z}));
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, new int[] {x, y, z});
         drain();
         final NavChunk lowAfter = navigation.chunk(low).orElseThrow();
         final NavChunk highAfter = navigation.chunk(high).orElseThrow();
@@ -221,14 +212,7 @@ class TestNavigation {
     /** A build that finishes after a newer one started is dropped. */
     @Test
     void testStaleBuildDropped() {
-        final Map<ChunkPos, Chunk> world = new HashMap<>();
-        for (int cy = -1; cy <= 1; ++cy) {
-            for (int cz = -1; cz <= 1; ++cz) {
-                for (int cx = -1; cx <= 1; ++cx) {
-                    world.put(new ChunkPos(cx, cy, cz), NavFixtures.air());
-                }
-            }
-        }
+        final Map<ChunkPos, Chunk> world = NavFixtures.airAroundOrigin();
         world.forEach(navigation::chunkLoaded);
         final ChunkPos origin = new ChunkPos(0, 0, 0);
         assertEquals(1, pending.size());

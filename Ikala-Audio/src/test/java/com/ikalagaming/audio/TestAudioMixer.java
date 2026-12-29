@@ -18,9 +18,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Tests for {@link AudioMixer} and {@link AudioStream}. */
 class TestAudioMixer {
+    /** How long the mixer's thread may take to bring its first block. */
+    private static final int WAIT_SECONDS = 30;
+
     /** Holds the mixer's own thread at its first block, so tests can mix by hand. */
     private static final class HeldOutput implements AudioOutput {
         /** Reached when the first block arrives. */
@@ -78,7 +82,7 @@ class TestAudioMixer {
         output = new HeldOutput();
         loaded.addAll(List.of(mine, other));
         mixer = new AudioMixer(output, loaded::contains);
-        output.arrived.await();
+        assertTrue(output.arrived.await(WAIT_SECONDS, TimeUnit.SECONDS), "The mixer never started");
     }
 
     @AfterEach

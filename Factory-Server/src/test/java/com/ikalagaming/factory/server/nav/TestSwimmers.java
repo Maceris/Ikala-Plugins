@@ -11,9 +11,7 @@ import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Gait;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
-import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
-import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Meters;
@@ -23,7 +21,6 @@ import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -112,18 +109,7 @@ class TestSwimmers {
      * @return The moves.
      */
     private List<Move> moves(MovementProfile profile, int x, int y, int z, Move.Kind kind) {
-        final List<Move> found = new ArrayList<>();
-        new MoveGenerator(navigation.view(), profile)
-                .moves(
-                        x,
-                        y,
-                        z,
-                        move -> {
-                            if (move.kind() == kind) {
-                                found.add(move);
-                            }
-                        });
-        return found;
+        return NavFixtures.moves(navigation.view(), profile, x, y, z, kind);
     }
 
     /**
@@ -170,15 +156,16 @@ class TestSwimmers {
     /** A swimmer on the bank swims to the island and climbs out; a walker finds no way. */
     @Test
     void testSwimsToIsland() {
-        final Movement end = follow(OTTER, standing(0, SURFACE, 4), 5, SURFACE + 1, 4, true);
+        final Movement end =
+                follow(OTTER, NavFixtures.standing(0, SURFACE, 4), 5, SURFACE + 1, 4, true);
         assertEquals((SURFACE + 1) * Fixed.ONE, end.y(), "on the island");
-        follow(WALKER, standing(0, SURFACE, 4), 5, SURFACE + 1, 4, false);
+        follow(WALKER, NavFixtures.standing(0, SURFACE, 4), 5, SURFACE + 1, 4, false);
     }
 
     /** A swimmer sent to a cell in the water swims there. */
     @Test
     void testSwimsToWaterGoal() {
-        final Movement end = follow(OTTER, standing(0, SURFACE, 4), 8, 3, 7, true);
+        final Movement end = follow(OTTER, NavFixtures.standing(0, SURFACE, 4), 8, 3, 7, true);
         assertEquals(8, end.x() >> Fixed.SHIFT);
         assertEquals(7, end.z() >> Fixed.SHIFT);
         assertTrue(blocks.fluid(8, (int) (end.y() >> Fixed.SHIFT), 7), "in the water");
@@ -200,7 +187,7 @@ class TestSwimmers {
                         0);
         final PathFollower follower = new PathFollower(path, FISH, BODY, navigation.view());
         final Gait gait = FISH.gait();
-        Movement movement = standing(3, 1, 2);
+        Movement movement = NavFixtures.standing(3, 1, 2);
         int frame = 0;
         while (follower.status() == PathFollower.Status.FOLLOWING && frame < FRAMES) {
             movement =
@@ -230,16 +217,11 @@ class TestSwimmers {
                         PathSearch.DEFAULT_LIMIT);
         assertTrue(path.reached());
         final long version = navigation.version();
-        final ChunkPos pos = new ChunkPos(0, 0, 0);
-        NavFixtures.set(world, 1, 14, 14, NavFixtures.STONE);
-        navigation.blocksChanged(
-                Map.of(pos, world.get(pos).copy()), List.of(new int[] {1, 14, 14}));
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, new int[] {1, 14, 14});
         assertTrue(navigation.version() > version);
         assertFalse(navigation.changedAhead(version, path.moves(), 1));
         final Move on = path.moves().get(1);
-        NavFixtures.set(world, on.x(), on.y(), on.z(), NavFixtures.STONE);
-        navigation.blocksChanged(
-                Map.of(pos, world.get(pos).copy()), List.of(new int[] {on.x(), on.y(), on.z()}));
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, new int[] {on.x(), on.y(), on.z()});
         assertTrue(navigation.changedAhead(version, path.moves(), 1));
     }
 
@@ -270,40 +252,17 @@ class TestSwimmers {
      */
     @Test
     void testMatchesPlainSearch() {
-        int swims = 0;
-        int found = 0;
+        final LevelTrips trips = new LevelTrips();
         for (long seed = 1; seed <= 2; ++seed) {
             final Navigation over = TestHierarchy.navigation(flooded(seed, SIDE));
             final List<ChunkPos> middle = TestHierarchy.middle(SIDE);
             final List<Long> standing = TestHierarchy.places(over, middle);
             final List<Long> water = leaves(over, middle);
             assertFalse(water.isEmpty());
-            final Hierarchy hierarchy = over.hierarchy(OTTER);
-            final Random random = new Random(seed);
-            int trips = 0;
-            while (trips < TRIPS) {
-                final long start = standing.get(random.nextInt(standing.size()));
-                final List<Long> goals = trips % 2 == 0 ? standing : water;
-                final long goal = goals.get(random.nextInt(goals.size()));
-                if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                    continue;
-                }
-                ++trips;
-                final NavPath best = PathSearch.search(over.view(), OTTER, start, goal, 1_000_000);
-                final TestLevelSearch.Trip trip =
-                        TestLevelSearch.trip(
-                                hierarchy, over.view(), OTTER, start, goal, LevelSearch.NEAR);
-                final String what = seed + ": " + start + " to " + goal;
-                assertEquals(best.reached(), trip.reached(), what);
-                if (best.reached()) {
-                    ++found;
-                    assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    swims += (int) best.moves().stream().filter(m -> m.kind().swims()).count();
-                }
-            }
+            trips.check(over, OTTER, new Random(seed), TRIPS, standing, standing, water);
         }
-        assertTrue(found > 0);
-        assertTrue(swims > 0);
+        assertTrue(trips.found() > 0);
+        assertTrue(trips.moves(Move.Kind::swims) > 0);
     }
 
     /**
@@ -313,39 +272,15 @@ class TestSwimmers {
      */
     @Test
     void testDeepEditsMatchFreshBuilds() {
-        final int mid = World.CHUNK_SIZE / 2;
-        final int last = World.CHUNK_SIZE - 1;
-        final int deep = World.CHUNK_SIZE;
-        for (int in = 0; in < mid; ++in) {
-            final int[][] blocks = {
-                {in, deep + mid, mid},
-                {last - in, deep + mid, mid},
-                {mid, deep + in, mid},
-                {mid, deep + last - in, mid},
-                {mid, deep + mid, in},
-                {mid, deep + mid, last - in}
-            };
-            for (int[] block : blocks) {
-                final Map<ChunkPos, Chunk> fresh = NavFixtures.world("aviary.txt");
-                // The whole layer of chunks over the floor's, so the water goes on past each face
-                for (int y = deep; y < deep + World.CHUNK_SIZE; ++y) {
-                    for (int z = -World.CHUNK_SIZE; z < 2 * World.CHUNK_SIZE; ++z) {
-                        for (int x = -World.CHUNK_SIZE; x < 2 * World.CHUNK_SIZE; ++x) {
-                            NavFixtures.set(fresh, x, y, z, NavFixtures.WATER);
-                        }
-                    }
-                }
-                final Navigation over = TestHierarchy.navigation(fresh);
-                final Hierarchy hierarchy = over.hierarchy(OTTER);
-                final List<ChunkPos> chunks = new ArrayList<>(fresh.keySet());
-                chunks.forEach(hierarchy::groups);
-                for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
-                    hierarchy.upper(level, 0, 0, 0);
-                }
-                NavFixtures.set(fresh, block[0], block[1], block[2], NavFixtures.STONE);
-                final ChunkPos pos = ChunkPos.containing(block[0], block[1], block[2]);
-                over.blocksChanged(Map.of(pos, fresh.get(pos).copy()), List.of(block));
-                TestEdits.assertMatchesFresh(over, hierarchy, chunks, in);
+        // The whole layer of chunks over the floor's, so the water goes on past each face
+        final int low = -World.CHUNK_SIZE;
+        final int high = 2 * World.CHUNK_SIZE - 1;
+        for (int in = 0; in < World.CHUNK_SIZE / 2; ++in) {
+            for (int[] block : TestEdits.inFromFaces(in)) {
+                final Map<ChunkPos, Chunk> deep = NavFixtures.world("aviary.txt");
+                NavFixtures.fill(
+                        deep, low, high, World.CHUNK_SIZE, high, low, high, NavFixtures.WATER);
+                TestEdits.assertStoneMatchesFresh(deep, OTTER, block);
             }
         }
     }
@@ -362,13 +297,8 @@ class TestSwimmers {
         final Map<ChunkPos, Chunk> flooded = TestHierarchy.generated(seed, side);
         final int size = side * World.CHUNK_SIZE;
         final int floor = TestHierarchy.FLOOR;
-        for (int z = 0; z < size; ++z) {
-            for (int x = 0; x < size; ++x) {
-                for (int y = floor - 4; y < floor; ++y) {
-                    NavFixtures.set(flooded, x, y, z, NavFixtures.STONE);
-                }
-            }
-        }
+        NavFixtures.fill(
+                flooded, 0, size - 1, floor - 4, floor - 1, 0, size - 1, NavFixtures.STONE);
         final Random random = new Random(seed);
         for (int lake = 0; lake < LAKES; ++lake) {
             final int cx = World.CHUNK_SIZE + random.nextInt(size - 2 * World.CHUNK_SIZE);
@@ -379,7 +309,8 @@ class TestSwimmers {
                     final int dx = x - cx;
                     final int dz = z - cz;
                     if (dx * dx + dz * dz > radius * radius
-                            || NavFixtures.STONE.equals(block(flooded, x, floor + 1, z))) {
+                            || NavFixtures.STONE.equals(
+                                    NavFixtures.block(flooded, x, floor + 1, z))) {
                         continue;
                     }
                     for (int y = floor - 3; y <= floor; ++y) {
@@ -392,23 +323,6 @@ class TestSwimmers {
     }
 
     /**
-     * The block at a cell.
-     *
-     * @param chunks The world.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block block(Map<ChunkPos, Chunk> chunks, int x, int y, int z) {
-        return chunks.get(ChunkPos.containing(x, y, z))
-                .getBlock(
-                        Math.floorMod(x, World.CHUNK_SIZE),
-                        Math.floorMod(y, World.CHUNK_SIZE),
-                        Math.floorMod(z, World.CHUNK_SIZE));
-    }
-
-    /**
      * Every water leaf a small swimmer fits in, in some chunks.
      *
      * @param over The navigation.
@@ -417,40 +331,8 @@ class TestSwimmers {
      */
     private static List<Long> leaves(Navigation over, List<ChunkPos> chunks) {
         final NavView view = over.view();
-        final List<Long> leaves = new ArrayList<>();
-        for (ChunkPos pos : chunks) {
-            for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
-                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
-                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
-                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
-                if (view.corner(SizeClass.SMALL, NavView.WATER_LEAVES, x, y, z)) {
-                    leaves.add(NavView.pack(x, y, z));
-                }
-            }
-        }
-        return leaves;
-    }
-
-    /**
-     * A body standing in the middle of a cell.
-     *
-     * @param x The cell's x.
-     * @param y The cell's y, the floor at its bottom.
-     * @param z The cell's z.
-     * @return The movement.
-     */
-    private static Movement standing(int x, int y, int z) {
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                Fixed.ONE * y,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
+        return NavFixtures.cells(
+                chunks, (x, y, z) -> view.corner(SizeClass.SMALL, NavView.WATER_LEAVES, x, y, z));
     }
 
     /**
@@ -468,18 +350,17 @@ class TestSwimmers {
             MovementProfile profile, Movement start, int x, int y, int z, boolean arrives) {
         final GoTo goTo = new GoTo(navigation, profile, BODY, x, y, z);
         final Gait gait = profile.gait();
-        Movement movement = start;
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final PlayerInput input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.move(movement, input, blocks, BODY, gait);
-        }
+        final Movement end =
+                NavFixtures.follow(
+                        goTo,
+                        start,
+                        FRAMES,
+                        (before, input) ->
+                                PlayerSimulation.move(before, input, blocks, BODY, gait));
         assertEquals(
                 arrives ? GoTo.Status.ARRIVED : GoTo.Status.GAVE_UP,
                 goTo.status(),
-                profile.name() + " at " + movement + " on " + goTo.path());
-        return movement;
+                profile.name() + " at " + end + " on " + goTo.path());
+        return end;
     }
 }

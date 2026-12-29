@@ -14,25 +14,6 @@ class HausdorffTest {
     private static final int SIZE = 4;
 
     /**
-     * A flat square grid on the xz plane, facing up, at a height.
-     *
-     * @param builder Where it goes.
-     * @param height Its y.
-     */
-    private static void grid(LodMesh.Builder builder, float height) {
-        for (int x = 0; x < SIZE; ++x) {
-            for (int z = 0; z < SIZE; ++z) {
-                final int a = builder.vertex(x, height, z);
-                final int b = builder.vertex(x + 1, height, z);
-                final int c = builder.vertex(x + 1, height, z + 1);
-                final int d = builder.vertex(x, height, z + 1);
-                builder.triangle(a, d, c, 0);
-                builder.triangle(a, c, b, 0);
-            }
-        }
-    }
-
-    /**
      * A flat grid.
      *
      * @param height Its y.
@@ -40,7 +21,7 @@ class HausdorffTest {
      */
     private static LodMesh flat(float height) {
         final LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        grid(builder, height);
+        LodMeshes.surface(builder, SIZE, (x, z) -> height, LodMeshes.PLAIN);
         return builder.build();
     }
 
@@ -53,7 +34,7 @@ class HausdorffTest {
      */
     private static LodMesh spiked(float tip, float visibility) {
         final LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        grid(builder, 0);
+        LodMeshes.surface(builder, SIZE, (x, z) -> 0, LodMeshes.PLAIN);
         final int a = builder.vertex(1, 0, 1);
         final int b = builder.vertex(1.5f, 0, 1);
         final int top = builder.vertex(1.25f, tip, 1);
@@ -116,7 +97,7 @@ class HausdorffTest {
     @Test
     void testRemovedFreePartCostsItsWidth() {
         final LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        grid(builder, 0);
+        LodMeshes.surface(builder, SIZE, (x, z) -> 0, LodMeshes.PLAIN);
         // A thin strip floating 2 above the grid, 0.1 wide and 2 long, on a slant
         final int a = builder.vertex(1, 2, 1);
         final int b = builder.vertex(1.1f, 2, 1);

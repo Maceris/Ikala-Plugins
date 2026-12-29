@@ -73,16 +73,4 @@ class TestTag {
         assertFalse(parent.isContainedBy(List.of()));
         assertFalse(parent.isContainedBy(null));
     }
-
-    /** Test the creation of tags. */
-    @Test
-    void testTagCreation() {
-        try {
-            Tag parent = new Tag("parent");
-            assertDoesNotThrow(() -> new Tag("child", parent));
-            assertDoesNotThrow(() -> new Tag("noParent", null));
-        } catch (Exception e) {
-            fail("Failed to create tags", e);
-        }
-    }
 }

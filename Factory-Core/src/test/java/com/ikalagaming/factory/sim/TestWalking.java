@@ -3,6 +3,7 @@ package com.ikalagaming.factory.sim;
 import static com.ikalagaming.factory.sim.SimFixtures.FLOOR;
 import static com.ikalagaming.factory.sim.SimFixtures.FORWARD;
 import static com.ikalagaming.factory.sim.SimFixtures.STANDING;
+import static com.ikalagaming.factory.sim.SimFixtures.run;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,38 +24,6 @@ class TestWalking {
 
     /** Holding jump. */
     private static final PlayerInput JUMP = new PlayerInput(PlayerInput.UP, 0, 0);
-
-    /**
-     * Step one input for a number of frames.
-     *
-     * @param start Where to start.
-     * @param input The input, every frame.
-     * @param frames How many frames.
-     * @param blocks The blocks.
-     * @return Where it ends.
-     */
-    private static Movement run(Movement start, PlayerInput input, int frames, BlockView blocks) {
-        return run(start, input, frames, blocks, GameMode.SURVIVAL);
-    }
-
-    /**
-     * Step one input for a number of frames in a game mode.
-     *
-     * @param start Where to start.
-     * @param input The input, every frame.
-     * @param frames How many frames.
-     * @param blocks The blocks.
-     * @param mode The game mode.
-     * @return Where it ends.
-     */
-    private static Movement run(
-            Movement start, PlayerInput input, int frames, BlockView blocks, GameMode mode) {
-        Movement movement = start;
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.step(movement, input, blocks, mode);
-        }
-        return movement;
-    }
 
     /** Standing still on the ground stays exactly put. */
     @Test

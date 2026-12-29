@@ -4,6 +4,10 @@ import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
+import com.ikalagaming.factory.sim.Fixed;
+import com.ikalagaming.factory.sim.MoveMode;
+import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
@@ -12,6 +16,7 @@ import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkBlockView;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Medium;
+import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.PlaceKind;
 import com.ikalagaming.factory.world.StateList;
@@ -24,10 +29,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * Test worlds drawn as text, and the test blocks they use; nothing from the game's content.
@@ -314,6 +321,34 @@ final class NavFixtures {
     }
 
     /**
+     * A box of chunks of air.
+     *
+     * @param low The corner with the least chunk coordinates.
+     * @param high The corner with the greatest, included.
+     * @return The chunks.
+     */
+    static Map<ChunkPos, Chunk> air(ChunkPos low, ChunkPos high) {
+        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        for (int cy = low.y(); cy <= high.y(); ++cy) {
+            for (int cz = low.z(); cz <= high.z(); ++cz) {
+                for (int cx = low.x(); cx <= high.x(); ++cx) {
+                    chunks.put(new ChunkPos(cx, cy, cz), air());
+                }
+            }
+        }
+        return chunks;
+    }
+
+    /**
+     * The chunk at the origin and its 26 neighbors, all air.
+     *
+     * @return The chunks.
+     */
+    static Map<ChunkPos, Chunk> airAroundOrigin() {
+        return air(new ChunkPos(-1, -1, -1), new ChunkPos(1, 1, 1));
+    }
+
+    /**
      * Read a drawn world into the chunk at the origin and its 26 neighbors, all air but what is
      * drawn.
      *
@@ -321,14 +356,7 @@ final class NavFixtures {
      * @return The chunks.
      */
     static Map<ChunkPos, Chunk> world(String name) {
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dz = -1; dz <= 1; ++dz) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    chunks.put(new ChunkPos(dx, dy, dz), air());
-                }
-            }
-        }
+        final Map<ChunkPos, Chunk> chunks = airAroundOrigin();
         try (InputStream in = NavFixtures.class.getResourceAsStream("/nav/" + name)) {
             if (in == null) {
                 throw new IllegalArgumentException("No fixture " + name);
@@ -377,6 +405,75 @@ final class NavFixtures {
     }
 
     /**
+     * The block at a place in a set of chunks.
+     *
+     * @param chunks The chunks.
+     * @param x The block's x.
+     * @param y The block's y.
+     * @param z The block's z.
+     * @return The block.
+     */
+    static Block block(Map<ChunkPos, Chunk> chunks, int x, int y, int z) {
+        return chunks.get(ChunkPos.containing(x, y, z))
+                .getBlock(
+                        Math.floorMod(x, World.CHUNK_SIZE),
+                        Math.floorMod(y, World.CHUNK_SIZE),
+                        Math.floorMod(z, World.CHUNK_SIZE));
+    }
+
+    /**
+     * Fill a box of cells with a block.
+     *
+     * @param chunks The chunks.
+     * @param x0 The lowest x.
+     * @param x1 The highest x, included.
+     * @param y0 The lowest y.
+     * @param y1 The highest y, included.
+     * @param z0 The lowest z.
+     * @param z1 The highest z, included.
+     * @param block The block.
+     */
+    @SuppressWarnings("java:S107") // A box and what goes in it
+    static void fill(
+            Map<ChunkPos, Chunk> chunks,
+            int x0,
+            int x1,
+            int y0,
+            int y1,
+            int z0,
+            int z1,
+            Block block) {
+        for (int y = y0; y <= y1; ++y) {
+            for (int z = z0; z <= z1; ++z) {
+                for (int x = x0; x <= x1; ++x) {
+                    set(chunks, x, y, z, block);
+                }
+            }
+        }
+    }
+
+    /**
+     * Set some cells to a block and tell navigation, as one frame's edits.
+     *
+     * @param navigation The navigation over the chunks.
+     * @param chunks The chunks.
+     * @param block The block.
+     * @param cells The cells, as x, y and z.
+     */
+    static void edit(
+            Navigation navigation, Map<ChunkPos, Chunk> chunks, Block block, int[]... cells) {
+        for (int[] cell : cells) {
+            set(chunks, cell[0], cell[1], cell[2], block);
+        }
+        final Map<ChunkPos, Chunk> changed = new HashMap<>();
+        for (int[] cell : cells) {
+            changed.computeIfAbsent(
+                    ChunkPos.containing(cell[0], cell[1], cell[2]), pos -> chunks.get(pos).copy());
+        }
+        navigation.blocksChanged(changed, List.of(cells));
+    }
+
+    /**
      * Build the origin chunk's summary.
      *
      * @param chunks The chunks.
@@ -405,5 +502,132 @@ final class NavFixtures {
      */
     static BlockView blocks(Map<ChunkPos, Chunk> chunks) {
         return new ChunkBlockView(chunks::get, BLOCKS.shapes());
+    }
+
+    /**
+     * The moves out of a place.
+     *
+     * @param view The world.
+     * @param profile Who moves.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @return The moves.
+     */
+    static List<Move> moves(NavView view, MovementProfile profile, int x, int y, int z) {
+        final List<Move> moves = new ArrayList<>();
+        new MoveGenerator(view, profile).moves(x, y, z, moves::add);
+        return moves;
+    }
+
+    /**
+     * The moves of a kind out of a place.
+     *
+     * @param view The world.
+     * @param profile Who moves.
+     * @param x The place's x.
+     * @param y The place's y.
+     * @param z The place's z.
+     * @param kind The kind.
+     * @return The moves.
+     */
+    static List<Move> moves(
+            NavView view, MovementProfile profile, int x, int y, int z, Move.Kind kind) {
+        return moves(view, profile, x, y, z).stream().filter(move -> move.kind() == kind).toList();
+    }
+
+    /**
+     * Every cell in some chunks that passes a test.
+     *
+     * @param chunks The chunks.
+     * @param test The test.
+     * @return The packed cells.
+     */
+    static List<Long> cells(List<ChunkPos> chunks, CellTest test) {
+        final List<Long> cells = new ArrayList<>();
+        for (ChunkPos pos : chunks) {
+            for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
+                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
+                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
+                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
+                if (test.passes(x, y, z)) {
+                    cells.add(NavView.pack(x, y, z));
+                }
+            }
+        }
+        return cells;
+    }
+
+    /** Something a cell can be. */
+    @FunctionalInterface
+    interface CellTest {
+        /**
+         * Whether a cell is it.
+         *
+         * @param x The cell's x.
+         * @param y The cell's y.
+         * @param z The cell's z.
+         * @return True if it is.
+         */
+        boolean passes(int x, int y, int z);
+    }
+
+    /**
+     * A body standing in the middle of a cell, the floor at its bottom.
+     *
+     * @param x The cell's x.
+     * @param y The cell's y.
+     * @param z The cell's z.
+     * @return Its movement.
+     */
+    static Movement standing(int x, int y, int z) {
+        return standingAt(x, y * BlockShape.CELL, z);
+    }
+
+    /**
+     * A body standing in the middle of a column.
+     *
+     * @param x The column's x.
+     * @param feet The floor it stands on, in grid steps.
+     * @param z The column's z.
+     * @return Its movement.
+     */
+    static Movement standingAt(int x, int feet, int z) {
+        return new Movement(
+                MoveMode.WALKING,
+                Fixed.ONE * x + Fixed.ONE / 2,
+                (long) feet * Fixed.ONE / BlockShape.CELL,
+                Fixed.ONE * z + Fixed.ONE / 2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                true);
+    }
+
+    /**
+     * Send a body to a goal and move it until it arrives, gives up or runs out of frames.
+     *
+     * @param goTo Steers it.
+     * @param start Where it starts.
+     * @param frames The most frames it may take.
+     * @param mover Moves it a frame by its input.
+     * @return Where it ended.
+     */
+    static Movement follow(
+            GoTo goTo,
+            Movement start,
+            int frames,
+            BiFunction<Movement, PlayerInput, Movement> mover) {
+        Movement movement = start;
+        for (int frame = 0; frame < frames; ++frame) {
+            final PlayerInput input = goTo.input(frame, movement, name -> null);
+            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
+                break;
+            }
+            movement = mover.apply(movement, input);
+        }
+        return movement;
     }
 }

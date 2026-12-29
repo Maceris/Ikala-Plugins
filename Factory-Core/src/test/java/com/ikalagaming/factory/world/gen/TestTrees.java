@@ -15,12 +15,8 @@ import com.ikalagaming.factory.world.gen.data.WorldgenData;
 
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /** Tests for trees: growing a species, and placing them across chunks. */
 class TestTrees {
@@ -46,28 +42,7 @@ class TestTrees {
      * @return A new generator, with empty caches.
      */
     private static WorldGenerator generator() {
-        final Path trees;
-        try {
-            trees = Path.of(TestTrees.class.getResource("/worldgen/trees/Trees/data").toURI());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(e);
-        }
-        final Set<String> blocks = new HashSet<>(WorldgenFixtures.BLOCKS);
-        blocks.add(LOG);
-        blocks.add(LEAVES);
-        final WorldgenCompiler compiler =
-                new WorldgenCompiler(
-                        WorldgenData.load(List.of(WorldgenFixtures.folder(), trees)),
-                        WorldgenFixtures.SEED,
-                        blocks);
-        final WorldType type =
-                compiler.worldType(WorldgenFixtures.WORLD, null)
-                        .orElseThrow(
-                                () ->
-                                        new IllegalStateException(
-                                                compiler.getDiagnostics().toString()));
-        assertFalse(compiler.hasErrors(), () -> compiler.getDiagnostics().toString());
-        return new WorldGenerator(type, WorldgenFixtures.SEED);
+        return StructureFixtures.generator("trees");
     }
 
     /**
@@ -101,28 +76,9 @@ class TestTrees {
                         new double[] {2, 6},
                         new double[] {1.5, 2.5});
         for (long seed = 0; seed < 20; ++seed) {
-            final TreeSpecies.Grown a = species.grow(seed);
-            final TreeSpecies.Grown b = species.grow(seed);
-            assertArrayEquals(a.xs(), b.xs());
-            assertArrayEquals(a.ys(), b.ys());
-            assertArrayEquals(a.zs(), b.zs());
-            assertArrayEquals(a.blocks(), b.blocks());
-            boolean foot = false;
-            int leaves = 0;
-            for (int i = 0; i < a.size(); ++i) {
-                assertTrue(Math.abs(a.xs()[i]) <= species.maxRadius());
-                assertTrue(Math.abs(a.zs()[i]) <= species.maxRadius());
-                assertTrue(a.ys()[i] >= 0 && a.ys()[i] <= species.maxHeight());
-                if (a.xs()[i] == 0 && a.ys()[i] == 0 && a.zs()[i] == 0) {
-                    assertEquals(LOG, a.blocks()[i].getName());
-                    foot = true;
-                }
-                if (LEAVES.equals(a.blocks()[i].getName())) {
-                    ++leaves;
-                }
-            }
-            assertTrue(foot, "seed " + seed + " has no log at its foot");
+            final int leaves = grownCount(species, seed, LEAVES);
             assertTrue(leaves > 20, "seed " + seed + " has " + leaves + " leaves");
+            assertEquals(LOG, at(species.grow(seed), 0, 0, 0), "at the foot, seed " + seed);
         }
     }
 
@@ -220,21 +176,12 @@ class TestTrees {
      * @return The species.
      */
     private static TreeSpecies species(String name) {
-        final Path trees;
-        try {
-            trees = Path.of(TestTrees.class.getResource("/worldgen/trees/Trees/data").toURI());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(e);
-        }
-        final Set<String> blocks = new HashSet<>(WorldgenFixtures.BLOCKS);
-        blocks.add(LOG);
-        blocks.add(LEAVES);
-        blocks.add(VINES);
         final WorldgenCompiler compiler =
                 new WorldgenCompiler(
-                        WorldgenData.load(List.of(WorldgenFixtures.folder(), trees)),
+                        WorldgenData.load(
+                                List.of(WorldgenFixtures.folder(), StructureFixtures.mod("trees"))),
                         WorldgenFixtures.SEED,
-                        blocks);
+                        null);
         final TreeSpecies species =
                 compiler.treeSpecies("trees:" + name, null)
                         .orElseThrow(

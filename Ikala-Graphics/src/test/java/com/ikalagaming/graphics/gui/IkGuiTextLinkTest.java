@@ -10,13 +10,11 @@ import com.ikalagaming.graphics.gui.data.IkInt;
 import com.ikalagaming.graphics.gui.data.PlatformIO;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.MouseCursor;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.ItemFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,15 +32,8 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     /** How many times the link was clicked. */
     private int clicks;
 
-    /** The rectangle of the link, captured while submitting it. */
-    private final Vector2f linkMin = new Vector2f();
-
-    private final Vector2f linkMax = new Vector2f();
-
-    /** The rectangle of the context menu item, captured while submitting it. */
-    private final Vector2f menuItemMin = new Vector2f();
-
-    private final Vector2f menuItemMax = new Vector2f();
+    /** The middle of the item in the context menu of the link. */
+    private final Vector2f menuItemCenter = new Vector2f();
 
     @BeforeEach
     void setUp() {
@@ -56,68 +47,43 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
                 };
     }
 
-    private static void beginHost() {
-        IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(300, 300, Condition.FIRST_USE_EVER);
-        IkGui.begin("Host", null, WindowFlags.NONE);
+    private void clickLink(MouseButton button, Runnable ui) {
+        click(button, (itemMin.x + itemMax.x) * 0.5f, (itemMin.y + itemMax.y) * 0.5f, ui);
     }
 
-    private void click(Vector2f min, Vector2f max, MouseButton button, Runnable ui) {
-        context.io.addMousePosEvent((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-        frame(ui);
-        context.io.addMouseButtonEvent(button, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(button, false);
-        frame(ui);
-    }
-
-    private void press(Key key, Runnable ui) {
-        context.io.addKeyEvent(key, true);
-        frame(ui);
-        context.io.addKeyEvent(key, false);
-        frame(ui);
-    }
-
-    /** A window with a link that opens a URL, and records its rectangles. */
+    /** A window with a link that opens a URL. */
     private Runnable linkUI(String label, String url) {
-        return () -> {
-            beginHost();
-            if (IkGui.textLinkOpenURL(label, url)) {
-                clicks++;
-            }
-            IkGui.getItemRectMin(linkMin);
-            IkGui.getItemRectMax(linkMax);
-            // The context menu of the link is the last opened popup
-            if (!context.openPopupStack.isEmpty()) {
-                final Window popup = context.openPopupStack.getLast().window;
-                if (popup != null && popup.active) {
-                    menuItemMin.set(popup.position).add(0, popup.size.y * 0.5f);
-                    menuItemMax.set(popup.position).add(popup.size.x, popup.size.y * 0.5f);
-                }
-            }
-            IkGui.end();
-        };
+        return host(
+                () -> {
+                    if (IkGui.textLinkOpenURL(label, url)) {
+                        clicks++;
+                    }
+                    // The context menu of the link is the last opened popup
+                    if (!context.openPopupStack.isEmpty()) {
+                        final Window popup = context.openPopupStack.getLast().window;
+                        if (popup != null && popup.active) {
+                            menuItemCenter.set(popup.size).mul(0.5f).add(popup.position);
+                        }
+                    }
+                });
     }
 
     @Test
     void testTextLinkClick() {
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    if (IkGui.textLink("A link")) {
-                        clicks++;
-                    }
-                    IkGui.getItemRectMin(linkMin);
-                    IkGui.getItemRectMax(linkMax);
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            if (IkGui.textLink("A link")) {
+                                clicks++;
+                            }
+                        });
         frames(2, ui);
         // The link is the size of the text
         final Vector2f textSize = IkGui.calcTextSize("A link");
-        assertEquals(textSize.x, linkMax.x - linkMin.x, 0.001f);
-        assertEquals(textSize.y, linkMax.y - linkMin.y, 0.001f);
+        assertEquals(textSize.x, itemMax.x - itemMin.x, 0.001f);
+        assertEquals(textSize.y, itemMax.y - itemMin.y, 0.001f);
 
-        click(linkMin, linkMax, MouseButton.LEFT, ui);
+        clickLink(MouseButton.LEFT, ui);
         assertEquals(1, clicks);
         // Links are not opened by the plain version
         assertTrue(opened.isEmpty());
@@ -127,11 +93,11 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testTextLinkHoverCursor() {
         final Runnable ui = linkUI("Link", "https://example.com");
         frames(2, ui);
-        context.io.addMousePosEvent(linkMin.x + 1, linkMin.y + 1);
+        moveMouse(itemMin.x + 1, itemMin.y + 1);
         frames(2, ui);
         assertEquals(MouseCursor.HAND, IkGui.getMouseCursor());
 
-        context.io.addMousePosEvent(linkMax.x + 50, linkMax.y + 50);
+        moveMouse(itemMax.x + 50, itemMax.y + 50);
         frames(2, ui);
         assertNotEquals(MouseCursor.HAND, IkGui.getMouseCursor());
     }
@@ -140,7 +106,7 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testTextLinkOpenURL() {
         final Runnable ui = linkUI("Homepage", "https://example.com");
         frames(2, ui);
-        click(linkMin, linkMax, MouseButton.LEFT, ui);
+        clickLink(MouseButton.LEFT, ui);
         assertEquals(1, clicks);
         assertEquals(List.of("https://example.com"), opened);
     }
@@ -149,7 +115,7 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testTextLinkOpenURLUsesLabel() {
         final Runnable ui = linkUI("https://example.com/label", null);
         frames(2, ui);
-        click(linkMin, linkMax, MouseButton.LEFT, ui);
+        clickLink(MouseButton.LEFT, ui);
         assertEquals(List.of("https://example.com/label"), opened);
     }
 
@@ -158,7 +124,7 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
         context.platformIO.openInShellFunction = null;
         final Runnable ui = linkUI("Homepage", "https://example.com");
         frames(2, ui);
-        click(linkMin, linkMax, MouseButton.LEFT, ui);
+        clickLink(MouseButton.LEFT, ui);
         // Still reports the click, but has nothing to open with
         assertEquals(1, clicks);
     }
@@ -167,11 +133,11 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testTextLinkCopyLink() {
         final Runnable ui = linkUI("Homepage", "https://example.com/copy");
         frames(2, ui);
-        click(linkMin, linkMax, MouseButton.RIGHT, ui);
+        clickLink(MouseButton.RIGHT, ui);
         frames(2, ui);
         assertFalse(context.openPopupStack.isEmpty(), "The context menu should be open");
         // The context menu only has one item
-        click(menuItemMin, menuItemMax, MouseButton.LEFT, ui);
+        click(menuItemCenter.x, menuItemCenter.y, ui);
         frames(2, ui);
         assertEquals("https://example.com/copy", IkGui.getClipboardText());
         assertTrue(context.openPopupStack.isEmpty());
@@ -200,16 +166,15 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testGetItemFlags() {
         final int[] flags = new int[2];
         frame(
-                () -> {
-                    beginHost();
-                    IkGui.button("Normal");
-                    flags[0] = IkGui.getItemFlags();
-                    IkGui.pushItemFlag(ItemFlags.NO_TAB_STOP, true);
-                    IkGui.button("No tab stop");
-                    flags[1] = IkGui.getItemFlags();
-                    IkGui.popItemFlag();
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            IkGui.button("Normal");
+                            flags[0] = IkGui.getItemFlags();
+                            IkGui.pushItemFlag(ItemFlags.NO_TAB_STOP, true);
+                            IkGui.button("No tab stop");
+                            flags[1] = IkGui.getItemFlags();
+                            IkGui.popItemFlag();
+                        }));
         assertEquals(0, flags[0] & ItemFlags.NO_TAB_STOP);
         assertEquals(ItemFlags.NO_TAB_STOP, flags[1] & ItemFlags.NO_TAB_STOP);
     }
@@ -218,12 +183,11 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
     void testGetWindowDpiScale() {
         final float[] scale = new float[2];
         frame(
-                () -> {
-                    beginHost();
-                    scale[0] = IkGui.getWindowDpiScale();
-                    scale[1] = IkGui.getWindowViewport().dpiScale;
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            scale[0] = IkGui.getWindowDpiScale();
+                            scale[1] = IkGui.getWindowViewport().dpiScale;
+                        }));
         assertEquals(scale[1], scale[0]);
     }
 
@@ -235,11 +199,10 @@ class IkGuiTextLinkTest extends IkGuiHeadless {
         }
         final IkInt item = new IkInt(900);
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    IkGui.combo("combo", item, items);
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            IkGui.combo("combo", item, items);
+                        });
         frames(3, ui);
         press(Key.ARROW_DOWN, ui);
         press(Key.ENTER, ui);

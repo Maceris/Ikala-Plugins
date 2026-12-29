@@ -11,19 +11,12 @@ import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the mouse keys, which let mouse buttons and the wheel use key ownership. */
 class IkGuiMouseKeysTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
-
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
 
     /**
      * A window at a fixed position, with enough lines to scroll.
@@ -50,7 +43,7 @@ class IkGuiMouseKeysTest extends IkGuiHeadless {
         frames(2, ui);
         assertFalse(IkGui.isKeyDown(Key.MOUSE_LEFT));
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         assertTrue(IkGui.isKeyDown(Key.MOUSE_LEFT));
         assertTrue(IkGui.isKeyPressed(Key.MOUSE_LEFT));
@@ -59,7 +52,7 @@ class IkGuiMouseKeysTest extends IkGuiHeadless {
         assertTrue(IkGui.isKeyDown(Key.MOUSE_LEFT));
         assertFalse(IkGui.isKeyPressed(Key.MOUSE_LEFT));
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
         assertFalse(IkGui.isKeyDown(Key.MOUSE_LEFT));
         assertTrue(IkGui.isKeyReleased(Key.MOUSE_LEFT));
@@ -101,10 +94,10 @@ class IkGuiMouseKeysTest extends IkGuiHeadless {
                             }
                         });
         frames(3, ui);
-        final Window window = IkGuiInternal.findWindowByName("Scrolling");
+        final Window window = find("Scrolling");
         assertTrue(window.scrollMax.y > 0);
 
-        context.io.addMousePosEvent(buttonCenter.x, buttonCenter.y);
+        moveMouse(buttonCenter.x, buttonCenter.y);
         frames(2, ui);
         context.io.addMouseWheelEvent(0, -1);
         frames(2, ui);
@@ -138,18 +131,18 @@ class IkGuiMouseKeysTest extends IkGuiHeadless {
                                     .mul(0.5f);
                         });
         frames(3, ui);
-        context.io.addMousePosEvent(buttonCenter.x, buttonCenter.y);
+        moveMouse(buttonCenter.x, buttonCenter.y);
         frames(2, ui);
         assertEquals(KeyRoutingData.KEY_OWNER_NO_OWNER, IkGuiInternal.getKeyOwner(Key.MOUSE_LEFT));
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frames(2, ui);
         assertEquals(buttonID[0], IkGuiInternal.getKeyOwner(Key.MOUSE_LEFT));
         // Code that requires an unowned button doesn't see it
         assertFalse(IkGuiInternal.isMouseDown(MouseButton.LEFT, KeyRoutingData.KEY_OWNER_NO_OWNER));
         assertTrue(IkGui.isMouseDown(MouseButton.LEFT));
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
         assertEquals(1, clicks[0]);
         // Ownership is released on the frame after the release
@@ -175,9 +168,9 @@ class IkGuiMouseKeysTest extends IkGuiHeadless {
                             }
                         });
         frames(3, ui);
-        context.io.addMousePosEvent(buttonCenter.x, buttonCenter.y);
+        moveMouse(buttonCenter.x, buttonCenter.y);
         frames(2, ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         // The button took the click before the other code polled it
         assertFalse(otherSawClick[0]);

@@ -27,51 +27,18 @@ class SimplifierTest {
      * @return The mesh.
      */
     static LodMesh grid(int size, double[][] height, boolean lockBorder) {
-        LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        int[][] index = new int[size + 1][size + 1];
-        for (int x = 0; x <= size; ++x) {
-            for (int z = 0; z <= size; ++z) {
-                final float y = height == null ? 0 : (float) height[x][z];
-                index[x][z] = builder.vertex(x, y, z);
-                if (lockBorder && (x == 0 || z == 0 || x == size || z == size)) {
-                    builder.lock(index[x][z]);
-                }
-            }
-        }
-        for (int x = 0; x < size; ++x) {
-            for (int z = 0; z < size; ++z) {
-                // Counter-clockwise seen from +y
-                builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], 0);
-                builder.triangle(index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], 0);
+        final LodMesh.Builder builder = LodMesh.builder(new double[3]);
+        LodMeshes.surface(
+                builder, size, (x, z) -> height == null ? 0 : height[x][z], LodMeshes.PLAIN);
+        final LodMesh mesh = builder.build();
+        for (int v = 0; lockBorder && v < mesh.getVertexCount(); ++v) {
+            final float x = mesh.position(v, 0);
+            final float z = mesh.position(v, 2);
+            if (x == 0 || z == 0 || x == size || z == size) {
+                builder.lock(v);
             }
         }
         return builder.build();
-    }
-
-    /**
-     * A closed axis-aligned box, facing out.
-     *
-     * @param builder Where to add it.
-     * @param min The minimum corner.
-     * @param max The maximum corner.
-     * @param material Its material.
-     */
-    static void box(LodMesh.Builder builder, float[] min, float[] max, int material) {
-        int[] v = new int[8];
-        for (int i = 0; i < 8; ++i) {
-            v[i] =
-                    builder.vertex(
-                            (i & 1) == 0 ? min[0] : max[0],
-                            (i & 2) == 0 ? min[1] : max[1],
-                            (i & 4) == 0 ? min[2] : max[2]);
-        }
-        int[][] quads = {
-            {0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}
-        };
-        for (int[] q : quads) {
-            builder.triangle(v[q[0]], v[q[1]], v[q[2]], material);
-            builder.triangle(v[q[0]], v[q[2]], v[q[3]], material);
-        }
     }
 
     /** A flat grid simplifies to a handful of triangles with no error, keeping its area. */
@@ -251,8 +218,8 @@ class SimplifierTest {
     @Test
     void testVirtualEdgesJoinNearbyParts() {
         LodMesh.Builder builder = LodMesh.builder(new double[3]);
-        box(builder, new float[] {0, 0, 0}, new float[] {1, 1, 1}, 0);
-        box(builder, new float[] {1.1f, 0, 0}, new float[] {2.1f, 1, 1}, 0);
+        LodMeshes.box(builder, new float[] {0, 0, 0}, new float[] {1, 1, 1}, 0);
+        LodMeshes.box(builder, new float[] {1.1f, 0, 0}, new float[] {2.1f, 1, 1}, 0);
         final LodMesh boxes = builder.build();
         assertTrue(VirtualEdges.find(boxes, 0.1).length > 0);
         assertEquals(0, VirtualEdges.find(boxes, 0.04).length);
@@ -309,38 +276,29 @@ class SimplifierTest {
     /** Each half of a two-material plane keeps its material away from the seam. */
     @Test
     void testCorrespondenceKeepsMaterials() {
-        LodMesh.Builder builder = LodMesh.builder(new double[3]);
         final int size = 16;
-        int[][] index = new int[size + 1][size + 1];
-        for (int x = 0; x <= size; ++x) {
-            for (int z = 0; z <= size; ++z) {
-                index[x][z] = builder.vertex(x, 0, z);
-            }
-        }
-        for (int x = 0; x < size; ++x) {
-            for (int z = 0; z < size; ++z) {
-                final int material = x < size / 2 ? 1 : 2;
-                builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], material);
-                builder.triangle(index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], material);
-            }
-        }
-        final LodMesh plane = builder.build();
+        final LodMesh plane = LodMeshes.flat(size, (x, z) -> x < size / 2 ? 1 : 2);
         final Simplifier.Result result =
                 Simplifier.simplify(
                         plane, Simplifier.Options.toCount(plane.getTriangleCount() / 4, 0));
         Correspondence.assignMaterials(plane, result);
         final LodMesh mesh = result.mesh();
+        int low = 0;
+        int high = 0;
         for (int t = 0; t < mesh.getTriangleCount(); ++t) {
             double cx = 0;
             for (int corner = 0; corner < 3; ++corner) {
                 cx += mesh.position(mesh.corner(t, corner), 0) / 3;
             }
             if (cx < size / 2.0 - 2) {
+                ++low;
                 assertEquals(1, mesh.material(t), "Triangle centered at x " + cx);
             } else if (cx > size / 2.0 + 2) {
+                ++high;
                 assertEquals(2, mesh.material(t), "Triangle centered at x " + cx);
             }
         }
+        assertTrue(low > 0 && high > 0, low + " triangles away from the seam and " + high);
     }
 
     /**

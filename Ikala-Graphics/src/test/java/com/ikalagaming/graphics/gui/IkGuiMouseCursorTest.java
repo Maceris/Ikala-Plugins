@@ -76,7 +76,7 @@ class IkGuiMouseCursorTest extends IkGuiHeadless {
 
     @Test
     void testNoCursorIsDrawnByDefault() {
-        context.io.addMousePosEvent(100, 100);
+        moveMouse(100, 100);
         frame(() -> {});
         frame(() -> {});
         assertEquals(0, foregroundCommands());
@@ -85,7 +85,7 @@ class IkGuiMouseCursorTest extends IkGuiHeadless {
     @Test
     void testCursorIsDrawn() {
         context.io.configMouseDrawCursor = true;
-        context.io.addMousePosEvent(100, 100);
+        moveMouse(100, 100);
         frame(() -> {});
         frame(() -> {});
         final int arrowCommands = foregroundCommands();
@@ -108,7 +108,7 @@ class IkGuiMouseCursorTest extends IkGuiHeadless {
     @Test
     void testNoneDrawsNothing() {
         context.io.configMouseDrawCursor = true;
-        context.io.addMousePosEvent(100, 100);
+        moveMouse(100, 100);
         frame(() -> {});
         frame(() -> IkGui.setMouseCursor(MouseCursor.NONE));
         assertEquals(0, foregroundCommands());
@@ -122,7 +122,7 @@ class IkGuiMouseCursorTest extends IkGuiHeadless {
         frame(() -> {});
         assertEquals(0, foregroundCommands());
 
-        context.io.addMousePosEvent(5000, 5000);
+        moveMouse(5000, 5000);
         frame(() -> {});
         frame(() -> {});
         assertEquals(0, foregroundCommands());

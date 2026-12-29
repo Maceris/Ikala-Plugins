@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.Block;
-import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.OrientKind;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.World;
@@ -319,13 +317,13 @@ class TestLanePaver {
     /** Village lanes cross water on bridges, landing dry, where they can't go around it. */
     @Test
     void testVillagesBridgeWater() {
-        final WorldGenerator generator = TestStructures.generator("villages", "lanes");
+        final WorldGenerator generator = StructureFixtures.generator("villages", "lanes");
         final Structures structures = generator.getStructures();
         int set = 0;
         while (!"lan:villages".equals(structures.sets().get(set).id())) {
             ++set;
         }
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final StructureFixtures.Blocks blocks = new StructureFixtures.Blocks(generator);
         int bridges = 0;
         for (int cell = 0; cell < 49 && bridges < 2; ++cell) {
             for (Structures.Lane lane :
@@ -338,9 +336,10 @@ class TestLanePaver {
                         continue;
                     }
                     assertTrue(i + 1 == lane.xs().length || lane.xs().length > 2);
-                    final Block deck =
-                            at(generator, chunks, lane.xs()[i], lane.ys()[i] - 1, lane.zs()[i]);
-                    assertEquals(DECK, deck.getName(), "A bridge without its deck");
+                    assertEquals(
+                            DECK,
+                            blocks.nameAt(lane.xs()[i], lane.ys()[i] - 1, lane.zs()[i]),
+                            "A bridge without its deck");
                     ++bridges;
                 }
                 assertFalse(
@@ -349,22 +348,5 @@ class TestLanePaver {
             }
         }
         assertTrue(bridges > 0, "No lane met water, so this tests nothing");
-    }
-
-    /**
-     * The block at a position, generating its chunk once.
-     *
-     * @param generator The generator.
-     * @param chunks The chunks so far.
-     * @param x The x.
-     * @param y The y.
-     * @param z The z.
-     * @return The block.
-     */
-    private static Block at(
-            WorldGenerator generator, Map<ChunkPos, Chunk> chunks, long x, long y, long z) {
-        final int mask = World.CHUNK_SIZE - 1;
-        return chunks.computeIfAbsent(ChunkPos.containing(x, y, z), generator::generate)
-                .getBlock((int) x & mask, (int) y & mask, (int) z & mask);
     }
 }

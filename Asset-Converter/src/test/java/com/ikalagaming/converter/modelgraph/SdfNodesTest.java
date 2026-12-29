@@ -1,5 +1,8 @@
 package com.ikalagaming.converter.modelgraph;
 
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertWatertight;
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.link;
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -12,12 +15,10 @@ import com.ikalagaming.converter.modelgraph.recipe.Geometry;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.SdfNodes;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,9 +26,6 @@ import java.util.Map;
 class SdfNodesTest {
     /** The rock's slots. */
     private static final String SLOTS = "stone, moss";
-
-    /** Floats a vertex takes in a mesh. */
-    private static final int STRIDE = MeshData.VERTEX_SIZE_IN_FLOATS;
 
     /** The node types. */
     private final ModelLibrary library = new ModelLibrary();
@@ -49,36 +47,6 @@ class SdfNodesTest {
         link(graph, voxels.getId(), ModelLibrary.PARTS, merge.getId(), ModelLibrary.PARTS);
         link(graph, merge.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
         return graph;
-    }
-
-    /**
-     * Add a node with settings.
-     *
-     * @param graph The graph.
-     * @param type Its type.
-     * @param settings Its settings, key then value.
-     * @return Its ID.
-     */
-    private static String node(Graph graph, String type, String... settings) {
-        final Graph.Node node = graph.add(type, 0, 0);
-        for (int i = 0; i < settings.length; i += 2) {
-            graph.setParam(node.getId(), settings[i], settings[i + 1]);
-        }
-        return node.getId();
-    }
-
-    /**
-     * Link two pins, which must fit.
-     *
-     * @param graph The graph.
-     * @param from The node linked from.
-     * @param fromPin Its output.
-     * @param to The node linked to.
-     * @param toPin Its input.
-     */
-    private static void link(Graph graph, String from, String fromPin, String to, String toPin) {
-        assertEquals(
-                Graph.LinkResult.LINKED, graph.link(from, fromPin, to, toPin), from + " > " + to);
     }
 
     /** A rock shaped by an ellipsoid, roughened and painted, builds as a closed block. */
@@ -135,7 +103,7 @@ class SdfNodesTest {
             }
         }
         assertTrue(moss > 0 && stone > 0, moss + " moss, " + stone + " stone");
-        assertClosed(rock.mesh().mesh());
+        assertWatertight(rock.mesh().mesh());
         assertEquals(2, rock.mesh().slots().size());
         // The field node's value is a field
         assertInstanceOf(Geometry.Field.class, evaluator.value(egg));
@@ -187,7 +155,7 @@ class SdfNodesTest {
         final Sdf field = ((Geometry.Field) evaluator.value(cut)).sdf();
         assertTrue(field.distance(0.5, 0.5, 0.5) > 0);
         assertTrue(field.distance(0.5, 0.5, 0.68) < 0);
-        assertClosed(model.mesh().mesh());
+        assertWatertight(model.mesh().mesh());
     }
 
     /** Mesh from Field meshes off the grid, with finer boxes; a block output refuses it. */
@@ -283,45 +251,5 @@ class SdfNodesTest {
         final ModelEvaluator.Model model =
                 new ModelEvaluator(library).evaluate(graph, "x").getFirst();
         assertTrue(model.mesh().triangles() > 0);
-    }
-
-    /**
-     * Check every edge of a mesh has a partner running the other way.
-     *
-     * @param mesh The mesh.
-     */
-    private static void assertClosed(MeshData mesh) {
-        final float[] v = mesh.getVertexData();
-        final int[] indices = mesh.getIndices();
-        final Map<String, Integer> edges = new HashMap<>();
-        for (int t = 0; t < indices.length; t += 3) {
-            for (int e = 0; e < 3; ++e) {
-                final String a = position(v, indices[t + e] * STRIDE);
-                final String b = position(v, indices[t + (e + 1) % 3] * STRIDE);
-                edges.merge(a + " > " + b, 1, Integer::sum);
-            }
-        }
-        for (Map.Entry<String, Integer> edge : edges.entrySet()) {
-            final String[] ends = edge.getKey().split(" > ");
-            assertEquals(
-                    edge.getValue(),
-                    edges.getOrDefault(ends[1] + " > " + ends[0], 0),
-                    "edge " + edge.getKey() + " has no partner");
-        }
-    }
-
-    /**
-     * A vertex's position as a key.
-     *
-     * @param v The vertex data.
-     * @param at Where the vertex starts.
-     * @return The key.
-     */
-    private static String position(float[] v, int at) {
-        return Math.round(v[at] * 4096)
-                + ","
-                + Math.round(v[at + 1] * 4096)
-                + ","
-                + Math.round(v[at + 2] * 4096);
     }
 }

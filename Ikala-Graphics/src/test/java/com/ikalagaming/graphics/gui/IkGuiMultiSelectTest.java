@@ -15,15 +15,12 @@ import com.ikalagaming.graphics.gui.data.SelectionExternalStorage;
 import com.ikalagaming.graphics.gui.data.SelectionRequest;
 import com.ikalagaming.graphics.gui.data.SelectionUserData;
 import com.ikalagaming.graphics.gui.data.TypingSelectRequest;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.SelectionRequestType;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.MultiSelectFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.gui.flags.TypingSelectFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,10 +36,8 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
     /** The selection used by the list UI. */
     private SelectionBasicStorage selection;
 
-    /** The rectangles of the items, captured while submitting them. */
-    private final Vector2f[] itemMin = new Vector2f[ITEM_COUNT];
-
-    private final Vector2f[] itemMax = new Vector2f[ITEM_COUNT];
+    /** The middle of each item. */
+    private final Vector2f[] itemCenter = new Vector2f[ITEM_COUNT];
 
     /** Which items reported isItemToggledSelection() in the last frame. */
     private final boolean[] toggled = new boolean[ITEM_COUNT];
@@ -53,8 +48,7 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
         selection = new SelectionBasicStorage();
         for (int i = 0; i < ITEM_COUNT; ++i) {
-            itemMin[i] = new Vector2f();
-            itemMax[i] = new Vector2f();
+            itemCenter[i] = new Vector2f();
         }
     }
 
@@ -62,12 +56,7 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         for (Key modifier : modifiers) {
             context.io.addKeyEvent(modifier, true);
         }
-        context.io.addMousePosEvent(x, y);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frame(ui);
+        click(x, y, ui);
         for (Key modifier : modifiers) {
             context.io.addKeyEvent(modifier, false);
         }
@@ -75,36 +64,25 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
     }
 
     private void clickItem(int index, Runnable ui, Key... modifiers) {
-        click(
-                (itemMin[index].x + itemMax[index].x) * 0.5f,
-                (itemMin[index].y + itemMax[index].y) * 0.5f,
-                ui,
-                modifiers);
-    }
-
-    private void beginHost() {
-        IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(300, 400, Condition.FIRST_USE_EVER);
-        IkGui.begin("List", null, WindowFlags.NONE);
+        click(itemCenter[index].x, itemCenter[index].y, ui, modifiers);
     }
 
     /** A window with a list of selectables in a multi-select scope. */
     private Runnable list(int flags) {
-        return () -> {
-            beginHost();
-            MultiSelectIO io = IkGui.beginMultiSelect(flags, selection.getSize(), ITEM_COUNT);
-            selection.applyRequests(io);
-            for (int i = 0; i < ITEM_COUNT; ++i) {
-                IkGui.setNextItemSelectionUserData(i);
-                IkGui.selectable("Item " + i, selection.contains(i));
-                IkGui.getItemRectMin(itemMin[i]);
-                IkGui.getItemRectMax(itemMax[i]);
-                toggled[i] = IkGui.isItemToggledSelection();
-            }
-            io = IkGui.endMultiSelect();
-            selection.applyRequests(io);
-            IkGui.end();
-        };
+        return host(
+                () -> {
+                    MultiSelectIO io =
+                            IkGui.beginMultiSelect(flags, selection.getSize(), ITEM_COUNT);
+                    selection.applyRequests(io);
+                    for (int i = 0; i < ITEM_COUNT; ++i) {
+                        IkGui.setNextItemSelectionUserData(i);
+                        IkGui.selectable("Item " + i, selection.contains(i));
+                        itemCenter[i].set(itemCenter());
+                        toggled[i] = IkGui.isItemToggledSelection();
+                    }
+                    io = IkGui.endMultiSelect();
+                    selection.applyRequests(io);
+                });
     }
 
     private int[] selected() {
@@ -220,22 +198,22 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         final Runnable ui =
                 list(MultiSelectFlags.BOX_SELECT_1D | MultiSelectFlags.CLEAR_ON_CLICK_VOID);
         frames(2, ui);
-        final float x = (itemMin[0].x + itemMax[0].x) * 0.5f;
-        final float startY = itemMax[ITEM_COUNT - 1].y + 40.0f;
+        final float x = itemCenter[0].x;
+        final float startY = itemMax.y + 40.0f;
 
         // Press in empty space below the items, then drag up over the last three
-        context.io.addMousePosEvent(x, startY);
+        moveMouse(x, startY);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        final float endY = (itemMin[7].y + itemMax[7].y) * 0.5f;
+        final float endY = itemCenter[7].y;
         for (int step = 1; step <= 4; ++step) {
-            context.io.addMousePosEvent(x, startY + (endY - startY) * step / 4.0f);
+            moveMouse(x, startY + (endY - startY) * step / 4.0f);
             frame(ui);
         }
         assertTrue(context.boxSelectState.isActive);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(2, ui);
         assertFalse(context.boxSelectState.isActive);
         assertArrayEquals(new int[] {7, 8, 9}, selected());
@@ -251,25 +229,23 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         final SelectionExternalStorage storage =
                 new SelectionExternalStorage((index, value) -> checked[index] = value);
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    final int flags =
-                            MultiSelectFlags.NO_AUTO_SELECT
-                                    | MultiSelectFlags.NO_AUTO_CLEAR
-                                    | MultiSelectFlags.CLEAR_ON_ESCAPE;
-                    MultiSelectIO io = IkGui.beginMultiSelect(flags, -1, ITEM_COUNT);
-                    storage.applyRequests(io);
-                    for (int i = 0; i < ITEM_COUNT; ++i) {
-                        IkGui.setNextItemSelectionUserData(i);
-                        final IkBoolean value = new IkBoolean(checked[i]);
-                        IkGui.checkbox("Check " + i, value);
-                        IkGui.getItemRectMin(itemMin[i]);
-                        IkGui.getItemRectMax(itemMax[i]);
-                    }
-                    io = IkGui.endMultiSelect();
-                    storage.applyRequests(io);
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            final int flags =
+                                    MultiSelectFlags.NO_AUTO_SELECT
+                                            | MultiSelectFlags.NO_AUTO_CLEAR
+                                            | MultiSelectFlags.CLEAR_ON_ESCAPE;
+                            MultiSelectIO io = IkGui.beginMultiSelect(flags, -1, ITEM_COUNT);
+                            storage.applyRequests(io);
+                            for (int i = 0; i < ITEM_COUNT; ++i) {
+                                IkGui.setNextItemSelectionUserData(i);
+                                final IkBoolean value = new IkBoolean(checked[i]);
+                                IkGui.checkbox("Check " + i, value);
+                                itemCenter[i].set(itemCenter());
+                            }
+                            io = IkGui.endMultiSelect();
+                            storage.applyRequests(io);
+                        });
         frames(2, ui);
         clickItem(1, ui);
         assertTrue(checked[1]);
@@ -287,26 +263,27 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         final boolean[] open = new boolean[3];
         final float[] arrowX = new float[1];
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    MultiSelectIO io = IkGui.beginMultiSelect(MultiSelectFlags.NONE, -1, 3);
-                    selection.applyRequests(io);
-                    for (int i = 0; i < 3; ++i) {
-                        IkGui.setNextItemSelectionUserData(i);
-                        final int flags =
-                                selection.contains(i) ? TreeNodeFlags.SELECTED : TreeNodeFlags.NONE;
-                        open[i] = IkGui.treeNodeEx("Node " + i, flags);
-                        IkGui.getItemRectMin(itemMin[i]);
-                        IkGui.getItemRectMax(itemMax[i]);
-                        arrowX[0] = itemMin[i].x + context.fontSize * 0.5f + 2.0f;
-                        if (open[i]) {
-                            IkGui.treePop();
-                        }
-                    }
-                    io = IkGui.endMultiSelect();
-                    selection.applyRequests(io);
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            MultiSelectIO io = IkGui.beginMultiSelect(MultiSelectFlags.NONE, -1, 3);
+                            selection.applyRequests(io);
+                            for (int i = 0; i < 3; ++i) {
+                                IkGui.setNextItemSelectionUserData(i);
+                                final int flags =
+                                        selection.contains(i)
+                                                ? TreeNodeFlags.SELECTED
+                                                : TreeNodeFlags.NONE;
+                                open[i] = IkGui.treeNodeEx("Node " + i, flags);
+                                itemCenter[i].set(itemCenter());
+                                arrowX[0] =
+                                        IkGui.getItemRectMin().x + context.fontSize * 0.5f + 2.0f;
+                                if (open[i]) {
+                                    IkGui.treePop();
+                                }
+                            }
+                            io = IkGui.endMultiSelect();
+                            selection.applyRequests(io);
+                        });
         frames(2, ui);
 
         // Clicking the label selects but doesn't open (OPEN_ON_ARROW is the default)
@@ -315,19 +292,19 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         assertFalse(open[1]);
 
         // Clicking the arrow opens without changing the selection
-        click(arrowX[0], (itemMin[0].y + itemMax[0].y) * 0.5f, ui);
+        click(arrowX[0], itemCenter[0].y, ui);
         assertTrue(open[0]);
         assertArrayEquals(new int[] {1}, selected());
 
         // Double-clicking the label opens it
-        final float y = (itemMin[2].y + itemMax[2].y) * 0.5f;
-        final float x = (itemMin[2].x + itemMax[2].x) * 0.5f;
-        context.io.addMousePosEvent(x, y);
+        final float y = itemCenter[2].y;
+        final float x = itemCenter[2].x;
+        moveMouse(x, y);
         frame(ui);
         for (int i = 0; i < 2; ++i) {
-            context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+            mouseDown();
             frame(ui);
-            context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+            mouseUp();
             frame(ui);
         }
         frame(ui);
@@ -338,16 +315,14 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
     void testPlainTreeNodeStillOpensOnClick() {
         final boolean[] open = new boolean[1];
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    open[0] = IkGui.treeNode("Node");
-                    IkGui.getItemRectMin(itemMin[0]);
-                    IkGui.getItemRectMax(itemMax[0]);
-                    if (open[0]) {
-                        IkGui.treePop();
-                    }
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            open[0] = IkGui.treeNode("Node");
+                            itemCenter[0].set(itemCenter());
+                            if (open[0]) {
+                                IkGui.treePop();
+                            }
+                        });
         frames(2, ui);
         clickItem(0, ui);
         assertTrue(open[0]);
@@ -361,25 +336,23 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         final boolean[] queried = new boolean[1];
         final boolean[] close = new boolean[1];
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    if (close[0]) {
-                        IkGuiInternal.treeNodeSetOpen(1234, false);
-                        close[0] = false;
-                    }
-                    IkGui.pushID("Somewhere deep");
-                    IkGui.setNextItemStorageID(1234);
-                    open[0] = IkGui.treeNode("Node");
-                    IkGui.getItemRectMin(itemMin[0]);
-                    IkGui.getItemRectMax(itemMax[0]);
-                    if (open[0]) {
-                        IkGui.treePop();
-                    }
-                    IkGui.popID();
-                    // The open state can be read without knowing the ID stack
-                    queried[0] = IkGuiInternal.treeNodeGetOpen(1234);
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            if (close[0]) {
+                                IkGuiInternal.treeNodeSetOpen(1234, false);
+                                close[0] = false;
+                            }
+                            IkGui.pushID("Somewhere deep");
+                            IkGui.setNextItemStorageID(1234);
+                            open[0] = IkGui.treeNode("Node");
+                            itemCenter[0].set(itemCenter());
+                            if (open[0]) {
+                                IkGui.treePop();
+                            }
+                            IkGui.popID();
+                            // The open state can be read without knowing the ID stack
+                            queried[0] = IkGuiInternal.treeNodeGetOpen(1234);
+                        });
         frames(2, ui);
         assertFalse(queried[0]);
         clickItem(0, ui);
@@ -397,33 +370,33 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         final int count = 1000;
         final int[] submitted = new int[1];
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    MultiSelectIO io =
-                            IkGui.beginMultiSelect(
-                                    MultiSelectFlags.BOX_SELECT_1D, selection.getSize(), count);
-                    selection.applyRequests(io);
-                    final ListClipper clipper = new ListClipper();
-                    clipper.begin(count);
-                    if (io.rangeSourceItem != SelectionUserData.INVALID) {
-                        clipper.includeItemByIndex((int) io.rangeSourceItem);
-                    }
-                    submitted[0] = 0;
-                    while (clipper.step()) {
-                        for (int i = clipper.displayStart; i < clipper.displayEnd; ++i) {
-                            IkGui.setNextItemSelectionUserData(i);
-                            IkGui.selectable("Item " + i, selection.contains(i));
-                            if (i < ITEM_COUNT) {
-                                IkGui.getItemRectMin(itemMin[i]);
-                                IkGui.getItemRectMax(itemMax[i]);
+                host(
+                        () -> {
+                            MultiSelectIO io =
+                                    IkGui.beginMultiSelect(
+                                            MultiSelectFlags.BOX_SELECT_1D,
+                                            selection.getSize(),
+                                            count);
+                            selection.applyRequests(io);
+                            final ListClipper clipper = new ListClipper();
+                            clipper.begin(count);
+                            if (io.rangeSourceItem != SelectionUserData.INVALID) {
+                                clipper.includeItemByIndex((int) io.rangeSourceItem);
                             }
-                            ++submitted[0];
-                        }
-                    }
-                    io = IkGui.endMultiSelect();
-                    selection.applyRequests(io);
-                    IkGui.end();
-                };
+                            submitted[0] = 0;
+                            while (clipper.step()) {
+                                for (int i = clipper.displayStart; i < clipper.displayEnd; ++i) {
+                                    IkGui.setNextItemSelectionUserData(i);
+                                    IkGui.selectable("Item " + i, selection.contains(i));
+                                    if (i < ITEM_COUNT) {
+                                        itemCenter[i].set(itemCenter());
+                                    }
+                                    ++submitted[0];
+                                }
+                            }
+                            io = IkGui.endMultiSelect();
+                            selection.applyRequests(io);
+                        });
         frames(3, ui);
         assertTrue(submitted[0] < count);
         clickItem(1, ui);
@@ -433,36 +406,31 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
 
     @Test
     void testMissingEndMultiSelectIsRecovered() {
+        expectErrors("Missing endMultiSelect()");
         frame(
-                () -> {
-                    beginHost();
-                    IkGui.beginMultiSelect(MultiSelectFlags.NONE);
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            IkGui.beginMultiSelect(MultiSelectFlags.NONE);
+                        }));
         assertNull(context.currentMultiSelect);
         assertEquals(0, context.multiSelectTempDataStackSize);
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("Missing endMultiSelect()")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
     void testNestedScopesRestoreTheOuterScope() {
         frame(
-                () -> {
-                    beginHost();
-                    IkGui.beginMultiSelect(MultiSelectFlags.NONE);
-                    final var outer = context.currentMultiSelect;
-                    IkGui.pushID("Inner");
-                    IkGui.beginMultiSelect(MultiSelectFlags.NONE);
-                    IkGui.endMultiSelect();
-                    IkGui.popID();
-                    assertEquals(outer, context.currentMultiSelect);
-                    IkGui.endMultiSelect();
-                    assertNull(context.currentMultiSelect);
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            IkGui.beginMultiSelect(MultiSelectFlags.NONE);
+                            final var outer = context.currentMultiSelect;
+                            IkGui.pushID("Inner");
+                            IkGui.beginMultiSelect(MultiSelectFlags.NONE);
+                            IkGui.endMultiSelect();
+                            IkGui.popID();
+                            assertEquals(outer, context.currentMultiSelect);
+                            IkGui.endMultiSelect();
+                            assertNull(context.currentMultiSelect);
+                        }));
         assertEquals(2, context.multiSelectStorage.size());
     }
 
@@ -570,14 +538,14 @@ class IkGuiMultiSelectTest extends IkGuiHeadless {
         context.io.addInputCharacters(typed);
         final int[] result = {-2};
         frame(
-                () -> {
-                    beginHost();
-                    final TypingSelectRequest request = IkGuiInternal.getTypingSelectRequest(flags);
-                    result[0] =
-                            IkGuiInternal.typingSelectFindMatch(
-                                    request, NAMES.length, index -> NAMES[index], navIndex);
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            final TypingSelectRequest request =
+                                    IkGuiInternal.getTypingSelectRequest(flags);
+                            result[0] =
+                                    IkGuiInternal.typingSelectFindMatch(
+                                            request, NAMES.length, index -> NAMES[index], navIndex);
+                        }));
         return result[0];
     }
 

@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.DockNode;
@@ -18,7 +18,6 @@ import com.ikalagaming.graphics.gui.enums.Axis;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Direction;
 import com.ikalagaming.graphics.gui.enums.Key;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.DockNodeFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
@@ -28,6 +27,7 @@ import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,34 +43,6 @@ class IkGuiDockingTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    /**
-     * Drag the mouse from one point to another, in several steps.
-     *
-     * @param fromX The start x.
-     * @param fromY The start y.
-     * @param toX The end x.
-     * @param toY The end y.
-     * @param ui The UI for each frame.
-     */
-    private void drag(float fromX, float fromY, float toX, float toY, Runnable ui) {
-        moveMouse(fromX, fromY);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        final int steps = 8;
-        for (int i = 1; i <= steps; ++i) {
-            final float t = i / (float) steps;
-            moveMouse(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t);
-            frame(ui);
-        }
-        // Hold still over the target so the drop preview is up to date
-        frames(2, ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frames(3, ui);
     }
 
     /**
@@ -95,12 +67,6 @@ class IkGuiDockingTest extends IkGuiHeadless {
             IkGui.text("Contents of " + name);
         }
         IkGui.end();
-    }
-
-    private Window find(String name) {
-        final Window window = IkGuiInternal.findWindowByName(name);
-        assertNotNull(window, "No window named " + name);
-        return window;
     }
 
     private Runnable twoWindowsOverViewport() {
@@ -158,9 +124,7 @@ class IkGuiDockingTest extends IkGuiHeadless {
         final DockNode node = first.dockNode;
         assertNotNull(node.tabBar);
         assertEquals(2, node.tabBar.tabs.size());
-        assertTrue(
-                IkGuiInternal.findWindowByName("First").dockTabIsVisible
-                        ^ IkGuiInternal.findWindowByName("Second").dockTabIsVisible);
+        assertTrue(find("First").dockTabIsVisible ^ find("Second").dockTabIsVisible);
 
         // Only one of the docked windows shows its contents
         assertEquals(1, visibleWindows.size());
@@ -212,9 +176,9 @@ class IkGuiDockingTest extends IkGuiHeadless {
                         new Vector2f());
         moveMouse(tabPosition.x + 3, tabPosition.y + 3);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(3, ui);
 
         assertTrue(hiddenWindow.dockTabIsVisible);
@@ -461,9 +425,9 @@ class IkGuiDockingTest extends IkGuiHeadless {
         final float buttonSize = IkGuiInternal.getFontSize();
         moveMouse(closeButton.x + buttonSize * 0.5f, closeButton.y + buttonSize * 0.5f);
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(3, ui);
 
         // The close button of the node closes all windows in it
@@ -540,9 +504,9 @@ class IkGuiDockingTest extends IkGuiHeadless {
                 "[Docking][Data]\n"
                         + "DockNode ID=0x00000001 Parent=0x00000001 SizeRef=100,100\n"
                         + "DockNode ID=0x00000002 Parent=0x00000001 SizeRef=100,100\n";
-        // On the test thread, so a hang can't leave another thread changing the global context
-        assertTimeout(
-                java.time.Duration.ofSeconds(10),
+        // Walking up the parents would never end, and only another thread can give up on that
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(10),
                 () -> {
                     IkGui.loadIniSettingsFromMemory(ini);
                     frames(2, () -> window("Plain", -1, -1, null));
@@ -565,18 +529,17 @@ class IkGuiDockingTest extends IkGuiHeadless {
                         + "[Docking][Data]\n"
                         + "DockNode ID=0x00000001 Parent=0x00000001 SizeRef=100,100\n"
                         + "DockNode ID=0x00000002 Parent=0x00000001 SizeRef=100,100\n";
-        assertTimeout(
-                java.time.Duration.ofSeconds(10),
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(10),
                 () -> {
                     IkGui.loadIniSettingsFromMemory(ini);
                     frames(3, () -> window("Docked", -1, -1, null));
                 });
         assertTrue(visibleWindows.contains("Docked"));
         final DockNode node = IkGuiInternal.dockBuilderGetNode(1);
-        if (node != null) {
-            assertNull(node.parentNode);
-            assertFalse(node.isSplitNode());
-        }
+        assertNotNull(node);
+        assertNull(node.parentNode);
+        assertFalse(node.isSplitNode());
     }
 
     @Test

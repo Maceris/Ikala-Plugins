@@ -3,27 +3,30 @@ package com.ikalagaming.graphics.lod;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
 import com.ikalagaming.graphics.vulkan.LodCullMath;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.function.IntPredicate;
 
 /** Tests for the cut the GPU picks, against the CPU's. */
 @Tag("slow")
 class LodCullMathTest {
-
-    /** Screen pixels per unit at distance 1: 1080 pixels high, 60 degrees. */
-    private static final double PIXELS = 1080 / (2 * Math.tan(Math.toRadians(30)));
-
-    /** Section size. */
-    private static final int SECTION = SyntheticTerrain.SECTION;
 
     /** How many random views to compare. */
     private static final int VIEWS = 200;
@@ -31,33 +34,27 @@ class LodCullMathTest {
     /** How close, relative to the threshold, a projected error must be to go either way. */
     private static final double ROUNDING = 1e-4;
 
-    /** Options for a test build, on two threads. */
-    private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0.5, false, 2, false, 0);
-
     /** A single DAG of terrain. */
     private static LodDag single;
 
-    /** The same terrain built in region cells, one section each. */
+    /** The same terrain in a store of region cells, one section each, built. */
+    private static LodStore store;
+
+    /** What the store flattens to. */
     private static LodDag cells;
+
+    /** The store's clusters as the renderer packs them. */
+    private static Streamed streamed;
 
     /** Build the DAGs once. */
     @BeforeAll
     static void build() {
         final List<LodMesh> sections = LodFixtures.terrain(2);
-        single = DagBuilder.build(sections, OPTIONS);
-        final LodStore store = new LodStore(new double[3], SECTION, 1, 4, OPTIONS);
-        for (LodMesh mesh : sections) {
-            final double[] origin = mesh.getOrigin();
-            store.put(
-                    new LodStore.SectionPos(
-                            Math.floorDiv((int) origin[0], SECTION),
-                            Math.floorDiv((int) origin[1], SECTION),
-                            Math.floorDiv((int) origin[2], SECTION)),
-                    mesh);
-        }
+        single = DagBuilder.build(sections, LodFixtures.OPTIONS);
+        store = LodFixtures.store(sections, null);
         store.rebuild();
         cells = store.snapshot();
+        streamed = streamed();
     }
 
     /** A packed entry holds the cluster's spheres and errors as floats. */
@@ -118,12 +115,12 @@ class LodCullMathTest {
      * @param columns Columns of sections it covers.
      */
     private static void assertAgrees(LodDag dag, int columns) {
-        final double size = columns * SECTION;
+        final double size = columns * LodFixtures.SECTION;
         final Random random = new Random(7);
         int compared = 0;
         int rounded = 0;
         for (int v = 0; v < VIEWS; ++v) {
-            final LodCut.View view = randomView(random, size);
+            final LodCut.View view = LodFixtures.viewAround(random, size);
             final double threshold = 0.25 + random.nextDouble() * 16;
             final boolean[] cpu = LodCut.select(dag, view, threshold);
             final boolean[] gpu = LodCullMath.select(dag, view, threshold);
@@ -156,38 +153,15 @@ class LodCullMathTest {
      * @param columns Columns of sections it covers.
      */
     private static void assertCrackFree(LodDag dag, int columns) {
-        final double size = columns * SECTION;
+        final double size = columns * LodFixtures.SECTION;
         final CrackCheck check = new CrackCheck(dag);
         final Random random = new Random(99);
         for (int v = 0; v < VIEWS; ++v) {
-            final LodCut.View view = randomView(random, size);
+            final LodCut.View view = LodFixtures.viewAround(random, size);
             final double threshold = 0.25 + random.nextDouble() * 16;
-            final CrackCheck.Result result = check.check(LodCullMath.select(dag, view, threshold));
-            assertTrue(
-                    result.isClean(),
-                    "View "
-                            + v
-                            + ": "
-                            + result.openEdges().size()
-                            + " cracks, "
-                            + result.overdrawnEdges().size()
-                            + " edges drawn twice");
+            LodFixtures.assertCrackFree(
+                    check, LodCullMath.select(dag, view, threshold), "View " + v);
         }
-    }
-
-    /**
-     * A view from around and above the terrain.
-     *
-     * @param random The randomness.
-     * @param size The terrain's size along x and z.
-     * @return The view.
-     */
-    private static LodCut.View randomView(Random random, double size) {
-        return new LodCut.View(
-                random.nextDouble() * 3 * size - size,
-                random.nextDouble() * 3 * size - size / 2,
-                random.nextDouble() * 3 * size - size,
-                PIXELS);
     }
 
     /**
@@ -228,38 +202,158 @@ class LodCullMathTest {
      */
     @Test
     void testOverrideLeavesOnlyTheSectionsHole() {
-        final LodStore store = new LodStore(new double[3], SECTION, 1, 4, OPTIONS);
-        for (LodMesh mesh : LodFixtures.terrain(2)) {
-            final double[] origin = mesh.getOrigin();
-            store.put(
-                    new LodStore.SectionPos(
-                            Math.floorDiv((int) origin[0], SECTION),
-                            Math.floorDiv((int) origin[1], SECTION),
-                            Math.floorDiv((int) origin[2], SECTION)),
-                    mesh);
+        final LodStore.SectionPos section = streamed.sectionSlots().keySet().iterator().next();
+        final int[] flags = new int[streamed.cellSlots().size()];
+        for (LodStore.CellKey key = store.cellOf(section);
+                store.contains(key);
+                key = key.parent()) {
+            flags[streamed.cellSlots().get(key)] = LodCullMath.FLAG_STALE;
         }
-        store.rebuild();
-        final LodDag dag = store.snapshot();
-        // Slots as the renderer hands them out, and every entry in snapshot order
-        final java.util.Map<LodStore.CellKey, Integer> cellSlots = new java.util.HashMap<>();
+        final int hiddenSlot = streamed.sectionSlots().get(section);
+        final int[] hidden = bits(streamed.sectionSlots().size(), slot -> slot == hiddenSlot);
+        final int[] everyUnit = bits(streamed.units().size(), unit -> true);
+
+        final CrackCheck check = new CrackCheck(cells);
+        final Random random = new Random(3);
+        int holeEdges = 0;
+        for (int v = 0; v < VIEWS; ++v) {
+            final LodCut.View view = LodFixtures.viewAround(random, 2 * LodFixtures.SECTION);
+            final double threshold = 0.25 + random.nextDouble() * 16;
+            final CrackCheck.Result result =
+                    check.check(streamed.select(view, threshold, flags, hidden, everyUnit));
+            assertTrue(result.overdrawnEdges().isEmpty(), "View " + v + " draws an edge twice");
+            for (Grouping.Edge edge : result.openEdges()) {
+                assertTrue(
+                        isInSection(edge.a(), section) && isInSection(edge.b(), section),
+                        "View " + v + " has a crack away from the hidden section: " + edge);
+                ++holeEdges;
+            }
+        }
+        assertTrue(holeEdges > 0, "The hidden section leaves a hole");
+    }
+
+    /**
+     * Whether a corner is in or on a section's box.
+     *
+     * @param corner The corner.
+     * @param section The section.
+     * @return True if it is.
+     */
+    private static boolean isInSection(Grouping.Corner corner, LodStore.SectionPos section) {
+        final int[] min = {section.x(), section.y(), section.z()};
+        final float[] at = {
+            Float.intBitsToFloat(corner.x()),
+            Float.intBitsToFloat(corner.y()),
+            Float.intBitsToFloat(corner.z())
+        };
+        for (int axis = 0; axis < at.length; ++axis) {
+            if (at[axis] < min[axis] * LodFixtures.SECTION
+                    || at[axis] > (min[axis] + 1) * LodFixtures.SECTION) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The store's clusters packed with their places and streaming units, in snapshot order, as the
+     * renderer packs them, with the units for {@link LodResidency}.
+     *
+     * @param entries The packed entries.
+     * @param units The units, by slot.
+     * @param cellSlots Each cell's slot.
+     * @param sectionSlots Each section's slot.
+     */
+    private record Streamed(
+            ByteBuffer entries,
+            List<LodResidency.Unit> units,
+            Map<LodStore.CellKey, Integer> cellSlots,
+            Map<LodStore.SectionPos, Integer> sectionSlots) {
+
+        /**
+         * The cut from a view.
+         *
+         * @param view The view.
+         * @param threshold The most error, in pixels.
+         * @param flags Each cell's flags.
+         * @param hidden The hidden sections, as bits.
+         * @param shown The shown units, as bits.
+         * @return Whether each cluster is drawn.
+         */
+        boolean[] select(
+                LodCut.View view, double threshold, int[] flags, int[] hidden, int[] shown) {
+            return LodCullMath.select(
+                    entries,
+                    cells.clusters().size(),
+                    cells.getOrigin(),
+                    view,
+                    threshold,
+                    flags,
+                    hidden,
+                    shown);
+        }
+
+        /**
+         * The cut from a view with no cell stale and no section hidden.
+         *
+         * @param view The view.
+         * @param threshold The most error, in pixels.
+         * @param residency Which units are shown.
+         * @return Whether each cluster is drawn.
+         */
+        boolean[] select(LodCut.View view, double threshold, LodResidency residency) {
+            return select(
+                    view,
+                    threshold,
+                    new int[cellSlots.size()],
+                    new int[0],
+                    bits(residency.size(), residency::isShown));
+        }
+    }
+
+    /**
+     * Pack the store's clusters with their units: the group consuming each cluster, or the root
+     * unit, and the unit its producer group consumed.
+     *
+     * @return The entries, units and slots.
+     */
+    private static Streamed streamed() {
+        final Map<LodStore.CellKey, Integer> cellSlots = new HashMap<>();
         for (LodStore.CellKey key : store.cellKeys()) {
             cellSlots.put(key, cellSlots.size());
         }
-        final java.util.Map<LodStore.SectionPos, Integer> sectionSlots = new java.util.HashMap<>();
+        final Map<LodStore.SectionPos, Integer> sectionSlots = new LinkedHashMap<>();
+        record Key(LodStore.CellKey cell, int group) {}
+        final Map<Key, Integer> slots = new HashMap<>();
+        final List<double[]> bounds = new ArrayList<>();
+        final List<Double> errors = new ArrayList<>();
+        final List<Set<Integer>> parents = new ArrayList<>();
+        final List<Integer> own = new ArrayList<>();
+        for (LodStore.CellKey key : store.cellKeys()) {
+            for (LodStore.PieceCluster piece : store.piece(key)) {
+                final Key unit =
+                        piece.parentCell() == null
+                                ? new Key(null, -1)
+                                : new Key(piece.parentCell(), piece.parentGroup());
+                if (!slots.containsKey(unit)) {
+                    slots.put(unit, slots.size());
+                    bounds.add(piece.parentBound());
+                    errors.add(piece.parentError());
+                    parents.add(new HashSet<>());
+                }
+                own.add(slots.get(unit));
+            }
+        }
         final ByteBuffer entries =
-                ByteBuffer.allocate(dag.clusters().size() * LodCullMath.CLUSTER_ENTRY_SIZE)
+                ByteBuffer.allocate(own.size() * LodCullMath.CLUSTER_ENTRY_SIZE)
                         .order(ByteOrder.nativeOrder());
-        LodStore.SectionPos hiddenSection = null;
         int at = 0;
         for (LodStore.CellKey key : store.cellKeys()) {
             for (LodStore.PieceCluster piece : store.piece(key)) {
-                int section = LodCullMath.NONE;
-                if (piece.section() != null) {
-                    section =
-                            sectionSlots.computeIfAbsent(piece.section(), k -> sectionSlots.size());
-                    if (hiddenSection == null) {
-                        hiddenSection = piece.section();
-                    }
+                final int producer = piece.info().producer();
+                final Integer child = producer < 0 ? null : slots.get(new Key(key, producer));
+                if (child != null) {
+                    parents.get(child).add(own.get(at));
                 }
                 entries.position(at * LodCullMath.CLUSTER_ENTRY_SIZE);
                 LodCullMath.putCluster(
@@ -275,167 +369,18 @@ class LodCullMathTest {
                                 piece.parentCell() == null
                                         ? LodCullMath.NONE
                                         : cellSlots.get(piece.parentCell()),
-                                section,
-                                LodCullMath.NONE,
-                                LodCullMath.NONE,
-                                piece.info().level()),
-                        0);
-                ++at;
-            }
-        }
-        final int[] flags = new int[cellSlots.size()];
-        for (LodStore.CellKey key = store.cellOf(hiddenSection);
-                cellSlots.containsKey(key);
-                key = key.parent()) {
-            flags[cellSlots.get(key)] = LodCullMath.FLAG_STALE;
-        }
-        final int[] hidden = new int[sectionSlots.size() / LodCullMath.BITS_PER_WORD + 1];
-        final int slot = sectionSlots.get(hiddenSection);
-        hidden[slot / LodCullMath.BITS_PER_WORD] |= 1 << (slot % LodCullMath.BITS_PER_WORD);
-
-        final float[] min = {
-            hiddenSection.x() * SECTION, hiddenSection.y() * SECTION, hiddenSection.z() * SECTION
-        };
-        final CrackCheck check = new CrackCheck(dag);
-        final Random random = new Random(3);
-        int holeEdges = 0;
-        for (int v = 0; v < VIEWS; ++v) {
-            final LodCut.View view = randomView(random, 2 * SECTION);
-            final double threshold = 0.25 + random.nextDouble() * 16;
-            final boolean[] drawn =
-                    LodCullMath.select(
-                            entries,
-                            at,
-                            dag.getOrigin(),
-                            view,
-                            threshold,
-                            flags,
-                            hidden,
-                            new int[0]);
-            final CrackCheck.Result result = check.check(drawn);
-            assertTrue(result.overdrawnEdges().isEmpty(), "View " + v + " draws an edge twice");
-            for (Grouping.Edge edge : result.openEdges()) {
-                assertTrue(
-                        onBox(edge.a(), min) && onBox(edge.b(), min),
-                        "View " + v + " has a crack away from the hidden section: " + edge);
-                ++holeEdges;
-            }
-        }
-        assertTrue(holeEdges > 0, "The hidden section leaves a hole");
-    }
-
-    /**
-     * Whether a corner is in or on a section's box.
-     *
-     * @param corner The corner.
-     * @param min The box's minimum corner.
-     * @return True if it is.
-     */
-    private static boolean onBox(Grouping.Corner corner, float[] min) {
-        final float[] at = {
-            Float.intBitsToFloat(corner.x()),
-            Float.intBitsToFloat(corner.y()),
-            Float.intBitsToFloat(corner.z())
-        };
-        for (int axis = 0; axis < at.length; ++axis) {
-            if (at[axis] < min[axis] || at[axis] > min[axis] + SECTION) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * A store's clusters packed with their streaming units, in snapshot order, as the renderer
-     * packs them, with the units for {@link LodResidency}.
-     *
-     * @param entries The packed entries.
-     * @param units The units, by slot.
-     */
-    private record Streamed(ByteBuffer entries, List<LodResidency.Unit> units) {}
-
-    /**
-     * Pack a built store's clusters with their units: the group consuming each cluster, or the root
-     * unit, and the unit its producer group consumed.
-     *
-     * @param store The store, built.
-     * @param dag Its snapshot.
-     * @return The entries and units.
-     */
-    private static Streamed streamed(LodStore store, LodDag dag) {
-        return streamed(store, dag, null);
-    }
-
-    /**
-     * Pack a built store's clusters with their units, as {@link #streamed(LodStore, LodDag)} does,
-     * and with each one's cell, parent cell and section slot if given cell slots.
-     *
-     * @param store The store, built.
-     * @param dag Its snapshot.
-     * @param cellSlots Each cell's slot, or null to leave places out.
-     * @return The entries and units.
-     */
-    private static Streamed streamed(
-            LodStore store, LodDag dag, java.util.Map<LodStore.CellKey, Integer> cellSlots) {
-        final java.util.Map<LodStore.SectionPos, Integer> sectionSlots = new java.util.HashMap<>();
-        record Key(LodStore.CellKey cell, int group) {}
-        final java.util.Map<Key, Integer> slots = new java.util.LinkedHashMap<>();
-        final java.util.List<double[]> bounds = new java.util.ArrayList<>();
-        final java.util.List<Double> errors = new java.util.ArrayList<>();
-        final java.util.List<java.util.Set<Integer>> parents = new java.util.ArrayList<>();
-        final java.util.List<int[]> own = new java.util.ArrayList<>();
-        for (LodStore.CellKey key : store.cellKeys()) {
-            for (LodStore.PieceCluster piece : store.piece(key)) {
-                final Key unit =
-                        piece.parentCell() == null
-                                ? new Key(null, -1)
-                                : new Key(piece.parentCell(), piece.parentGroup());
-                if (!slots.containsKey(unit)) {
-                    slots.put(unit, slots.size());
-                    bounds.add(piece.parentBound());
-                    errors.add(piece.parentError());
-                    parents.add(new java.util.HashSet<>());
-                }
-                own.add(new int[] {slots.get(unit)});
-            }
-        }
-        final ByteBuffer entries =
-                ByteBuffer.allocate(dag.clusters().size() * LodCullMath.CLUSTER_ENTRY_SIZE)
-                        .order(ByteOrder.nativeOrder());
-        int at = 0;
-        for (LodStore.CellKey key : store.cellKeys()) {
-            for (LodStore.PieceCluster piece : store.piece(key)) {
-                final int producer = piece.info().producer();
-                final Integer child = producer < 0 ? null : slots.get(new Key(key, producer));
-                if (child != null) {
-                    parents.get(child).add(own.get(at)[0]);
-                }
-                entries.position(at * LodCullMath.CLUSTER_ENTRY_SIZE);
-                LodCullMath.putCluster(
-                        entries,
-                        piece.info(),
-                        piece.parentError(),
-                        piece.parentBound(),
-                        0,
-                        0,
-                        new LodCullMath.Place(
-                                0,
-                                cellSlots == null ? LodCullMath.NONE : cellSlots.get(key),
-                                cellSlots == null || piece.parentCell() == null
-                                        ? LodCullMath.NONE
-                                        : cellSlots.get(piece.parentCell()),
-                                cellSlots == null || piece.section() == null
+                                piece.section() == null
                                         ? LodCullMath.NONE
                                         : sectionSlots.computeIfAbsent(
                                                 piece.section(), k -> sectionSlots.size()),
-                                own.get(at)[0],
+                                own.get(at),
                                 child == null ? LodCullMath.NONE : child,
                                 piece.info().level()),
                         0);
                 ++at;
             }
         }
-        final java.util.List<LodResidency.Unit> units = new java.util.ArrayList<>();
+        final List<LodResidency.Unit> units = new ArrayList<>();
         for (int u = 0; u < slots.size(); ++u) {
             units.add(
                     new LodResidency.Unit(
@@ -444,88 +389,41 @@ class LodCullMathTest {
                             1,
                             parents.get(u).stream().mapToInt(Integer::intValue).toArray()));
         }
-        return new Streamed(entries, units);
+        return new Streamed(entries, units, cellSlots, sectionSlots);
     }
 
     /**
-     * The shown unit set as bits.
+     * A bit set.
      *
-     * @param residency The residency.
-     * @return One bit per unit.
+     * @param size How many bits.
+     * @param set Which are set.
+     * @return The words.
      */
-    private static int[] shownBits(LodResidency residency) {
-        final int[] bits = new int[residency.size() / LodCullMath.BITS_PER_WORD + 1];
-        for (int u = 0; u < residency.size(); ++u) {
-            if (residency.isShown(u)) {
-                bits[u / LodCullMath.BITS_PER_WORD] |= 1 << (u % LodCullMath.BITS_PER_WORD);
+    private static int[] bits(int size, IntPredicate set) {
+        final int[] words = new int[size / LodCullMath.BITS_PER_WORD + 1];
+        for (int i = 0; i < size; ++i) {
+            if (set.test(i)) {
+                words[i / LodCullMath.BITS_PER_WORD] |= 1 << (i % LodCullMath.BITS_PER_WORD);
             }
         }
-        return bits;
-    }
-
-    /** With any upward-closed set of units on the GPU, cuts have no cracks or overlaps. */
-    @Test
-    void testPartialResidencyIsCrackFree() {
-        final LodStore store = cellStore(LodFixtures.terrain(2));
-        final LodDag dag = store.snapshot();
-        final Streamed streamed = streamed(store, dag);
-        final CrackCheck check = new CrackCheck(dag);
-        final Random random = new Random(11);
-        int forcedViews = 0;
-        for (int v = 0; v < VIEWS; ++v) {
-            final boolean[] loaded = new boolean[streamed.units().size()];
-            for (int u = 0; u < loaded.length; ++u) {
-                loaded[u] = random.nextDouble() < 0.7;
-            }
-            final LodResidency residency = new LodResidency(streamed.units(), loaded);
-            final LodCut.View view = randomView(random, 2 * SECTION);
-            final double threshold = 0.25 + random.nextDouble() * 16;
-            final boolean[] drawn =
-                    LodCullMath.select(
-                            streamed.entries(),
-                            dag.clusters().size(),
-                            dag.getOrigin(),
-                            view,
-                            threshold,
-                            new int[0],
-                            new int[0],
-                            shownBits(residency));
-            final CrackCheck.Result result = check.check(drawn);
-            assertTrue(
-                    result.isClean(),
-                    "View "
-                            + v
-                            + ": "
-                            + result.openEdges().size()
-                            + " cracks, "
-                            + result.overdrawnEdges().size()
-                            + " edges drawn twice");
-            if (residency.shownCount() < residency.size()) {
-                ++forcedViews;
-            }
-        }
-        assertTrue(forcedViews > 0, "Some views had units missing");
+        return words;
     }
 
     /**
-     * With every cell stale, as while a section near the observer waits for its cell to catch up,
-     * and only some units on the GPU, the clusters above the leaves still stand in for children
-     * that aren't there: the cut has no holes or overlaps. Without them every place whose leaves
-     * weren't on the GPU went undrawn.
+     * With any upward-closed set of units on the GPU, cuts have no cracks or overlaps. Also with
+     * every cell stale, as while a section near the observer waits for its cell to catch up: the
+     * clusters above the leaves still stand in for children that aren't there, or every place whose
+     * leaves weren't on the GPU would go undrawn.
+     *
+     * @param cellFlags Every cell's flags.
      */
-    @Test
-    void testStaleCellsStandInForMissingUnits() {
-        final LodStore store = cellStore(LodFixtures.terrain(2));
-        final LodDag dag = store.snapshot();
-        final java.util.Map<LodStore.CellKey, Integer> cellSlots = new java.util.HashMap<>();
-        for (LodStore.CellKey key : store.cellKeys()) {
-            cellSlots.put(key, cellSlots.size());
-        }
-        final Streamed streamed = streamed(store, dag, cellSlots);
-        final int[] flags = new int[cellSlots.size()];
-        java.util.Arrays.fill(flags, LodCullMath.FLAG_STALE);
-        final CrackCheck check = new CrackCheck(dag);
-        final Random random = new Random(13);
+    @ParameterizedTest
+    @ValueSource(ints = {0, LodCullMath.FLAG_STALE})
+    void testPartialResidencyIsCrackFree(int cellFlags) {
+        final int[] flags = new int[streamed.cellSlots().size()];
+        Arrays.fill(flags, cellFlags);
+        final CrackCheck check = new CrackCheck(cells);
+        final Random random = new Random(11);
         int partial = 0;
         for (int v = 0; v < VIEWS; ++v) {
             final boolean[] loaded = new boolean[streamed.units().size()];
@@ -533,31 +431,12 @@ class LodCullMathTest {
                 loaded[u] = random.nextDouble() < 0.7;
             }
             final LodResidency residency = new LodResidency(streamed.units(), loaded);
-            final LodCut.View view = randomView(random, 2 * SECTION);
+            final LodCut.View view = LodFixtures.viewAround(random, 2 * LodFixtures.SECTION);
             final double threshold = 0.25 + random.nextDouble() * 16;
-            final boolean[] drawn =
-                    LodCullMath.select(
-                            streamed.entries(),
-                            dag.clusters().size(),
-                            dag.getOrigin(),
-                            view,
-                            threshold,
-                            flags,
-                            new int[0],
-                            shownBits(residency));
-            final CrackCheck.Result result = check.check(drawn);
-            assertTrue(
-                    result.isClean(),
-                    "View "
-                            + v
-                            + ": "
-                            + result.openEdges().size()
-                            + " cracks, "
-                            + result.overdrawnEdges().size()
-                            + " edges drawn twice");
-            if (residency.shownCount() < residency.size()) {
-                ++partial;
-            }
+            final int[] shown = bits(residency.size(), residency::isShown);
+            LodFixtures.assertCrackFree(
+                    check, streamed.select(view, threshold, flags, new int[0], shown), "View " + v);
+            partial += residency.shownCount() < residency.size() ? 1 : 0;
         }
         assertTrue(partial > 0, "Some views had units missing");
     }
@@ -568,23 +447,21 @@ class LodCullMathTest {
      */
     @Test
     void testWantedUnitsGiveTheFullCut() {
-        final LodStore store = cellStore(LodFixtures.terrain(2));
-        final LodDag dag = store.snapshot();
-        final Streamed streamed = streamed(store, dag);
-        final CrackCheck check = new CrackCheck(dag);
+        final CrackCheck check = new CrackCheck(cells);
         final Random random = new Random(5);
         int fewer = 0;
         for (int v = 0; v < VIEWS; ++v) {
             // Near and far, so some views leave the finer units out
-            final LodCut.View view = randomView(random, (1 + v % 4) * 8 * SECTION);
+            final LodCut.View view =
+                    LodFixtures.viewAround(random, (1 + v % 4) * 8 * LodFixtures.SECTION);
             final double threshold = 0.25 + random.nextDouble() * 16;
             final boolean[] all = new boolean[streamed.units().size()];
-            java.util.Arrays.fill(all, true);
+            Arrays.fill(all, true);
             final LodResidency planner = new LodResidency(streamed.units(), all);
             final double[] eye = {
-                view.x() - dag.getOrigin()[0],
-                view.y() - dag.getOrigin()[1],
-                view.z() - dag.getOrigin()[2]
+                view.x() - cells.getOrigin()[0],
+                view.y() - cells.getOrigin()[1],
+                view.z() - cells.getOrigin()[2]
             };
             planner.update(eye, view.pixelsPerUnit(), threshold, 0, true);
             final boolean[] wanted = new boolean[all.length];
@@ -595,81 +472,19 @@ class LodCullMathTest {
             }
             fewer += count < wanted.length ? 1 : 0;
             final LodResidency residency = new LodResidency(streamed.units(), wanted);
-            final boolean[] full = LodCut.select(dag, view, threshold);
-            final boolean[] streamedCut =
-                    LodCullMath.select(
-                            streamed.entries(),
-                            dag.clusters().size(),
-                            dag.getOrigin(),
-                            view,
-                            threshold,
-                            new int[0],
-                            new int[0],
-                            shownBits(residency));
-            assertArrayEqualsWithin(full, streamedCut, dag, view, threshold, v);
+            final boolean[] full = LodCut.select(cells, view, threshold);
+            final boolean[] drawn = streamed.select(view, threshold, residency);
+            for (int i = 0; i < full.length; ++i) {
+                assertTrue(
+                        full[i] == drawn[i] || nearThreshold(cells, i, view, threshold),
+                        "Cluster " + i + " differs in view " + v);
+            }
             // A step to the side, before the residency catches up
             final LodCut.View moved =
                     new LodCut.View(view.x() + 2, view.y(), view.z() + 2, view.pixelsPerUnit());
-            final CrackCheck.Result result =
-                    check.check(
-                            LodCullMath.select(
-                                    streamed.entries(),
-                                    dag.clusters().size(),
-                                    dag.getOrigin(),
-                                    moved,
-                                    threshold,
-                                    new int[0],
-                                    new int[0],
-                                    shownBits(residency)));
-            assertTrue(result.isClean(), "Moved view " + v + " has cracks or overlaps");
+            LodFixtures.assertCrackFree(
+                    check, streamed.select(moved, threshold, residency), "Moved view " + v);
         }
         assertTrue(fewer > 0, "Some views want fewer than every unit");
-    }
-
-    /**
-     * Check two cuts agree, but for clusters within rounding of the threshold.
-     *
-     * @param expected The full cut.
-     * @param actual The streamed cut.
-     * @param dag The DAG.
-     * @param view The view.
-     * @param threshold The threshold.
-     * @param v Which view, for messages.
-     */
-    private static void assertArrayEqualsWithin(
-            boolean[] expected,
-            boolean[] actual,
-            LodDag dag,
-            LodCut.View view,
-            double threshold,
-            int v) {
-        for (int i = 0; i < expected.length; ++i) {
-            if (expected[i] != actual[i]) {
-                assertTrue(
-                        nearThreshold(dag, i, view, threshold),
-                        "Cluster " + i + " differs in view " + v);
-            }
-        }
-    }
-
-    /**
-     * A store of sections in one-section cells, built.
-     *
-     * @param sections The sections.
-     * @return The store.
-     */
-    private static LodStore cellStore(List<LodMesh> sections) {
-        final LodStore store = new LodStore(new double[3], SECTION, 1, 4, OPTIONS);
-        for (LodMesh mesh : sections) {
-            final double[] origin = mesh.getOrigin();
-            store.put(
-                    new LodStore.SectionPos(
-                            Math.floorDiv((int) origin[0], SECTION),
-                            Math.floorDiv((int) origin[1], SECTION),
-                            Math.floorDiv((int) origin[2], SECTION)),
-                    mesh);
-        }
-        store.rebuild();
-        return store;
     }
 }

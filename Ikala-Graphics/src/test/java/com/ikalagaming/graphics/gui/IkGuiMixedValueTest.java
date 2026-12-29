@@ -4,14 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
-import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.StyleVariable;
 import com.ikalagaming.graphics.gui.flags.ItemFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
@@ -23,35 +20,22 @@ import java.util.Arrays;
 /** Tests for mixed values, pushing one component of a style variable, and float style colors. */
 class IkGuiMixedValueTest extends IkGuiHeadless {
 
-    private static void beginHost() {
-        IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(400, 400, Condition.FIRST_USE_EVER);
-        IkGui.begin("Host", null, WindowFlags.NONE);
-    }
-
     /** Run some widgets in a window, returning the text they rendered. */
     private String renderedText(Runnable widgets) {
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    widgets.run();
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            widgets.run();
+                        });
         frame(ui);
         frame(
-                () -> {
-                    beginHost();
-                    IkGui.logToClipboard();
-                    widgets.run();
-                    IkGui.logFinish();
-                    IkGui.end();
-                });
+                host(
+                        () -> {
+                            IkGui.logToClipboard();
+                            widgets.run();
+                            IkGui.logFinish();
+                        }));
         return IkGui.getClipboardText();
-    }
-
-    private boolean anyErrors() {
-        return context.debugLogBuffer.snapshot().stream()
-                .anyMatch(line -> line.contains("[ikgui-error]"));
     }
 
     @Test
@@ -67,22 +51,15 @@ class IkGuiMixedValueTest extends IkGuiHeadless {
                     IkGui.popStyleVar(2);
                 });
         assertEquals(before, context.style.variable.framePadding);
-        assertFalse(anyErrors(), context.debugLogBuffer.getText());
     }
 
     @Test
     void testPushStyleVarXNeedsTwoFloats() {
+        expectErrors("is not 2 floats");
         final float before = context.style.variable.frameRounding;
         frame(() -> IkGui.pushStyleVarX(StyleVariable.FRAME_ROUNDING, 5));
-        // Nothing was pushed, so there's nothing left on the stack at the end of the frame
+        // Nothing was pushed, or the end of the frame would report a missing popStyleVar()
         assertEquals(before, context.style.variable.frameRounding);
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("is not 2 floats")),
-                context.debugLogBuffer.getText());
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("Missing popStyleVar()")));
     }
 
     @Test
@@ -134,26 +111,13 @@ class IkGuiMixedValueTest extends IkGuiHeadless {
                             IkGui.popItemFlag();
                         });
         assertTrue(custom.contains("{ (various) }"), custom);
-        assertFalse(anyErrors(), context.debugLogBuffer.getText());
     }
 
-    /** Count the circles drawn in a color. */
-    private static int circlesInColor(DrawList drawList, int color) {
-        int circles = 0;
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    != DrawList.ElementType.CIRCLE.getTypeID()) {
-                continue;
-            }
-            final int detail =
-                    drawList.commandBuffer.getInt(offset + 4) * DrawData.SIZE_OF_POINT_DETAIL;
-            if (drawList.pointDetailBuffer.getInt(detail + 8) == color) {
-                circles++;
-            }
-        }
-        return circles;
+    private static long circlesInColor(int color) {
+        return DrawnShape.of(find("Host").drawList).stream()
+                .filter(shape -> shape.type() == DrawList.ElementType.CIRCLE)
+                .filter(shape -> shape.color() == color)
+                .count();
     }
 
     @Test
@@ -162,20 +126,18 @@ class IkGuiMixedValueTest extends IkGuiHeadless {
         context.style.color.set(ColorType.CHECK_MARK, markColor);
         final boolean[] mixed = {false};
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    IkGui.pushItemFlag(ItemFlags.MIXED_VALUE, mixed[0]);
-                    IkGui.radioButton("Radio", true);
-                    IkGui.popItemFlag();
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            IkGui.pushItemFlag(ItemFlags.MIXED_VALUE, mixed[0]);
+                            IkGui.radioButton("Radio", true);
+                            IkGui.popItemFlag();
+                        });
         frame(ui);
         frame(ui);
-        final Window window = IkGuiInternal.findWindowByName("Host");
-        assertEquals(1, circlesInColor(window.drawList, markColor));
+        assertEquals(1, circlesInColor(markColor));
         mixed[0] = true;
         frame(ui);
-        assertEquals(0, circlesInColor(window.drawList, markColor));
+        assertEquals(0, circlesInColor(markColor));
     }
 
     @Test
@@ -194,7 +156,6 @@ class IkGuiMixedValueTest extends IkGuiHeadless {
             Arrays.fill(IkGuiDemo.mixedValuesItems, 5.0f);
             final String same = renderedText(section);
             assertTrue(same.contains("{ 5.000 }"), same);
-            assertFalse(anyErrors(), context.debugLogBuffer.getText());
         } finally {
             System.arraycopy(backup, 0, IkGuiDemo.mixedValuesItems, 0, backup.length);
         }

@@ -1,18 +1,12 @@
 package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.DrawData;
 import com.ikalagaming.graphics.gui.data.DrawList;
-import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
@@ -36,12 +30,6 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.style.color.set(ColorType.TREE_LINES, LINE_COLOR);
-    }
-
-    private static void beginHost() {
-        IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(400, 400, Condition.FIRST_USE_EVER);
-        IkGui.begin("Host", null, WindowFlags.NONE);
     }
 
     private void captureNode() {
@@ -85,40 +73,13 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
         };
     }
 
-    private static DrawList hostDrawList() {
-        final Window window = IkGuiInternal.findWindowByName("Host");
-        assertNotNull(window);
-        return window.drawList;
-    }
-
     /** Find the rectangles drawn in the tree line color. */
-    private static List<RectFloat> lineRects(DrawList drawList) {
-        final List<RectFloat> rects = new ArrayList<>();
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    != DrawList.ElementType.RECTANGLE.getTypeID()) {
-                continue;
-            }
-            final int detail =
-                    drawList.commandBuffer.getInt(offset + 4) * DrawData.SIZE_OF_POINT_DETAIL;
-            if (drawList.pointDetailBuffer.getInt(detail + 8) != LINE_COLOR) {
-                continue;
-            }
-            final int point = drawList.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-            final float centerX = drawList.pointBuffer.getFloat(point);
-            final float centerY = drawList.pointBuffer.getFloat(point + 4);
-            final float width = drawList.pointBuffer.getFloat(point + 8);
-            final float height = drawList.pointBuffer.getFloat(point + 12);
-            rects.add(
-                    new RectFloat(
-                            centerX - width / 2,
-                            centerY - height / 2,
-                            centerX + width / 2,
-                            centerY + height / 2));
-        }
-        return rects;
+    private static List<RectFloat> lineRects() {
+        return DrawnShape.of(find("Host").drawList).stream()
+                .filter(shape -> shape.type() == DrawList.ElementType.RECTANGLE)
+                .filter(shape -> shape.color() == LINE_COLOR)
+                .map(DrawnShape::bounds)
+                .toList();
     }
 
     private static List<RectFloat> horizontal(List<RectFloat> rects) {
@@ -141,13 +102,13 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
     @Test
     void testNoLinesByDefault() {
         frames(3, treeUI(TreeNodeFlags.NONE));
-        assertTrue(lineRects(hostDrawList()).isEmpty());
+        assertTrue(lineRects().isEmpty());
     }
 
     @Test
     void testDrawLinesFull() {
         frames(3, treeUI(TreeNodeFlags.DRAW_LINES_FULL));
-        final List<RectFloat> lines = lineRects(hostDrawList());
+        final List<RectFloat> lines = lineRects();
         // A line to each child, from the parent
         final List<RectFloat> horizontal = horizontal(lines);
         assertEquals(2, horizontal.size(), lines.toString());
@@ -177,7 +138,7 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
     @Test
     void testDrawLinesToNodes() {
         frames(3, treeUI(TreeNodeFlags.DRAW_LINES_TO_NODES));
-        final List<RectFloat> lines = lineRects(hostDrawList());
+        final List<RectFloat> lines = lineRects();
         assertEquals(2, horizontal(lines).size(), lines.toString());
         // Only the parent has child nodes to draw down to
         final List<RectFloat> vertical = vertical(lines);
@@ -194,24 +155,24 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
     void testStyleDefaultAndOverride() {
         context.style.variable.treeLinesFlags = TreeNodeFlags.DRAW_LINES_FULL;
         frames(3, treeUI(TreeNodeFlags.NONE));
-        assertEquals(5, lineRects(hostDrawList()).size());
+        assertEquals(5, lineRects().size());
         // An explicit flag on the node overrides the style
         frames(3, treeUI(TreeNodeFlags.DRAW_LINES_NONE));
-        assertTrue(lineRects(hostDrawList()).isEmpty());
+        assertTrue(lineRects().isEmpty());
     }
 
     @Test
     void testZeroSizeDrawsNothing() {
         context.style.variable.treeLinesSize = 0;
         frames(3, treeUI(TreeNodeFlags.DRAW_LINES_FULL));
-        assertTrue(lineRects(hostDrawList()).isEmpty());
+        assertTrue(lineRects().isEmpty());
     }
 
     @Test
     void testRoundedCorners() {
         context.style.variable.treeLinesRounding = 4;
         frames(3, treeUI(TreeNodeFlags.DRAW_LINES_FULL));
-        final List<RectFloat> lines = lineRects(hostDrawList());
+        final List<RectFloat> lines = lineRects();
         final RectFloat parentLine =
                 vertical(lines).stream()
                         .filter(r -> Math.abs(r.getCenterX() - lineX(nodeRects.getFirst())) < 0.01f)
@@ -221,68 +182,55 @@ class IkGuiTreeLinesTest extends IkGuiHeadless {
         for (RectFloat line : horizontal(lines)) {
             assertEquals(parentLine.getCenterX() + 4, line.getLeft(), 0.01f);
         }
-        final DrawList drawList = hostDrawList();
-        int arcs = 0;
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            if (drawList.commandBuffer.getInt(i * DrawData.SIZE_OF_DRAW_COMMAND + 16)
-                    == DrawList.ElementType.LINE_ARC.getTypeID()) {
-                arcs++;
-            }
-        }
+        final long arcs =
+                DrawnShape.of(find("Host").drawList).stream()
+                        .filter(shape -> shape.type() == DrawList.ElementType.LINE_ARC)
+                        .count();
         assertEquals(2, arcs);
     }
 
     @Test
     void testInvalidStyleFlagsAreReported() {
+        expectErrors("style.treeLinesFlags");
         context.style.variable.treeLinesFlags =
                 TreeNodeFlags.DRAW_LINES_FULL | TreeNodeFlags.DRAW_LINES_TO_NODES;
         frame(() -> {});
         assertEquals(TreeNodeFlags.DRAW_LINES_NONE, context.style.variable.treeLinesFlags);
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("style.treeLinesFlags")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
     void testLinesInATable() {
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    if (IkGui.beginTable("Tree", 2, TableFlags.BORDERS_V)) {
-                        IkGui.tableNextRow();
-                        IkGui.tableNextColumn();
-                        final int flags =
-                                TreeNodeFlags.SPAN_ALL_COLUMNS
-                                        | TreeNodeFlags.DRAW_LINES_FULL
-                                        | TreeNodeFlags.DEFAULT_OPEN;
-                        if (IkGui.treeNodeEx("Folder", flags)) {
-                            for (int i = 0; i < 3; ++i) {
+                host(
+                        () -> {
+                            if (IkGui.beginTable("Tree", 2, TableFlags.BORDERS_V)) {
                                 IkGui.tableNextRow();
                                 IkGui.tableNextColumn();
-                                IkGui.treeNodeEx(
-                                        "File " + i,
-                                        TreeNodeFlags.LEAF
-                                                | TreeNodeFlags.NO_TREE_PUSH_ON_OPEN
-                                                | TreeNodeFlags.DRAW_LINES_FULL);
-                                IkGui.tableNextColumn();
-                                IkGui.text("Size");
+                                final int flags =
+                                        TreeNodeFlags.SPAN_ALL_COLUMNS
+                                                | TreeNodeFlags.DRAW_LINES_FULL
+                                                | TreeNodeFlags.DEFAULT_OPEN;
+                                if (IkGui.treeNodeEx("Folder", flags)) {
+                                    for (int i = 0; i < 3; ++i) {
+                                        IkGui.tableNextRow();
+                                        IkGui.tableNextColumn();
+                                        IkGui.treeNodeEx(
+                                                "File " + i,
+                                                TreeNodeFlags.LEAF
+                                                        | TreeNodeFlags.NO_TREE_PUSH_ON_OPEN
+                                                        | TreeNodeFlags.DRAW_LINES_FULL);
+                                        IkGui.tableNextColumn();
+                                        IkGui.text("Size");
+                                    }
+                                    IkGui.treePop();
+                                }
+                                IkGui.endTable();
                             }
-                            IkGui.treePop();
-                        }
-                        IkGui.endTable();
-                    }
-                    IkGui.end();
-                };
+                        });
         frames(3, ui);
         // The table draws into its own channels, which end up in the window draw list
-        final List<RectFloat> lines = lineRects(hostDrawList());
+        final List<RectFloat> lines = lineRects();
         assertEquals(3, horizontal(lines).size(), lines.toString());
         assertEquals(1, vertical(lines).size(), lines.toString());
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
     }
 }

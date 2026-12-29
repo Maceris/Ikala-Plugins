@@ -78,12 +78,7 @@ class LodPagingTest {
             }
         }
         assertTrue(paged > 0, "Some clusters are only in the cache");
-        final LodDag flatAfter = store.snapshot();
-        assertEquals(flatBefore.clusters().size(), flatAfter.clusters().size());
-        for (int i = 0; i < flatBefore.clusters().size(); ++i) {
-            assertSameTriangles(
-                    flatBefore.clusters().get(i), flatAfter.clusters().get(i), "cluster " + i);
-        }
+        LodFixtures.assertSameBuild(flatBefore, store.snapshot());
     }
 
     /** Paging is forgotten with a cell taken out or built again. */
@@ -120,33 +115,13 @@ class LodPagingTest {
         }
         // Take a triangle out of one section
         final LodMesh mesh = sections.getFirst();
-        final LodMesh.Builder builder = LodMesh.builder(mesh.getOrigin().clone());
-        for (int v = 0; v < mesh.getVertexCount(); ++v) {
-            builder.vertex(mesh.position(v, 0), mesh.position(v, 1), mesh.position(v, 2));
-            if (mesh.isLocked(v)) {
-                builder.lock(v);
-            }
-        }
-        for (int t = 1; t < mesh.getTriangleCount(); ++t) {
-            builder.triangle(
-                    mesh.corner(t, 0),
-                    mesh.corner(t, 1),
-                    mesh.corner(t, 2),
-                    mesh.material(t),
-                    mesh.visibility(t));
-        }
-        final LodMesh edit = builder.build();
+        final LodMesh edit = LodMeshes.changed(mesh, LodMeshes.Change.TRIANGLE_GONE);
         store.put(LodFixtures.position(mesh), edit);
         store.rebuild();
         final List<LodMesh> edited = new ArrayList<>(sections);
         edited.set(0, edit);
         final LodStore expected = LodFixtures.store(edited, new LodCache(fresh, NO_CAP));
         expected.rebuild();
-        final LodDag a = expected.snapshot();
-        final LodDag b = store.snapshot();
-        assertEquals(a.clusters().size(), b.clusters().size());
-        for (int i = 0; i < a.clusters().size(); ++i) {
-            assertSameTriangles(a.clusters().get(i), b.clusters().get(i), "cluster " + i);
-        }
+        LodFixtures.assertSameBuild(expected.snapshot(), store.snapshot());
     }
 }

@@ -76,10 +76,12 @@ class ThreadStopsTest {
                         }
                     }
                 });
-        assertTrue(started.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
-
-        assertFalse(ThreadStops.stop(executor, SHORT, WHAT));
-        release.countDown();
+        try {
+            assertTrue(started.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+            assertFalse(ThreadStops.stop(executor, SHORT, WHAT));
+        } finally {
+            release.countDown();
+        }
         assertTrue(executor.awaitTermination(WAIT.toMillis(), TimeUnit.MILLISECONDS));
     }
 

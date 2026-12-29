@@ -1,7 +1,6 @@
 package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,7 +23,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 
 /** The node library: every node runs, the tricky ones are right, and the starter graphs bake. */
@@ -39,6 +37,7 @@ class LibraryTest {
     @Test
     void everyNodeRunsWithNothingLinked() {
         final List<String> failed = new ArrayList<>();
+        final Set<String> unset = new HashSet<>();
         for (NodeTypes.NodeType type : library.getNodeTypes().all()) {
             if (NodeTypes.isEditorType(type.id())
                     || OutputNodes.isOutput(type.id())
@@ -51,16 +50,30 @@ class LibraryTest {
             final Plane plane =
                     evaluator.output(graph, settings, id, type.outputs().getFirst().name());
             final String error = evaluator.getErrors().get(id);
-            // Nodes that need a file or a parameter say so; nothing else may fail
             if (plane == null
-                    && !(error != null
-                            && (error.contains("image file")
-                                    || error.contains("parameter")
-                                    || error.contains("Choose")))) {
+                    && error != null
+                    && (error.contains("image file")
+                            || error.contains("parameter")
+                            || error.contains("Choose"))) {
+                unset.add(type.id());
+            } else if (plane == null) {
                 failed.add(type.id() + ": " + error);
             }
         }
         assertEquals(List.of(), failed);
+        // The nodes that need a file or a parameter chosen say so
+        assertEquals(
+                Set.of(
+                        "input/image",
+                        "parameter/choice",
+                        "parameter/color",
+                        "parameter/scalar",
+                        "parameter/seed",
+                        "parameter/switch",
+                        "parameter/texture",
+                        "switch/color",
+                        "switch/scalar"),
+                unset);
     }
 
     @Test
@@ -186,11 +199,7 @@ class LibraryTest {
 
     @Test
     void starterGraphsBakeFromNodesAlone(@TempDir Path temp) throws Exception {
-        final List<Path> files;
-        try (Stream<Path> list = Files.list(STARTERS)) {
-            files = list.filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).sorted().toList();
-        }
-        assertFalse(files.isEmpty(), "The starters are in the test resources");
+        final List<Path> files = ContentFixture.starters();
         final BufferedImage sheet =
                 new BufferedImage(16 * 3, 16 * files.size(), BufferedImage.TYPE_INT_ARGB);
         for (int row = 0; row < files.size(); ++row) {

@@ -25,19 +25,19 @@ public final class EnvironmentMath {
     private static final int FACES = Environment.FACES;
 
     /** Y00, the constant band. */
-    private static final double BAND_0 = 0.282_095;
+    static final double BAND_0 = 0.282_095;
 
     /** The first band's factor. */
-    private static final double BAND_1 = 0.488_603;
+    static final double BAND_1 = 0.488_603;
 
     /** The second band's factor for xy, yz and xz. */
-    private static final double BAND_2_CROSS = 1.092_548;
+    static final double BAND_2_CROSS = 1.092_548;
 
     /** The second band's factor for 3z^2 - 1. */
-    private static final double BAND_2_Z = 0.315_392;
+    static final double BAND_2_Z = 0.315_392;
 
     /** The second band's factor for x^2 - y^2. */
-    private static final double BAND_2_XY = 0.546_274;
+    static final double BAND_2_XY = 0.546_274;
 
     /** The cosine lobe's first band over pi. */
     private static final double LOBE_1 = 2.0 / 3.0;

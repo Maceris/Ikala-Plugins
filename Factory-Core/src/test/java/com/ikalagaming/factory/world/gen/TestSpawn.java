@@ -112,13 +112,12 @@ class TestSpawn {
         SpawnRule rule = generator.getWorldType().spawn();
         SpawnFinder.Spawn spawn = SpawnFinder.find(generator, rule, KINDS);
 
-        if (!spawn.platform()) {
-            Block floor = blockAt(generator, spawn.x(), spawn.y() - 1, spawn.z());
-            assertNotEquals(World.AIR_NAME, floor.getName());
-            assertFalse(KINDS.isFluid(floor));
-            for (int y = spawn.y(); y < spawn.y() + rule.minAir(); ++y) {
-                assertEquals(World.AIR_NAME, blockAt(generator, spawn.x(), y, spawn.z()).getName());
-            }
+        assertFalse(spawn.platform(), "The fixture has ground to spawn on");
+        Block floor = blockAt(generator, spawn.x(), spawn.y() - 1, spawn.z());
+        assertNotEquals(World.AIR_NAME, floor.getName());
+        assertFalse(KINDS.isFluid(floor));
+        for (int y = spawn.y(); y < spawn.y() + rule.minAir(); ++y) {
+            assertEquals(World.AIR_NAME, blockAt(generator, spawn.x(), y, spawn.z()).getName());
         }
         // The same world always finds the same spawn
         assertEquals(spawn, SpawnFinder.find(generator, rule, KINDS));

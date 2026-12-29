@@ -123,6 +123,23 @@ public record ContentFixture(@NonNull Path root, @NonNull Path data, @NonNull Pa
     }
 
     /**
+     * The starter texture graphs in the test resources.
+     *
+     * @return Their files, sorted.
+     * @throws IOException If they can't be listed.
+     */
+    public static List<Path> starters() throws IOException {
+        final List<Path> files;
+        try (Stream<Path> list = Files.list(resource(STARTERS))) {
+            files = list.filter(f -> f.toString().endsWith(TextureGraph.SUFFIX)).sorted().toList();
+        }
+        if (files.isEmpty()) {
+            throw new IllegalStateException("No starters in the test resources");
+        }
+        return files;
+    }
+
+    /**
      * Copy a folder's files and folders into another.
      *
      * @param from The folder to copy.

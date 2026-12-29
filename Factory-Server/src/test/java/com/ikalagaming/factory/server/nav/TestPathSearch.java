@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.MovementProfile;
-import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
 
@@ -136,16 +135,10 @@ class TestPathSearch {
     @Test
     void testMatchesDijkstra() {
         final NavView view = NavFixtures.view(NavFixtures.world("moves.txt"));
-        final List<Long> places = new ArrayList<>();
-        for (int y = 0; y < World.CHUNK_SIZE; ++y) {
-            for (int z = 0; z < World.CHUNK_SIZE; ++z) {
-                for (int x = 0; x < World.CHUNK_SIZE; ++x) {
-                    if (view.fits(PLAYER.size(), x, y, z)) {
-                        places.add(NavView.pack(x, y, z));
-                    }
-                }
-            }
-        }
+        final List<Long> places =
+                NavFixtures.cells(
+                        List.of(new ChunkPos(0, 0, 0)),
+                        (x, y, z) -> view.fits(PLAYER.size(), x, y, z));
         final Random random = new Random(5);
         for (int i = 0; i < 200; ++i) {
             final long start = places.get(random.nextInt(places.size()));

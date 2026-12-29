@@ -12,11 +12,22 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 /** How a preview asks for frames, resizes, saves and closes, without a renderer. */
 class PreviewViewTest {
     private static PreviewView preview() {
         return new PreviewView("Test#1", 3, 64, 32, new MaterialCache(), () -> null);
+    }
+
+    /** A preview that has drawn the frames a new one asks for. */
+    private static PreviewView settled() {
+        PreviewView view = preview();
+        for (int i = 0; i < PreviewView.SETTLE_FRAMES; ++i) {
+            view.frameDrawn();
+        }
+        assertEquals(0, view.getFramesWanted());
+        return view;
     }
 
     @Test
@@ -33,10 +44,7 @@ class PreviewViewTest {
 
     @Test
     void requestsKeepTheLongerWait() {
-        PreviewView view = preview();
-        while (view.frameDrawn() > 0) {
-            // settle
-        }
+        PreviewView view = settled();
         view.requestFrames(3);
         view.requestFrames(1);
         assertEquals(3, view.getFramesWanted());
@@ -46,10 +54,7 @@ class PreviewViewTest {
 
     @Test
     void resizingAsksForFrames() {
-        PreviewView view = preview();
-        while (view.frameDrawn() > 0) {
-            // settle
-        }
+        PreviewView view = settled();
         view.resize(64, 32);
         assertEquals(0, view.getFramesWanted(), "Same size, nothing to draw");
         view.resize(128, 0);
@@ -77,6 +82,6 @@ class PreviewViewTest {
         CompletableFuture<Path> second = view.capture(Path.of("b.png"));
         view.close();
         assertTrue(view.isClosed());
-        assertThrows(ExecutionException.class, second::get);
+        assertThrows(ExecutionException.class, () -> second.get(5, TimeUnit.SECONDS));
     }
 }

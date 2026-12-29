@@ -6,14 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.graph.GraphEditor;
 import com.ikalagaming.graphics.ui.graph.model.Graph;
 import com.ikalagaming.graphics.ui.graph.model.GraphHistory;
@@ -34,26 +32,21 @@ class GraphEditorTest {
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create().keyboardNavigation();
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
     private GraphEditor editor;
     private Graph graph;
 
     @BeforeEach
     void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
         graph = new Graph(TestGraphTypes.nodes(), TestGraphTypes.pins());
         editor = new GraphEditor("editor", new GraphHistory(graph));
-        manager.add(
-                owner,
-                new Surface("graph")
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(900))
-                        .height(Sizing.fixed(600))
-                        .content(editor.getCanvas()));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("graph")
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(900))
+                                .height(Sizing.fixed(600))
+                                .content(editor.getCanvas()));
     }
 
     private void drag(Vector2f from, Vector2f to) {
@@ -123,19 +116,19 @@ class GraphEditorTest {
         // The pressed node isn't the last the editor checks for a pin under the mouse
         Vector2f pin = editor.pinOnScreen(constant, "value", false);
         Vector2f target = editor.pinOnScreen(add, "a", true);
-        context.io.addMousePosEvent(pin.x, pin.y);
+        ui.context().io.addMousePosEvent(pin.x, pin.y);
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, true);
         ui.frame();
-        context.io.addMousePosEvent((pin.x + target.x) / 2, (pin.y + target.y) / 2);
+        ui.context().io.addMousePosEvent((pin.x + target.x) / 2, (pin.y + target.y) / 2);
         ui.frames(2);
         // Drawn from the pin pressed, not the last pin the editor looked under the mouse at
         Vector2f start = editor.draggedLinkStart();
         assertEquals(pin.x, start.x, 0.5f, "Drawn from " + start + ", not the pin at " + pin);
         assertEquals(pin.y, start.y, 0.5f, "Drawn from " + start + ", not the pin at " + pin);
-        context.io.addMousePosEvent(target.x, target.y);
+        ui.context().io.addMousePosEvent(target.x, target.y);
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, false);
         ui.frame();
         assertEquals(constant, graph.linkInto(add, "a").fromNode(), "Linked from the pin pressed");
     }
@@ -196,9 +189,9 @@ class GraphEditorTest {
         click(middle(editor.viewOf(add).getRect()));
         assertEquals(Set.of(add), editor.getSelection());
 
-        context.io.addKeyEvent(Key.MOD_CTRL, true);
+        ui.context().io.addKeyEvent(Key.MOD_CTRL, true);
         click(middle(editor.viewOf(output).getRect()));
-        context.io.addKeyEvent(Key.MOD_CTRL, false);
+        ui.context().io.addKeyEvent(Key.MOD_CTRL, false);
         ui.frame();
         assertEquals(Set.of(add, output), editor.getSelection());
 
@@ -342,10 +335,10 @@ class GraphEditorTest {
     void holdingABoundKeyAndClickingPlacesANode() {
         threeNodes();
         graph.getNodeTypes().bindKey('m', "math/add");
-        context.io.addKeyEvent(Key.M, true);
+        ui.context().io.addKeyEvent(Key.M, true);
         ui.frame();
         click(editor.getCanvas().toScreen(100, 300));
-        context.io.addKeyEvent(Key.M, false);
+        ui.context().io.addKeyEvent(Key.M, false);
         ui.frame();
         assertEquals(100, graph.node(newNode("math/add", add)).getX(), 8);
         assertEquals(
@@ -436,15 +429,15 @@ class GraphEditorTest {
         Vector2f before = editor.getCanvas().toScreen(0, 0);
         // Drag after drag across the view, far more than its width and the nodes' together
         for (int drag = 0; drag < 8; ++drag) {
-            context.io.addMousePosEvent(100, 300);
+            ui.context().io.addMousePosEvent(100, 300);
             ui.frame();
-            context.io.addMouseButtonEvent(MouseButton.MIDDLE, true);
+            ui.context().io.addMouseButtonEvent(MouseButton.MIDDLE, true);
             ui.frame();
             for (int step = 1; step <= 8; ++step) {
-                context.io.addMousePosEvent(100 + step * 50, 300);
+                ui.context().io.addMousePosEvent(100 + step * 50, 300);
                 ui.frame();
             }
-            context.io.addMouseButtonEvent(MouseButton.MIDDLE, false);
+            ui.context().io.addMouseButtonEvent(MouseButton.MIDDLE, false);
             ui.frame();
         }
         ui.frames(2);

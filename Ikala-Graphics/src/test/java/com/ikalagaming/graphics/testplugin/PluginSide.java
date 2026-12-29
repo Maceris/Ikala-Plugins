@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics.testplugin;
 
 import com.ikalagaming.graphics.GraphicsContext;
+import com.ikalagaming.graphics.Specs;
 import com.ikalagaming.graphics.gui.data.DrawList;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.CustomItem;
@@ -11,12 +12,9 @@ import com.ikalagaming.graphics.ui.spec.Observable;
 import com.ikalagaming.graphics.ui.spec.ObservableList;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
 
 import lombok.NonNull;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -85,8 +83,7 @@ public final class PluginSide {
         SpecInstance.open(
                 manager,
                 context,
-                SpecLoader.load(
-                        new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "plugin"),
+                Specs.of(yaml, "plugin"),
                 new SpecBindings()
                         .value("value", value)
                         .list("items", list)

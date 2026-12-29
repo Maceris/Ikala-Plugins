@@ -92,9 +92,9 @@ class ExposureMathTest {
     void theEyeAdaptsFasterToLight() {
         final double brighter = ExposureMath.adapt(0, 4, 0.1);
         final double darker = ExposureMath.adapt(4, 0, 0.1);
-        assertTrue(brighter > 0 && brighter < 4);
-        assertTrue(4 - brighter > 0, "Not all the way in a frame");
-        assertTrue(brighter - 0 > 4 - darker, "Up faster than down");
+        assertTrue(brighter > 0 && brighter < 4, "Part of the way up: " + brighter);
+        assertTrue(darker > 0 && darker < 4, "Part of the way down: " + darker);
+        assertTrue(brighter > 4 - darker, "Up faster than down");
         // Over a long time it gets there
         double adapted = 0;
         for (int frame = 0; frame < 600; ++frame) {

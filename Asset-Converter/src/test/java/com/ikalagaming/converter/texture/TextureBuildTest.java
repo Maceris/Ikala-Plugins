@@ -10,6 +10,7 @@ import com.ikalagaming.converter.texgraph.GraphParameter;
 import com.ikalagaming.converter.texgraph.OutputNodes;
 import com.ikalagaming.converter.texgraph.SharedParameters;
 import com.ikalagaming.converter.texgraph.TextureGraph;
+import com.ikalagaming.converter.texgraph.TextureInstance;
 import com.ikalagaming.converter.texgraph.TextureLibraries;
 import com.ikalagaming.graphics.asset.AssetFile;
 import com.ikalagaming.graphics.asset.TextureSection;
@@ -129,16 +130,12 @@ class TextureBuildTest {
         assertEquals(2, build());
 
         // An instance of the graph bakes beside it, and ships, as its own texture
-        final com.ikalagaming.converter.texgraph.TextureInstance instance =
-                new com.ikalagaming.converter.texgraph.TextureInstance();
+        final TextureInstance instance = new TextureInstance();
         instance.setParent("made" + TextureGraph.SUFFIX);
         instance.setTexture("block/made_other");
         instance.setSeed(9L);
         Files.writeString(
-                sources.resolve(
-                        "block/made_other"
-                                + com.ikalagaming.converter.texgraph.TextureInstance.SUFFIX),
-                instance.write());
+                sources.resolve("block/made_other" + TextureInstance.SUFFIX), instance.write());
         assertEquals(0, build(sources.toString(), shipped.toString()), err.toString());
         assertTrue(Files.isRegularFile(sources.resolve("block/made_other.png")));
         assertTrue(Files.isRegularFile(shipped.resolve("block/made_other.ika")));

@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.content.TagFile;
-import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.BlockShape;
@@ -17,9 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Map;
 
 /**
  * Tests for blocks placed on a floor or a wall, like a torch: forms with their own outline and
@@ -52,20 +49,6 @@ class TestTorchPlacing {
     private static final Block STONE_BLOCK = new Block(STONE, null);
 
     /**
-     * Write a definition file.
-     *
-     * @param folder The data folder.
-     * @param name The block's file name, without its extension.
-     * @param text What it holds.
-     * @throws IOException If it can't be written.
-     */
-    private static void block(Path folder, String name, String text) throws IOException {
-        final Path file = folder.resolve(DefinitionLoader.BLOCKS_FOLDER).resolve(name + ".kvt");
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
-
-    /**
      * Load stone, a post, a torch, and a torch whose states don't suit its place kind.
      *
      * @param base A temporary folder.
@@ -73,31 +56,26 @@ class TestTorchPlacing {
      * @throws IOException If the files can't be written.
      */
     private static Registries load(Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        Files.createDirectories(folder);
-        Files.writeString(folder.resolve(TagFile.FILE_NAME), "solid:\n");
-        block(folder, "stone", "{}");
-        block(folder, "post", "{collision:\"none\"}");
         final String forms =
                 " forms:{floor:{collision:\"none\", outline:[N;{from:[I;7, 0, 7], to:[I;9, 11,"
                         + " 9]}], support:\"down\"}, wall:{collision:\"none\","
                         + " outline:[N;{from:[I;6, 1, 0], to:[I;10, 12, 7]}],"
                         + " support:\"front\"}}}";
-        block(
-                folder,
-                "torch",
-                "{collision:\"none\", states:{attach:[T;\"floor\", \"wall\"], facing:[T;\"north\","
-                        + " \"east\", \"south\", \"west\"]}, orient:\"facing\","
-                        + " place:\"floor_or_wall\","
-                        + forms);
-        block(
-                folder,
-                "broken",
-                "{collision:\"none\", states:{facing:[T;\"north\", \"east\", \"south\","
-                        + " \"west\"]}, orient:\"facing\", place:\"floor_or_wall\"}");
-        final Registries registries = new Registries();
-        DefinitionLoader.loadAll(List.of(folder), registries);
-        return registries;
+        return BlockFiles.load(
+                base,
+                Map.of(
+                        "stone",
+                        "{}",
+                        "post",
+                        "{collision:\"none\"}",
+                        "torch",
+                        "{collision:\"none\", states:{attach:[T;\"floor\", \"wall\"],"
+                                + " facing:[T;\"north\", \"east\", \"south\", \"west\"]},"
+                                + " orient:\"facing\", place:\"floor_or_wall\","
+                                + forms,
+                        "broken",
+                        "{collision:\"none\", states:{facing:[T;\"north\", \"east\", \"south\","
+                                + " \"west\"]}, orient:\"facing\", place:\"floor_or_wall\"}"));
     }
 
     /**

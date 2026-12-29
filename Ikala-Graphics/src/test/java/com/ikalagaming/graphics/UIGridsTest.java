@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.Column;
@@ -19,12 +18,10 @@ import com.ikalagaming.graphics.ui.Selectable;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.UiFrame;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.VirtualGrid;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -62,26 +59,16 @@ class UIGridsTest {
         }
     }
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
-
     /** A 400 by 300 surface in the top left, holding some content. */
     private void show(String id, Node<?> content) {
-        manager.add(
-                owner,
-                new Surface(id)
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(400))
-                        .height(Sizing.fixed(300))
-                        .content(new Column("content").add(content)));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface(id)
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(400))
+                                .height(Sizing.fixed(300))
+                                .content(new Column("content").add(content)));
     }
 
     @Test
@@ -185,10 +172,10 @@ class UIGridsTest {
         ui.frames(3);
         int madeBefore = made[0];
 
-        context.io.addMousePosEvent(100, 100);
+        ui.context().io.addMousePosEvent(100, 100);
         ui.frame();
         for (int i = 0; i < 10; ++i) {
-            context.io.addMouseWheelEvent(0, -50);
+            ui.context().io.addMouseWheelEvent(0, -50);
             ui.frame();
         }
         ui.frames(2);

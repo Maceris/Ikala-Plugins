@@ -1,11 +1,9 @@
 package com.ikalagaming.factory.world.gen;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -28,18 +26,8 @@ class TestBackLanes {
      * @return The placements that hold a town.
      */
     private static List<Structures.Placement> towns() {
-        final Structures structures = TestStructures.generator("backlanes").getStructures();
-        final List<Structures.Placement> out = new ArrayList<>();
-        for (int cz = -CELLS; cz <= CELLS; ++cz) {
-            for (int cx = -CELLS; cx <= CELLS; ++cx) {
-                final Structures.Placement placement = structures.placement(0, cx, cz);
-                if (placement.structure() != null) {
-                    out.add(placement);
-                }
-            }
-        }
-        assertFalse(out.isEmpty(), "Some town should fit the fixture's plains");
-        return out;
+        return StructureFixtures.placed(
+                StructureFixtures.generator("backlanes").getStructures(), 0, CELLS);
     }
 
     /**

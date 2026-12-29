@@ -47,6 +47,9 @@ class TestWorldSaving {
 
     private static final String APPLE = "t:apple";
 
+    /** Where a world's file has its time. */
+    private static final String KEY_TIME = "time";
+
     private static final SpawnFinder.Spawn SPAWN = new SpawnFinder.Spawn(0, 64, 0, false);
 
     @TempDir Path saveFolder;
@@ -281,11 +284,11 @@ class TestWorldSaving {
                 }
                 Thread.sleep(5);
             }
+            assertTrue(Saves.readNode(worldFile).orElseThrow().hasChild(KEY_TIME));
             // Leaving and coming back at once finds what was saved, on disk or not
             world.leave(player);
             assertEquals(player.getY(), world.join(account, new ServerFixtures.Recorder()).getY());
         }
-        assertTrue(Saves.readNode(worldFile).orElseThrow().hasChild("time"));
     }
 
     @Test

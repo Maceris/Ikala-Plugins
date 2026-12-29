@@ -12,19 +12,12 @@ import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for the smaller io configuration settings. */
 class IkGuiIOSettingsTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
-
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
 
     /** Click at a position, with one more frame after the release. */
     private void clickAndSettle(float x, float y, Runnable ui) {
@@ -51,7 +44,7 @@ class IkGuiIOSettingsTest extends IkGuiHeadless {
      */
     private Window clickScrollbarTrack(boolean shift) {
         frames(3, SCROLLING_WINDOW);
-        final Window window = IkGuiInternal.findWindowByName("Scrolling");
+        final Window window = find("Scrolling");
         assertTrue(window.scrollbarY);
         assertEquals(0.0f, window.scrollPosition.y, DELTA);
         // Middle of the scrollbar width, and above the resize grip

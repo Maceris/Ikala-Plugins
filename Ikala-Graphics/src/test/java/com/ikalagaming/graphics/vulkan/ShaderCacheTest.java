@@ -145,14 +145,17 @@ class ShaderCacheTest {
         cache.drop(key);
     }
 
-    /** A file cut short of whole words is a miss. */
+    /** A saved file cut short is a miss, and is deleted. */
     @Test
     void testTruncatedFileDropped(@TempDir Path folder) throws IOException {
         final ShaderCache cache = new ShaderCache(folder);
         final String key = ShaderCache.key("void main() {}", 1, COMPILER);
-        final byte[] module = spirv(12);
-        Files.write(cache.fileOf(key), Arrays.copyOf(module, module.length - 1));
+        cache.save(key, ByteBuffer.wrap(spirv(12)));
+        final Path file = cache.fileOf(key);
+        final byte[] bytes = Files.readAllBytes(file);
+        Files.write(file, Arrays.copyOf(bytes, bytes.length - Integer.BYTES));
 
         assertNull(cache.load(key));
+        assertFalse(Files.exists(file), "The cut file was deleted");
     }
 }

@@ -24,9 +24,6 @@ class AveragedMaterialsTest {
     /** Sections along each side of the test terrain. */
     private static final int COLUMNS = 4;
 
-    /** Cells along each side of a section. */
-    private static final int SECTION = 16;
-
     /** How high the test terrain's bumps reach. */
     private static final double HEIGHT = 8;
 
@@ -61,34 +58,10 @@ class AveragedMaterialsTest {
      */
     private static List<LodMesh> checkered() {
         final List<LodMesh> meshes = new ArrayList<>();
-        for (int sx = 0; sx < COLUMNS; ++sx) {
-            for (int sz = 0; sz < COLUMNS; ++sz) {
-                final LodMesh.Builder builder =
-                        LodMesh.builder(new double[] {sx * SECTION, 0, sz * SECTION});
-                final int[][] index = new int[SECTION + 1][SECTION + 1];
-                for (int x = 0; x <= SECTION; ++x) {
-                    for (int z = 0; z <= SECTION; ++z) {
-                        final double wx = sx * SECTION + x;
-                        final double wz = sz * SECTION + z;
-                        index[x][z] =
-                                builder.vertex(
-                                        x,
-                                        (float)
-                                                (HEIGHT
-                                                        * Math.sin(wx * 0.31)
-                                                        * Math.cos(wz * 0.23)),
-                                        z);
-                    }
-                }
-                for (int x = 0; x < SECTION; ++x) {
-                    for (int z = 0; z < SECTION; ++z) {
-                        final int material = (sx * SECTION + x + sz * SECTION + z) % MATERIALS;
-                        builder.triangle(index[x][z], index[x][z + 1], index[x + 1][z], material);
-                        builder.triangle(
-                                index[x + 1][z], index[x][z + 1], index[x + 1][z + 1], material);
-                    }
-                }
-                meshes.add(builder.build());
+        for (int x = 0; x < COLUMNS; ++x) {
+            for (int z = 0; z < COLUMNS; ++z) {
+                meshes.add(
+                        LodMeshes.hills(x, z, HEIGHT, (qx, qz) -> (qx + qz) % MATERIALS).build());
             }
         }
         return meshes;

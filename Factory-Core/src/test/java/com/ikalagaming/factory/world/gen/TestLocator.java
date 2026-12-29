@@ -50,7 +50,7 @@ class TestLocator {
     /** IDs, names without namespaces and tags all resolve; unknown and ambiguous names don't. */
     @Test
     void testQueries() {
-        final Locator locator = new Locator(TestStructures.generator("hamlets"));
+        final Locator locator = new Locator(StructureFixtures.generator("hamlets"));
         assertEquals(Set.of(DESERT), locator.biomeIds(DESERT));
         assertEquals(Set.of(DESERT), locator.biomeIds("desert"));
         assertEquals(Set.of(PLAINS), locator.biomeIds("#test:green"));
@@ -68,7 +68,7 @@ class TestLocator {
     /** The biome found is the one generation puts there, and no place searched is nearer. */
     @Test
     void testNearestBiome() {
-        final WorldGenerator generator = TestStructures.generator();
+        final WorldGenerator generator = StructureFixtures.generator();
         final Locator locator = new Locator(generator);
         for (String biome : new String[] {DESERT, PLAINS}) {
             final Locator.Result result = locator.biome(Set.of(biome), 0, START_Y, 0, BIOME_RADIUS);
@@ -103,7 +103,7 @@ class TestLocator {
     /** The fallback biome is found too, though nothing can rule places out for it. */
     @Test
     void testFallbackBiome() {
-        final WorldGenerator generator = TestStructures.generator();
+        final WorldGenerator generator = StructureFixtures.generator();
         final String fallback = generator.getWorldType().fallbackBiome().id();
         final Locator.Found found =
                 new Locator(generator)
@@ -116,7 +116,7 @@ class TestLocator {
     /** The structure found is the nearest any cell around holds, alone or as a group's piece. */
     @Test
     void testNearestStructure() {
-        final WorldGenerator generator = TestStructures.generator("hamlets");
+        final WorldGenerator generator = StructureFixtures.generator("hamlets");
         final Locator locator = new Locator(generator);
         final long startX = 40;
         final long startZ = -70;
@@ -204,7 +204,7 @@ class TestLocator {
      */
     @Test
     void testSearchUsesItsOwnThreads() {
-        final WorldType type = TestStructures.generator("hamlets").getWorldType();
+        final WorldType type = StructureFixtures.generator("hamlets").getWorldType();
         final Set<ForkJoinPool> pools = ConcurrentHashMap.newKeySet();
         final WorldGenerator generator =
                 new WorldGenerator(
@@ -241,7 +241,7 @@ class TestLocator {
     @Test
     void testFitLimit() {
         final Locator.Result result =
-                new Locator(TestStructures.generator("hamlets"))
+                new Locator(StructureFixtures.generator("hamlets"))
                         .structure(Set.of(HAMLET), 0, 0, STRUCTURE_RADIUS, 0);
         assertTrue(result.cutShort());
         assertTrue(result.found().isEmpty());

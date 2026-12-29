@@ -22,13 +22,14 @@ import java.util.Map;
 
 /** Tests that instruments are in tune, bend to the right pitch and stop. */
 class TestInstruments {
+    private static final GenreLibrary LIBRARY = GenreLibrary.load(null);
     private static final int SECOND = Synth.SAMPLE_RATE;
     private static final double PITCH = 69;
     private static final double HERTZ = 440;
     private static final double SEMITONE = Math.pow(2, 1 / 12.0);
 
     private static Patch patch(String name) {
-        return GenreLibrary.load(null).patches().get(name);
+        return LIBRARY.patches().get(name);
     }
 
     private static float[] render(Voice voice, int blocks) {
@@ -36,7 +37,7 @@ class TestInstruments {
         final float[] block = new float[Synth.BLOCK];
         final float[] right = new float[Synth.BLOCK];
         for (int i = 0; i < blocks; ++i) {
-            java.util.Arrays.fill(block, 0);
+            Arrays.fill(block, 0);
             voice.render(block, right, Synth.BLOCK);
             System.arraycopy(block, 0, left, i * Synth.BLOCK, Synth.BLOCK);
         }
@@ -200,7 +201,7 @@ class TestInstruments {
 
     /** Part of a muffled layer's sound, playing one note. */
     private static double muffled(String name, double open) {
-        final Genre genre = GenreLibrary.load(null).genres().get("quartet");
+        final Genre genre = LIBRARY.genres().get("quartet");
         final Part part = genre.parts().get(Role.KEYS);
         final Synth synth = new Synth(Map.of(part.patch(), patch(name)));
         synth.setMix(List.of(new Mix(Role.KEYS, genre, 1, 1, open, open)), 1);
@@ -240,7 +241,7 @@ class TestInstruments {
     /** No instrument with a pitch is so quiet that it would go missing. */
     @Test
     void everyInstrumentIsHeard() {
-        final Map<String, Patch> patches = GenreLibrary.load(null).patches();
+        final Map<String, Patch> patches = LIBRARY.patches();
         for (Patch patch : patches.values()) {
             if (patch.kind() == Patch.Kind.THUMP || patch.kind() == Patch.Kind.NOISE) {
                 continue;

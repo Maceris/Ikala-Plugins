@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.graph;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +88,39 @@ class VoxelizeMathTest {
                         new Vector3f(0, 0.5f, 100),
                         new Vector3f(100, 0.5f, 0),
                         new Vector3f(0, 1, 0));
-        assertTrue(voxels.size() <= VoxelizeMath.MAX_VOXELS);
+        // Its corner at the origin fills the first row of voxels, which alone is past the cap
+        assertEquals(VoxelizeMath.MAX_VOXELS, voxels.size());
+    }
+
+    @Test
+    void theShaderHasTheSameTest() {
+        final ShaderText voxelize = ShaderText.of("occupancy_voxelize.comp");
+        assertEquals(VoxelizeMath.INWARD, voxelize.constant("INWARD"));
+        assertEquals(VoxelizeMath.MAX_VOXELS, voxelize.constant("MAX_VOXELS"));
+        assertEquals(VoxelizeMath.TOUCH, voxelize.constant("TOUCH"));
+        voxelize.function("overlaps")
+                .assertHas(
+                        "box = 0.5 - TOUCH",
+                        "min(v0.x, min(v1.x, v2.x)) > box || max(v0.x, max(v1.x, v2.x)) < -box"
+                                + " || min(v0.y, min(v1.y, v2.y)) > box"
+                                + " || max(v0.y, max(v1.y, v2.y)) < -box"
+                                + " || min(v0.z, min(v1.z, v2.z)) > box"
+                                + " || max(v0.z, max(v1.z, v2.z)) < -box",
+                        "vec3[3](v1 - v0, v2 - v1, v0 - v2)",
+                        "abs(dot(normal, v0)) > box * dot(abs(normal), vec3(1))",
+                        "axis = cross(boxAxis, e[i])",
+                        "radius = box * dot(abs(axis), vec3(1))",
+                        "min(d0, min(d1, d2)) > radius || max(d0, max(d1, d2)) < -radius");
+        voxelize.function("main")
+                .assertHas(
+                        "inward = normalize(inward) * INWARD",
+                        "tested++ >= MAX_VOXELS",
+                        "overlaps(p0 - center, p1 - center, p2 - center)");
+        voxelize.function("markCells")
+                .assertHas(
+                        "(p0 - vec3(voxel)) * float(CELLS)",
+                        "clamp(ivec3(floor(min(q0, min(q1, q2)))), ivec3(0), ivec3(CELLS - 1))",
+                        "clamp(ivec3(floor(max(q0, max(q1, q2)))), ivec3(0), ivec3(CELLS - 1))",
+                        "overlaps(q0 - center, q1 - center, q2 - center)");
     }
 }

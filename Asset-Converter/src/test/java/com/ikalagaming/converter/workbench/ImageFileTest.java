@@ -20,6 +20,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 
@@ -166,13 +167,19 @@ class ImageFileTest {
     }
 
     @Test
-    void testDdsWithoutReadBack() throws IOException {
-        // BC5 normal maps decode; their format can't be sRGB, so they load linear
+    void testDdsNormalMap() throws IOException {
+        // BC5, two blocks of end points and indices: every pixel is x's and y's first end point.
+        // Its format can't be sRGB, so it loads linear
         Path normal = folder.resolve("Brick_Normal.dds");
-        writeDds(normal, "ATI2", new byte[16]);
+        byte[] block = new byte[16];
+        block[0] = (byte) 0xFF;
+        block[8] = (byte) 0x80;
+        writeDds(normal, "ATI2", block);
         ImageFile image = ImageFile.read(normal);
         assertEquals(ColorSpace.LINEAR, image.defaultColorSpace());
-        assertNotNull(image.pixel(0, 0, new float[4]));
+        float[] pixel = image.pixel(0, 0, new float[4]);
+        assertEquals(1, pixel[0], 0.001f);
+        assertEquals(0x80 / 255.0f, pixel[1], 0.001f);
     }
 
     @Test
@@ -184,8 +191,7 @@ class ImageFileTest {
         assertFalse(ImageFile.looksLikeData("sky.png"));
         assertTrue(ImageFile.looksLikeNormalMap("Antenna_Metal_Normal.dds"));
         assertEquals(
-                java.util.List.of("wood", "base", "color", "2k"),
-                ImageFile.words("Wood_BaseColor-2k.dds"));
+                List.of("wood", "base", "color", "2k"), ImageFile.words("Wood_BaseColor-2k.dds"));
     }
 
     /**

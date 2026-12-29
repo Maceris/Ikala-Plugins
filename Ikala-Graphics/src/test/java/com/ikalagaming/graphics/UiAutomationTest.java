@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.ui.Anchors;
@@ -25,13 +24,10 @@ import com.ikalagaming.graphics.ui.Selectable;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
 import com.ikalagaming.graphics.ui.TextInput;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.VirtualGrid;
 import com.ikalagaming.graphics.ui.automation.UiAutomationException;
-import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 import com.ikalagaming.graphics.ui.graph.GraphNode;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -47,21 +43,8 @@ class UiAutomationTest {
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-    private UiTestDriver driver;
-
     /** What buttons were clicked, in order. */
     private final List<String> clicks = new ArrayList<>();
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-        driver = ui.driver();
-    }
 
     private Button button(String id, String text) {
         return new Button(id, text).onClick(() -> clicks.add(id));
@@ -69,8 +52,8 @@ class UiAutomationTest {
 
     private Surface show(String id, Node<?> content) {
         Surface surface = new Surface(id).anchors(Anchors.topLeft()).content(content);
-        manager.add(owner, surface);
-        driver.frames(2);
+        ui.manager().add(ui.owner(), surface);
+        ui.frames(2);
         return surface;
     }
 
@@ -85,26 +68,27 @@ class UiAutomationTest {
     }
 
     private String failure(Consumer<com.ikalagaming.graphics.ui.automation.Steps> build) {
-        return assertThrows(UiAutomationException.class, () -> driver.run(build)).getMessage();
+        return assertThrows(UiAutomationException.class, () -> ui.driver().run(build)).getMessage();
     }
 
     @Test
     void clickingFiresTheButtonOnce() {
         showMenu();
-        driver.run(steps -> steps.click("menu//play"));
+        ui.driver().run(steps -> steps.click("menu//play"));
         assertEquals(List.of("play"), clicks);
     }
 
     @Test
     void selectorsFindByPathIdTextAndAnySurface() {
         showMenu();
-        driver.run(
-                steps ->
-                        steps.click("menu/play")
-                                .click("menu//text=Quit")
-                                .click("*//play")
-                                .assertText("menu//title", "Main menu")
-                                .assertVisible("menu"));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.click("menu/play")
+                                        .click("menu//text=Quit")
+                                        .click("*//play")
+                                        .assertText("menu//title", "Main menu")
+                                        .assertVisible("menu"));
         assertEquals(List.of("play", "quit", "play"), clicks);
     }
 
@@ -135,13 +119,14 @@ class UiAutomationTest {
     @Test
     void surfaceIdsMayHoldSlashes() {
         show("converter/about", new Column("root").add(button("close", "Close")));
-        manager.add(
-                owner,
-                new Surface("converter")
-                        .anchors(Anchors.topRight())
-                        .content(new Column("root").add(button("close", "Close"))));
-        driver.frames(2);
-        driver.run(steps -> steps.click("converter/about//close").click("converter/close"));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("converter")
+                                .anchors(Anchors.topRight())
+                                .content(new Column("root").add(button("close", "Close"))));
+        ui.frames(2);
+        ui.driver().run(steps -> steps.click("converter/about//close").click("converter/close"));
         assertEquals(List.of("close", "close"), clicks);
         String message = failure(steps -> steps.click("converter/about/root"));
         assertTrue(message.contains("'converter/about' has no child with ID 'root'"), message);
@@ -170,14 +155,15 @@ class UiAutomationTest {
     @Test
     void aCoveredButtonIsNotClicked() {
         showMenu();
-        manager.add(
-                owner,
-                new Surface("cover")
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(600))
-                        .height(Sizing.fixed(600))
-                        .layer(Layer.OVERLAY));
-        driver.frames(2);
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("cover")
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(600))
+                                .height(Sizing.fixed(600))
+                                .layer(Layer.OVERLAY));
+        ui.frames(2);
 
         String message = failure(steps -> steps.click("menu//play"));
         assertTrue(message.contains("is over window"), message);
@@ -197,22 +183,23 @@ class UiAutomationTest {
         for (int i = 0; i < 4; ++i) {
             rows.add(button("b" + i, "Row " + i));
         }
-        manager.add(
-                owner,
-                new Surface("modal")
-                        .anchors(Anchors.topLeft())
-                        .layer(Layer.OVERLAY)
-                        .content(
-                                new Column("root")
-                                        .width(Sizing.fixed(300))
-                                        .add(
-                                                new Scroll("scroll")
-                                                        .height(Sizing.fixed(200))
-                                                        .content(rows))));
-        driver.frames(2);
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("modal")
+                                .anchors(Anchors.topLeft())
+                                .layer(Layer.OVERLAY)
+                                .content(
+                                        new Column("root")
+                                                .width(Sizing.fixed(300))
+                                                .add(
+                                                        new Scroll("scroll")
+                                                                .height(Sizing.fixed(200))
+                                                                .content(rows))));
+        ui.frames(2);
 
         // The list opens over the rows below, so its second choice has to be in front of them
-        driver.run(steps -> steps.click("modal//first").clickItem("*", "Off"));
+        ui.driver().run(steps -> steps.click("modal//first").clickItem("*", "Off"));
         assertEquals(List.of(1), chosen);
         assertTrue(clicks.isEmpty());
     }
@@ -223,37 +210,42 @@ class UiAutomationTest {
         TextInput name = new TextInput("name", "old").onSubmit(submitted::add);
         show("form", new Column("root").width(Sizing.fixed(300)).add(name));
 
-        driver.run(steps -> steps.type("form//name", "new"));
+        ui.driver().run(steps -> steps.type("form//name", "new"));
         assertEquals("new", name.text());
 
-        driver.run(steps -> steps.type("form//name", "Ada", true));
+        ui.driver().run(steps -> steps.type("form//name", "Ada", true));
         assertEquals("Ada", name.text());
         assertEquals("Ada", submitted.getLast());
 
-        driver.run(steps -> steps.type("form//name", ""));
+        ui.driver().run(steps -> steps.type("form//name", ""));
         assertEquals("", name.text());
     }
 
     @Test
     void waitsSeeSurfacesShownLater() {
         CompletableFuture<Void> run =
-                manager.getAutomation()
-                        .run(owner, steps -> steps.waitForVisible("late//go").click("late//go"));
-        driver.frames(30);
+                ui.manager()
+                        .getAutomation()
+                        .run(
+                                ui.owner(),
+                                steps -> steps.waitForVisible("late//go").click("late//go"));
+        ui.frames(30);
         assertFalse(run.isDone());
 
-        manager.add(
-                owner, new Surface("late").anchors(Anchors.topLeft()).content(button("go", "Go")));
-        driver.await(run);
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("late").anchors(Anchors.topLeft()).content(button("go", "Go")));
+        ui.driver().await(run);
         assertEquals(List.of("go"), clicks);
     }
 
     @Test
     void waitsTimeOutInIkGuiTime() {
-        long start = context.time;
+        long start = ui.context().time;
         String message = failure(steps -> steps.timeout(2).waitForVisible("never"));
         assertTrue(message.startsWith("waitForVisible(never): timed out after 2.00 s"), message);
-        long waited = context.time - start;
+        long waited = ui.context().time - start;
         assertTrue(waited >= 2000 && waited < 2200, "Waited " + waited + " ms");
     }
 
@@ -261,18 +253,21 @@ class UiAutomationTest {
     void waitForTextAndGone() {
         Label status = new Label("status", "Working");
         Surface surface = show("job", new Column("root").add(status));
-        CompletableFuture<Void> run =
-                manager.getAutomation()
-                        .run(
-                                owner,
-                                steps ->
-                                        steps.waitForText("job//status", "Done")
-                                                .waitForGone("job"));
-        driver.frames(5);
+        CompletableFuture<Void> done =
+                ui.manager()
+                        .getAutomation()
+                        .run(ui.owner(), steps -> steps.waitForText("job//status", "Done"));
+        ui.frames(5);
+        assertFalse(done.isDone(), "Finished before the text was there");
         status.text("Done");
-        driver.frames(5);
-        manager.remove(owner, surface.getId());
-        driver.await(run);
+        ui.driver().await(done);
+
+        CompletableFuture<Void> gone =
+                ui.manager().getAutomation().run(ui.owner(), steps -> steps.waitForGone("job"));
+        ui.frames(5);
+        assertFalse(gone.isDone(), "Finished before the surface was gone");
+        ui.manager().remove(ui.owner(), surface.getId());
+        ui.driver().await(gone);
     }
 
     @Test
@@ -286,9 +281,9 @@ class UiAutomationTest {
                 new Column("root")
                         .width(Sizing.fixed(200))
                         .add(new Scroll("scroll").height(Sizing.fixed(100)).content(rows)));
-        assertFalse(manager.get("list").getContent().getChildren().isEmpty());
+        assertFalse(ui.manager().get("list").getContent().getChildren().isEmpty());
 
-        driver.run(steps -> steps.click("list//b40"));
+        ui.driver().run(steps -> steps.click("list//b40"));
         assertEquals(List.of("b40"), clicks);
     }
 
@@ -306,7 +301,7 @@ class UiAutomationTest {
         show("grid", new Column("root").width(Sizing.fixed(200)).add(grid));
         assertNull(grid.getCell(5000));
 
-        driver.run(steps -> steps.scrollToCell("grid//cells", 5000).click("grid//c5000"));
+        ui.driver().run(steps -> steps.scrollToCell("grid//cells", 5000).click("grid//c5000"));
         assertEquals(List.of("c5000"), clicks);
     }
 
@@ -323,15 +318,15 @@ class UiAutomationTest {
         show("graph", new Column("root").add(canvas));
 
         // The last node starts out of view, so the canvas pans to it
-        driver.run(steps -> steps.click("graph//text=Node 2").click("graph//n0"));
+        ui.driver().run(steps -> steps.click("graph//text=Node 2").click("graph//n0"));
         assertEquals(List.of("n2", "n0"), clicks);
     }
 
     @Test
     void keysMoveNavigationFocus() {
-        context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
+        ui.context().io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
         showMenu();
-        driver.run(steps -> steps.click("menu//play").key(Key.ARROW_DOWN).key(Key.SPACE));
+        ui.driver().run(steps -> steps.click("menu//play").key(Key.ARROW_DOWN).key(Key.SPACE));
         assertEquals(List.of("play", "quit"), clicks);
     }
 
@@ -339,30 +334,32 @@ class UiAutomationTest {
     void runsTakeTurns() {
         showMenu();
         CompletableFuture<Void> first =
-                manager.getAutomation().run(owner, steps -> steps.click("menu//play"));
+                ui.manager().getAutomation().run(ui.owner(), steps -> steps.click("menu//play"));
         CompletableFuture<Void> second =
-                manager.getAutomation().run(owner, steps -> steps.click("menu//quit"));
-        assertTrue(manager.getAutomation().isDriving());
-        driver.await(second);
+                ui.manager().getAutomation().run(ui.owner(), steps -> steps.click("menu//quit"));
+        assertTrue(ui.manager().getAutomation().isDriving());
+        ui.driver().await(second);
         assertTrue(first.isDone());
         assertEquals(List.of("play", "quit"), clicks);
-        driver.frames(1);
-        assertFalse(manager.getAutomation().isDriving());
+        ui.frames(1);
+        assertFalse(ui.manager().getAutomation().isDriving());
     }
 
     @Test
     void unloadingCancelsTheOwnersRuns() {
         showMenu();
         CompletableFuture<Void> run =
-                manager.getAutomation().run(owner, steps -> steps.waitForVisible("never"));
-        driver.frames(3);
-        manager.removeAllOwnedBy(owner);
-        driver.frames(2);
+                ui.manager()
+                        .getAutomation()
+                        .run(ui.owner(), steps -> steps.waitForVisible("never"));
+        ui.frames(3);
+        ui.manager().removeAllOwnedBy(ui.owner());
+        ui.frames(2);
 
         assertTrue(run.isCompletedExceptionally());
         CompletionException thrown = assertThrows(CompletionException.class, run::join);
         assertEquals("Test-Plugin has unloaded", thrown.getCause().getMessage());
-        assertFalse(manager.getAutomation().isDriving());
+        assertFalse(ui.manager().getAutomation().isDriving());
     }
 
     /** Unloading a plugin stops drawing its surfaces, not only listing them. */
@@ -375,17 +372,18 @@ class UiAutomationTest {
                         .width(Sizing.fixed(20))
                         .height(Sizing.fixed(20)));
         // Another plugin's, as nothing is drawn at all once no surface is left
-        manager.add(
-                new GraphicsContext("Other-Plugin", null),
-                new Surface("other").content(new Label("label", "Still here")));
-        driver.frames(2);
+        ui.manager()
+                .add(
+                        new GraphicsContext("Other-Plugin", null),
+                        new Surface("other").content(new Label("label", "Still here")));
+        ui.frames(2);
         assertTrue(draws[0] > 0);
-        manager.removeAllOwnedBy(owner);
-        driver.frame();
+        ui.manager().removeAllOwnedBy(ui.owner());
+        ui.frame();
         int before = draws[0];
-        driver.frames(2);
+        ui.frames(2);
         assertEquals(before, draws[0]);
-        assertEquals(1, manager.surfaceCount());
+        assertEquals(1, ui.manager().surfaceCount());
     }
 
     /** A failed run lets go of the keys it held, or whatever runs next would see them down. */
@@ -393,7 +391,7 @@ class UiAutomationTest {
     void failedRunLetsGoOfKeys() {
         showMenu();
         failure(steps -> steps.keyDown(Key.LEFT_SHIFT).keyDown(Key.W).click("menu//nope"));
-        driver.frames(3);
+        ui.frames(3);
         assertFalse(IkGui.isKeyDown(Key.LEFT_SHIFT));
         assertFalse(IkGui.isKeyDown(Key.W));
     }
@@ -402,11 +400,13 @@ class UiAutomationTest {
     @Test
     void canceledRunLetsGoOfKeys() {
         showMenu();
-        manager.getAutomation().run(owner, steps -> steps.keyDown(Key.W).waitForVisible("never"));
-        driver.frames(4);
+        ui.manager()
+                .getAutomation()
+                .run(ui.owner(), steps -> steps.keyDown(Key.W).waitForVisible("never"));
+        ui.frames(4);
         assertTrue(IkGui.isKeyDown(Key.W));
-        manager.removeAllOwnedBy(owner);
-        driver.frames(3);
+        ui.manager().removeAllOwnedBy(ui.owner());
+        ui.frames(3);
         assertFalse(IkGui.isKeyDown(Key.W));
     }
 
@@ -414,11 +414,11 @@ class UiAutomationTest {
     @Test
     void finishedRunKeepsKeysHeld() {
         showMenu();
-        driver.run(steps -> steps.keyDown(Key.W));
-        driver.frames(3);
+        ui.driver().run(steps -> steps.keyDown(Key.W));
+        ui.frames(3);
         assertTrue(IkGui.isKeyDown(Key.W));
-        driver.run(steps -> steps.keyUp(Key.W));
-        driver.frames(3);
+        ui.driver().run(steps -> steps.keyUp(Key.W));
+        ui.frames(3);
         assertFalse(IkGui.isKeyDown(Key.W));
     }
 
@@ -431,17 +431,18 @@ class UiAutomationTest {
                 assertThrows(
                         UiAutomationException.class,
                         () ->
-                                driver.run(
-                                        steps ->
-                                                steps.exists(
-                                                        "menu",
-                                                        found -> {
-                                                            throw problem;
-                                                        })));
+                                ui.driver()
+                                        .run(
+                                                steps ->
+                                                        steps.exists(
+                                                                "menu",
+                                                                found -> {
+                                                                    throw problem;
+                                                                })));
         assertTrue(thrown.getMessage().contains("broken check"), thrown.getMessage());
         assertSame(problem, thrown.getCause());
-        assertFalse(manager.getAutomation().isDriving());
-        driver.run(steps -> steps.click("menu//play"));
+        assertFalse(ui.manager().getAutomation().isDriving());
+        ui.driver().run(steps -> steps.click("menu//play"));
         assertEquals(List.of("play"), clicks);
     }
 
@@ -456,9 +457,9 @@ class UiAutomationTest {
                     input.text("");
                 });
         show("form", new Column("root").add(input, button("other", "Other")));
-        driver.run(steps -> steps.type("form//name", "hello").click("form//other"));
+        ui.driver().run(steps -> steps.type("form//name", "hello").click("form//other"));
         assertEquals(List.of("hello"), submitted);
-        driver.run(steps -> steps.type("form//name", "hello").click("form//other"));
+        ui.driver().run(steps -> steps.type("form//name", "hello").click("form//other"));
         assertEquals(List.of("hello", "hello"), submitted);
     }
 
@@ -466,8 +467,11 @@ class UiAutomationTest {
     void existsReportsWithoutFailing() {
         showMenu();
         List<Boolean> found = new ArrayList<>();
-        driver.run(
-                steps -> steps.exists("menu//play", found::add).exists("menu//nope", found::add));
+        ui.driver()
+                .run(
+                        steps ->
+                                steps.exists("menu//play", found::add)
+                                        .exists("menu//nope", found::add));
         assertEquals(List.of(true, false), found);
     }
 }

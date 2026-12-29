@@ -14,7 +14,6 @@ import com.ikalagaming.graphics.gui.data.IkBoolean;
 import com.ikalagaming.graphics.gui.data.Viewport;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.BackendFlags;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.ViewportFlags;
@@ -45,8 +44,6 @@ class IkGuiViewportTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.io.configFlags |= ConfigFlags.VIEWPORTS_ENABLE;
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
         platform = new FakeViewportPlatform(context, MAIN_X, MAIN_Y);
     }
 
@@ -60,31 +57,6 @@ class IkGuiViewportTest extends IkGuiHeadless {
     protected void afterRender() {
         IkGui.updatePlatformWindows();
         IkGui.renderPlatformWindowsDefault();
-    }
-
-    /**
-     * Drag the mouse from one point to another, in several steps.
-     *
-     * @param fromX The start x.
-     * @param fromY The start y.
-     * @param toX The end x.
-     * @param toY The end y.
-     * @param ui The UI for each frame.
-     */
-    private void drag(float fromX, float fromY, float toX, float toY, Runnable ui) {
-        moveMouse(fromX, fromY);
-        frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-        frame(ui);
-        final int steps = 8;
-        for (int i = 1; i <= steps; ++i) {
-            final float t = i / (float) steps;
-            moveMouse(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t);
-            frame(ui);
-        }
-        frames(2, ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-        frames(3, ui);
     }
 
     /**
@@ -104,12 +76,6 @@ class IkGuiViewportTest extends IkGuiHeadless {
         IkGui.begin(name, open, WindowFlags.NONE);
         IkGui.text("Contents of " + name);
         IkGui.end();
-    }
-
-    private Window find(String name) {
-        final Window window = IkGuiInternal.findWindowByName(name);
-        assertNotNull(window, "No window named " + name);
-        return window;
     }
 
     @Test

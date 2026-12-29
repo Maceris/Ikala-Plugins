@@ -123,43 +123,33 @@ class TestRandomGen {
     }
 
     /**
-     * Helper function for testing if a list is normalized.
+     * Check what an array becomes when it is normalized.
      *
-     * @param items The list of values.
-     * @return true if all the values add to very nearly 1, false otherwise.
+     * @param expected The values expected.
+     * @param values The values to normalize.
      */
-    private boolean isNormalized(double[] items) {
-        double total = 0;
-        for (int i = 0; i < items.length; ++i) {
-            total += items[i];
-        }
-        return Math.abs(total - 1d) < 0.0001d;
+    private static void checkNormalized(double[] expected, double... values) {
+        RandomGen.normalize(values);
+        Assertions.assertArrayEquals(expected, values, 1e-12, () -> "Seed " + SEED);
     }
 
-    /** Test the normalization of double values. */
+    /** Values keep their proportions and add up to 1, and those that aren't finite become 0. */
     @Test
     void testNormalization() {
-        double[] one = {2};
-        double[] two = {4, 6};
-        double[] three = {123, 3, 0};
-        double[] many = new double[WEIGHT_COUNT];
-        SplittableRandom rand = new SplittableRandom(SEED);
-        for (int i = 0; i < many.length; ++i) {
-            many[i] = rand.nextDouble();
-        }
-        double[] weird = {Double.NaN, Double.MIN_NORMAL, Double.NEGATIVE_INFINITY, 7d, 45};
+        checkNormalized(new double[] {1}, 2);
+        checkNormalized(new double[] {0.4, 0.6}, 4, 6);
+        checkNormalized(new double[] {123 / 126.0, 3 / 126.0, 0}, 123, 3, 0);
+        checkNormalized(
+                new double[] {0, 0, 0, 7 / 52.0, 45 / 52.0},
+                Double.NaN,
+                Double.MIN_NORMAL,
+                Double.NEGATIVE_INFINITY,
+                7,
+                45);
 
-        RandomGen.normalize(one);
-        RandomGen.normalize(two);
-        RandomGen.normalize(three);
-        RandomGen.normalize(many);
-        RandomGen.normalize(weird);
-
-        Assertions.assertTrue(isNormalized(one));
-        Assertions.assertTrue(isNormalized(two));
-        Assertions.assertTrue(isNormalized(three));
-        Assertions.assertTrue(isNormalized(many), () -> "Seed " + SEED);
-        Assertions.assertTrue(isNormalized(weird));
+        double[] many = new SplittableRandom(SEED).doubles(WEIGHT_COUNT).toArray();
+        final double total = DoubleStream.of(many).sum();
+        checkNormalized(DoubleStream.of(many).map(value -> value / total).toArray(), many);
     }
 
     /**

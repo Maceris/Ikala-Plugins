@@ -2,13 +2,10 @@ package com.ikalagaming.converter.texgraph;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.noise.Noise.Kind;
 import com.ikalagaming.graphics.Srgb;
-import com.ikalagaming.graphics.ui.graph.model.Graph;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,73 +17,9 @@ import java.util.Set;
  * test says what goes in as a formula of the pixel's position.
  */
 class OperationsTest {
-    private static final int SIZE = 16;
+    private static final int SIZE = NodeRun.SIZE;
 
     private static final float EPSILON = 1e-5f;
-
-    private final TextureLibrary library = TextureLibraries.standard();
-
-    private final Evaluator.Settings settings = new Evaluator.Settings(SIZE, SIZE, 11, null);
-
-    /** A node to run, with its parameters and scalar inputs as formulas. */
-    private final class Run {
-        private final Graph graph = library.newGraph();
-
-        private final String node;
-
-        Run(String type) {
-            node = graph.add(type, 400, 0).getId();
-        }
-
-        Run set(String param, String value) {
-            graph.setParam(node, param, value);
-            return this;
-        }
-
-        /** Link a scalar made by a formula into an input. */
-        Run in(String pin, String formula) {
-            final String expression = graph.add(Expression.TYPE, 0, 0).getId();
-            graph.setParam(expression, Expression.FORMULA, formula);
-            graph.link(expression, "result", node, pin);
-            return this;
-        }
-
-        /** Link a color made of four formulas into an input. */
-        Run color(String pin, String r, String g, String b, String a) {
-            final String combine = graph.add("channels/combine", 200, 0).getId();
-            final String[] formulas = {r, g, b, a};
-            final String[] names = {"r", "g", "b", "a"};
-            for (int c = 0; c < 4; ++c) {
-                final String expression = graph.add(Expression.TYPE, 0, 0).getId();
-                graph.setParam(expression, Expression.FORMULA, formulas[c]);
-                graph.link(expression, "result", combine, names[c]);
-            }
-            graph.link(combine, "color", node, pin);
-            return this;
-        }
-
-        /** Link coordinates made of two formulas into an input. */
-        Run coordinates(String pin, String u, String v) {
-            final String append = graph.add("channels/append", 200, 0).getId();
-            in2(append, "a", u);
-            in2(append, "b", v);
-            graph.link(append, "coordinates", node, pin);
-            return this;
-        }
-
-        private void in2(String target, String pin, String formula) {
-            final String expression = graph.add(Expression.TYPE, 0, 0).getId();
-            graph.setParam(expression, Expression.FORMULA, formula);
-            graph.link(expression, "result", target, pin);
-        }
-
-        Plane out(String pin) {
-            final Evaluator evaluator = new Evaluator(library);
-            final Plane plane = evaluator.output(graph, settings, node, pin);
-            assertNotNull(plane, () -> "No output: " + evaluator.getErrors());
-            return plane;
-        }
-    }
 
     /** A plane's value, wrapping. */
     private static float at(Plane plane, int x, int y, int c) {
@@ -98,7 +31,7 @@ class OperationsTest {
     @Test
     void remapMovesARangeAndClampsWhenAsked() {
         Plane out =
-                new Run("ops/remap")
+                new NodeRun("ops/remap")
                         .in("value", "x")
                         .set("from low", "0.25")
                         .set("from high", "0.75")
@@ -109,7 +42,7 @@ class OperationsTest {
         assertEquals(10 + 10 * (8.5f / 16 - 0.25f) / 0.5f, out.get(8, 0, 0), 1e-4f);
         assertEquals(10 + 10 * (0.5f / 16 - 0.25f) / 0.5f, out.get(0, 0, 0), 1e-4f, "Unclamped");
         Plane clamped =
-                new Run("ops/remap")
+                new NodeRun("ops/remap")
                         .in("value", "x")
                         .set("from low", "0.25")
                         .set("clamp", "true")
@@ -121,11 +54,12 @@ class OperationsTest {
 
     @Test
     void thresholdIsHardOrSmooth() {
-        Plane hard = new Run("ops/threshold").in("value", "x").set("level", "0.5").out("result");
+        Plane hard =
+                new NodeRun("ops/threshold").in("value", "x").set("level", "0.5").out("result");
         assertEquals(0, hard.get(7, 0, 0));
         assertEquals(1, hard.get(8, 0, 0));
         Plane soft =
-                new Run("ops/threshold")
+                new NodeRun("ops/threshold")
                         .in("value", "0.5")
                         .set("level", "0.5")
                         .set("softness", "0.2")
@@ -135,9 +69,9 @@ class OperationsTest {
 
     @Test
     void edgeDetectFindsStepsAcrossTheWrap() {
-        Plane flat = new Run("ops/edge_detect").in("value", "0.3").out("result");
+        Plane flat = new NodeRun("ops/edge_detect").in("value", "0.3").out("result");
         assertEquals(0, flat.get(4, 4, 0), EPSILON);
-        Plane step = new Run("ops/edge_detect").in("value", "px < 8 ? 0 : 1").out("result");
+        Plane step = new NodeRun("ops/edge_detect").in("value", "px < 8 ? 0 : 1").out("result");
         assertEquals(1, step.get(8, 3, 0), EPSILON, "Sobel of a unit step is 4, over 4");
         assertEquals(1, step.get(0, 3, 0), EPSILON, "The step at the wrap");
         assertEquals(0, step.get(4, 3, 0), EPSILON);
@@ -146,7 +80,7 @@ class OperationsTest {
     @Test
     void distanceCountsPixelsToTheNearestGap() {
         Plane out =
-                new Run("ops/distance")
+                new NodeRun("ops/distance")
                         .in("mask", "px == 0 ? 0 : 1")
                         .set("reach", "8")
                         .out("result");
@@ -158,7 +92,8 @@ class OperationsTest {
 
     @Test
     void curvesBendThroughTheirPoints() {
-        Plane out = new Run("ops/curves").in("value", "x").set("points", "0:1 1:0").out("result");
+        Plane out =
+                new NodeRun("ops/curves").in("value", "x").set("points", "0:1 1:0").out("result");
         assertEquals(1 - 8.5f / 16, out.get(8, 0, 0), 1e-4f, "Two points are a straight line");
     }
 
@@ -167,7 +102,7 @@ class OperationsTest {
     @Test
     void offsetShiftsWholePixelsAndWraps() {
         Plane out =
-                new Run("ops/offset")
+                new NodeRun("ops/offset")
                         .in("value", "px + 16 * py")
                         .set("x", "3")
                         .set("y", "-2")
@@ -178,10 +113,10 @@ class OperationsTest {
 
     @Test
     void transformRotatesAQuarterTurnExactly() {
-        Plane same = new Run("ops/transform").in("value", "px + 16 * py").out("result");
+        Plane same = new NodeRun("ops/transform").in("value", "px + 16 * py").out("result");
         assertEquals(5 + 16 * 9, same.get(5, 9, 0), EPSILON, "Nothing set changes nothing");
         Plane turned =
-                new Run("ops/transform")
+                new NodeRun("ops/transform")
                         .in("value", "px + 16 * py")
                         .set("rotate", "90")
                         .out("result");
@@ -194,16 +129,17 @@ class OperationsTest {
         }
         assertEquals(SIZE * SIZE, seen.size(), "Every pixel lands once");
         assertEquals(same.get(3, 15 - 6, 0), turned.get(6, 3, 0), EPSILON);
-        Plane doubled = new Run("ops/transform").in("value", "px").set("scale", "2").out("result");
+        Plane doubled =
+                new NodeRun("ops/transform").in("value", "px").set("scale", "2").out("result");
         assertEquals(doubled.get(8, 0, 0), doubled.get(9, 0, 0), EPSILON, "Pixels doubled");
     }
 
     @Test
     void warpMovesByItsInputsAroundTheMiddle() {
-        Plane still = new Run("ops/warp").in("value", "px").in("x", "0.5").out("result");
+        Plane still = new NodeRun("ops/warp").in("value", "px").in("x", "0.5").out("result");
         assertEquals(4, still.get(4, 0, 0), EPSILON, "0.5 is no move");
         Plane moved =
-                new Run("ops/warp")
+                new NodeRun("ops/warp")
                         .in("value", "px")
                         .in("x", "1")
                         .set("intensity", "2")
@@ -213,9 +149,10 @@ class OperationsTest {
 
     @Test
     void blurKeepsFlatAndAverages() {
-        Plane flat = new Run("ops/blur").in("value", "0.4").set("radius", "2").out("result");
+        Plane flat = new NodeRun("ops/blur").in("value", "0.4").set("radius", "2").out("result");
         assertEquals(0.4f, flat.get(5, 5, 0), EPSILON);
-        Plane stripes = new Run("ops/blur").in("value", "px % 2").set("radius", "1").out("result");
+        Plane stripes =
+                new NodeRun("ops/blur").in("value", "px % 2").set("radius", "1").out("result");
         // A box of three over alternating 0 and 1, three times over
         assertTrue(Math.abs(stripes.get(4, 0, 0) - 0.5f) < 0.1f);
     }
@@ -223,7 +160,7 @@ class OperationsTest {
     @Test
     void slopeBlurOnAFlatSlopeChangesNothing() {
         Plane out =
-                new Run("ops/slope_blur")
+                new NodeRun("ops/slope_blur")
                         .in("value", "px + 16 * py")
                         .in("slope", "0.5")
                         .out("result");
@@ -233,7 +170,7 @@ class OperationsTest {
     @Test
     void colorVersionsMoveEveryChannel() {
         Plane out =
-                new Run("ops/offset_color")
+                new NodeRun("ops/offset_color")
                         .color("color", "px / 16", "py / 16", "0.5", "1")
                         .set("x", "1")
                         .out("result");
@@ -246,14 +183,14 @@ class OperationsTest {
 
     @Test
     void coordinateNodesMoveTheTilesCoordinates() {
-        Plane offset = new Run("coords/offset").set("x", "0.25").out("coordinates");
+        Plane offset = new NodeRun("coords/offset").set("x", "0.25").out("coordinates");
         assertEquals(0.5f / 16 + 0.25f, offset.get(0, 0, 0), EPSILON);
-        Plane rotated = new Run("coords/rotate").set("degrees", "180").out("coordinates");
+        Plane rotated = new NodeRun("coords/rotate").set("degrees", "180").out("coordinates");
         assertEquals(1 - 0.5f / 16, rotated.get(0, 0, 0), EPSILON);
         assertEquals(1 - 0.5f / 16, rotated.get(0, 0, 1), EPSILON);
-        Plane scaled = new Run("coords/scale").set("x", "2").out("coordinates");
+        Plane scaled = new NodeRun("coords/scale").set("x", "2").out("coordinates");
         assertEquals((0.5f / 16 - 0.5f) * 2 + 0.5f, scaled.get(0, 0, 0), EPSILON);
-        Plane polar = new Run("coords/polar").out("coordinates");
+        Plane polar = new NodeRun("coords/polar").out("coordinates");
         final float right = polar.get(15, 7, 0);
         assertEquals(0, Math.min(right, 1 - right), 0.02f, "To the right is angle 0, either side");
         assertTrue(polar.get(0, 0, 1) > polar.get(7, 7, 1), "Further from the middle");
@@ -261,7 +198,7 @@ class OperationsTest {
 
     @Test
     void cellsGiveAnIdAndAPlaceInEachCell() {
-        final Run run = new Run("coords/cells").set("across", "4").set("down", "2");
+        final NodeRun run = new NodeRun("coords/cells").set("across", "4").set("down", "2");
         Plane id = run.out("id");
         Plane local = run.out("local");
         assertEquals(id.get(0, 0, 0), id.get(3, 7, 0), "One cell");
@@ -274,7 +211,7 @@ class OperationsTest {
     @Test
     void channelNodesRearrange() {
         Plane swizzled =
-                new Run("channels/swizzle")
+                new NodeRun("channels/swizzle")
                         .color("color", "0.1", "0.2", "0.3", "0.4")
                         .set("order", "bgr1")
                         .out("color");
@@ -283,7 +220,7 @@ class OperationsTest {
         assertEquals(0.1f, swizzled.get(0, 0, 2), EPSILON);
         assertEquals(1, swizzled.get(0, 0, 3), EPSILON);
         Plane masked =
-                new Run("channels/component_mask")
+                new NodeRun("channels/component_mask")
                         .color("color", "0.1", "0.2", "0.3", "0.4")
                         .set("g", "false")
                         .set("a", "false")
@@ -291,7 +228,8 @@ class OperationsTest {
         assertEquals(0.1f, masked.get(0, 0, 0), EPSILON);
         assertEquals(0, masked.get(0, 0, 1), EPSILON);
         assertEquals(1, masked.get(0, 0, 3), EPSILON, "A dropped alpha is opaque");
-        final Run append = new Run("channels/append").in("a", "1").in("b", "2").in("c", "3");
+        final NodeRun append =
+                new NodeRun("channels/append").in("a", "1").in("b", "2").in("c", "3");
         assertEquals(2, append.out("coordinates").get(0, 0, 1), EPSILON);
         assertEquals(3, append.out("vector").get(0, 0, 2), EPSILON);
     }
@@ -301,7 +239,7 @@ class OperationsTest {
     @Test
     void gradientMapBlendsStopsBySrgbValue() {
         Plane out =
-                new Run("color/gradient_map")
+                new NodeRun("color/gradient_map")
                         .in("value", "px / 15")
                         .set("stops", "0:#000000 1:#ffffff")
                         .out("color");
@@ -309,7 +247,7 @@ class OperationsTest {
         assertEquals(1, out.get(15, 0, 0), EPSILON);
         // Halfway is sRGB 0.5, which is about 0.214 linear, not 0.5
         Plane half =
-                new Run("color/gradient_map")
+                new NodeRun("color/gradient_map")
                         .in("value", "0.5")
                         .set("stops", "0:#000000 1:#ffffff")
                         .out("color");
@@ -319,14 +257,14 @@ class OperationsTest {
     @Test
     void hsvTurnsHueAndDrainsSaturation() {
         Plane same =
-                new Run("color/hsv")
+                new NodeRun("color/hsv")
                         .color("color", "0.6", "0.2", "0.1", "1")
                         .set("hue", "360")
                         .out("color");
         assertEquals(0.6f, same.get(0, 0, 0), 1e-4f, "A whole turn is no turn");
         assertEquals(0.2f, same.get(0, 0, 1), 1e-4f);
         Plane gray =
-                new Run("color/hsv")
+                new NodeRun("color/hsv")
                         .color("color", "0.6", "0.2", "0.1", "1")
                         .set("saturation", "0")
                         .out("color");
@@ -396,7 +334,7 @@ class OperationsTest {
     @Test
     void stripesCheckerAndGradientsLayOutAsAsked() {
         Plane stripes =
-                new Run("pattern/stripes")
+                new NodeRun("pattern/stripes")
                         .set("period", "4")
                         .set("width", "1")
                         .set("direction", "vertical")
@@ -404,27 +342,27 @@ class OperationsTest {
         assertEquals(1, stripes.get(0, 3, 0));
         assertEquals(0, stripes.get(1, 3, 0));
         assertEquals(1, stripes.get(4, 3, 0));
-        Plane checker = new Run("pattern/checker").set("size", "4").out("mask");
+        Plane checker = new NodeRun("pattern/checker").set("size", "4").out("mask");
         assertEquals(1, checker.get(0, 0, 0));
         assertEquals(0, checker.get(4, 0, 0));
         assertEquals(1, checker.get(4, 4, 0));
-        Plane across = new Run("pattern/gradient").set("kind", "across").out("value");
+        Plane across = new NodeRun("pattern/gradient").set("kind", "across").out("value");
         assertEquals(0.5f / 16, across.get(0, 9, 0), EPSILON);
-        Plane radial = new Run("pattern/gradient").set("kind", "radial").out("value");
+        Plane radial = new NodeRun("pattern/gradient").set("kind", "radial").out("value");
         assertTrue(radial.get(0, 0, 0) > radial.get(7, 7, 0));
     }
 
     @Test
     void piecesTilesSeamsAndRivetsHaveTheirGaps() {
-        Plane tiles = new Run("pattern/tiles").set("size", "8").set("gap", "1").out("mask");
+        Plane tiles = new NodeRun("pattern/tiles").set("size", "8").set("gap", "1").out("mask");
         assertEquals(0, tiles.get(7, 2, 0));
         assertEquals(0, tiles.get(2, 15, 0));
         assertEquals(1, tiles.get(2, 2, 0));
-        Plane seams = new Run("pattern/panel_seams").set("size", "8").out("mask");
+        Plane seams = new NodeRun("pattern/panel_seams").set("size", "8").out("mask");
         assertEquals(0, seams.get(8, 3, 0));
         assertEquals(1, seams.get(3, 3, 0));
         Plane rivets =
-                new Run("pattern/rivets")
+                new NodeRun("pattern/rivets")
                         .set("spacing", "8")
                         .set("radius", "1")
                         .set("inset", "2")
@@ -436,13 +374,13 @@ class OperationsTest {
             }
         }
         assertEquals(4 * 5, count, "Four rivets of five pixels each");
-        Plane planks = new Run("pattern/planks").out("mask");
+        Plane planks = new NodeRun("pattern/planks").out("mask");
         assertEquals(0, planks.get(3, 5, 0), "The gap beside a plank");
     }
 
     @Test
     void scratchesAndGrainAreRepeatable() {
-        Plane scratches = new Run("pattern/scratches").set("count", "3").out("mask");
+        Plane scratches = new NodeRun("pattern/scratches").set("count", "3").out("mask");
         int lit = 0;
         for (int y = 0; y < SIZE; ++y) {
             for (int x = 0; x < SIZE; ++x) {
@@ -450,9 +388,9 @@ class OperationsTest {
             }
         }
         assertTrue(lit > 3 && lit <= 3 * 13, "Three short lines, " + lit + " pixels");
-        assertEquals(scratches, new Run("pattern/scratches").set("count", "3").out("mask"));
+        assertEquals(scratches, new NodeRun("pattern/scratches").set("count", "3").out("mask"));
         Plane grain =
-                new Run("pattern/wood_grain").set("wobble", "0").set("lines", "2").out("value");
+                new NodeRun("pattern/wood_grain").set("wobble", "0").set("lines", "2").out("value");
         assertEquals(grain.get(0, 0, 0), grain.get(0, 9, 0), EPSILON, "No wobble, straight lines");
         assertEquals(grain.get(0, 0, 0), grain.get(8, 0, 0), EPSILON, "Two lines across");
     }
@@ -460,7 +398,7 @@ class OperationsTest {
     @Test
     void expressionReadsItsInputsAndPosition() {
         Plane out =
-                new Run(Expression.TYPE)
+                new NodeRun(Expression.TYPE)
                         .in("a", "2")
                         .set(Expression.FORMULA, "a * px + py + w")
                         .out("result");
@@ -470,23 +408,22 @@ class OperationsTest {
     @Test
     void maskToOrmGivesEachMaskColorItsMaterial() {
         final String materials = "#000000:0.9:0 #ffffff:0.3:1";
-        final Run black =
-                new Run(CoreNodes.MASK_TO_ORM)
+        final NodeRun black =
+                new NodeRun(CoreNodes.MASK_TO_ORM)
                         .set("materials", materials)
                         .color("mask", "0", "0", "0", "1");
         assertEquals(0.9f, at(black.out("roughness"), 1, 1, 0), 1e-6f);
         assertEquals(0f, at(black.out("metallic"), 1, 1, 0), 1e-6f);
         // Not quite white: the nearest color wins
-        final Run light =
-                new Run(CoreNodes.MASK_TO_ORM)
+        final NodeRun light =
+                new NodeRun(CoreNodes.MASK_TO_ORM)
                         .set("materials", materials)
                         .color("mask", "0.8", "0.8", "0.8", "1");
         assertEquals(0.3f, at(light.out("roughness"), 2, 3, 0), 1e-6f);
         assertEquals(1f, at(light.out("metallic"), 2, 3, 0), 1e-6f);
-        final Run bad = new Run(CoreNodes.MASK_TO_ORM).set("materials", "#000000:rough");
+        final NodeRun bad = new NodeRun(CoreNodes.MASK_TO_ORM).set("materials", "#000000:rough");
         bad.color("mask", "0", "0", "0", "1");
-        final Evaluator evaluator = new Evaluator(library);
-        assertNull(evaluator.output(bad.graph, settings, bad.node, "roughness"));
-        assertTrue(evaluator.getErrors().get(bad.node).startsWith("Materials are"));
+        final String error = bad.error("roughness");
+        assertTrue(error.startsWith("Materials are"), error);
     }
 }

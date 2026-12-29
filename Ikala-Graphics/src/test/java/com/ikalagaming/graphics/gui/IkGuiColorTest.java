@@ -5,14 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ColorEditFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -26,36 +22,16 @@ class IkGuiColorTest extends IkGuiHeadless {
     /** The screen position of the cursor before the widget, recorded by the UI code in tests. */
     private final Vector2f cursor = new Vector2f();
 
-    /** The bounding box of the last item, recorded by the UI code in tests. */
-    private final Vector2f itemMin = new Vector2f();
-
-    private final Vector2f itemMax = new Vector2f();
-
     /** The default item width of the host window, recorded by the UI code in tests. */
     private float itemWidth;
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private void mouse(MouseButton button, boolean down) {
-        context.io.addMouseButtonEvent(button, down);
-    }
-
     private Runnable window(Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(500, 600, Condition.FIRST_USE_EVER);
-            IkGui.begin("Host", null, WindowFlags.NONE);
-            itemWidth = IkGui.calculateItemWidth();
-            IkGui.getCursorScreenPos(cursor);
-            body.run();
-            IkGui.getItemRectMin(itemMin);
-            IkGui.getItemRectMax(itemMax);
-            IkGui.end();
-        };
+        return host(
+                () -> {
+                    itemWidth = IkGui.calculateItemWidth();
+                    IkGui.getCursorScreenPos(cursor);
+                    body.run();
+                });
     }
 
     @Test
@@ -117,6 +93,7 @@ class IkGuiColorTest extends IkGuiHeadless {
 
     @Test
     void testColorEditRejectsShortArrays() {
+        expectErrors("Color arrays must have at least 4 elements");
         final float[] rgb = {0.1f, 0.2f, 0.3f};
         final boolean[] results = {true, true};
         frame(
@@ -166,13 +143,13 @@ class IkGuiColorTest extends IkGuiHeadless {
         final float startX = itemMin.x + 10;
         moveMouse(startX, y);
         frame(ui);
-        mouse(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         for (int i = 1; i <= 10; ++i) {
             moveMouse(startX + 5 * i, y);
             frame(ui);
         }
-        mouse(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
 
         assertTrue(changed[0]);
@@ -295,6 +272,7 @@ class IkGuiColorTest extends IkGuiHeadless {
 
     @Test
     void testConfigColorEditFlagsSanitized() {
+        expectErrors("io.configColorEditFlags");
         context.io.configColorEditFlags =
                 ColorEditFlags.DISPLAY_RGB | ColorEditFlags.DISPLAY_HSV | ColorEditFlags.FLOAT;
         frame(() -> {});

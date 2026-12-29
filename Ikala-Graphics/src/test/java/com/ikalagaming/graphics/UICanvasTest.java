@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.util.RectFloat;
@@ -17,11 +16,9 @@ import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Node;
 import com.ikalagaming.graphics.ui.Sizing;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -34,17 +31,6 @@ class UICanvasTest {
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create().navigation();
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
-
     /** Move the mouse, a button down, move again in steps, and the button up. */
     private void drag(MouseButton button, float fromX, float fromY, float toX, float toY) {
         ui.drag(button, fromX, fromY, toX, toY, 5);
@@ -52,13 +38,14 @@ class UICanvasTest {
 
     /** Show a canvas filling a 600 by 400 surface in the top left. */
     private Canvas show(Canvas canvas) {
-        manager.add(
-                owner,
-                new Surface("graph")
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(600))
-                        .height(Sizing.fixed(400))
-                        .content(canvas));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("graph")
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(600))
+                                .height(Sizing.fixed(400))
+                                .content(canvas));
         return canvas;
     }
 
@@ -138,13 +125,13 @@ class UICanvasTest {
         // A point between the buttons, over empty space
         float mouseX = 250;
         float mouseY = 180;
-        context.io.addMousePosEvent(mouseX, mouseY);
+        ui.context().io.addMousePosEvent(mouseX, mouseY);
         ui.frame();
         Vector2f origin = canvas.toScreen(0, 0);
         float canvasX = (mouseX - origin.x) / canvas.getUnit();
         float canvasY = (mouseY - origin.y) / canvas.getUnit();
 
-        context.io.addMouseWheelEvent(0, 3);
+        ui.context().io.addMouseWheelEvent(0, 3);
         ui.frames(3);
 
         assertTrue(canvas.getZoom() > 1.2f, "Zoomed in, to " + canvas.getZoom());
@@ -157,10 +144,10 @@ class UICanvasTest {
     void zoomStaysInItsRange() {
         Canvas canvas = show(new Canvas("canvas").zoomRange(0.5f, 2).add(node("a", 0, 0)));
         ui.frames(3);
-        context.io.addMousePosEvent(300, 200);
+        ui.context().io.addMousePosEvent(300, 200);
         ui.frame();
         for (int i = 0; i < 20; ++i) {
-            context.io.addMouseWheelEvent(0, 5);
+            ui.context().io.addMouseWheelEvent(0, 5);
             ui.frame();
         }
         assertEquals(2, canvas.getZoom(), 1e-4);
@@ -198,14 +185,15 @@ class UICanvasTest {
     @Test
     void panningDoesNotMoveAMovableSurface() {
         Canvas canvas = new Canvas("canvas").add(node("a", 0, 0), node("b", 200, 100));
-        manager.add(
-                owner,
-                new Surface("graph")
-                        .anchors(Anchors.topLeft())
-                        .width(Sizing.fixed(600))
-                        .height(Sizing.fixed(400))
-                        .movable()
-                        .content(canvas));
+        ui.manager()
+                .add(
+                        ui.owner(),
+                        new Surface("graph")
+                                .anchors(Anchors.topLeft())
+                                .width(Sizing.fixed(600))
+                                .height(Sizing.fixed(400))
+                                .movable()
+                                .content(canvas));
         ui.frames(3);
         RectFloat before = canvas.getRect();
 
@@ -263,11 +251,11 @@ class UICanvasTest {
         ui.frames(3);
 
         RectFloat rect = a.getRect();
-        context.io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
+        ui.context().io.addMousePosEvent(rect.getCenterX(), rect.getCenterY());
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, true);
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, false);
         ui.frames(2);
 
         assertEquals(1, clicks[0]);
@@ -289,11 +277,11 @@ class UICanvasTest {
         assertTrue(far.getRect().getLeft() > 600, "The far child starts out of view");
 
         RectFloat nearRect = near.getRect();
-        context.io.addMousePosEvent(nearRect.getCenterX(), nearRect.getCenterY());
+        ui.context().io.addMousePosEvent(nearRect.getCenterX(), nearRect.getCenterY());
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, true);
         ui.frame();
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, false);
         ui.frame();
         assertEquals(0, clicked[0]);
 

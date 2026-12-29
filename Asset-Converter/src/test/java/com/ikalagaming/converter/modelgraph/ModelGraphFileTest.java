@@ -29,13 +29,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Tests model graph files: writing and reading them, building them as the recipes they came from
@@ -103,8 +106,8 @@ class ModelGraphFileTest {
      * @param defaultName Its meshes' default name.
      * @return Each model's name and encoded mesh.
      */
-    private Map<String, java.nio.ByteBuffer> encode(Graph graph, String defaultName) {
-        final Map<String, java.nio.ByteBuffer> out = new LinkedHashMap<>();
+    private Map<String, ByteBuffer> encode(Graph graph, String defaultName) {
+        final Map<String, ByteBuffer> out = new LinkedHashMap<>();
         for (ModelEvaluator.Model model :
                 new ModelEvaluator(library).evaluate(graph, defaultName)) {
             out.put(
@@ -124,10 +127,8 @@ class ModelGraphFileTest {
             final String fileName = recipe.defaultName() + ModelGraphFile.SUFFIX;
             final RecipeCompiler.Compiled graph = ModelGraphFile.compile(library, text, fileName);
             assertEquals(recipe.defaultName(), graph.defaultName(), example);
-            final Map<String, java.nio.ByteBuffer> before =
-                    encode(recipe.graph(), recipe.defaultName());
-            final Map<String, java.nio.ByteBuffer> after =
-                    encode(graph.graph(), graph.defaultName());
+            final Map<String, ByteBuffer> before = encode(recipe.graph(), recipe.defaultName());
+            final Map<String, ByteBuffer> after = encode(graph.graph(), graph.defaultName());
             assertFalse(before.isEmpty(), example);
             assertEquals(before, after, example);
             // Saving again changes nothing
@@ -345,7 +346,7 @@ class ModelGraphFileTest {
         final float[] from = built.mesh().getVertexData();
         final float[] to = part.getVertexData();
         final int stride = MeshData.VERTEX_SIZE_IN_FLOATS;
-        final java.util.Set<Integer> used = new java.util.HashSet<>();
+        final Set<Integer> used = new HashSet<>();
         for (int i = 0; i < part.getIndices().length; ++i) {
             final int a = built.mesh().getIndices()[slot.firstTriangle() * 3 + i];
             final int b = part.getIndices()[i];

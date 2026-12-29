@@ -1,5 +1,6 @@
 package com.ikalagaming.converter.modelgraph.mesh;
 
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertClosed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,9 +14,7 @@ import com.ikalagaming.graphics.graph.MeshData;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Tests meshing fields. */
 class FieldMesherTest {
@@ -204,31 +203,5 @@ class FieldMesherTest {
             top = Math.max(top, v[i * STRIDE + 1]);
         }
         return top;
-    }
-
-    /**
-     * Check every edge has a partner running the other way, by vertex index.
-     *
-     * @param mesh The mesh.
-     */
-    private static void assertClosed(MeshData mesh) {
-        final int[] indices = mesh.getIndices();
-        assertTrue(indices.length > 0);
-        final Map<Long, Integer> edges = new HashMap<>();
-        for (int t = 0; t < indices.length; t += 3) {
-            for (int e = 0; e < 3; ++e) {
-                final long a = indices[t + e];
-                final long b = indices[t + (e + 1) % 3];
-                edges.merge(a << 32 | b, 1, Integer::sum);
-            }
-        }
-        for (Map.Entry<Long, Integer> edge : edges.entrySet()) {
-            final long a = edge.getKey() >>> 32;
-            final long b = edge.getKey() & 0xffffffffL;
-            assertEquals(
-                    edge.getValue(),
-                    edges.getOrDefault(b << 32 | a, 0),
-                    "edge " + a + " > " + b + " has no partner");
-        }
     }
 }

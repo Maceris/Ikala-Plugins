@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.graphics.InstanceHandle;
 import com.ikalagaming.graphics.MeshHandle;
 import com.ikalagaming.graphics.graph.Material;
-import com.ikalagaming.graphics.graph.MeshData;
 import com.ikalagaming.graphics.graph.Model;
 
 import lombok.NonNull;
@@ -39,23 +38,6 @@ class InstanceRegistryTest {
     private Model ball;
     private Model cube;
 
-    private static Model model(String id, int meshes) {
-        Model model = new Model(id);
-        for (int i = 0; i < meshes; ++i) {
-            model.getMeshDataList()
-                    .add(
-                            new MeshData(
-                                    new Vector3f(),
-                                    new Vector3f(),
-                                    0,
-                                    new float[0],
-                                    new int[0],
-                                    0,
-                                    new byte[0]));
-        }
-        return model;
-    }
-
     @Test
     void viewsAreHandedOver() {
         place("p", ball, 0);
@@ -79,8 +61,8 @@ class InstanceRegistryTest {
     @BeforeEach
     void setUp() {
         registry = new InstanceRegistry();
-        ball = model("ball", 2);
-        cube = model("cube", 1);
+        ball = Models.of("ball", Models.mesh(), Models.mesh());
+        cube = Models.of("cube", Models.mesh());
     }
 
     private InstanceHandle place(String owner, Model model, double x) {

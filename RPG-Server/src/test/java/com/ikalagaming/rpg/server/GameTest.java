@@ -16,89 +16,45 @@ import com.ikalagaming.rpg.message.ToClient.Mode;
 import com.ikalagaming.rpg.message.ToServer;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.state.GameState;
-import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.SaveFile;
 import com.ikalagaming.rpg.state.ThingId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 
 /** Tests a game with two players, who only know what they are told. */
-class GameTest {
+class GameTest extends GameFixture {
 
-    private static final String PERSON = "rules:person";
-    private static final ThingId GOOSE = new ThingId(TestPacks.HOUSE, "goose");
-    private static final ThingId MUG = new ThingId(TestPacks.HOUSE, "mug");
-    private static final ThingId TABLE = new ThingId(TestPacks.HOUSE, "table");
     private static final ThingId EAST_MUG = new ThingId(TestPacks.HOUSE, "east_mug");
-    private static final ThingId HIDDEN_MUG = new ThingId(TestPacks.HOUSE, "hidden_mug");
 
-    /** How many steps of time a round has. */
-    private static final int ROUND = 6 * Game.STEPS_PER_SECOND;
-
-    @TempDir Path folder;
-    private TestPacks packs;
-    private Game game;
-    private TestPlayer ann;
     private TestPlayer ben;
-
-    /** Ann's character, in the west room. */
-    private ThingId mira;
 
     /** Ben's character, who starts in the west room too. */
     private ThingId tom;
 
     @BeforeEach
-    void start() {
-        packs = new TestPacks(folder.resolve("packs"));
-        game = Game.start(packs.load(), "ann");
-        mira = game.enter(PERSON, "ann");
+    void enter() {
         tom = game.enter(PERSON, "ben");
-        ann = new TestPlayer(game, "ann");
         ben = new TestPlayer(game, "ben");
     }
 
-    private void tick(int times) {
-        for (int i = 0; i < times; ++i) {
-            game.tick();
-        }
-    }
-
-    /** Let time pass until something is so, but not forever. */
-    private void until(BooleanSupplier isSo) {
-        for (int i = 0; i < 20 * ROUND; ++i) {
-            game.tick();
-            if (isSo.getAsBoolean()) {
-                return;
-            }
-        }
-        assertTrue(isSo.getAsBoolean(), "It never happened");
-    }
-
-    private long entity(ThingId id) {
-        return game.getState().find(id).orElseThrow();
-    }
-
     private Point at(ThingId id) {
-        return game.getState().whereIs(entity(id)).at();
+        return state.whereIs(entity(id)).at();
     }
 
     private void place(ThingId id, int x, int y) {
-        game.getState().move(entity(id), new Position(TestPacks.HOUSE, new Point(x, y), 0, 0));
+        state.move(entity(id), at(x, y));
     }
 
     private void open(String door, boolean isOpen) {
-        game.getState()
-                .set(
-                        entity(new ThingId(TestPacks.HOUSE, door)),
-                        new State(GameState.OPENNESS, isOpen ? "open" : "closed"));
+        state.set(
+                entity(new ThingId(TestPacks.HOUSE, door)),
+                new State(GameState.OPENNESS, isOpen ? "open" : "closed"));
     }
 
     /** Put Tom in the east room, with the door between closed. */
@@ -297,7 +253,7 @@ class GameTest {
         tick(1);
         assertTrue(ann.things.containsKey(MUG));
         assertEquals(TABLE, ann.things.get(MUG).holder());
-        game.getState().remove(entity(MUG));
+        state.remove(entity(MUG));
         tick(1);
         assertFalse(ann.things.containsKey(MUG));
     }
@@ -319,9 +275,7 @@ class GameTest {
                                 .allMatch(
                                         who ->
                                                 TestPacks.FIELD.equals(
-                                                        game.getState()
-                                                                .whereIs(entity(who))
-                                                                .map())));
+                                                        state.whereIs(entity(who)).map())));
         tick(1);
         assertEquals(new Step.Follow(mira), ben.plans.get(tom).steps().getFirst());
         assertTrue(ben.things.get(mira).inSight());

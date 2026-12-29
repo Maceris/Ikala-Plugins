@@ -75,7 +75,7 @@ public class RandomGen {
 
     /**
      * Normalize an array of doubles, so that they are all in the range [0, 1], and also they all
-     * add up to 1, or at least extremely close. Also makes the values positive.
+     * add up to 1, or at least extremely close. Values that are negative or not finite count as 0.
      *
      * @param values The values to normalize, this is modified.
      */
@@ -88,9 +88,6 @@ public class RandomGen {
             double value = values[i];
             if (value <= 0 || Double.isNaN(value) || Double.isInfinite(value)) {
                 values[i] = 0;
-            }
-            if (values[i] < 0) {
-                values[i] = -values[i];
             }
             total += values[i];
         }

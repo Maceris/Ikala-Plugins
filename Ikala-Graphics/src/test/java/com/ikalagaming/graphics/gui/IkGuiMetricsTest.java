@@ -15,7 +15,6 @@ import com.ikalagaming.graphics.gui.data.Table;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.enums.Condition;
-import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.gui.flags.DebugLogFlags;
 import com.ikalagaming.graphics.gui.util.Color;
@@ -24,6 +23,8 @@ import com.ikalagaming.graphics.gui.util.Hash;
 import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 /** Tests for the metrics/debugger window and the debug tools. These run headless. */
 class IkGuiMetricsTest extends IkGuiHeadless {
@@ -51,14 +52,6 @@ class IkGuiMetricsTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private Window find(String name) {
-        final Window window = IkGuiInternal.findWindowByName(name);
-        assertNotNull(window, "No window named " + name);
-        return window;
     }
 
     /** A UI with a bit of everything, so the inspectors have something to look at. */
@@ -152,25 +145,41 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         assertNotNull(foreground);
         assertTrue(foreground.getCommandCount() > 0);
 
-        // Every table rect type renders
+        // The ID stack tool also outlines the item under the mouse
+        cfg.showIDStackTool.set(false);
+        cfg.showWindowsBeginOrder.set(false);
+        cfg.showWindowsRects.set(false);
         for (int type = 0; type < 13; ++type) {
             cfg.showTablesRectsType.set(type);
-            frame(ui);
+            assertTrue(drawsRectOverlay(ui), "Table rect type " + type);
         }
-        // Every window rect type renders
+        cfg.showTablesRects.set(false);
+        assertFalse(drawsRectOverlay(ui));
+        cfg.showWindowsRects.set(true);
         for (int type = 0; type < 8; ++type) {
             cfg.showWindowsRectsType.set(type);
-            frame(ui);
+            assertTrue(drawsRectOverlay(ui), "Window rect type " + type);
         }
+    }
+
+    /** Run a frame, and return whether it drew any window or table rectangles over everything. */
+    private boolean drawsRectOverlay(Runnable ui) {
+        frame(ui);
+        return context.mainViewport.drawData.drawLists.stream()
+                .flatMap(list -> DrawnShape.of(list).stream())
+                .anyMatch(shape -> shape.color() == Color.rgba(255, 0, 128, 255));
     }
 
     @Test
     void testInspectorsWhenOpen() {
         final boolean[] openPopup = {false};
+        final boolean[] log = {false};
         final Runnable busy = () -> busyUI(openPopup);
         frames(3, busy);
         final Window busyWindow = find("Busy");
         final Table table = IkGuiInternal.tableFindByID(busyWindow.getID("Table"));
+        assertNotNull(table);
+        final StringBuilder logged = new StringBuilder();
 
         final Runnable ui =
                 () -> {
@@ -178,15 +187,16 @@ class IkGuiMetricsTest extends IkGuiHeadless {
                     IkGui.setNextWindowPos(600, 20, Condition.FIRST_USE_EVER);
                     IkGui.setNextWindowSize(600, 680, Condition.FIRST_USE_EVER);
                     IkGui.begin("Inspectors");
+                    if (log[0]) {
+                        IkGuiInternal.logToBuffer(0);
+                    }
                     IkGui.setNextItemOpen(true, Condition.ALWAYS);
                     IkGuiImplMetrics.debugNodeWindow(busyWindow, "Window");
                     IkGui.setNextItemOpen(true, Condition.ALWAYS);
                     IkGuiImplMetrics.debugNodeDrawList(
                             busyWindow, busyWindow.viewport, busyWindow.drawList, "DrawList");
-                    if (table != null) {
-                        IkGui.setNextItemOpen(true, Condition.ALWAYS);
-                        IkGuiImplMetrics.debugNodeTable(table);
-                    }
+                    IkGui.setNextItemOpen(true, Condition.ALWAYS);
+                    IkGuiImplMetrics.debugNodeTable(table);
                     for (var tabBar : context.tabBars.values()) {
                         IkGui.setNextItemOpen(true, Condition.ALWAYS);
                         IkGuiImplMetrics.debugNodeTabBar(tabBar, "TabBar");
@@ -202,11 +212,36 @@ class IkGuiMetricsTest extends IkGuiHeadless {
                     IkGuiImplMetrics.debugNodeInputTextState(context.inputTextState);
                     IkGui.debugTextEncoding("a€😀");
                     IkGuiImplMetrics.debugRenderKeyboardPreview(IkGui.getWindowDrawList());
+                    if (log[0]) {
+                        logged.append(context.logBuffer);
+                        IkGui.logFinish();
+                    }
                     IkGui.end();
                 };
         frames(4, ui);
-        assertNotNull(table);
         assertTrue(find("Inspectors").active);
+        log[0] = true;
+        frame(ui);
+        final String text = logged.toString();
+        for (String shown :
+                List.of(
+                        "> Window 'Busy'",
+                        "Pos: (50.0,50.0), Size: (400.0,300.0)",
+                        "> ChildWindows (1)",
+                        "> DrawCmd    0: RECTANGLE",
+                        "(3 columns, in 'Busy')",
+                        "Column 2 order 2 'C'",
+                        "(2 tabs)  {'First', 'Second' }",
+                        "'Second' Offset:",
+                        "VisibleWindow 'Docked'",
+                        "Misc: IsDockSpace IsCentralNode",
+                        "> Viewport #0",
+                        "Main Pos: (0,0), Size: (1280,720)",
+                        "> Storage: 0 entries",
+                        "Undo records: 0",
+                        "U+20AC")) {
+            assertTrue(text.contains(shown), () -> shown + " is missing from " + text);
+        }
     }
 
     @Test
@@ -312,16 +347,9 @@ class IkGuiMetricsTest extends IkGuiHeadless {
 
     @Test
     void testErrorsFromDataClassesReachTheDebugLog() {
+        expectErrors("Index 99 out of bounds in getDrawList");
         // Data classes report through the public wrapper
         frame(() -> context.mainViewport.drawData.getDrawListCommandCount(99));
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(
-                                line ->
-                                        line.contains("[ikgui-error]")
-                                                && line.contains(
-                                                        "Index 99 out of bounds in getDrawList")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
@@ -329,21 +357,14 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         frame(() -> {});
         final DrawData drawData = context.mainViewport.drawData;
         final int count = drawData.getDrawListCount();
+        expectErrors("Index " + count + " out of bounds in getDrawList");
         // One past the last draw list is reported, rather than throwing
         assertEquals(0, drawData.getDrawListCommandCount(count));
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(
-                                line ->
-                                        line.contains(
-                                                "Index "
-                                                        + count
-                                                        + " out of bounds in getDrawList")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
     void testErrorsFromOtherThreadsAreLoggedSafely() throws InterruptedException {
+        expectErrors("Index 99 out of bounds in getDrawList");
         frame(() -> {});
         final int threadCount = 4;
         final int errorsPerThread = 200;
@@ -429,7 +450,7 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         frames(2, ui);
         assertTrue(context.debugItemPickerActive.get());
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         IkGui.newFrame();
         // Picking happens at the start of the frame, and the break happens when the item is
         // submitted
@@ -438,7 +459,7 @@ class IkGuiMetricsTest extends IkGuiHeadless {
         ui.run();
         IkGui.render();
 
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
         assertEquals(0, context.debugItemPickerBreakID);
     }

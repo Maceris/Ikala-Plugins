@@ -3,17 +3,13 @@ package com.ikalagaming.factory.world.gen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.density.DensityNode;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Tests for how high a structure set looks for the ground. */
 class TestStructureHeights {
@@ -50,6 +46,9 @@ class TestStructureHeights {
 
     /** How far over or under its anchor the ground under it may be. */
     private static final int SPAN_STEP = 24;
+
+    /** How far down the ground is looked for under a piece, well past where it may be. */
+    private static final int LOOK_DOWN = 4 * SPAN_STEP;
 
     /** The most the ground spans under the fixture that asks for flat ground, in blocks. */
     private static final int FLAT_SPAN = 1;
@@ -132,7 +131,7 @@ class TestStructureHeights {
      */
     @Test
     void testHighCeilingFindsTheSameGround() {
-        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final WorldType type = StructureFixtures.generator("roads").getWorldType();
         final WorldGenerator low =
                 new WorldGenerator(withRange(type, LOW_FLOOR, LOW_CEILING), WorldgenFixtures.SEED);
         final WorldGenerator high =
@@ -149,7 +148,7 @@ class TestStructureHeights {
      */
     @Test
     void testProbeDoesNotDependOnItsTop() {
-        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final WorldType type = StructureFixtures.generator("roads").getWorldType();
         final TerrainProbe low =
                 new TerrainProbe(type.density(), type.fluids(), LOW_CEILING, PROBE_BOTTOM);
         final TerrainProbe high =
@@ -173,7 +172,7 @@ class TestStructureHeights {
      */
     @Test
     void testProbeMatchesLookingEverywhere() {
-        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final WorldType type = StructureFixtures.generator("roads").getWorldType();
         final TerrainProbe probe =
                 new TerrainProbe(type.density(), type.fluids(), HIGH_CEILING, PROBE_BOTTOM);
         int found = 0;
@@ -195,7 +194,7 @@ class TestStructureHeights {
      */
     @Test
     void testProbeWithHintsMatchesLookingEverywhere() {
-        final WorldType type = TestStructures.generator("roads").getWorldType();
+        final WorldType type = StructureFixtures.generator("roads").getWorldType();
         final TerrainProbe probe =
                 new TerrainProbe(type.density(), type.fluids(), HIGH_CEILING, PROBE_BOTTOM);
         int found = 0;
@@ -214,10 +213,10 @@ class TestStructureHeights {
     /** Structures that ask for flat or steep ground only stand on it. */
     @Test
     void testHeightSpan() {
-        final WorldGenerator generator = TestStructures.generator("structures", "spans");
+        final WorldGenerator generator = StructureFixtures.generator("structures", "spans");
         // The same ground with nothing built on it
-        final WorldGenerator bare = TestStructures.generator();
-        final Map<ChunkPos, Chunk> chunks = new HashMap<>();
+        final StructureFixtures.Blocks bare =
+                new StructureFixtures.Blocks(StructureFixtures.generator());
         final Structures structures = generator.getStructures();
         final int[] placed = new int[structures.sets().size()];
         for (int set = 0; set < placed.length; ++set) {
@@ -241,7 +240,7 @@ class TestStructureHeights {
                     continue;
                 }
                 ++placed[set];
-                final long span = span(bare, chunks, placement.pieces().getFirst());
+                final long span = span(bare, placement.pieces().getFirst());
                 assertTrue(flat ? span <= FLAT_SPAN : span >= STEEP_SPAN, id + " spans " + span);
             }
             assertTrue(placed[set] > 0, "No " + id + " stands, so this tests nothing");
@@ -253,13 +252,10 @@ class TestStructureHeights {
      * How far the ground under a piece spans, from lowest to highest.
      *
      * @param bare The world with nothing built in it.
-     * @param chunks Its chunks so far.
      * @param piece The piece.
      * @return The span, in blocks.
      */
-    private static long span(
-            WorldGenerator bare, Map<ChunkPos, Chunk> chunks, Structures.Instance piece) {
-        final int mask = World.CHUNK_SIZE - 1;
+    private static long span(StructureFixtures.Blocks bare, Structures.Instance piece) {
         long least = Long.MAX_VALUE;
         long most = Long.MIN_VALUE;
         for (int z = 0; z < piece.sizeZ(); ++z) {
@@ -268,15 +264,10 @@ class TestStructureHeights {
                 final long blockZ = piece.z() + z;
                 // Down from as far over its anchor as the ground may be
                 long ground = piece.y() + HUT_GROUND + SPAN_STEP;
-                while (World.AIR.equals(
-                        chunks.computeIfAbsent(
-                                        ChunkPos.containing(blockX, ground - 1, blockZ),
-                                        bare::generate)
-                                .getBlock(
-                                        (int) blockX & mask,
-                                        (int) (ground - 1) & mask,
-                                        (int) blockZ & mask))) {
+                final long lowest = ground - LOOK_DOWN;
+                while (World.AIR.equals(bare.at(blockX, ground - 1, blockZ))) {
                     --ground;
+                    assertTrue(ground > lowest, "No ground at " + blockX + " " + blockZ);
                 }
                 least = Math.min(least, ground);
                 most = Math.max(most, ground);

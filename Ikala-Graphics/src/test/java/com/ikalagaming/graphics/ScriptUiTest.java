@@ -8,19 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.IkGui;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.ui.Container;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Node;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.script.ScriptUi;
 import com.ikalagaming.graphics.ui.spec.Observable;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecException;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.graphics.ui.spec.UiSpec;
 import com.ikalagaming.scripting.ScriptLaunch;
 import com.ikalagaming.scripting.ScriptManager;
@@ -35,9 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -117,21 +112,16 @@ public class ScriptUiTest {
                       repeat: { list: rows, as: r, template: row, key: "{r}" }
                     """);
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
     private Recorder recorder;
 
     @TempDir Path scripts;
 
     @BeforeEach
     void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
         recorder = new Recorder();
         ScriptUi scriptUi =
-                new ScriptUi(owner, () -> manager, ScriptUiTest::spec, () -> null, scripts);
+                new ScriptUi(
+                        ui.owner(), () -> ui.manager(), ScriptUiTest::spec, () -> null, scripts);
         ScriptManager.registerGlobal("ui", PROVIDER, plugin -> scriptUi);
         ScriptManager.registerGlobal("out", PROVIDER, plugin -> recorder);
     }
@@ -158,8 +148,7 @@ public class ScriptUiTest {
         if (yaml == null) {
             throw new SpecException("no spec " + path);
         }
-        return SpecLoader.load(
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), path);
+        return Specs.of(yaml, path);
     }
 
     /** Draw frames on this thread until the condition holds. */
@@ -177,17 +166,17 @@ public class ScriptUiTest {
 
     private void submit(Node<?> input, String text) {
         ui.click(input);
-        context.io.addInputCharacters(text);
+        ui.context().io.addInputCharacters(text);
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, true);
+        ui.context().io.addKeyEvent(Key.ENTER, true);
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, false);
+        ui.context().io.addKeyEvent(Key.ENTER, false);
         ui.frame();
     }
 
     /** Find a node of a shown surface by its ID path from the root. */
     private Node<?> find(String surfaceId, String path) {
-        Surface surface = manager.get(surfaceId);
+        Surface surface = ui.manager().get(surfaceId);
         if (surface == null) {
             return null;
         }
@@ -231,8 +220,8 @@ public class ScriptUiTest {
         framesUntil(() -> !recorder.values().isEmpty());
         assertEquals(List.of(2), recorder.values());
 
-        framesUntil(() -> manager.surfaceCount() == 0);
-        assertEquals(0, manager.specCount());
+        framesUntil(() -> ui.manager().surfaceCount() == 0);
+        assertEquals(0, ui.manager().specCount());
     }
 
     @Test
@@ -341,7 +330,7 @@ public class ScriptUiTest {
         expected.add(null);
         expected.add("done");
         assertEquals(expected, recorder.values());
-        framesUntil(() -> manager.surfaceCount() == 0);
+        framesUntil(() -> ui.manager().surfaceCount() == 0);
     }
 
     @Test
@@ -354,19 +343,17 @@ public class ScriptUiTest {
                 out.add("got " + event.value());
                 """);
         UiSpec spec =
-                SpecLoader.load(
-                        new ByteArrayInputStream(
-                                        """
+                Specs.of(
+                        """
                                 surface: { id: greet, anchors: top-left, width: 400, height: 300 }
                                 content:
                                   type: column
                                   id: root
                                   children:
                                     - { type: text-input, id: name, onSubmit: "script(greet.iks#second)" }
-                                """
-                                        .getBytes(StandardCharsets.UTF_8)),
+                                """,
                         "greet");
-        SpecInstance.open(manager, owner, spec, new SpecBindings().scriptFolder(scripts));
+        SpecInstance.open(ui.manager(), ui.owner(), spec, new SpecBindings().scriptFolder(scripts));
         ui.frames(2);
 
         submit(find("greet", "name"), "Mira");
@@ -381,34 +368,32 @@ public class ScriptUiTest {
                                 SpecException.class,
                                 () ->
                                         SpecInstance.open(
-                                                manager,
-                                                owner,
+                                                ui.manager(),
+                                                ui.owner(),
                                                 spec("dialogue"),
                                                 new SpecBindings()
                                                         .value("line", Observable.of(""))))
                         .getMessage();
         assertTrue(message.contains("needs a spec opened by a script"), message);
-        assertEquals(0, manager.specCount());
+        assertEquals(0, ui.manager().specCount());
     }
 
     @Test
     void scriptActionsNeedTheFile() {
         UiSpec spec =
-                SpecLoader.load(
-                        new ByteArrayInputStream(
-                                        """
+                Specs.of(
+                        """
                                 surface: { id: missing }
                                 content: { type: button, id: go, text: Go, onClick: "script(../escape.iks)" }
-                                """
-                                        .getBytes(StandardCharsets.UTF_8)),
+                                """,
                         "missing");
         String message =
                 assertThrows(
                                 SpecException.class,
                                 () ->
                                         SpecInstance.open(
-                                                manager,
-                                                owner,
+                                                ui.manager(),
+                                                ui.owner(),
                                                 spec,
                                                 new SpecBindings().scriptFolder(scripts)))
                         .getMessage();
@@ -418,18 +403,18 @@ public class ScriptUiTest {
     @Test
     void actionsWrittenWrongAreReported() {
         UiSpec spec =
-                SpecLoader.load(
-                        new ByteArrayInputStream(
-                                        """
+                Specs.of(
+                        """
                                 surface: { id: wrong }
                                 content: { type: button, id: go, text: Go, onClick: "resume( )" }
-                                """
-                                        .getBytes(StandardCharsets.UTF_8)),
+                                """,
                         "wrong");
         String message =
                 assertThrows(
                                 SpecException.class,
-                                () -> SpecInstance.open(manager, owner, spec, new SpecBindings()))
+                                () ->
+                                        SpecInstance.open(
+                                                ui.manager(), ui.owner(), spec, new SpecBindings()))
                         .getMessage();
         assertTrue(message.contains("content.onClick: resume(...) needs a tag"), message);
     }
@@ -470,13 +455,13 @@ public class ScriptUiTest {
         ScriptManager.resume(runtime, "later", value);
 
         ScriptManager.terminateAllOwnedBy(PLUGIN);
-        manager.removeAllOwnedBy(owner);
+        ui.manager().removeAllOwnedBy(ui.owner());
         ui.frames(3);
 
         assertTrue(runtime.hasTerminated());
         assertTrue(runtime.getSymbolTable().isEmpty());
-        assertEquals(0, manager.surfaceCount());
-        assertEquals(0, manager.specCount());
+        assertEquals(0, ui.manager().surfaceCount());
+        assertEquals(0, ui.manager().specCount());
         return PluginUnloadCheck.Watch.of(loader);
     }
 
@@ -484,7 +469,7 @@ public class ScriptUiTest {
     @Tag(PluginUnloadCheck.LEAK_TAG)
     void unloadingReleasesThePluginsScriptsAndUi() throws Exception {
         PluginUnloadCheck.Watch loader = runPluginScriptAndUnload();
-        assertNotNull(manager);
+        assertNotNull(ui.manager());
         assertFalse(
                 ScriptManager.getYieldedScripts().keySet().stream()
                         .anyMatch(script -> PLUGIN.equals(script.getOwner())));

@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkUnload;
@@ -418,12 +417,7 @@ class TestServerWorld {
             assertEquals(64.0, joined.getY());
             TimeUpdate time = (TimeUpdate) client.sent.get(1);
             assertEquals(Server.TICKS_PER_SECOND, time.getTicksPerSecond());
-            ChunkData first =
-                    (ChunkData)
-                            client.sent.stream()
-                                    .filter(ChunkData.class::isInstance)
-                                    .findFirst()
-                                    .orElseThrow();
+            ChunkData first = client.all(ChunkData.class).getFirst();
             // Chunks are asked for nearest first; threads finish in any order, so the first to
             // arrive is one of the nearest
             long dy = first.getY() - 4L;
@@ -511,32 +505,13 @@ class TestServerWorld {
     }
 
     /**
-     * The newest state a client was sent.
-     *
-     * @param client The client.
-     * @return The state.
-     */
-    private static PlayerState newestState(Recorder client) {
-        PlayerState newest = null;
-        for (Request request : client.sent) {
-            if (request instanceof PlayerState state) {
-                newest = state;
-            }
-        }
-        return newest;
-    }
-
-    /**
      * The looks a client was sent, by entity, in order.
      *
      * @param client The client.
      * @return The entities.
      */
     private static List<Long> looksSent(Recorder client) {
-        return client.sent.stream()
-                .filter(PlayerLook.class::isInstance)
-                .map(r -> ((PlayerLook) r).getEntity())
-                .toList();
+        return client.all(PlayerLook.class).stream().map(PlayerLook::getEntity).toList();
     }
 
     /**
@@ -562,16 +537,11 @@ class TestServerWorld {
             final long one = players[0].getEntity();
             final long two = players[1].getEntity();
             assertEquals(one, ((Joined) first.sent.getFirst()).getEntity());
-            PlayerState state = newestState(first);
+            PlayerState state = first.newest(PlayerState.class);
             assertEquals(1, state.getOthers().size());
             assertEquals(two, state.getOthers().getFirst().entity());
             assertEquals(List.of(one, two), looksSent(first).stream().sorted().toList());
-            PlayerLook look =
-                    (PlayerLook)
-                            first.sent.stream()
-                                    .filter(PlayerLook.class::isInstance)
-                                    .findFirst()
-                                    .orElseThrow();
+            PlayerLook look = first.all(PlayerLook.class).getFirst();
             assertEquals(ServerWorld.DEFAULT_DESIGN, look.appearance().design());
 
             world.post(() -> world.setAppearance(players[1], Appearance.of("t:design/other")));
@@ -580,10 +550,10 @@ class TestServerWorld {
 
             world.post(() -> world.teleport(players[1], 16 * 20.5, 64, 0.5));
             world.frame();
-            assertEquals(List.of(), newestState(first).getOthers());
+            assertEquals(List.of(), first.newest(PlayerState.class).getOthers());
             world.post(() -> world.teleport(players[1], 1.5, 64, 0.5));
             world.frame();
-            assertEquals(1, newestState(first).getOthers().size());
+            assertEquals(1, first.newest(PlayerState.class).getOthers().size());
             assertEquals(4, looksSent(first).size(), "coming back sends the look again");
         }
     }
@@ -616,12 +586,7 @@ class TestServerWorld {
             world.frame();
             assertTrue(changed[0]);
             assertEquals(stone, world.loadedChunk(below).orElseThrow().getBlock(0, 63 & 15, 0));
-            BlockChanges changes =
-                    (BlockChanges)
-                            client.sent.stream()
-                                    .filter(BlockChanges.class::isInstance)
-                                    .findFirst()
-                                    .orElseThrow();
+            BlockChanges changes = client.all(BlockChanges.class).getFirst();
             assertEquals(frame - 1, changes.getFrame());
             assertEquals(List.of(0, 63, 0), changes.getPositions());
             assertEquals(List.of("t:stone"), changes.getBlocks());

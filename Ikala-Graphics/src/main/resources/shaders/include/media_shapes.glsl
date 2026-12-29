@@ -71,7 +71,7 @@ float shapeChord(int shape, vec3 p, vec3 d, vec3 halfSize) {
 }
 
 // Where a line through a point along a unit direction is inside a shape, in its own frame: from x
-// to y along it, y below x where it misses, see FogMath.shapeSpan
+// to y along it, y below x where it misses
 vec2 shapeSpan(int shape, vec3 p, vec3 d, vec3 halfSize) {
     vec3 safe = mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
     vec3 near = (-sign(safe) * halfSize - p) / safe;

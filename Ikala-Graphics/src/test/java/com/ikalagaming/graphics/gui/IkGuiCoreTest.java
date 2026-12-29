@@ -3,7 +3,6 @@ package com.ikalagaming.graphics.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,7 +19,6 @@ import com.ikalagaming.graphics.gui.enums.StyleVariable;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -32,37 +30,11 @@ class IkGuiCoreTest extends IkGuiHeadless {
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private void mouseDown() {
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-    }
-
-    private void mouseUp() {
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-    }
-
-    private static Runnable fixedWindow(
-            String name, float x, float y, float w, float h, Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(x, y, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(w, h, Condition.FIRST_USE_EVER);
-            IkGui.begin(name);
-            body.run();
-            IkGui.end();
-        };
-    }
-
     @Test
     void testWindowIsPositionedAndRendered() {
-        frames(2, fixedWindow("Test", 100, 120, 200, 150, () -> IkGui.text("hello")));
+        frames(2, window("Test", 100, 120, 200, 150, () -> IkGui.text("hello")));
 
-        Window window = IkGuiInternal.findWindowByName("Test");
-        assertNotNull(window);
+        Window window = find("Test");
         assertEquals(100, window.position.x, DELTA);
         assertEquals(120, window.position.y, DELTA);
         assertEquals(200, window.size.x, DELTA);
@@ -73,8 +45,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         assertTrue(drawLists.contains(window.drawList));
 
         // The implicit debug window was never written to, so it is not rendered
-        Window fallback = IkGuiInternal.findWindowByName("Debug##Default");
-        assertNotNull(fallback);
+        Window fallback = find("Debug##Default");
         assertFalse(drawLists.contains(fallback.drawList));
         // But it still exists in the window list
         assertTrue(context.windowDisplayOrder.contains(fallback));
@@ -123,7 +94,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
                 };
 
         frame(ui);
-        Window window = IkGuiInternal.findWindowByName("Auto");
+        Window window = find("Auto");
         // New windows are hidden for a frame while we measure them
         assertTrue(window.hidden);
         assertFalse(context.mainViewport.drawData.drawLists.contains(window.drawList));
@@ -146,7 +117,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final Vector2f buttonMin = new Vector2f();
         final Vector2f buttonMax = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Buttons",
                         0,
                         0,
@@ -187,7 +158,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final Vector2f buttonMin = new Vector2f();
         final Vector2f buttonMax = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Buttons",
                         0,
                         0,
@@ -204,6 +175,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         frame(ui);
         mouseDown();
         frame(ui);
+        assertNotEquals(0, context.activeID);
         moveMouse(buttonMax.x + 50, buttonMax.y + 50);
         frame(ui);
         mouseUp();
@@ -213,10 +185,10 @@ class IkGuiCoreTest extends IkGuiHeadless {
 
     @Test
     void testDraggingWindowBackgroundMovesWindow() {
-        Runnable ui = fixedWindow("Movable", 50, 50, 200, 200, () -> IkGui.text("Contents"));
+        Runnable ui = window("Movable", 50, 50, 200, 200, () -> IkGui.text("Contents"));
         frames(2, ui);
 
-        Window window = IkGuiInternal.findWindowByName("Movable");
+        Window window = find("Movable");
         // Click in empty space in the window body
         moveMouse(60, 200);
         frame(ui);
@@ -238,27 +210,22 @@ class IkGuiCoreTest extends IkGuiHeadless {
 
     @Test
     void testOnlyLeftClickingVoidClearsFocus() {
-        Runnable ui = fixedWindow("Focused", 50, 50, 200, 200, () -> IkGui.text("Contents"));
+        Runnable ui = window("Focused", 50, 50, 200, 200, () -> IkGui.text("Contents"));
         frames(2, ui);
-        Window window = IkGuiInternal.findWindowByName("Focused");
+        Window window = find("Focused");
 
         // Like Dear ImGui, a right click in the void only closes popups
         for (MouseButton button : new MouseButton[] {MouseButton.RIGHT, MouseButton.LEFT}) {
             // Focus the window by clicking its body
-            moveMouse(60, 200);
-            frame(ui);
-            context.io.addMouseButtonEvent(MouseButton.LEFT, true);
-            frame(ui);
-            context.io.addMouseButtonEvent(MouseButton.LEFT, false);
-            frame(ui);
+            click(60, 200, ui);
             assertSame(window, context.navFocusedWindow);
 
             // Then click outside every window
             moveMouse(800, 600);
             frame(ui);
-            context.io.addMouseButtonEvent(button, true);
+            mouseButton(button, true);
             frame(ui);
-            context.io.addMouseButtonEvent(button, false);
+            mouseButton(button, false);
             frames(2, ui);
             Window expected = button == MouseButton.LEFT ? null : window;
             assertSame(expected, context.navFocusedWindow, button.toString());
@@ -267,10 +234,10 @@ class IkGuiCoreTest extends IkGuiHeadless {
 
     @Test
     void testResizeGripResizesWindow() {
-        Runnable ui = fixedWindow("Resizable", 0, 0, 200, 200, () -> IkGui.text("Contents"));
+        Runnable ui = window("Resizable", 0, 0, 200, 200, () -> IkGui.text("Contents"));
         frames(2, ui);
 
-        Window window = IkGuiInternal.findWindowByName("Resizable");
+        Window window = find("Resizable");
         // The lower right resize grip
         moveMouse(198, 198);
         frame(ui);
@@ -291,24 +258,19 @@ class IkGuiCoreTest extends IkGuiHeadless {
     void testClickingWindowBringsItToFront() {
         Runnable ui =
                 () -> {
-                    fixedWindow("A", 0, 0, 200, 200, () -> IkGui.text("A")).run();
-                    fixedWindow("B", 100, 100, 200, 200, () -> IkGui.text("B")).run();
+                    window("A", 0, 0, 200, 200, () -> IkGui.text("A")).run();
+                    window("B", 100, 100, 200, 200, () -> IkGui.text("B")).run();
                 };
         frames(3, ui);
 
-        Window windowA = IkGuiInternal.findWindowByName("A");
-        Window windowB = IkGuiInternal.findWindowByName("B");
+        Window windowA = find("A");
+        Window windowB = find("B");
         var order = context.windowDisplayOrder;
         assertTrue(order.indexOf(windowB) > order.indexOf(windowA));
         assertSame(windowB, context.navFocusedWindow);
 
         // Click on A, in a region not covered by B
-        moveMouse(20, 150);
-        frame(ui);
-        mouseDown();
-        frame(ui);
-        mouseUp();
-        frame(ui);
+        click(20, 150, ui);
 
         assertTrue(order.indexOf(windowA) > order.indexOf(windowB));
         assertSame(windowA, context.navFocusedWindow);
@@ -330,26 +292,21 @@ class IkGuiCoreTest extends IkGuiHeadless {
                 };
         frames(2, ui);
 
-        Window window = IkGuiInternal.findWindowByName("Closable");
+        Window window = find("Closable");
         assertTrue(window.hasCloseButton);
         final float fontSize = IkGui.getTextLineHeight();
         final Vector2f framePadding = context.style.variable.framePadding;
         // The close button is at the right of the title bar
         final float closeX = window.size.x - window.borderSize - framePadding.x - fontSize / 2;
         final float closeY = framePadding.y + fontSize / 2;
-        moveMouse(closeX, closeY);
-        frame(ui);
-        mouseDown();
-        frame(ui);
-        mouseUp();
-        frame(ui);
+        click(closeX, closeY, ui);
         assertFalse(open.get());
     }
 
     @Test
     void testMouseWheelScrolls() {
         Runnable ui =
-                fixedWindow(
+                window(
                         "Scrolling",
                         0,
                         0,
@@ -362,7 +319,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
                         });
         frames(3, ui);
 
-        Window window = IkGuiInternal.findWindowByName("Scrolling");
+        Window window = find("Scrolling");
         assertTrue(window.scrollMax.y > 0);
         assertTrue(window.scrollbarY);
         assertEquals(0, window.scrollPosition.y, DELTA);
@@ -378,7 +335,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
     @Test
     void testSetScrollIsClamped() {
         Runnable ui =
-                fixedWindow(
+                window(
                         "Scrolling",
                         0,
                         0,
@@ -390,7 +347,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
                             }
                         });
         frames(3, ui);
-        Window window = IkGuiInternal.findWindowByName("Scrolling");
+        Window window = find("Scrolling");
 
         frame(
                 () -> {
@@ -410,7 +367,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final Vector2f secondMin = new Vector2f();
         final Vector2f thirdMin = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Layout",
                         0,
                         0,
@@ -442,7 +399,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final Vector2f groupMax = new Vector2f();
         final Vector2f firstMin = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Groups",
                         0,
                         0,
@@ -472,7 +429,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final float[] cursorAfter = new float[1];
         final boolean[] childVisible = new boolean[1];
         Runnable ui =
-                fixedWindow(
+                window(
                         "Parent",
                         0,
                         0,
@@ -491,7 +448,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         assertEquals(
                 cursorBefore[0] + 50 + context.style.variable.itemSpacing.y, cursorAfter[0], DELTA);
 
-        Window parent = IkGuiInternal.findWindowByName("Parent");
+        Window parent = find("Parent");
         assertEquals(1, parent.childWindows.size());
         Window child = parent.childWindows.getFirst();
         assertSame(parent, child.parentWindow);
@@ -522,7 +479,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
                     ui.run();
                 });
         frame(ui);
-        Window window = IkGuiInternal.findWindowByName("Collapsible");
+        Window window = find("Collapsible");
         assertTrue(window.collapsed);
         assertFalse(visible[0]);
         assertEquals(window.titleBarHeight, window.size.y, DELTA);
@@ -570,29 +527,30 @@ class IkGuiCoreTest extends IkGuiHeadless {
     @Test
     void testDisabledItemsDoNotPress() {
         final boolean[] pressed = new boolean[1];
+        final boolean[] disabled = {true};
         final Vector2f buttonMin = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Disabled",
                         0,
                         0,
                         300,
                         200,
                         () -> {
-                            IkGui.beginDisabled();
+                            IkGui.beginDisabled(disabled[0]);
                             pressed[0] |= IkGui.button("Nope");
                             IkGui.getItemRectMin(buttonMin);
                             IkGui.endDisabled();
                         });
         frames(2, ui);
-        moveMouse(buttonMin.x + 2, buttonMin.y + 2);
-        frame(ui);
-        mouseDown();
-        frame(ui);
-        mouseUp();
-        frames(2, ui);
+        click(buttonMin.x + 2, buttonMin.y + 2, ui);
         assertFalse(pressed[0]);
         assertEquals(1.0f, context.style.variable.alpha, DELTA);
+
+        // The same click works when the button is enabled
+        disabled[0] = false;
+        click(buttonMin.x + 2, buttonMin.y + 2, ui);
+        assertTrue(pressed[0]);
     }
 
     @Test
@@ -600,7 +558,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final boolean[] hovered = new boolean[1];
         final boolean[] focused = new boolean[1];
         Runnable ui =
-                fixedWindow(
+                window(
                         "Query",
                         10,
                         10,
@@ -629,7 +587,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
                     IkGui.end();
                 };
         frames(3, ui);
-        Window window = IkGuiInternal.findWindowByName("AutoResize");
+        Window window = find("AutoResize");
         final float narrowWidth = window.size.x;
 
         wide[0] = true;
@@ -646,7 +604,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final Vector2f buttonMin = new Vector2f();
         final Vector2f buttonMax = new Vector2f();
         Runnable ui =
-                fixedWindow(
+                window(
                         "Images",
                         0,
                         0,
@@ -672,12 +630,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         assertEquals(1, context.mainViewport.drawData.textures.size());
         assertSame(texture, context.mainViewport.drawData.textures.getFirst());
 
-        moveMouse(buttonMin.x + 2, buttonMin.y + 2);
-        frame(ui);
-        mouseDown();
-        frame(ui);
-        mouseUp();
-        frame(ui);
+        click(buttonMin.x + 2, buttonMin.y + 2, ui);
         assertTrue(pressed[0]);
     }
 
@@ -705,8 +658,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         context.io.fonts.texture = new TextureHandle(4, 0, 1, 1, Format.R8G8B8A8_UNORM);
         frames(4, ui);
 
-        Window window = IkGuiInternal.findWindowByName("IkGui Demo Window");
-        assertNotNull(window);
+        Window window = find("IkGui Demo Window");
         assertTrue(window.active);
         // Lots of content, so the window scrolls
         assertTrue(window.scrollMax.y > 0);
@@ -722,10 +674,6 @@ class IkGuiCoreTest extends IkGuiHeadless {
                     "Draw list " + i + " has mismatched commands and quads");
         }
         // None of the demo sections misuse the API
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
@@ -759,7 +707,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final float[] workRight = new float[1];
         final int[] commandsAdded = new int[2];
         final Runnable ui =
-                fixedWindow(
+                window(
                         "Sections",
                         50,
                         50,
@@ -823,7 +771,7 @@ class IkGuiCoreTest extends IkGuiHeadless {
         final float[] workRight = new float[1];
         final int[] commandsAdded = new int[1];
         final Runnable ui =
-                fixedWindow(
+                window(
                         "Aligned",
                         50,
                         50,

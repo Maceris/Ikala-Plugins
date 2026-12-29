@@ -4,14 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.ikalagaming.converter.noise.Noise;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
+import java.util.stream.Stream;
 
 /** Tests the distance fields: exact distances where they are exact, and every one a bound. */
 class FieldsTest {
@@ -131,133 +135,138 @@ class FieldsTest {
     private static final Primitives.Ellipsoid LONG_EGG =
             new Primitives.Ellipsoid(new double[3], new double[] {0.03, 0.3, 0.03}, FUR);
 
-    /** Every field changes by at most a meter per meter, so its distance is a bound. */
-    @Test
-    void testBounds() {
-        final Map<String, Sdf> fields =
-                Map.ofEntries(
-                        Map.entry("ball", BALL),
-                        Map.entry("rod", ROD),
-                        Map.entry("hook", HOOK),
-                        Map.entry(
-                                "egg",
-                                new Primitives.Ellipsoid(
-                                        new double[3], new double[] {0.05, 0.2, 0.1}, FUR)),
-                        Map.entry(
-                                "box",
+    /**
+     * Fields of every kind, for the checks that hold for all of them.
+     *
+     * @return Each one's name, and it.
+     */
+    static Stream<Arguments> everyField() {
+        return Stream.of(
+                arguments("ball", BALL),
+                arguments("rod", ROD),
+                arguments("hook", HOOK),
+                arguments(
+                        "egg",
+                        new Primitives.Ellipsoid(
+                                new double[3], new double[] {0.05, 0.2, 0.1}, FUR)),
+                arguments(
+                        "box",
+                        new Primitives.RoundedBox(
+                                new double[] {0.1, 0, 0}, new double[] {0.1, 0.2, 0.3}, 0.02, FUR)),
+                arguments(
+                        "union", new Operations.Combined(Operations.Blend.UNION, BALL, ROD, 0.05)),
+                arguments(
+                        "subtract",
+                        new Operations.Combined(Operations.Blend.SUBTRACT, BALL, ROD, 0.05)),
+                arguments(
+                        "intersect",
+                        new Operations.Combined(Operations.Blend.INTERSECT, BALL, ROD, 0.05)),
+                arguments(
+                        "turn",
+                        Operations.Placed.turned(
+                                ROD, new double[] {30, 45, 60}, new double[] {0, 0.1, 0})),
+                arguments("move", Operations.Placed.moved(ROD, new double[] {0.1, 0, 0})),
+                arguments(
+                        "scale",
+                        new Operations.Scaled(ROD, new double[] {2, 0.5, 1}, new double[3])),
+                arguments(
+                        "mirror",
+                        new Operations.Mirrored(
+                                Operations.Placed.moved(BALL, new double[] {0.15, 0, 0}),
+                                new boolean[] {true, false, false},
+                                new double[3])),
+                arguments("repeat", new Operations.Repeated(BALL, 3, new double[] {0.15, 0, 0})),
+                arguments("bend", Operations.Warped.bend(ROD, 1, 0, new double[3], 200)),
+                arguments(
+                        "twist",
+                        Operations.Warped.twist(
                                 new Primitives.RoundedBox(
-                                        new double[] {0.1, 0, 0},
-                                        new double[] {0.1, 0.2, 0.3},
-                                        0.02,
-                                        FUR)),
-                        Map.entry(
-                                "union",
-                                new Operations.Combined(Operations.Blend.UNION, BALL, ROD, 0.05)),
-                        Map.entry(
-                                "subtract",
-                                new Operations.Combined(
-                                        Operations.Blend.SUBTRACT, BALL, ROD, 0.05)),
-                        Map.entry(
-                                "intersect",
-                                new Operations.Combined(
-                                        Operations.Blend.INTERSECT, BALL, ROD, 0.05)),
-                        Map.entry(
-                                "turn",
-                                Operations.Placed.turned(
-                                        ROD, new double[] {30, 45, 60}, new double[] {0, 0.1, 0})),
-                        Map.entry("move", Operations.Placed.moved(ROD, new double[] {0.1, 0, 0})),
-                        Map.entry(
-                                "scale",
+                                        new double[] {0, 0.15, 0},
+                                        new double[] {0.1, 0.3, 0.04},
+                                        0,
+                                        FUR),
+                                1,
+                                new double[3],
+                                300)),
+                arguments("taper", Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 0.2)),
+                arguments("widen", Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 3)),
+                arguments("displace", new Operations.Displaced(BALL, 0.01, 0.03, 3, 7)),
+                arguments(
+                        "long egg blended",
+                        new Operations.Combined(
+                                Operations.Blend.UNION,
+                                LONG_EGG,
+                                new Primitives.Ellipsoid(
+                                        new double[] {0.02, 0, 0},
+                                        new double[] {0.03, 0.3, 0.03},
+                                        FUR),
+                                0.04)),
+                arguments(
+                        "long egg displaced",
+                        new Operations.Displaced(
                                 new Operations.Scaled(
-                                        ROD, new double[] {2, 0.5, 1}, new double[3])),
-                        Map.entry(
-                                "mirror",
-                                new Operations.Mirrored(
-                                        Operations.Placed.moved(BALL, new double[] {0.15, 0, 0}),
-                                        new boolean[] {true, false, false},
-                                        new double[3])),
-                        Map.entry(
-                                "repeat",
-                                new Operations.Repeated(BALL, 3, new double[] {0.15, 0, 0})),
-                        Map.entry("bend", Operations.Warped.bend(ROD, 1, 0, new double[3], 200)),
-                        Map.entry(
-                                "twist",
-                                Operations.Warped.twist(
-                                        new Primitives.RoundedBox(
-                                                new double[] {0, 0.15, 0},
-                                                new double[] {0.1, 0.3, 0.04},
-                                                0,
-                                                FUR),
-                                        1,
-                                        new double[3],
-                                        300)),
-                        Map.entry(
-                                "taper",
-                                Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 0.2)),
-                        Map.entry(
-                                "widen", Operations.Warped.taper(ROD, 1, new double[3], 0, 0.3, 3)),
-                        Map.entry("displace", new Operations.Displaced(BALL, 0.01, 0.03, 3, 7)),
-                        Map.entry(
-                                "long egg blended",
-                                new Operations.Combined(
-                                        Operations.Blend.UNION,
-                                        LONG_EGG,
-                                        new Primitives.Ellipsoid(
-                                                new double[] {0.02, 0, 0},
-                                                new double[] {0.03, 0.3, 0.03},
-                                                FUR),
-                                        0.04)),
-                        Map.entry(
-                                "long egg displaced",
-                                new Operations.Displaced(
-                                        new Operations.Scaled(
-                                                LONG_EGG, new double[] {1, 1.5, 1}, new double[3]),
-                                        0.01,
-                                        0.1,
-                                        1,
-                                        7)));
+                                        LONG_EGG, new double[] {1, 1.5, 1}, new double[3]),
+                                0.01,
+                                0.1,
+                                1,
+                                7)));
+    }
+
+    /** Every field changes by at most a meter per meter, so its distance is a bound. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("everyField")
+    void testSlope(String name, Sdf field) {
         final Random random = new Random(42);
-        for (Map.Entry<String, Sdf> entry : fields.entrySet()) {
-            final Sdf field = entry.getValue();
-            final Aabb box = field.bounds();
-            assertFalse(box.isEmpty(), entry.getKey());
-            final Aabb near = box.grow(0.02);
-            double steepest = 0;
-            for (int i = 0; i < 4000; ++i) {
-                final double[] a = inside(near, random);
-                final double[] b = new double[3];
-                final double reach = random.nextBoolean() ? 0.001 : 0.05;
-                for (int axis = 0; axis < 3; ++axis) {
-                    b[axis] = a[axis] + (random.nextDouble() - 0.5) * reach;
-                }
-                final double apart = Primitives.length(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-                final double change =
-                        Math.abs(
-                                field.distance(a[0], a[1], a[2])
-                                        - field.distance(b[0], b[1], b[2]));
-                steepest = Math.max(steepest, change / apart);
+        final Aabb near = field.bounds().grow(0.02);
+        double steepest = 0;
+        for (int i = 0; i < 4000; ++i) {
+            final double[] a = inside(near, random);
+            final double[] b = new double[3];
+            final double reach = random.nextBoolean() ? 0.001 : 0.05;
+            for (int axis = 0; axis < 3; ++axis) {
+                b[axis] = a[axis] + (random.nextDouble() - 0.5) * reach;
             }
-            assertTrue(steepest <= 1 + 1e-6, entry.getKey() + " changes " + steepest + " a meter");
-            // Anywhere past the box for an amount, the field is more than the amount
-            final Aabb within = field.within(0.01);
-            for (int i = 0; i < 2000; ++i) {
-                final double[] p = inside(within.grow(0.05), random);
-                if (within.distance(p[0], p[1], p[2]) > 0) {
-                    assertTrue(
-                            field.distance(p[0], p[1], p[2]) > 0.01,
-                            entry.getKey() + " outside its box for an amount");
-                }
-            }
-            // Outside its box the field is outside the shape
-            for (int i = 0; i < 500; ++i) {
-                final double[] p = inside(box.grow(0.05), random);
-                if (box.distance(p[0], p[1], p[2]) > 0) {
-                    assertTrue(
-                            field.distance(p[0], p[1], p[2]) > 0,
-                            entry.getKey() + " outside its box");
-                }
+            final double apart = Primitives.length(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+            final double change =
+                    Math.abs(field.distance(a[0], a[1], a[2]) - field.distance(b[0], b[1], b[2]));
+            steepest = Math.max(steepest, change / apart);
+        }
+        assertTrue(steepest <= 1 + 1e-6, "changes " + steepest + " a meter");
+        assertTrue(steepest > 0, "never changes");
+    }
+
+    /**
+     * Anywhere past a field's box for an amount, the field is more than the amount; for none, that
+     * is outside the shape.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("everyField")
+    void testBounds(String name, Sdf field) {
+        assertFalse(field.bounds().isEmpty());
+        assertMoreOutside(field, field.within(0.01), 0.01);
+        assertMoreOutside(field, field.bounds(), 0);
+    }
+
+    /**
+     * Check a field is more than an amount everywhere around a box.
+     *
+     * @param field The field.
+     * @param box The box.
+     * @param amount The amount.
+     */
+    private static void assertMoreOutside(Sdf field, Aabb box, double amount) {
+        final Random random = new Random(42);
+        int outside = 0;
+        for (int i = 0; i < 2000; ++i) {
+            final double[] p = inside(box.grow(0.05), random);
+            if (box.distance(p[0], p[1], p[2]) > 0) {
+                ++outside;
+                assertTrue(
+                        field.distance(p[0], p[1], p[2]) > amount,
+                        "not " + amount + " outside its box");
             }
         }
+        assertTrue(outside > 100, "only " + outside + " points were outside");
     }
 
     /** The noise kernel's slope is within what displacement divides by. */
@@ -277,6 +286,7 @@ class FieldsTest {
             steepest = Math.max(steepest, Primitives.length(dx, dy, dz) / h);
         }
         assertTrue(steepest < Operations.NOISE_SLOPE, "noise slope " + steepest);
+        assertTrue(steepest > 1, "noise slope " + steepest);
     }
 
     /** A bend curls toward its side, and a twist turns cross sections. */

@@ -423,6 +423,7 @@ class ModelMesherTest {
                         MAIN);
         assertEquals(0, built.offGrid());
         final float[] v = built.mesh().getVertexData();
+        assertTrue(v.length > 0);
         for (int at = 12; at < v.length; at += STRIDE) {
             for (int i = 0; i < 2; ++i) {
                 final float uv = v[at + i];

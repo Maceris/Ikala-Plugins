@@ -61,30 +61,8 @@ class TopLevelTest {
      */
     @Test
     void charactersAloneAreBuiltAfterTheClear() {
-        final VulkanState state = new VulkanState();
-        state.commandBuffersGraphics[0] = mock(VkCommandBuffer.class);
-        state.perFrameData[0] = mock(PerFrameData.class);
-        state.perFrameData[0].sceneModelMatrices = new SharedBuffer();
-        state.instances = mock(InstanceTable.class, RETURNS_DEEP_STUBS);
-        when(state.instances.getOverrideCapacity()).thenReturn(0);
-        when(state.instances.getInstances().getBuffer()).thenReturn(new SharedBuffer());
-        when(state.instances.getModelMeshes().getBuffer()).thenReturn(new SharedBuffer());
-        state.device.physical = new VulkanState.PhysicalDeviceInfo();
-        state.device.physical.accelerationScratchAlignment = 16;
-
-        final RayTracingGeometry geometry = mock(RayTracingGeometry.class, RETURNS_DEEP_STUBS);
-        when(geometry.getStandard().getTable().getBuffer()).thenReturn(new SharedBuffer());
-        when(geometry.getBaked().getTable().getBuffer()).thenReturn(new SharedBuffer());
-        final SkinnedGeometry skinned = mock(SkinnedGeometry.class);
-        when(skinned.record(any(), any())).thenReturn(5L);
-        final TopLevel top =
-                new TopLevel(
-                        mock(ShaderVulkan.class),
-                        geometry,
-                        skinned,
-                        mock(MediaGeometry.class),
-                        mock(LodRayGeometry.class));
-
+        final VulkanState state = state();
+        final TopLevel top = charactersOnly();
         final List<String> recorded = new ArrayList<>();
         final ByteBuffer mapped = MemoryUtil.memCalloc(MAPPED_BYTES);
         try (MockedStatic<GraphicsManager> graphics =
@@ -108,30 +86,7 @@ class TopLevelTest {
             structures
                     .when(() -> RayTracingGeometry.structureAddress(any(), anyLong(), any()))
                     .thenReturn(BUILT);
-            barriers.when(
-                            () ->
-                                    Commands.memoryBarrier(
-                                            any(), anyLong(), anyLong(), anyLong(), anyLong()))
-                    .thenAnswer(
-                            call -> {
-                                final long transfer = VK13.VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                                recorded.add(
-                                        call.<Long>getArgument(2) == transfer
-                                                        && call.<Long>getArgument(4) == transfer
-                                                ? WRITE_BARRIER
-                                                : OTHER_BARRIER);
-                                return null;
-                            });
-            vulkan.when(
-                            () ->
-                                    VK10.vkCmdFillBuffer(
-                                            any(), anyLong(), anyLong(), anyLong(), anyInt()))
-                    .thenAnswer(call -> recorded.add(CLEAR) ? null : null);
-            vulkan.when(
-                            () ->
-                                    VK10.vkCmdUpdateBuffer(
-                                            any(), anyLong(), anyLong(), any(ByteBuffer.class)))
-                    .thenAnswer(call -> recorded.add(WRITE) ? null : null);
+            record(recorded, barriers, vulkan);
 
             top.render(
                     mock(Scene.class, RETURNS_DEEP_STUBS),
@@ -149,6 +104,76 @@ class TopLevelTest {
         assertTrue(
                 recorded.subList(clear, write).contains(WRITE_BARRIER),
                 () -> "Nothing keeps the write after the clear: " + recorded);
+    }
+
+    /**
+     * What a frame draws with, no instances in it.
+     *
+     * @return The state.
+     */
+    private static VulkanState state() {
+        final VulkanState state = new VulkanState();
+        state.commandBuffersGraphics[0] = mock(VkCommandBuffer.class);
+        state.perFrameData[0] = mock(PerFrameData.class);
+        state.perFrameData[0].sceneModelMatrices = new SharedBuffer();
+        state.instances = mock(InstanceTable.class, RETURNS_DEEP_STUBS);
+        when(state.instances.getOverrideCapacity()).thenReturn(0);
+        when(state.instances.getInstances().getBuffer()).thenReturn(new SharedBuffer());
+        when(state.instances.getModelMeshes().getBuffer()).thenReturn(new SharedBuffer());
+        state.device.physical = new VulkanState.PhysicalDeviceInfo();
+        state.device.physical.accelerationScratchAlignment = 16;
+        return state;
+    }
+
+    /**
+     * A top level structure with skinned characters and no other geometry.
+     *
+     * @return The structure.
+     */
+    private static TopLevel charactersOnly() {
+        final RayTracingGeometry geometry = mock(RayTracingGeometry.class, RETURNS_DEEP_STUBS);
+        when(geometry.getStandard().getTable().getBuffer()).thenReturn(new SharedBuffer());
+        when(geometry.getBaked().getTable().getBuffer()).thenReturn(new SharedBuffer());
+        final SkinnedGeometry skinned = mock(SkinnedGeometry.class);
+        when(skinned.record(any(), any())).thenReturn(5L);
+        return new TopLevel(
+                mock(ShaderVulkan.class),
+                geometry,
+                skinned,
+                mock(MediaGeometry.class),
+                mock(LodRayGeometry.class));
+    }
+
+    /**
+     * Note the clears, writes and barriers recorded.
+     *
+     * @param recorded Where to note them, in order.
+     * @param barriers Where barriers are recorded.
+     * @param vulkan Where the rest are.
+     */
+    private static void record(
+            List<String> recorded, MockedStatic<Commands> barriers, MockedStatic<VK10> vulkan) {
+        barriers.when(
+                        () ->
+                                Commands.memoryBarrier(
+                                        any(), anyLong(), anyLong(), anyLong(), anyLong()))
+                .thenAnswer(
+                        call -> {
+                            final long transfer = VK13.VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                            recorded.add(
+                                    call.<Long>getArgument(2) == transfer
+                                                    && call.<Long>getArgument(4) == transfer
+                                            ? WRITE_BARRIER
+                                            : OTHER_BARRIER);
+                            return null;
+                        });
+        vulkan.when(() -> VK10.vkCmdFillBuffer(any(), anyLong(), anyLong(), anyLong(), anyInt()))
+                .thenAnswer(call -> recorded.add(CLEAR) ? null : null);
+        vulkan.when(
+                        () ->
+                                VK10.vkCmdUpdateBuffer(
+                                        any(), anyLong(), anyLong(), any(ByteBuffer.class)))
+                .thenAnswer(call -> recorded.add(WRITE) ? null : null);
     }
 
     /**

@@ -11,7 +11,6 @@ import com.ikalagaming.graphics.gui.IkGuiInternal;
 import com.ikalagaming.graphics.gui.WindowManager;
 import com.ikalagaming.graphics.gui.component.GuiWindow;
 import com.ikalagaming.graphics.gui.component.MainToolbar;
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.data.Window;
 import com.ikalagaming.graphics.gui.enums.ColorType;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
@@ -20,11 +19,9 @@ import com.ikalagaming.graphics.ui.Column;
 import com.ikalagaming.graphics.ui.Immediate;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Surface;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.automation.UiTestDriver;
 
 import lombok.NonNull;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -43,19 +40,8 @@ class UIDrawFailureTest {
     /** The surface whose drawing works. */
     private static final String GOOD = "good";
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
     /** How many times each surface's immediate content ran. */
     private final int[] runs = new int[2];
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
 
     /**
      * A surface whose immediate content counts its runs, and if asked, leaves an ID, a color and a
@@ -93,7 +79,7 @@ class UIDrawFailureTest {
      */
     private boolean drawn(String id) {
         final Window window = UiTestDriver.surfaceWindow(id);
-        return window != null && window.lastFrameActive == context.frameCount;
+        return window != null && window.lastFrameActive == ui.context().frameCount;
     }
 
     /**
@@ -102,8 +88,8 @@ class UIDrawFailureTest {
      */
     @Test
     void throwingSurfaceIsHiddenAndOthersDraw() {
-        manager.add(owner, surface(BAD, 0, true));
-        manager.add(owner, surface(GOOD, 1, false));
+        ui.manager().add(ui.owner(), surface(BAD, 0, true));
+        ui.manager().add(ui.owner(), surface(GOOD, 1, false));
         for (int i = 0; i < 3; ++i) {
             ui.frame();
         }
@@ -111,8 +97,8 @@ class UIDrawFailureTest {
         assertEquals(3, runs[1]);
         assertTrue(drawn(GOOD));
         assertFalse(drawn(BAD));
-        assertEquals(1, manager.getShownSurfaces().size());
-        assertEquals(GOOD, manager.getShownSurfaces().getFirst().getId());
+        assertEquals(1, ui.manager().getShownSurfaces().size());
+        assertEquals(GOOD, ui.manager().getShownSurfaces().getFirst().getId());
         // The pushed color was popped and the child window ended
         UiTestDriver.assertStacksBalanced();
     }
@@ -120,10 +106,10 @@ class UIDrawFailureTest {
     /** A hidden surface draws again once its plugin shows it again. */
     @Test
     void shownAgainDrawsAgain() {
-        manager.add(owner, surface(BAD, 0, true));
+        ui.manager().add(ui.owner(), surface(BAD, 0, true));
         ui.frame();
         ui.frame();
-        manager.setVisible(owner, BAD, true);
+        ui.manager().setVisible(ui.owner(), BAD, true);
         ui.frame();
         ui.frame();
         assertEquals(2, runs[0]);
@@ -155,10 +141,10 @@ class UIDrawFailureTest {
                 };
         bad.setVisible(true);
         good.setVisible(true);
-        windows.addWindow(owner, "bad", bad);
-        windows.addWindow(owner, "good", good);
+        windows.addWindow(ui.owner(), "bad", bad);
+        windows.addWindow(ui.owner(), "good", good);
         windows.setToolbar(
-                owner,
+                ui.owner(),
                 new MainToolbar() {
                     @Override
                     public void draw(int width, int height) {

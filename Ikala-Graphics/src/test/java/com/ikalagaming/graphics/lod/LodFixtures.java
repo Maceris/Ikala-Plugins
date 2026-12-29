@@ -2,6 +2,7 @@ package com.ikalagaming.graphics.lod;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.bake.BakeSource;
@@ -10,6 +11,7 @@ import com.ikalagaming.graphics.benchmark.SyntheticSections;
 import com.ikalagaming.graphics.benchmark.SyntheticTerrain;
 
 import lombok.NonNull;
+import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -152,6 +154,21 @@ final class LodFixtures {
     }
 
     /**
+     * A view from anywhere around terrain, above or below its ground.
+     *
+     * @param random The randomness.
+     * @param size The terrain's size along x and z.
+     * @return The view.
+     */
+    static LodCut.View viewAround(Random random, double size) {
+        return new LodCut.View(
+                random.nextDouble() * 3 * size - size,
+                random.nextDouble() * 3 * size - size / 2,
+                random.nextDouble() * 3 * size - size,
+                PIXELS);
+    }
+
+    /**
      * Check 200 random cuts of a DAG for cracks, from views around, above and below it.
      *
      * @param dag The DAG.
@@ -162,24 +179,50 @@ final class LodFixtures {
         final CrackCheck check = new CrackCheck(dag);
         Random random = new Random(99);
         for (int cut = 0; cut < CRACK_CUTS; ++cut) {
-            final LodCut.View view =
-                    new LodCut.View(
-                            random.nextDouble() * 3 * size - size,
-                            random.nextDouble() * 3 * size - size / 2,
-                            random.nextDouble() * 3 * size - size,
-                            PIXELS);
+            final LodCut.View view = viewAround(random, size);
             final double threshold = 0.25 + random.nextDouble() * 16;
-            final boolean[] drawn = LodCut.select(dag, view, threshold);
-            final CrackCheck.Result result = check.check(drawn);
-            assertTrue(
-                    result.isClean(),
-                    "Cut "
-                            + cut
-                            + ": "
-                            + result.openEdges().size()
-                            + " cracks, "
-                            + result.overdrawnEdges().size()
-                            + " edges drawn twice");
+            assertCrackFree(check, LodCut.select(dag, view, threshold), "Cut " + cut);
+        }
+    }
+
+    /**
+     * Check a cut has no cracks and draws nothing twice.
+     *
+     * @param check The check for its DAG.
+     * @param drawn Whether each cluster is drawn.
+     * @param what Which cut it is, for messages.
+     */
+    static void assertCrackFree(CrackCheck check, boolean[] drawn, String what) {
+        final CrackCheck.Result result = check.check(drawn);
+        assertTrue(
+                result.isClean(),
+                () ->
+                        what
+                                + ": "
+                                + result.openEdges().size()
+                                + " cracks, "
+                                + result.overdrawnEdges().size()
+                                + " edges drawn twice");
+    }
+
+    /**
+     * Check a group's error is at least each of its children's, and its sphere holds theirs.
+     *
+     * @param dag The DAG.
+     */
+    static void assertSaturated(LodDag dag) {
+        assertFalse(dag.groups().isEmpty(), "Nothing was simplified");
+        for (LodDag.Group group : dag.groups()) {
+            for (int child : group.children()) {
+                final LodDag.Cluster cluster = dag.clusters().get(child);
+                assertTrue(group.error() >= cluster.error(), "Group " + group.id());
+                final double[] outer = group.bound();
+                final double[] inner = cluster.bound();
+                final double apart =
+                        Vector3d.distance(
+                                outer[0], outer[1], outer[2], inner[0], inner[1], inner[2]);
+                assertTrue(apart + inner[3] <= outer[3] + 1e-6, "Group " + group.id() + " sphere");
+            }
         }
     }
 
@@ -190,6 +233,20 @@ final class LodFixtures {
      * @param actual The other.
      */
     static void assertSameDag(LodDag expected, LodDag actual) {
+        assertSameBuild(expected, actual);
+        for (int i = 0; i < expected.groups().size(); ++i) {
+            assertEquals(
+                    expected.groups().get(i).buildNanos(), actual.groups().get(i).buildNanos());
+        }
+    }
+
+    /**
+     * Check two builds came out the same in everything but how long they took.
+     *
+     * @param expected One DAG.
+     * @param actual The other.
+     */
+    static void assertSameBuild(LodDag expected, LodDag actual) {
         assertArrayEquals(expected.getOrigin(), actual.getOrigin());
         assertEquals(expected.getLeafEdge(), actual.getLeafEdge());
         assertEquals(expected.getStopReason(), actual.getStopReason());
@@ -202,6 +259,7 @@ final class LodFixtures {
             assertArrayEquals(a.corners(), b.corners());
             assertArrayEquals(a.materials(), b.materials());
             assertArrayEquals(a.visibility(), b.visibility());
+            assertArrayEquals(a.attributes(), b.attributes());
             assertEquals(a.error(), b.error());
             assertArrayEquals(a.bound(), b.bound());
             assertArrayEquals(a.tight(), b.tight());
@@ -217,6 +275,7 @@ final class LodFixtures {
             assertEquals(a.level(), b.level());
             assertArrayEquals(a.children(), b.children());
             assertArrayEquals(a.outputs(), b.outputs());
+            assertArrayEquals(a.bakeTiles(), b.bakeTiles());
             assertEquals(a.error(), b.error());
             assertArrayEquals(a.bound(), b.bound());
             assertEquals(a.simplifyError(), b.simplifyError());
@@ -228,7 +287,6 @@ final class LodFixtures {
             assertEquals(a.virtualEdges(), b.virtualEdges());
             assertEquals(a.rejectedFlips(), b.rejectedFlips());
             assertEquals(a.rejectedLinks(), b.rejectedLinks());
-            assertEquals(a.buildNanos(), b.buildNanos());
         }
     }
 }

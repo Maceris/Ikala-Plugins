@@ -11,7 +11,6 @@ import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Fixed;
 
-import lombok.NonNull;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -102,60 +101,6 @@ class TestDoors {
                 1 << RelativeFace.DOWN.face());
     }
 
-    /** Blocks in a map: air where nothing was set. */
-    private static final class Grid implements NeighborUpdates.Blocks {
-        /** The blocks set. */
-        private final Map<List<Integer>, Block> blocks = new HashMap<>();
-
-        @Override
-        public Block block(int x, int y, int z) {
-            return blocks.getOrDefault(List.of(x, y, z), World.AIR);
-        }
-
-        @Override
-        public void set(int x, int y, int z, @NonNull Block block) {
-            blocks.put(List.of(x, y, z), block);
-        }
-
-        /**
-         * Set a block by name and state.
-         *
-         * @param x Its x.
-         * @param y Its y.
-         * @param z Its z.
-         * @param name Its name.
-         * @param values Its state values, as text.
-         */
-        void put(int x, int y, int z, String name, String values) {
-            set(x, y, z, STATES.block(name, values));
-        }
-
-        /**
-         * A block's state as text.
-         *
-         * @param x Its x.
-         * @param y Its y.
-         * @param z Its z.
-         * @return The name and values, like {@code t:door[facing=north,...]}.
-         */
-        String text(int x, int y, int z) {
-            final Block block = block(x, y, z);
-            final int id = STATES.id(block);
-            return block.getName() + "[" + STATES.text(id) + "]";
-        }
-
-        /**
-         * Make changes.
-         *
-         * @param changes The changes.
-         */
-        void apply(List<Placing.Change> changes) {
-            for (Placing.Change change : changes) {
-                set(change.x(), change.y(), change.z(), change.block());
-            }
-        }
-    }
-
     /**
      * A door state's collision.
      *
@@ -176,7 +121,7 @@ class TestDoors {
      * @param yaw Which way the player looks.
      * @return The changes it makes, the lower half first; null if refused.
      */
-    private static List<Placing.Change> place(Grid grid, int x, int z, int yaw) {
+    private static List<Placing.Change> place(BlockGrid grid, int x, int z, int yaw) {
         final Aim.Hit hit = new Aim.Hit(x, -1, z, Aim.UP, Fixed.ONE, 0);
         final Placing.Target target = new Placing.Target(x, 0, z);
         final Block lower = RULES.placed(DOOR, hit, target, yaw, grid);
@@ -194,8 +139,8 @@ class TestDoors {
      *
      * @return The grid.
      */
-    private static Grid floor() {
-        final Grid grid = new Grid();
+    private static BlockGrid floor() {
+        final BlockGrid grid = new BlockGrid(STATES);
         for (int x = -3; x <= 3; ++x) {
             grid.put(x, -1, 0, STONE, "");
         }
@@ -265,7 +210,7 @@ class TestDoors {
     /** Placing puts both halves, facing the way the player looks, and needs room for both. */
     @Test
     void testPlacingBothHalves() {
-        final Grid grid = floor();
+        final BlockGrid grid = floor();
         final List<Placing.Change> placed = place(grid, 0, 0, Angle.QUARTER);
         assertNotNull(placed);
         assertEquals(2, placed.size());
@@ -283,7 +228,7 @@ class TestDoors {
      */
     @Test
     void testHinge() {
-        final Grid grid = floor();
+        final BlockGrid grid = floor();
         // Facing north, the left is the west
         grid.put(-1, 0, 0, STONE, "");
         grid.put(-1, 1, 0, STONE, "");
@@ -320,7 +265,7 @@ class TestDoors {
      */
     @Test
     void testOpening() {
-        final Grid grid = floor();
+        final BlockGrid grid = floor();
         grid.put(0, 0, 0, DOOR, "facing=north,half=lower,hinge=left");
         grid.put(0, 1, 0, DOOR, "facing=north,half=upper,hinge=left");
         grid.put(1, 0, 0, OTHER_DOOR, "facing=north,half=lower,hinge=right");
@@ -353,7 +298,7 @@ class TestDoors {
     @Test
     void testBreakingEitherHalf() {
         for (int broken = 0; broken < 2; ++broken) {
-            final Grid grid = floor();
+            final BlockGrid grid = floor();
             grid.put(0, 0, 0, DOOR, "half=lower");
             grid.put(0, 1, 0, DOOR, "half=upper");
             assertTrue(STATES.whole(STATES.id(grid.block(0, 0, 0)), 0, 0, 0, grid));
@@ -366,7 +311,7 @@ class TestDoors {
             assertFalse(made.getFirst().broke(), "the half broken first drops the item");
             assertEquals(World.AIR, grid.block(0, 1 - broken, 0));
         }
-        final Grid grid = floor();
+        final BlockGrid grid = floor();
         grid.put(0, 0, 0, DOOR, "half=lower");
         grid.put(0, 1, 0, DOOR, "half=upper");
         final NeighborUpdates updates = new NeighborUpdates(STATES, RULES);

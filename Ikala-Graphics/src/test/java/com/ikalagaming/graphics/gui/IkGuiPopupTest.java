@@ -15,7 +15,6 @@ import com.ikalagaming.graphics.gui.flags.PopupFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** Tests for popups, modals, menus and tooltips. These run headless, without fonts loaded. */
@@ -23,22 +22,6 @@ class IkGuiPopupTest extends IkGuiHeadless {
 
     /** How much precision we expect in float comparisons. */
     private static final float DELTA = 0.001f;
-
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
-
-    private static Runnable fixedWindow(String name, int flags, Runnable body) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(300, 200, Condition.FIRST_USE_EVER);
-            IkGui.begin(name, null, flags);
-            body.run();
-            IkGui.end();
-        };
-    }
 
     @Test
     void testEdgeFadeOnlyOnTopLevelWindows() {
@@ -49,8 +32,12 @@ class IkGuiPopupTest extends IkGuiHeadless {
                     if (IkGui.beginMainMenuBar()) {
                         IkGui.endMainMenuBar();
                     }
-                    fixedWindow(
+                    window(
                                     "Faded",
+                                    100,
+                                    100,
+                                    300,
+                                    200,
                                     WindowFlags.NONE,
                                     () -> {
                                         IkGui.beginChild("Child", 100, 100);
@@ -61,12 +48,10 @@ class IkGuiPopupTest extends IkGuiHeadless {
                 };
         frames(2, ui);
 
-        final Window bar = IkGuiInternal.findWindowByName("##MainMenuBar");
-        assertNotNull(bar);
+        final Window bar = find("##MainMenuBar");
         assertEquals(0, bar.edgeFade.lengthSquared(), DELTA);
 
-        final Window faded = IkGuiInternal.findWindowByName("Faded");
-        assertNotNull(faded);
+        final Window faded = find("Faded");
         assertEquals(8, faded.edgeFade.y, DELTA);
         assertEquals(8, faded.edgeFade.z, DELTA);
 
@@ -95,9 +80,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] shouldOpen = {false};
         final boolean[] visible = {false};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             if (shouldOpen[0]) {
                                 assertTrue(IkGui.openPopup("my popup"));
@@ -141,9 +124,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] selected = {false};
         final Vector2f itemMin = new Vector2f();
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             if (IkGui.beginPopup("choices")) {
                                 if (IkGui.selectable("Option A")) {
@@ -173,9 +154,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
     void testOpenPopupEveryFrameDoesNotReopen() {
         final int[] openedCount = {0};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             if (IkGui.openPopup("spam")) {
                                 openedCount[0]++;
@@ -196,9 +175,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final Vector2f buttonMin = new Vector2f();
         final boolean[] menuVisible = {false};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             IkGui.button("Right click me");
                             IkGui.getItemRectMin(buttonMin);
@@ -227,9 +204,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] windowMenu = {false};
         final boolean[] voidMenu = {false};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             windowMenu[0] = IkGui.beginPopupContextWindow();
                             if (windowMenu[0]) {
@@ -261,9 +236,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] closeNow = {false};
         final IkBoolean modalOpen = new IkBoolean(true);
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             IkGui.button("Behind");
                             buttonHovered[0] = IkGui.isItemHovered();
@@ -329,9 +302,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final IkBoolean modalOpen = new IkBoolean(true);
         final boolean[] visible = {false};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             visible[0] = IkGui.beginPopupModal("Closable", modalOpen);
                             if (visible[0]) {
@@ -359,9 +330,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
     void testIsPopupOpenFlags() {
         final boolean[] results = new boolean[4];
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             results[0] = IkGui.isPopupOpen(0, PopupFlags.ANY_POPUP);
                             if (IkGui.beginPopup("outer")) {
@@ -393,8 +362,12 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] activated = {false};
         final IkBoolean toggle = new IkBoolean(false);
         Runnable ui =
-                fixedWindow(
+                window(
                         "Menus",
+                        100,
+                        100,
+                        300,
+                        200,
                         WindowFlags.MENU_BAR,
                         () -> {
                             if (IkGui.beginMenuBar()) {
@@ -416,7 +389,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
                         });
         frames(2, ui);
         assertFalse(menuOpen[0]);
-        final Window host = IkGuiInternal.findWindowByName("Menus");
+        final Window host = find("Menus");
         // The menu is laid out within the menu bar
         assertTrue(fileMin.y >= host.position.y + host.titleBarHeight - 1);
         assertTrue(fileMin.y < host.position.y + host.titleBarHeight + host.menuBarHeight);
@@ -442,9 +415,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final Vector2f subMin = new Vector2f();
         final boolean[] subOpen = {false};
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             if (IkGui.beginPopup("root menu")) {
                                 IkGui.menuItem("First");
@@ -496,8 +467,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
                 };
         frames(3, ui);
         assertTrue(visible[0]);
-        final Window bar = IkGuiInternal.findWindowByName("##MainMenuBar");
-        assertNotNull(bar);
+        final Window bar = find("##MainMenuBar");
         assertEquals(0, bar.position.x, DELTA);
         assertEquals(0, bar.position.y, DELTA);
         assertEquals(1280, bar.size.x, DELTA);
@@ -510,9 +480,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
     void testSetTooltipFollowsMouse() {
         final Vector2f buttonMin = new Vector2f();
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             IkGui.button("Hover me");
                             IkGui.getItemRectMin(buttonMin);
@@ -524,8 +492,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         moveMouse(buttonMin.x + 3, buttonMin.y + 3);
         frames(3, ui);
 
-        final Window tooltip = IkGuiInternal.findWindowByName("##Tooltip_00");
-        assertNotNull(tooltip);
+        final Window tooltip = find("##Tooltip_00");
         assertTrue(tooltip.active);
         assertNotEquals(0, tooltip.flags & WindowFlags.INTERNAL_TOOLTIP);
         // Tooltips are placed past the mouse cursor so they don't cover it
@@ -544,16 +511,14 @@ class IkGuiPopupTest extends IkGuiHeadless {
     @Test
     void testSetTooltipOverridesPrevious() {
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             IkGui.setTooltip("First");
                             IkGui.setTooltip("Second");
                         });
         frames(3, ui);
-        final Window first = IkGuiInternal.findWindowByName("##Tooltip_00");
-        final Window second = IkGuiInternal.findWindowByName("##Tooltip_01");
+        final Window first = find("##Tooltip_00");
+        final Window second = find("##Tooltip_01");
         assertNotNull(first);
         assertNotNull(second);
         assertTrue(first.hidden);
@@ -568,9 +533,7 @@ class IkGuiPopupTest extends IkGuiHeadless {
         context.style.variable.hoverDelayShort = 0;
         context.style.variable.hoverStationaryDelay = 0;
         Runnable ui =
-                fixedWindow(
-                        "Host",
-                        WindowFlags.NONE,
+                host(
                         () -> {
                             IkGui.beginDisabled();
                             IkGui.button("Disabled");
@@ -596,16 +559,13 @@ class IkGuiPopupTest extends IkGuiHeadless {
         final boolean[] visible = {false};
         Runnable ui =
                 () -> {
-                    fixedWindow(
-                                    "Host",
-                                    WindowFlags.NONE,
-                                    () -> {
-                                        visible[0] = IkGui.beginPopup("p");
-                                        if (visible[0]) {
-                                            IkGui.text("Popup");
-                                            IkGui.endPopup();
-                                        }
-                                    })
+                    host(() -> {
+                                visible[0] = IkGui.beginPopup("p");
+                                if (visible[0]) {
+                                    IkGui.text("Popup");
+                                    IkGui.endPopup();
+                                }
+                            })
                             .run();
                     IkGui.setNextWindowPos(700, 100, Condition.FIRST_USE_EVER);
                     IkGui.setNextWindowSize(200, 200, Condition.FIRST_USE_EVER);
@@ -629,6 +589,6 @@ class IkGuiPopupTest extends IkGuiHeadless {
         click(MouseButton.LEFT, 800, 250, ui);
         frame(ui);
         assertFalse(visible[0]);
-        assertSame(IkGuiInternal.findWindowByName("Other"), context.navFocusedWindow);
+        assertSame(find("Other"), context.navFocusedWindow);
     }
 }

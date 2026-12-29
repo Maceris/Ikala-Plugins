@@ -38,11 +38,7 @@ class SimplifierTimingHarness {
             final float x = random.nextInt(40);
             final float y = random.nextInt(4);
             final float z = random.nextInt(40);
-            SimplifierTest.box(
-                    builder,
-                    new float[] {x, y, z},
-                    new float[] {x + 0.6f, y + 0.6f, z + 0.6f},
-                    i % 3);
+            LodMeshes.cube(builder, x, y, z, 0.6f, i % 3);
         }
         final LodMesh scatter = builder.build();
         start = System.nanoTime();

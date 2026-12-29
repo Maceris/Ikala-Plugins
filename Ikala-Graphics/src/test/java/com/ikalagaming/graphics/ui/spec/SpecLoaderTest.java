@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.Specs;
 import com.ikalagaming.graphics.ui.Anchors;
 import com.ikalagaming.graphics.ui.DockLayout;
 import com.ikalagaming.graphics.ui.Layer;
@@ -19,9 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -31,8 +30,7 @@ import java.util.stream.Stream;
 class SpecLoaderTest {
 
     private static UiSpec load(String yaml) {
-        return SpecLoader.load(
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "test");
+        return Specs.of(yaml);
     }
 
     private static String failure(String yaml) {

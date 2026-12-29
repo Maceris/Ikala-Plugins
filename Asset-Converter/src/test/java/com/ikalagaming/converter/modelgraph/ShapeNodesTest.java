@@ -1,5 +1,8 @@
 package com.ikalagaming.converter.modelgraph;
 
+import static com.ikalagaming.converter.modelgraph.MeshChecks.area;
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertWatertight;
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertWinding;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -21,13 +24,10 @@ import com.ikalagaming.converter.modelgraph.recipe.RecipeCompiler;
 import com.ikalagaming.graphics.bake.CubeRotations;
 import com.ikalagaming.graphics.graph.MeshData;
 
-import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Tests the recipe shapes and part options that {@link ShapeRecipeTest} and {@link RecipeTest}
@@ -50,8 +50,8 @@ class ShapeNodesTest {
     /** Where a vertex's texture coordinates start: after position, normal, tangent, bitangent. */
     private static final int UV = 12;
 
-    /** Positions are on a 1/64 m grid, so this scale makes them whole numbers. */
-    private static final float POSITION_SCALE = 1024;
+    /** Texture coordinates are on a grid this scale makes whole numbers. */
+    private static final float UV_SCALE = 1024;
 
     /** Allowed error in areas, in square meters. */
     private static final double AREA_ERROR = 1e-6;
@@ -128,93 +128,6 @@ class ShapeNodesTest {
     }
 
     /**
-     * A vertex's position as a key.
-     *
-     * @param v The vertex data.
-     * @param at The vertex's first float.
-     * @return The key.
-     */
-    private static String position(float[] v, int at) {
-        return Math.round(v[at] * POSITION_SCALE)
-                + " "
-                + Math.round(v[at + 1] * POSITION_SCALE)
-                + " "
-                + Math.round(v[at + 2] * POSITION_SCALE);
-    }
-
-    /**
-     * Check a mesh is closed: every edge, by position, is used once each way. Also checks every
-     * triangle winds counter-clockwise seen from where its normal points.
-     *
-     * @param mesh The mesh.
-     */
-    private static void assertWatertight(MeshData mesh) {
-        assertWinding(mesh);
-        final float[] v = mesh.getVertexData();
-        final int[] indices = mesh.getIndices();
-        final Map<String, Integer> edges = new HashMap<>();
-        for (int t = 0; t < indices.length; t += 3) {
-            for (int e = 0; e < 3; ++e) {
-                final String a = position(v, indices[t + e] * STRIDE);
-                final String b = position(v, indices[t + (e + 1) % 3] * STRIDE);
-                edges.merge(a + " > " + b, 1, Integer::sum);
-            }
-        }
-        for (Map.Entry<String, Integer> edge : edges.entrySet()) {
-            final String[] ends = edge.getKey().split(" > ");
-            assertEquals(
-                    edge.getValue(),
-                    edges.getOrDefault(ends[1] + " > " + ends[0], 0),
-                    "edge " + edge.getKey() + " has no partner");
-        }
-    }
-
-    /**
-     * Check every triangle winds counter-clockwise seen from where its normal points.
-     *
-     * @param mesh The mesh.
-     */
-    private static void assertWinding(MeshData mesh) {
-        final float[] v = mesh.getVertexData();
-        final int[] indices = mesh.getIndices();
-        for (int t = 0; t < indices.length; t += 3) {
-            final int a = indices[t] * STRIDE;
-            final int b = indices[t + 1] * STRIDE;
-            final int c = indices[t + 2] * STRIDE;
-            final Vector3f pa = new Vector3f(v[a], v[a + 1], v[a + 2]);
-            final Vector3f ab = new Vector3f(v[b], v[b + 1], v[b + 2]).sub(pa);
-            final Vector3f ac = new Vector3f(v[c], v[c + 1], v[c + 2]).sub(pa);
-            final Vector3f normal =
-                    new Vector3f(v[a + NORMAL], v[a + NORMAL + 1], v[a + NORMAL + 2]);
-            assertTrue(
-                    ab.cross(ac, new Vector3f()).dot(normal) > 0,
-                    "triangle " + t / 3 + " winds against its normal");
-        }
-    }
-
-    /**
-     * A mesh's surface area.
-     *
-     * @param mesh The mesh.
-     * @return The area in square meters.
-     */
-    private static double area(MeshData mesh) {
-        final float[] v = mesh.getVertexData();
-        final int[] indices = mesh.getIndices();
-        double area = 0;
-        for (int t = 0; t < indices.length; t += 3) {
-            final int a = indices[t] * STRIDE;
-            final int b = indices[t + 1] * STRIDE;
-            final int c = indices[t + 2] * STRIDE;
-            final Vector3f pa = new Vector3f(v[a], v[a + 1], v[a + 2]);
-            final Vector3f ab = new Vector3f(v[b], v[b + 1], v[b + 2]).sub(pa);
-            final Vector3f ac = new Vector3f(v[c], v[c + 1], v[c + 2]).sub(pa);
-            area += ab.cross(ac, new Vector3f()).length() / 2.0;
-        }
-        return area;
-    }
-
-    /**
      * Each triangle's normal, from its first vertex, as a key like {@code 0 1 0}.
      *
      * @param mesh The mesh.
@@ -249,9 +162,9 @@ class ShapeNodesTest {
                             + " "
                             + Math.round(v[at + NORMAL + 2])
                             + " : "
-                            + Math.round(v[at + UV] * POSITION_SCALE)
+                            + Math.round(v[at + UV] * UV_SCALE)
                             + " "
-                            + Math.round(v[at + UV + 1] * POSITION_SCALE));
+                            + Math.round(v[at + UV + 1] * UV_SCALE));
         }
         uvs.sort(null);
         return uvs;

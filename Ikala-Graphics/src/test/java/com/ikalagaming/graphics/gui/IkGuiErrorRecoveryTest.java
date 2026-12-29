@@ -2,7 +2,6 @@ package com.ikalagaming.graphics.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,7 +12,6 @@ import com.ikalagaming.graphics.gui.flags.ItemFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,12 +20,6 @@ import java.util.List;
 /** Tests for error recovery, the error reporting options, and ID conflict highlighting. */
 class IkGuiErrorRecoveryTest extends IkGuiHeadless {
     private static final String ERROR_TOOLTIP = "##Tooltip_Error";
-
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
-    }
 
     private boolean logContains(String text) {
         return context.debugLogBuffer.snapshot().stream().anyMatch(line -> line.contains(text));
@@ -51,32 +43,32 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
                 IkGui.end();
             };
 
+    /** The errors that {@link #SLOPPY_WINDOW} causes. */
+    private static final String[] SLOPPY_ERRORS = {
+        "Missing treePop()", "Missing endGroup()", "Missing popID()", "Missing popStyleColor()"
+    };
+
     @Test
     void testWindowStateIsRecoveredInEnd() {
+        expectErrors(SLOPPY_ERRORS);
         frame(SLOPPY_WINDOW);
-        assertTrue(logContains("Missing treePop()"), context.debugLogBuffer.getText());
-        assertTrue(logContains("Missing endGroup()"));
-        assertTrue(logContains("Missing popID()"));
-        assertTrue(logContains("Missing popStyleColor()"));
         assertTrue(context.colorStack.isEmpty());
         assertTrue(context.groupStack.isEmpty());
         assertTrue(context.windowStack.isEmpty());
 
-        final Window window = IkGuiInternal.findWindowByName("Sloppy");
-        assertNotNull(window);
+        final Window window = find("Sloppy");
         assertEquals(0, window.treeDepth);
     }
 
     @Test
     void testMissingEndIsRecoveredAtEndOfFrame() {
+        expectErrors("Missing endChild()", "Missing end()");
         frame(
                 () -> {
                     IkGui.begin("Forgot to end");
                     IkGui.beginChild("Child", 100, 100);
                     IkGui.text("Hello");
                 });
-        assertTrue(logContains("Missing endChild()"), context.debugLogBuffer.getText());
-        assertTrue(logContains("Missing end()"));
         assertTrue(context.windowStack.isEmpty());
     }
 
@@ -89,13 +81,13 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
                     IkGui.pushStyleColor(ColorType.TEXT, Color.rgba(255, 0, 0, 255));
                     IkGui.end();
                 });
-        // Nothing recovered the color
+        // Nothing recovered the color, or reported it
         assertEquals(1, context.colorStack.size());
-        assertFalse(logContains("Missing popStyleColor()"));
     }
 
     @Test
     void testAssertThrows() {
+        expectErrors("popID()");
         context.io.configErrorRecoveryEnableAssert = true;
         IkGui.newFrame();
         final IkGuiUserError error = assertThrows(IkGuiUserError.class, IkGui::popID);
@@ -116,6 +108,7 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
 
     @Test
     void testFirstErrorLogsTheSettings() {
+        expectErrors(SLOPPY_ERRORS);
         frame(SLOPPY_WINDOW);
         assertTrue(logContains("(current settings: Assert=0, Log=1, Tooltip=1)"));
         final long settingsLines =
@@ -127,6 +120,7 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
 
     @Test
     void testErrorTooltip() {
+        expectErrors(SLOPPY_ERRORS);
         frame(SLOPPY_WINDOW);
         assertTrue(errorTooltipActive());
         assertEquals(4, context.errorCountCurrentFrame);
@@ -142,11 +136,11 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
 
     @Test
     void testSilentRecoveryIsNotAllowed() {
+        expectErrors("Error recovery needs at least one");
         context.io.configErrorRecoveryEnableDebugLog = false;
         context.io.configErrorRecoveryEnableTooltip = false;
         frame(() -> {});
         assertTrue(context.io.configErrorRecoveryEnableDebugLog);
-        assertTrue(logContains("Error recovery needs at least one"));
     }
 
     /**
@@ -185,7 +179,7 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
         frames(3, ui);
         assertEquals(0, context.debugDrawIdConflictsID);
 
-        context.io.addMousePosEvent(center.x, center.y);
+        moveMouse(center.x, center.y);
         frames(3, ui);
         assertEquals(id[0], context.debugDrawIdConflictsID);
         assertEquals(2, context.debugDrawIdConflictsCount);
@@ -206,7 +200,7 @@ class IkGuiErrorRecoveryTest extends IkGuiHeadless {
         final int[] id = {0};
         final Runnable ui = conflictingButtons(true, center, id);
         frames(3, ui);
-        context.io.addMousePosEvent(center.x, center.y);
+        moveMouse(center.x, center.y);
         frames(3, ui);
         assertEquals(0, context.debugDrawIdConflictsID);
         assertFalse(errorTooltipActive());

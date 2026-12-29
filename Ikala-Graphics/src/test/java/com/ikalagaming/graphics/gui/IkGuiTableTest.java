@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.graphics.gui.data.*;
 import com.ikalagaming.graphics.gui.enums.ColorType;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.enums.SortDirection;
 import com.ikalagaming.graphics.gui.enums.TableBackgroundTarget;
@@ -21,11 +20,9 @@ import com.ikalagaming.graphics.gui.flags.TableRowFlags;
 import com.ikalagaming.graphics.gui.util.Color;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -38,18 +35,21 @@ class IkGuiTableTest extends IkGuiHeadless {
     /** The table from the last frame, captured right after beginTable(). */
     private Table table;
 
-    @BeforeEach
-    void setUp() {
-        // Process one input event per frame for each input, so we can be precise about timing
-        context.io.configInputTrickleEventQueue = true;
+    private static void window(float width, float height, Runnable body) {
+        window("Tables", 50, 50, width, height, body).run();
     }
 
-    private static void window(float width, float height, Runnable body) {
-        IkGui.setNextWindowPos(50, 50, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(width, height, Condition.FIRST_USE_EVER);
-        IkGui.begin("Tables");
-        body.run();
-        IkGui.end();
+    /** A window with a table, which stays available as {@link #table}. */
+    private Runnable tableUI(String name, int columns, int flags, Runnable body) {
+        return () ->
+                window(
+                        500,
+                        400,
+                        () -> {
+                            assertTrue(beginTable(name, columns, flags, 0, 0));
+                            body.run();
+                            IkGui.endTable();
+                        });
     }
 
     /**
@@ -114,21 +114,17 @@ class IkGuiTableTest extends IkGuiHeadless {
     @Test
     void testStretchColumnsShareWidth() {
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable(
-                                            "Stretch", 3, TableFlags.SIZING_STRETCH_SAME, 0, 0)) {
-                                        IkGui.tableNextRow();
-                                        for (int column = 0; column < 3; ++column) {
-                                            IkGui.tableNextColumn();
-                                            IkGui.text("x");
-                                        }
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Stretch",
+                        3,
+                        TableFlags.SIZING_STRETCH_SAME,
+                        () -> {
+                            IkGui.tableNextRow();
+                            for (int column = 0; column < 3; ++column) {
+                                IkGui.tableNextColumn();
+                                IkGui.text("x");
+                            }
+                        });
         frames(3, ui);
         final float width0 = table.columns[0].widthGiven;
         assertTrue(width0 > 100);
@@ -139,45 +135,22 @@ class IkGuiTableTest extends IkGuiHeadless {
     @Test
     void testFixedColumnWidth() {
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Fixed", 2, TableFlags.SIZING_FIXED_FIT, 0, 0)) {
-                                        IkGui.tableSetupColumn(
-                                                "A", TableColumnFlags.WIDTH_FIXED, 100.0f);
-                                        IkGui.tableSetupColumn("B");
-                                        IkGui.tableNextRow();
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("a");
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("b");
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Fixed",
+                        2,
+                        TableFlags.SIZING_FIXED_FIT,
+                        () -> {
+                            IkGui.tableSetupColumn("A", TableColumnFlags.WIDTH_FIXED, 100.0f);
+                            IkGui.tableSetupColumn("B");
+                            IkGui.tableNextRow();
+                            IkGui.tableNextColumn();
+                            IkGui.text("a");
+                            IkGui.tableNextColumn();
+                            IkGui.text("b");
+                        });
         frames(3, ui);
         assertEquals(100, table.columns[0].widthGiven, DELTA);
         assertEquals("A", table.columns[0].name);
-    }
-
-    /**
-     * Read the commands of a draw list, returning the first detail color of each command.
-     *
-     * @param drawList The draw list, after rendering.
-     * @return The colors, in command order.
-     */
-    private static List<Integer> commandColors(DrawList drawList) {
-        final List<Integer> colors = new ArrayList<>();
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            final int detailIndex =
-                    drawList.commandBuffer.getInt(i * DrawData.SIZE_OF_DRAW_COMMAND + 4);
-            colors.add(
-                    drawList.pointDetailBuffer.getInt(
-                            detailIndex * DrawData.SIZE_OF_POINT_DETAIL + 8));
-        }
-        return colors;
     }
 
     @Test
@@ -185,30 +158,27 @@ class IkGuiTableTest extends IkGuiHeadless {
         final int rowColor = Color.rgba(10, 20, 30, 255);
         final int buttonColor = Color.rgba(40, 50, 60, 255);
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Background", 2, TableFlags.NONE, 0, 0)) {
-                                        IkGui.tableNextRow();
-                                        IkGui.tableNextColumn();
-                                        IkGui.pushStyleColor(ColorType.BUTTON, buttonColor);
-                                        IkGui.button("Button");
-                                        IkGui.popStyleColor();
-                                        // The row background is set after the contents, but must
-                                        // be drawn behind them
-                                        IkGui.tableSetBackgroundColor(
-                                                TableBackgroundTarget.ROW_BACKGROUND_1, rowColor);
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("Text");
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Background",
+                        2,
+                        TableFlags.NONE,
+                        () -> {
+                            IkGui.tableNextRow();
+                            IkGui.tableNextColumn();
+                            IkGui.pushStyleColor(ColorType.BUTTON, buttonColor);
+                            IkGui.button("Button");
+                            IkGui.popStyleColor();
+                            // The row background is set after the contents, but must
+                            // be drawn behind them
+                            IkGui.tableSetBackgroundColor(
+                                    TableBackgroundTarget.ROW_BACKGROUND_1, rowColor);
+                            IkGui.tableNextColumn();
+                            IkGui.text("Text");
+                        });
         frames(3, ui);
 
         final List<Integer> colors =
-                commandColors(IkGuiInternal.findWindowByName("Tables").drawList);
+                DrawnShape.of(find("Tables").drawList).stream().map(DrawnShape::color).toList();
         final int rowIndex = colors.indexOf(rowColor);
         final int buttonIndex = colors.indexOf(buttonColor);
         assertTrue(rowIndex >= 0, "Row background was not drawn");
@@ -216,43 +186,30 @@ class IkGuiTableTest extends IkGuiHeadless {
         assertTrue(rowIndex < buttonIndex, "Row background must be drawn first");
     }
 
+    private static void setupSortableColumns() {
+        IkGui.tableSetupColumn("Name", TableColumnFlags.WIDTH_FIXED, 100, 10);
+        IkGui.tableSetupColumn(
+                "Size", TableColumnFlags.WIDTH_FIXED | TableColumnFlags.DEFAULT_SORT, 100, 11);
+        IkGui.tableSetupColumn("Type", TableColumnFlags.WIDTH_FIXED, 100, 12);
+    }
+
     /** A sortable table with headers, used by several tests. */
     private Runnable sortableTable(int extraFlags) {
-        return () ->
-                window(
-                        500,
-                        400,
-                        () -> {
-                            if (beginTable(
-                                    "Sortable",
-                                    3,
-                                    TableFlags.SORTABLE
-                                            | TableFlags.SIZING_FIXED_FIT
-                                            | TableFlags.BORDERS
-                                            | extraFlags,
-                                    0,
-                                    0)) {
-                                IkGui.tableSetupColumn(
-                                        "Name", TableColumnFlags.WIDTH_FIXED, 100, 10);
-                                IkGui.tableSetupColumn(
-                                        "Size",
-                                        TableColumnFlags.WIDTH_FIXED
-                                                | TableColumnFlags.DEFAULT_SORT,
-                                        100,
-                                        11);
-                                IkGui.tableSetupColumn(
-                                        "Type", TableColumnFlags.WIDTH_FIXED, 100, 12);
-                                IkGui.tableHeadersRow();
-                                for (int row = 0; row < 3; ++row) {
-                                    IkGui.tableNextRow();
-                                    for (int column = 0; column < 3; ++column) {
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("v" + row + column);
-                                    }
-                                }
-                                IkGui.endTable();
-                            }
-                        });
+        return tableUI(
+                "Sortable",
+                3,
+                TableFlags.SORTABLE | TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS | extraFlags,
+                () -> {
+                    setupSortableColumns();
+                    IkGui.tableHeadersRow();
+                    for (int row = 0; row < 3; ++row) {
+                        IkGui.tableNextRow();
+                        for (int column = 0; column < 3; ++column) {
+                            IkGui.tableNextColumn();
+                            IkGui.text("v" + row + column);
+                        }
+                    }
+                });
     }
 
     /**
@@ -268,44 +225,22 @@ class IkGuiTableTest extends IkGuiHeadless {
     }
 
     private void click(Vector2f position, Runnable ui) {
-        moveMouse(position.x, position.y);
-        frames(2, ui);
-        mouseButton(MouseButton.LEFT, true);
-        frames(2, ui);
-        mouseButton(MouseButton.LEFT, false);
-        frames(2, ui);
+        click(position.x, position.y, ui);
     }
 
     @Test
     void testSortSpecs() {
         final TableSortSpecs[] specs = {null};
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable(
-                                            "Sortable",
-                                            3,
-                                            TableFlags.SORTABLE | TableFlags.SIZING_FIXED_FIT,
-                                            0,
-                                            0)) {
-                                        IkGui.tableSetupColumn(
-                                                "Name", TableColumnFlags.WIDTH_FIXED, 100, 10);
-                                        IkGui.tableSetupColumn(
-                                                "Size",
-                                                TableColumnFlags.WIDTH_FIXED
-                                                        | TableColumnFlags.DEFAULT_SORT,
-                                                100,
-                                                11);
-                                        IkGui.tableSetupColumn(
-                                                "Type", TableColumnFlags.WIDTH_FIXED, 100, 12);
-                                        IkGui.tableHeadersRow();
-                                        specs[0] = IkGui.tableGetSortSpecs();
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Sortable",
+                        3,
+                        TableFlags.SORTABLE | TableFlags.SIZING_FIXED_FIT,
+                        () -> {
+                            setupSortableColumns();
+                            IkGui.tableHeadersRow();
+                            specs[0] = IkGui.tableGetSortSpecs();
+                        });
         frame(ui);
         assertNotNull(specs[0]);
         assertTrue(specs[0].specsDirty);
@@ -331,17 +266,7 @@ class IkGuiTableTest extends IkGuiHeadless {
     @Test
     void testUnsortableTableHasNoSortSpecs() {
         final TableSortSpecs[] specs = {new TableSortSpecs()};
-        frame(
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Plain", 2, TableFlags.NONE, 0, 0)) {
-                                        specs[0] = IkGui.tableGetSortSpecs();
-                                        IkGui.endTable();
-                                    }
-                                }));
+        frame(tableUI("Plain", 2, TableFlags.NONE, () -> specs[0] = IkGui.tableGetSortSpecs()));
         assertNull(specs[0]);
     }
 
@@ -349,23 +274,20 @@ class IkGuiTableTest extends IkGuiHeadless {
     void testHideColumn() {
         final boolean[] hide = {false};
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Hideable", 3, TableFlags.HIDEABLE, 0, 0)) {
-                                        if (hide[0]) {
-                                            IkGui.tableSetColumnEnabled(1, false);
-                                        }
-                                        IkGui.tableNextRow();
-                                        for (int column = 0; column < 3; ++column) {
-                                            IkGui.tableNextColumn();
-                                            IkGui.text("x");
-                                        }
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Hideable",
+                        3,
+                        TableFlags.HIDEABLE,
+                        () -> {
+                            if (hide[0]) {
+                                IkGui.tableSetColumnEnabled(1, false);
+                            }
+                            IkGui.tableNextRow();
+                            for (int column = 0; column < 3; ++column) {
+                                IkGui.tableNextColumn();
+                                IkGui.text("x");
+                            }
+                        });
         frames(2, ui);
         assertNotEquals(0, table.columns[1].flags & TableColumnFlags.IS_ENABLED);
         hide[0] = true;
@@ -385,11 +307,11 @@ class IkGuiTableTest extends IkGuiHeadless {
 
         moveMouse(borderX, borderY);
         frames(2, ui);
-        mouseButton(MouseButton.LEFT, true);
+        mouseDown();
         frames(2, ui);
         moveMouse(borderX + 30, borderY);
         frames(3, ui);
-        mouseButton(MouseButton.LEFT, false);
+        mouseUp();
         frames(3, ui);
 
         assertEquals(startWidth + 30, table.columns[0].widthGiven, 1.0f);
@@ -423,7 +345,6 @@ class IkGuiTableTest extends IkGuiHeadless {
         // Load a different width and order into a fresh context
         final int tableID = table.id;
         recreateContext();
-        setUp();
         IkGui.loadIniSettingsFromMemory(
                 String.format(
                         "[Table][0x%08X,3]\n"
@@ -445,36 +366,24 @@ class IkGuiTableTest extends IkGuiHeadless {
         Locale.setDefault(Locale.GERMANY);
         try {
             Runnable ui =
-                    () ->
-                            window(
-                                    500,
-                                    400,
-                                    () -> {
-                                        if (beginTable(
-                                                "Stretch",
-                                                2,
-                                                TableFlags.RESIZABLE
-                                                        | TableFlags.SIZING_STRETCH_PROP,
-                                                0,
-                                                0)) {
-                                            IkGui.tableSetupColumn(
-                                                    "A", TableColumnFlags.WIDTH_STRETCH, 1.5f);
-                                            IkGui.tableSetupColumn(
-                                                    "B", TableColumnFlags.WIDTH_STRETCH, 0.5f);
-                                            IkGui.tableNextRow();
-                                            IkGui.tableNextColumn();
-                                            IkGui.text("a");
-                                            IkGui.tableNextColumn();
-                                            IkGui.text("b");
-                                            IkGui.endTable();
-                                        }
-                                    });
+                    tableUI(
+                            "Stretch",
+                            2,
+                            TableFlags.RESIZABLE | TableFlags.SIZING_STRETCH_PROP,
+                            () -> {
+                                IkGui.tableSetupColumn("A", TableColumnFlags.WIDTH_STRETCH, 1.5f);
+                                IkGui.tableSetupColumn("B", TableColumnFlags.WIDTH_STRETCH, 0.5f);
+                                IkGui.tableNextRow();
+                                IkGui.tableNextColumn();
+                                IkGui.text("a");
+                                IkGui.tableNextColumn();
+                                IkGui.text("b");
+                            });
             frames(3, ui);
 
             // Columns are only saved once they differ from the defaults, so load some weights
             final int tableID = table.id;
             recreateContext();
-            setUp();
             IkGui.loadIniSettingsFromMemory(
                     String.format(
                             Locale.ROOT,
@@ -602,30 +511,20 @@ class IkGuiTableTest extends IkGuiHeadless {
     @Test
     void testAngledHeaders() {
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable(
-                                            "Angled",
-                                            3,
-                                            TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS,
-                                            0,
-                                            0)) {
-                                        IkGui.tableSetupColumn("Name");
-                                        IkGui.tableSetupColumn(
-                                                "Angled One", TableColumnFlags.ANGLED_HEADER);
-                                        IkGui.tableSetupColumn(
-                                                "Angled Two", TableColumnFlags.ANGLED_HEADER);
-                                        IkGui.tableAngledHeadersRow();
-                                        IkGui.tableHeadersRow();
-                                        IkGui.tableNextRow();
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("Row");
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Angled",
+                        3,
+                        TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS,
+                        () -> {
+                            IkGui.tableSetupColumn("Name");
+                            IkGui.tableSetupColumn("Angled One", TableColumnFlags.ANGLED_HEADER);
+                            IkGui.tableSetupColumn("Angled Two", TableColumnFlags.ANGLED_HEADER);
+                            IkGui.tableAngledHeadersRow();
+                            IkGui.tableHeadersRow();
+                            IkGui.tableNextRow();
+                            IkGui.tableNextColumn();
+                            IkGui.text("Row");
+                        });
         frames(3, ui);
         assertTrue(table.angledHeadersHeight > 0);
         assertEquals(2, table.angledHeadersCount);
@@ -670,10 +569,13 @@ class IkGuiTableTest extends IkGuiHeadless {
 
     @Test
     void testMissingEndTableIsRecovered() {
+        expectErrors("Missing endTable()");
+        final boolean[] begun = {false};
         Runnable ui =
                 () -> {
                     IkGui.begin("Broken");
                     if (IkGui.beginTable("Unclosed", 2, TableFlags.SCROLL_Y, 0, 100)) {
+                        begun[0] = true;
                         IkGui.tableNextRow();
                         IkGui.tableNextColumn();
                         IkGui.text("x");
@@ -682,6 +584,7 @@ class IkGuiTableTest extends IkGuiHeadless {
                     IkGui.end();
                 };
         frames(3, ui);
+        assertTrue(begun[0]);
         assertNull(context.currentTable);
         assertEquals(0, context.tablesTempDataStacked);
     }
@@ -691,87 +594,53 @@ class IkGuiTableTest extends IkGuiHeadless {
         final int[] rowFlags = {-1};
         frames(
                 2,
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Headers", 2, TableFlags.NONE, 0, 0)) {
-                                        IkGui.tableSetupColumn("First");
-                                        IkGui.tableSetupColumn("Second");
-                                        IkGui.tableHeadersRow();
-                                        rowFlags[0] = table.rowFlags;
-                                        assertEquals("Second", IkGui.tableGetColumnName(1));
-                                        IkGui.endTable();
-                                    }
-                                }));
+                tableUI(
+                        "Headers",
+                        2,
+                        TableFlags.NONE,
+                        () -> {
+                            IkGui.tableSetupColumn("First");
+                            IkGui.tableSetupColumn("Second");
+                            IkGui.tableHeadersRow();
+                            rowFlags[0] = table.rowFlags;
+                            assertEquals("Second", IkGui.tableGetColumnName(1));
+                        }));
         assertEquals(TableRowFlags.HEADERS, rowFlags[0]);
         assertTrue(table.isUsingHeaders);
     }
 
-    /** Load the test font from the test resources, and make it the current font. */
-    private void loadTestFont() throws IOException {
-        try (InputStream stream = getClass().getResourceAsStream("/fonts/NotoSans.ttf")) {
-            assertNotNull(stream, "Missing test font");
-            assertTrue(context.io.fonts.loadFont("NotoSans", stream.readAllBytes()));
-        }
-        IkGui.setFont("NotoSans", 16);
-    }
-
     /**
-     * Read the rotation (cos, sin) of every text command in a draw list.
+     * How the letters in the window are rotated.
      *
-     * @param drawList The draw list, after rendering.
-     * @return The rotations.
+     * @return The cosine and sine of the angle of each letter.
      */
-    private static List<Vector2f> textRotations(DrawList drawList) {
-        final List<Vector2f> rotations = new ArrayList<>();
-        final int count = drawList.commandBuffer.limit() / DrawData.SIZE_OF_DRAW_COMMAND;
-        for (int i = 0; i < count; ++i) {
-            final int offset = i * DrawData.SIZE_OF_DRAW_COMMAND;
-            if (drawList.commandBuffer.getInt(offset + 16)
-                    != DrawList.ElementType.TEXT.getTypeID()) {
-                continue;
-            }
-            final int point = drawList.commandBuffer.getInt(offset) * DrawData.SIZE_OF_POINT;
-            rotations.add(
-                    new Vector2f(
-                            drawList.pointBuffer.getFloat(point + 8),
-                            drawList.pointBuffer.getFloat(point + 12)));
-        }
-        return rotations;
+    private static List<Vector2f> textRotations() {
+        return DrawnShape.of(find("Tables").drawList).stream()
+                .filter(shape -> shape.type() == DrawList.ElementType.TEXT)
+                .map(shape -> new Vector2f(shape.points()[2], shape.points()[3]))
+                .toList();
     }
 
     @Test
     void testAngledHeaderTextIsRotated() throws IOException {
         loadTestFont();
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable(
-                                            "Angled",
-                                            2,
-                                            TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS,
-                                            0,
-                                            0)) {
-                                        IkGui.tableSetupColumn("Name");
-                                        IkGui.tableSetupColumn(
-                                                "Angled", TableColumnFlags.ANGLED_HEADER);
-                                        IkGui.tableAngledHeadersRow();
-                                        IkGui.tableHeadersRow();
-                                        IkGui.tableNextRow();
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("Row");
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Angled",
+                        2,
+                        TableFlags.SIZING_FIXED_FIT | TableFlags.BORDERS,
+                        () -> {
+                            IkGui.tableSetupColumn("Name");
+                            IkGui.tableSetupColumn("Angled", TableColumnFlags.ANGLED_HEADER);
+                            IkGui.tableAngledHeadersRow();
+                            IkGui.tableHeadersRow();
+                            IkGui.tableNextRow();
+                            IkGui.tableNextColumn();
+                            IkGui.text("Row");
+                        });
         frames(3, ui);
 
-        final List<Vector2f> rotations =
-                textRotations(IkGuiInternal.findWindowByName("Tables").drawList);
+        final List<Vector2f> rotations = textRotations();
         final float angle =
                 (float) Math.toRadians(context.style.variable.tableAngledHeadersAngle)
                         - (float) (Math.PI * 0.5);
@@ -796,25 +665,22 @@ class IkGuiTableTest extends IkGuiHeadless {
         loadTestFont();
         final float[] textWidth = {0};
         Runnable ui =
-                () ->
-                        window(
-                                500,
-                                400,
-                                () -> {
-                                    if (beginTable("Text", 2, TableFlags.SIZING_FIXED_FIT, 0, 0)) {
-                                        IkGui.tableNextRow();
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("Some text");
-                                        textWidth[0] = IkGui.getItemRectSize().x;
-                                        IkGui.tableNextColumn();
-                                        IkGui.text("x");
-                                        IkGui.endTable();
-                                    }
-                                });
+                tableUI(
+                        "Text",
+                        2,
+                        TableFlags.SIZING_FIXED_FIT,
+                        () -> {
+                            IkGui.tableNextRow();
+                            IkGui.tableNextColumn();
+                            IkGui.text("Some text");
+                            textWidth[0] = IkGui.getItemRectSize().x;
+                            IkGui.tableNextColumn();
+                            IkGui.text("x");
+                        });
         frames(4, ui);
         // Fixed fit columns size to their contents
         assertTrue(textWidth[0] > 0);
         assertEquals(textWidth[0], table.columns[0].widthGiven, 1.0f);
-        assertFalse(textRotations(IkGuiInternal.findWindowByName("Tables").drawList).isEmpty());
+        assertFalse(textRotations().isEmpty());
     }
 }

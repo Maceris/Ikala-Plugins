@@ -1,6 +1,5 @@
 package com.ikalagaming.graphics.lod;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -74,16 +73,7 @@ class LodStoreFailureTest {
         final LodStore expected = store();
         expected.rebuild();
         assertEquals(Set.copyOf(expected.cellKeys()), Set.copyOf(store.cellKeys()));
-        final LodDag a = expected.snapshot();
-        final LodDag b = store.snapshot();
-        assertEquals(a.clusters().size(), b.clusters().size());
-        assertEquals(a.groups().size(), b.groups().size());
-        for (int i = 0; i < a.clusters().size(); ++i) {
-            assertArrayEquals(a.clusters().get(i).corners(), b.clusters().get(i).corners());
-            assertArrayEquals(a.clusters().get(i).materials(), b.clusters().get(i).materials());
-            assertEquals(a.clusters().get(i).error(), b.clusters().get(i).error());
-            assertEquals(a.consumer(i), b.consumer(i));
-        }
+        LodFixtures.assertSameBuild(expected.snapshot(), store.snapshot());
     }
 
     /**

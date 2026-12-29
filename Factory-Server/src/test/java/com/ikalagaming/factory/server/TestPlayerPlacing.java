@@ -3,11 +3,12 @@ package com.ikalagaming.factory.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
-import com.ikalagaming.factory.save.Accounts;
-import com.ikalagaming.factory.server.ServerFixtures.Recorder;
+import com.ikalagaming.factory.server.ServerFixtures.Member;
+import com.ikalagaming.factory.server.ServerFixtures.Session;
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.Breaking;
 import com.ikalagaming.factory.sim.Frames;
@@ -18,8 +19,6 @@ import com.ikalagaming.factory.world.Block;
 import com.ikalagaming.factory.world.BlockDefinition;
 import com.ikalagaming.factory.world.BlockShapes;
 import com.ikalagaming.factory.world.BreakRule;
-import com.ikalagaming.factory.world.Chunk;
-import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Medium;
 import com.ikalagaming.factory.world.OrientKind;
@@ -29,27 +28,22 @@ import com.ikalagaming.factory.world.RelativeFace;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
-import com.ikalagaming.factory.world.gen.SpawnFinder;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** Tests for players placing and breaking blocks on the server. */
+@ExtendWith(ServerFixtures.PermissionNodes.class)
 class TestPlayerPlacing {
     /** Where the world saves players' files. */
     @TempDir Path saveFolder;
-
-    /** Who declares the nodes in these tests. */
-    private static final String OWNER = "TestPlayerPlacing";
 
     /** The world's ground. */
     private static final String STONE = "t:stone";
@@ -57,116 +51,139 @@ class TestPlayerPlacing {
     /** A block to place. */
     private static final String DIRT = "t:dirt";
 
-    /** Declare the permission nodes. */
-    @BeforeAll
-    static void declare() throws Exception {
-        ServerFixtures.declarePermissions(OWNER);
-    }
+    /** Full stone and dirt. */
+    private static final BlockShapes FULL_BLOCKS =
+            BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL));
 
-    /** Forget the nodes. */
-    @AfterAll
-    static void forget() {
-        ServerFixtures.forgetPermissions(OWNER);
+    /** A ladder's name. */
+    private static final String LADDER = "t:ladder";
+
+    /** The hotbar slot the block to place is in. */
+    private static final int SLOT = 3;
+
+    /**
+     * Join a player who stands at 0.5, 64, 0.5 with their eyes at 65.62, looking level at a wall
+     * three blocks north, with dirt selected and none held.
+     *
+     * @param session The world.
+     * @return The player.
+     */
+    private static Member joinAtWall(Session session) throws InterruptedException {
+        session.world.setItems(List.of(STONE, DIRT));
+        session.world.setPlacing(new Placing(Set.of(STONE, DIRT), Set.of()));
+        final Member player = session.joinOwner().awaitSpawnChunks();
+        session.set(0, 65, -3, new Block(STONE, null));
+        player.setHotbarSlot(SLOT, DIRT);
+        return player;
     }
 
     /**
-     * A survival player looking level at a wall places the selected block against it, one item
-     * each, no faster than the repeat, never into themselves, and is told each place was answered.
+     * A survival player places the selected block against the wall, one item each and no faster
+     * than the repeat, and is told each place was answered, after what it changed.
      */
     @Test
     void testPlacing() throws Exception {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)))) {
-            world.setItems(List.of(STONE, DIRT));
-            world.setPlacing(new Placing(Set.of(STONE, DIRT), Set.of()));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            // Standing at 0.5, 64, 0.5 with the eyes at 65.62: a wall three blocks north
-            TestServerWorld.awaitSpawnChunks(world, player);
-            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
-            world.post(() -> world.setHotbarSlot(player, 3, DIRT));
-            world.frame();
-
+        try (Session session = Session.onPlatform(saveFolder, FULL_BLOCKS)) {
+            final Member player = joinAtWall(session);
             // None held: refused, but answered
-            long frame = place(world, player, 3);
-            assertEquals(World.AIR, block(world, 0, 65, -2));
-            assertEquals(frame, lastAnswer(client));
+            long frame = player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(World.AIR, session.block(0, 65, -2));
+            assertEquals(frame, player.lastAnswer());
 
-            world.post(() -> world.give(player, DIRT, 2));
-            world.frame();
+            player.give(DIRT, 2);
             // Too soon after the last
-            frame = place(world, player, 3);
-            assertEquals(World.AIR, block(world, 0, 65, -2));
-            skip(world, Placing.REPEAT_FRAMES);
-            frame = place(world, player, 3);
-            assertEquals(new Block(DIRT, null), block(world, 0, 65, -2));
-            assertEquals(1, player.inventory.count(DIRT));
-            final BlockChanges changes = lastChanges(client);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(World.AIR, session.block(0, 65, -2));
+            session.frames(Placing.REPEAT_FRAMES);
+            frame = player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(new Block(DIRT, null), session.block(0, 65, -2));
+            assertEquals(1, player.player().inventory.count(DIRT));
+            final BlockChanges changes = player.lastChanges();
             assertEquals(frame, changes.getFrame());
             assertEquals(List.of(0, 65, -2), changes.getPositions());
             assertEquals(List.of(DIRT), changes.getBlocks());
-            assertEquals(frame, lastAnswer(client));
+            assertEquals(frame, player.lastAnswer());
+            final List<Request> sent = player.client().sent;
             assertTrue(
-                    client.sent.indexOf(changes)
-                            < client.sent.lastIndexOf(
-                                    client.sent.stream()
-                                            .filter(BlockActionsAnswered.class::isInstance)
-                                            .toList()
-                                            .getLast()),
+                    sent.indexOf(changes)
+                            < sent.lastIndexOf(player.client().newest(BlockActionsAnswered.class)),
                     "The changes come before the answer");
 
-            // An empty slot places nothing
-            skip(world, Placing.REPEAT_FRAMES);
-            place(world, player, 4);
-            assertEquals(World.AIR, block(world, 0, 65, -1));
-
-            // Against the placed block, then not into the player
-            skip(world, Placing.REPEAT_FRAMES);
-            place(world, player, 3);
-            assertEquals(new Block(DIRT, null), block(world, 0, 65, -1));
-            assertEquals(0, player.inventory.count(DIRT));
-            world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
-            world.frame();
-            skip(world, Placing.REPEAT_FRAMES);
-            place(world, player, 3);
-            assertEquals(World.AIR, block(world, 0, 65, 0), "Would be inside the player");
-
-            // Creative places with none held
-            world.post(() -> world.setBlock(0, 65, -1, World.AIR));
-            world.frame();
-            skip(world, Placing.REPEAT_FRAMES);
-            place(world, player, 3);
-            assertEquals(new Block(DIRT, null), block(world, 0, 65, -1));
-            assertEquals(0, player.inventory.count(DIRT));
-
-            // Spectators don't
-            world.post(() -> world.setBlock(0, 65, -1, World.AIR));
-            world.post(() -> world.setGameMode(player, GameMode.SPECTATOR));
-            world.frame();
-            skip(world, Placing.REPEAT_FRAMES);
-            place(world, player, 3);
-            assertEquals(World.AIR, block(world, 0, 65, -1));
+            // Against the block just placed
+            session.frames(Placing.REPEAT_FRAMES);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(new Block(DIRT, null), session.block(0, 65, -1));
+            assertEquals(0, player.player().inventory.count(DIRT));
         }
+    }
+
+    /** An empty slot places nothing, though the player holds blocks. */
+    @Test
+    void testEmptySlotPlacesNothing() throws Exception {
+        try (Session session = Session.onPlatform(saveFolder, FULL_BLOCKS)) {
+            final Member player = joinAtWall(session);
+            player.give(DIRT, 1);
+            player.press(PlayerInput.PLACE, SLOT + 1);
+            assertEquals(World.AIR, session.block(0, 65, -2));
+            session.frames(Placing.REPEAT_FRAMES);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(new Block(DIRT, null), session.block(0, 65, -2));
+        }
+    }
+
+    /** Creative players place with none held, but not into themselves; spectators don't place. */
+    @Test
+    void testPlacingByGameMode() throws Exception {
+        try (Session session = Session.onPlatform(saveFolder, FULL_BLOCKS)) {
+            final Member player = joinAtWall(session);
+            session.set(0, 65, -2, new Block(DIRT, null));
+            player.setGameMode(GameMode.CREATIVE);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(new Block(DIRT, null), session.block(0, 65, -1));
+            assertEquals(0, player.player().inventory.count(DIRT));
+
+            session.frames(Placing.REPEAT_FRAMES);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(World.AIR, session.block(0, 65, 0), "Would be inside the player");
+
+            session.set(0, 65, -1, World.AIR);
+            player.setGameMode(GameMode.SPECTATOR);
+            session.frames(Placing.REPEAT_FRAMES);
+            player.press(PlayerInput.PLACE, SLOT);
+            assertEquals(World.AIR, session.block(0, 65, -1));
+        }
+    }
+
+    /**
+     * The states of stone and a ladder.
+     *
+     * @param faces The faces the ladder is climbed by and hangs on, facing north, a mask of {@code
+     *     1 << face}.
+     * @return The states.
+     */
+    private static StateTable ladderStates(int faces) {
+        return StateTable.of(
+                Map.of(
+                        STONE,
+                        new BlockDefinition("t", "stone", null, List.of()),
+                        LADDER,
+                        new BlockDefinition(
+                                "t",
+                                "ladder",
+                                null,
+                                List.of(),
+                                BlockShape.of(0, 0, 0, 16, 16, 2),
+                                Medium.AIR,
+                                BreakRule.DEFAULT,
+                                new BlockDefinition.States(
+                                        new StateList(
+                                                List.of(OrientKind.KEY_FACING),
+                                                List.of(OrientKind.SIDES)),
+                                        OrientKind.FACING,
+                                        PlaceKind.FACING_FACE),
+                                null,
+                                faces,
+                                faces)));
     }
 
     /**
@@ -175,84 +192,40 @@ class TestPlayerPlacing {
      */
     @Test
     void testStates() throws Exception {
-        final String ladder = "t:ladder";
-        final StateTable states =
-                StateTable.of(
-                        Map.of(
-                                STONE,
-                                new BlockDefinition("t", "stone", null, List.of()),
-                                ladder,
-                                new BlockDefinition(
-                                        "t",
-                                        "ladder",
-                                        null,
-                                        List.of(),
-                                        BlockShape.of(0, 0, 0, 16, 16, 1),
-                                        Medium.AIR,
-                                        BreakRule.DEFAULT,
-                                        new BlockDefinition.States(
-                                                new StateList(
-                                                        List.of(OrientKind.KEY_FACING),
-                                                        List.of(OrientKind.SIDES)),
-                                                OrientKind.FACING,
-                                                PlaceKind.FACING_FACE))));
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(states))) {
-            world.setItems(List.of(STONE, ladder));
-            world.setPlacing(new Placing(Set.of(STONE, ladder), Set.of(), states));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            TestServerWorld.awaitSpawnChunks(world, player);
-            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
-            world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
-            world.post(() -> world.setHotbarSlot(player, 0, ladder));
-            world.frame();
+        final StateTable states = ladderStates(0);
+        final Block north = states.block(LADDER, "facing=north");
+        final Block east = states.block(LADDER, "facing=east");
+        try (Session session = Session.onPlatform(saveFolder, BlockShapes.of(states))) {
+            session.world.setItems(List.of(STONE, LADDER));
+            session.world.setPlacing(new Placing(Set.of(STONE, LADDER), Set.of(), states));
+            final Member player = session.joinOwner().awaitSpawnChunks();
+            session.set(0, 65, -3, new Block(STONE, null));
+            player.setGameMode(GameMode.CREATIVE);
+            player.setHotbarSlot(0, LADDER);
 
             // Looking north at the wall's south face: the ladder faces north, into the wall
-            place(world, player, 0);
-            assertEquals(states.block(ladder, "facing=north"), block(world, 0, 65, -2));
-            final BlockChanges changes = lastChanges(client);
+            player.press(PlayerInput.PLACE, 0);
+            assertEquals(north, session.block(0, 65, -2));
+            final BlockChanges changes = player.lastChanges();
             assertEquals(List.of("facing=north"), changes.getStates());
-            assertEquals(states.block(ladder, "facing=north"), changes.block(0));
+            assertEquals(north, changes.block(0));
 
             // A state by command, then a value and a key it doesn't have
-            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[facing=east]"));
-            world.frame();
-            assertEquals(states.block(ladder, "facing=east"), block(world, 0, 65, -1));
-            assertEquals(List.of("facing=east"), lastChanges(client).getStates());
-            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[facing=up]"));
-            world.frame();
-            assertTrue(client.last().plain().startsWith("facing can't be up"));
-            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder[colour=red]"));
-            world.frame();
-            assertEquals("t:ladder has no state colour.", client.last().plain());
-            assertEquals(states.block(ladder, "facing=east"), block(world, 0, 65, -1));
+            player.say("/setblock 0 65 -1 ladder[facing=east]");
+            assertEquals(east, session.block(0, 65, -1));
+            assertEquals(List.of("facing=east"), player.lastChanges().getStates());
+            assertTrue(
+                    player.say("/setblock 0 65 -1 ladder[facing=up]")
+                            .startsWith("facing can't be up"));
+            assertEquals(
+                    "t:ladder has no state colour.",
+                    player.say("/setblock 0 65 -1 ladder[colour=red]"));
+            assertEquals(east, session.block(0, 65, -1));
             // Without a state, the default; a block without states has no data
-            world.post(() -> world.chat(player, "/setblock 0 65 -1 ladder"));
-            world.post(() -> world.chat(player, "/setblock 0 66 -1 stone[facing=east]"));
-            world.frame();
-            assertEquals(states.block(ladder, "facing=north"), block(world, 0, 65, -1));
-            assertEquals(World.AIR, block(world, 0, 66, -1));
+            player.say("/setblock 0 65 -1 ladder");
+            player.say("/setblock 0 66 -1 stone[facing=east]");
+            assertEquals(north, session.block(0, 65, -1));
+            assertEquals(World.AIR, session.block(0, 66, -1));
         }
     }
 
@@ -292,49 +265,23 @@ class TestPlayerPlacing {
                                                 OrientKind.STAIRS,
                                                 forms,
                                                 PlaceKind.STAIRS))));
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(states))) {
-            world.setPlacing(new Placing(Set.of(stairs), Set.of(), states));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            TestServerWorld.awaitSpawnChunks(world, player);
+        try (Session session = Session.onPlatform(saveFolder, BlockShapes.of(states))) {
+            session.world.setPlacing(new Placing(Set.of(stairs), Set.of(), states));
+            final Member player = session.joinOwner().awaitSpawnChunks();
             final Block north = states.block(stairs, "facing=north");
-            world.post(() -> world.setBlock(0, 65, -1, north));
-            world.frame();
+            session.set(0, 65, -1, north);
             // A west stair behind it, to the north: it turns an outer corner on the left
-            world.post(() -> world.setBlock(0, 65, -2, states.block(stairs, "facing=west")));
-            world.frame();
+            session.set(0, 65, -2, states.block(stairs, "facing=west"));
             final Block outer = states.block(stairs, "facing=north,shape=outer_left");
-            assertEquals(outer, block(world, 0, 65, -1));
-            final BlockChanges changes = lastChanges(client);
+            assertEquals(outer, session.block(0, 65, -1));
+            final BlockChanges changes = player.lastChanges();
             assertEquals(2, changes.size());
             assertTrue(
                     List.of(changes.block(0), changes.block(1)).contains(outer),
                     "the corner was sent");
             // Taken away, it is straight again
-            world.post(() -> world.setBlock(0, 65, -2, World.AIR));
-            world.frame();
-            assertEquals(north, block(world, 0, 65, -1));
+            session.set(0, 65, -2, World.AIR);
+            assertEquals(north, session.block(0, 65, -1));
         }
     }
 
@@ -344,78 +291,30 @@ class TestPlayerPlacing {
      */
     @Test
     void testLaddersNeedTheirWall() throws Exception {
-        final String ladder = "t:ladder";
-        final StateTable states =
-                StateTable.of(
-                        Map.of(
-                                STONE,
-                                new BlockDefinition("t", "stone", null, List.of()),
-                                ladder,
-                                new BlockDefinition(
-                                        "t",
-                                        "ladder",
-                                        null,
-                                        List.of(),
-                                        BlockShape.of(0, 0, 0, 16, 16, 2),
-                                        Medium.AIR,
-                                        BreakRule.DEFAULT,
-                                        new BlockDefinition.States(
-                                                new StateList(
-                                                        List.of(OrientKind.KEY_FACING),
-                                                        List.of(OrientKind.SIDES)),
-                                                OrientKind.FACING,
-                                                PlaceKind.FACING_FACE),
-                                        null,
-                                        1 << RelativeFace.FRONT.face(),
-                                        1 << RelativeFace.FRONT.face())));
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(states))) {
-            world.setItems(List.of(STONE, ladder));
-            world.setPlacing(new Placing(Set.of(STONE, ladder), Set.of(), states));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            TestServerWorld.awaitSpawnChunks(world, player);
-            final Block north = states.block(ladder, "facing=north");
-            world.post(
+        final StateTable states = ladderStates(1 << RelativeFace.FRONT.face());
+        try (Session session = Session.onPlatform(saveFolder, BlockShapes.of(states))) {
+            session.world.setItems(List.of(STONE, LADDER));
+            session.world.setPlacing(new Placing(Set.of(STONE, LADDER), Set.of(), states));
+            final Member player = session.joinOwner().awaitSpawnChunks();
+            final Block north = states.block(LADDER, "facing=north");
+            session.run(
                     () -> {
-                        world.setBlock(0, 65, -3, new Block(STONE, null));
-                        world.setBlock(0, 66, -3, new Block(STONE, null));
-                        world.setBlock(0, 65, -2, north);
-                        world.setBlock(0, 66, -2, north);
+                        session.world.setBlock(0, 65, -3, new Block(STONE, null));
+                        session.world.setBlock(0, 66, -3, new Block(STONE, null));
+                        session.world.setBlock(0, 65, -2, north);
+                        session.world.setBlock(0, 66, -2, north);
                     });
-            world.frame();
-            assertEquals(north, block(world, 0, 65, -2));
-            assertEquals(north, block(world, 0, 66, -2));
+            assertEquals(north, session.block(0, 65, -2));
+            assertEquals(north, session.block(0, 66, -2));
 
             // The upper wall block goes: its ladder goes with it, in the same batch, and drops
-            world.post(() -> world.setBlock(0, 66, -3, World.AIR));
-            world.frame();
-            assertEquals(World.AIR, block(world, 0, 66, -2));
-            assertEquals(north, block(world, 0, 65, -2), "the lower ladder's wall stays");
-            final BlockChanges changes = lastChanges(client);
+            session.set(0, 66, -3, World.AIR);
+            assertEquals(World.AIR, session.block(0, 66, -2));
+            assertEquals(north, session.block(0, 65, -2), "the lower ladder's wall stays");
+            final BlockChanges changes = player.lastChanges();
             assertEquals(2, changes.size(), "the wall and the ladder together");
-            final ItemUpdates dropped = lastItems(client);
-            assertEquals(List.of(ladder), dropped.getItems());
+            final ItemUpdates dropped = lastItems(player);
+            assertEquals(List.of(LADDER), dropped.getItems());
         }
     }
 
@@ -426,16 +325,8 @@ class TestPlayerPlacing {
      */
     @Test
     void testBreaking() throws Exception {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)))) {
+        try (Session session = Session.onPlatform(saveFolder, FULL_BLOCKS)) {
+            final ServerWorld world = session.world;
             world.setItems(List.of(STONE, DIRT));
             // 32 ms with a pick, so 160 ms or ten frames by hand
             world.setHardness(
@@ -444,81 +335,63 @@ class TestPlayerPlacing {
                                     STONE, new BreakRule(BreakRule.BREAK, 0, 32),
                                     DIRT, new BreakRule(BreakRule.DIG, 1, 32)),
                             Set.of()));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            TestServerWorld.awaitSpawnChunks(world, player);
-            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
-            world.post(() -> world.setBlock(0, 65, -4, new Block(DIRT, null)));
-            world.frame();
+            final Member player = session.joinOwner().awaitSpawnChunks();
+            session.set(0, 65, -3, new Block(STONE, null));
+            session.set(0, 65, -4, new Block(DIRT, null));
 
             for (int i = 0; i < 9; ++i) {
-                use(world, player);
+                player.press(PlayerInput.USE, 0);
             }
-            assertEquals(new Block(STONE, null), block(world, 0, 65, -3));
-            final long frame = use(world, player);
-            assertEquals(World.AIR, block(world, 0, 65, -3));
-            assertEquals(frame, lastChanges(client).getFrame());
-            assertEquals(frame, lastAnswer(client));
+            assertEquals(new Block(STONE, null), session.block(0, 65, -3));
+            final long frame = player.press(PlayerInput.USE, 0);
+            assertEquals(World.AIR, session.block(0, 65, -3));
+            assertEquals(frame, player.lastChanges().getFrame());
+            assertEquals(frame, player.lastAnswer());
 
             // Dirt needs a tier: nothing by hand however long
             for (int i = 0; i < 100; ++i) {
-                use(world, player);
+                player.press(PlayerInput.USE, 0);
             }
-            assertEquals(new Block(DIRT, null), block(world, 0, 65, -4));
-            assertTrue(lastAnswer(client) >= world.getFrames() - ServerWorld.BREAK_ANSWER_FRAMES);
+            assertEquals(new Block(DIRT, null), session.block(0, 65, -4));
+            assertTrue(player.lastAnswer() >= world.getFrames() - ServerWorld.BREAK_ANSWER_FRAMES);
             // Letting go is answered
             final long released = world.getFrames();
-            player.inputs.offer(released, released, new PlayerInput(0, 0, 0, 0));
+            player.player().inputs.offer(released, released, new PlayerInput(0, 0, 0, 0));
             world.frame();
-            assertEquals(released, lastAnswer(client));
+            assertEquals(released, player.lastAnswer());
 
-            world.post(() -> world.setGameMode(player, GameMode.CREATIVE));
-            world.frame();
-            use(world, player);
-            assertEquals(World.AIR, block(world, 0, 65, -4));
+            player.setGameMode(GameMode.CREATIVE);
+            player.press(PlayerInput.USE, 0);
+            assertEquals(World.AIR, session.block(0, 65, -4));
 
             // A click whose frame ran before it arrived breaks too, but no sooner after the last
-            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
-            world.frame();
-            lateUse(world, player);
-            assertEquals(new Block(STONE, null), block(world, 0, 65, -3));
-            for (int i = 0; i < Breaking.CREATIVE_GAP_MILLIS / Frames.FRAME_MILLIS + 1; ++i) {
-                world.frame();
-            }
-            final long clicked = lateUse(world, player);
-            assertEquals(World.AIR, block(world, 0, 65, -3));
-            assertEquals(clicked, lastChanges(client).getFrame());
-            assertEquals(clicked, lastAnswer(client));
+            session.set(0, 65, -3, new Block(STONE, null));
+            lateUse(player);
+            assertEquals(new Block(STONE, null), session.block(0, 65, -3));
+            session.frames(Breaking.CREATIVE_GAP_MILLIS / Frames.FRAME_MILLIS + 1);
+            final long clicked = lateUse(player);
+            assertEquals(World.AIR, session.block(0, 65, -3));
+            assertEquals(clicked, player.lastChanges().getFrame());
+            assertEquals(clicked, player.lastAnswer());
         }
     }
 
     /**
      * Click use straight ahead, in an input that arrives a frame late, with use let go by then.
      *
-     * @param world The world.
-     * @param player The player.
+     * @param member The player.
      * @return The frame run once it arrived.
      */
-    private static long lateUse(ServerWorld world, ServerPlayer player) {
+    private static long lateUse(Member member) {
+        final ServerWorld world = member.session().world;
+        final InputBuffer inputs = member.player().inputs;
         final long next = world.getFrames();
-        player.inputs.offer(next, next, new PlayerInput(0, 0, 0, 0));
+        inputs.offer(next, next, new PlayerInput(0, 0, 0, 0));
         world.frame();
         world.frame();
         final long frame = world.getFrames();
-        player.inputs.offer(frame, frame - 1, new PlayerInput(PlayerInput.USE, 0, 0, 0));
-        player.inputs.offer(frame, frame, new PlayerInput(0, 0, 0, 0));
+        inputs.offer(frame, frame - 1, new PlayerInput(PlayerInput.USE, 0, 0, 0));
+        inputs.offer(frame, frame, new PlayerInput(0, 0, 0, 0));
         world.frame();
         return frame;
     }
@@ -529,193 +402,62 @@ class TestPlayerPlacing {
      */
     @Test
     void testDropsAndPickup() throws Exception {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
-        try (ServerWorld world =
-                new ServerWorld(
-                        saveFolder,
-                        "world",
-                        TestServerWorld.emptyWorld(),
-                        spawn,
-                        2,
-                        0,
-                        BlockShapes.of(Map.of(STONE, BlockShape.FULL, DIRT, BlockShape.FULL)))) {
+        try (Session session = Session.onPlatform(saveFolder, FULL_BLOCKS)) {
+            final ServerWorld world = session.world;
             world.setItems(List.of(STONE, DIRT));
             world.setHardness(
                     new Hardness(Map.of(STONE, new BreakRule(BreakRule.BREAK, 0, 0)), Set.of()));
-            final Accounts.Account account =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder client = new Recorder();
-            final ServerPlayer[] joined = new ServerPlayer[1];
-            world.post(() -> joined[0] = world.join(account, client));
-            world.frame();
-            final ServerPlayer player = joined[0];
-            TestServerWorld.awaitSpawnChunks(world, player);
-            world.post(() -> world.setBlock(0, 63, 0, new Block(STONE, null)));
-            world.post(() -> world.setBlock(0, 64, -1, new Block(STONE, null)));
-            world.post(() -> world.setBlock(0, 65, -1, new Block(STONE, null)));
+            final Member player = session.joinOwner().awaitSpawnChunks();
+            session.set(0, 63, 0, new Block(STONE, null));
+            session.set(0, 64, -1, new Block(STONE, null));
+            session.set(0, 65, -1, new Block(STONE, null));
             // The drop is tossed a way that depends on the frame: keep it within reach
             for (int[] wall : new int[][] {{-1, -1}, {1, -1}, {0, -2}}) {
-                world.post(() -> world.setBlock(wall[0], 65, wall[1], new Block(STONE, null)));
+                session.set(wall[0], 65, wall[1], new Block(STONE, null));
             }
-            world.frame();
-            skip(world, 30);
+            session.frames(30);
 
-            use(world, player);
-            assertEquals(World.AIR, block(world, 0, 65, -1));
-            final ItemUpdates appeared = lastItems(client);
+            player.press(PlayerInput.USE, 0);
+            assertEquals(World.AIR, session.block(0, 65, -1));
+            final ItemUpdates appeared = lastItems(player);
             assertEquals(List.of(STONE), appeared.getItems());
             assertEquals(List.of(1L), appeared.getCounts());
             final long item = appeared.getIds().getFirst();
 
             // Picked up once the half second is over
-            player.inputs.offer(world.getFrames(), world.getFrames(), new PlayerInput(0, 0, 0, 0));
-            for (int i = 0; i < 20; ++i) {
-                world.frame();
-            }
-            assertEquals(0, player.inventory.count(STONE), "Not before the delay");
-            for (int i = 0; i < 30; ++i) {
-                world.frame();
-            }
-            assertEquals(1, player.inventory.count(STONE));
-            assertEquals(List.of(item), lastItems(client).getGone());
-            assertEquals(List.of(player.getEntity()), lastItems(client).getCollectors());
+            player.player()
+                    .inputs
+                    .offer(world.getFrames(), world.getFrames(), new PlayerInput(0, 0, 0, 0));
+            session.frames(20);
+            assertEquals(0, player.player().inventory.count(STONE), "Not before the delay");
+            session.frames(30);
+            assertEquals(1, player.player().inventory.count(STONE));
+            assertEquals(List.of(item), lastItems(player).getGone());
+            assertEquals(List.of(player.player().getEntity()), lastItems(player).getCollectors());
 
             // Throwing one, then all
-            world.post(() -> world.give(player, DIRT, 5));
-            world.post(() -> world.setHotbarSlot(player, 2, DIRT));
-            world.frame();
+            player.give(DIRT, 5);
+            player.setHotbarSlot(2, DIRT);
             // Just after items merge, so the two thrown don't become one before they are seen
             while (Math.floorMod(world.getFrames(), ItemEntities.MERGE_EVERY) != 1) {
                 world.frame();
             }
-            press(world, player, PlayerInput.DROP, 2);
-            assertEquals(4, player.inventory.count(DIRT));
-            assertEquals(List.of(DIRT), lastItems(client).getItems());
-            press(world, player, PlayerInput.DROP | PlayerInput.DROP_ALL, 2);
-            assertEquals(0, player.inventory.count(DIRT));
-            assertTrue(lastItems(client).getCounts().contains(4L), "The rest thrown as one");
+            player.press(PlayerInput.DROP, 2);
+            assertEquals(4, player.player().inventory.count(DIRT));
+            assertEquals(List.of(DIRT), lastItems(player).getItems());
+            player.press(PlayerInput.DROP | PlayerInput.DROP_ALL, 2);
+            assertEquals(0, player.player().inventory.count(DIRT));
+            assertTrue(lastItems(player).getCounts().contains(4L), "The rest thrown as one");
         }
     }
 
     /**
-     * Run a frame where the player presses buttons, looking level to the north.
+     * The last item updates a player got.
      *
-     * @param world The world.
-     * @param player The player.
-     * @param buttons The buttons.
-     * @param slot The hotbar slot selected.
-     */
-    private static void press(ServerWorld world, ServerPlayer player, int buttons, int slot) {
-        final long frame = world.getFrames();
-        player.inputs.offer(frame, frame, new PlayerInput(buttons, 0, 0, slot));
-        world.frame();
-    }
-
-    /**
-     * The last item updates a client got.
-     *
-     * @param client The client.
+     * @param member The player.
      * @return The updates.
      */
-    private static ItemUpdates lastItems(Recorder client) {
-        return client.sent.stream()
-                .filter(ItemUpdates.class::isInstance)
-                .map(ItemUpdates.class::cast)
-                .toList()
-                .getLast();
-    }
-
-    /**
-     * Run a frame where the player holds use, looking level to the north.
-     *
-     * @param world The world.
-     * @param player The player.
-     * @return The frame.
-     */
-    private static long use(ServerWorld world, ServerPlayer player) {
-        final long frame = world.getFrames();
-        player.inputs.offer(frame, frame, new PlayerInput(PlayerInput.USE, 0, 0, 0));
-        world.frame();
-        return frame;
-    }
-
-    /**
-     * Run a frame where the player presses place, looking level to the north.
-     *
-     * @param world The world.
-     * @param player The player.
-     * @param slot The hotbar slot selected.
-     * @return The frame.
-     */
-    private static long place(ServerWorld world, ServerPlayer player, int slot) {
-        final long frame = world.getFrames();
-        player.inputs.offer(frame, frame, new PlayerInput(PlayerInput.PLACE, 0, 0, slot));
-        world.frame();
-        return frame;
-    }
-
-    /**
-     * Run frames with nothing pressed.
-     *
-     * @param world The world.
-     * @param count How many.
-     */
-    private static void skip(ServerWorld world, int count) {
-        for (int i = 0; i < count; ++i) {
-            world.frame();
-        }
-    }
-
-    /**
-     * A loaded block.
-     *
-     * @param world The world.
-     * @param x Its x.
-     * @param y Its y.
-     * @param z Its z.
-     * @return The block.
-     */
-    private static Block block(ServerWorld world, int x, int y, int z) {
-        final Chunk chunk = world.loadedChunk(ChunkPos.containing(x, y, z)).orElseThrow();
-        return chunk.getBlock(
-                Math.floorMod(x, World.CHUNK_SIZE),
-                Math.floorMod(y, World.CHUNK_SIZE),
-                Math.floorMod(z, World.CHUNK_SIZE));
-    }
-
-    /**
-     * The frame of the last answer a client got.
-     *
-     * @param client The client.
-     * @return The frame.
-     */
-    private static long lastAnswer(Recorder client) {
-        return client.sent.stream()
-                .filter(BlockActionsAnswered.class::isInstance)
-                .map(BlockActionsAnswered.class::cast)
-                .toList()
-                .getLast()
-                .getFrame();
-    }
-
-    /**
-     * The last block changes a client got.
-     *
-     * @param client The client.
-     * @return The changes.
-     */
-    private static BlockChanges lastChanges(Recorder client) {
-        return client.sent.stream()
-                .filter(BlockChanges.class::isInstance)
-                .map(BlockChanges.class::cast)
-                .toList()
-                .getLast();
+    private static ItemUpdates lastItems(Member member) {
+        return member.client().newest(ItemUpdates.class);
     }
 }

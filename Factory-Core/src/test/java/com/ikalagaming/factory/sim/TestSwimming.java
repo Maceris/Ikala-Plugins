@@ -129,12 +129,7 @@ class TestSwimming {
      */
     private static Movement player(
             Movement from, BlockView blocks, int buttons, int yaw, int frames) {
-        Movement movement = from;
-        final PlayerInput input = new PlayerInput(buttons, yaw, 0);
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.step(movement, input, blocks, GameMode.SURVIVAL);
-        }
-        return movement;
+        return SimFixtures.run(from, new PlayerInput(buttons, yaw, 0), frames, blocks);
     }
 
     /**
@@ -148,12 +143,7 @@ class TestSwimming {
      * @return Where it ends.
      */
     private static Movement creature(Movement from, Gait gait, int buttons, int yaw, int frames) {
-        Movement movement = from;
-        final PlayerInput input = new PlayerInput(buttons, yaw, 0);
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.move(movement, input, POOL, SMALL, gait);
-        }
-        return movement;
+        return SimFixtures.move(from, new PlayerInput(buttons, yaw, 0), frames, POOL, SMALL, gait);
     }
 
     /**

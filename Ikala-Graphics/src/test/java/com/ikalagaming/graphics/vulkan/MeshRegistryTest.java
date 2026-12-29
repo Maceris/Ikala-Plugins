@@ -102,27 +102,19 @@ class MeshRegistryTest {
      * @param live How many elements are live.
      * @param capacity The space's size now.
      * @param floor The least it shrinks to.
+     * @param expected The size it is compacted to, the same if it isn't.
      */
     @ParameterizedTest(name = "{0} live of {1}, floor {2}")
     @CsvSource({
-        "300, 1024, 16",
-        "100, 4096, 16",
-        "100, 4096, 512",
-        "0, 16, 16",
-        "64, 1024, 16",
-        "0, 4096, 16",
+        "300, 1024, 16, 1024",
+        "100, 4096, 16, 256",
+        "100, 4096, 512, 512",
+        "0, 16, 16, 16",
+        "64, 1024, 16, 128",
+        "0, 4096, 16, 16",
     })
-    void sparseSpaceIsCompactedByItsRules(int live, int capacity, int floor) {
-        final int compacted = MeshRegistry.compactedCapacity(live, capacity, floor);
-        final boolean sparse =
-                capacity > floor && (long) live * MeshRegistry.SPARSE_RATIO <= capacity;
-        if (!sparse) {
-            assertEquals(capacity, compacted, "Only a sparse space is compacted");
-            return;
-        }
-        assertTrue(compacted < capacity, "A sparse space shrinks: " + compacted);
-        assertTrue(compacted >= floor, "Not under the floor: " + compacted);
-        assertTrue(compacted >= 2 * live, "Room for twice what is live: " + compacted);
+    void sparseSpaceIsCompactedByItsRules(int live, int capacity, int floor, int expected) {
+        assertEquals(expected, MeshRegistry.compactedCapacity(live, capacity, floor));
     }
 
     @Test

@@ -4,11 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -19,11 +16,6 @@ import java.util.List;
 class IkGuiDelayedClickTest extends IkGuiHeadless {
     /** How long each frame takes, in milliseconds. */
     private static final long SLOW_FRAME_TIME = 50;
-
-    /** The rectangle of the item, captured while drawing. */
-    private final Vector2f itemMin = new Vector2f();
-
-    private final Vector2f itemMax = new Vector2f();
 
     /** The click count returned for the item, for each frame. */
     private final List<Integer> counts = new ArrayList<>();
@@ -37,33 +29,24 @@ class IkGuiDelayedClickTest extends IkGuiHeadless {
         frameTime = SLOW_FRAME_TIME;
     }
 
-    private static void beginHost() {
-        IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-        IkGui.setNextWindowSize(300, 300, Condition.FIRST_USE_EVER);
-        IkGui.begin("Host", null, WindowFlags.NONE);
-    }
-
     /** A window with one item, recording the click count of the item every frame. */
     private Runnable itemUI(Runnable item) {
-        return () -> {
-            beginHost();
-            item.run();
-            IkGui.getItemRectMin(itemMin);
-            IkGui.getItemRectMax(itemMax);
-            counts.add(IkGui.getItemClickedCountWithSingleClickDelay(MouseButton.LEFT));
-            IkGui.end();
-        };
+        return host(
+                () -> {
+                    item.run();
+                    counts.add(IkGui.getItemClickedCountWithSingleClickDelay(MouseButton.LEFT));
+                });
     }
 
     private void press(Runnable ui) {
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
     }
 
     private void hoverItem(Runnable ui) {
-        context.io.addMousePosEvent((itemMin.x + itemMax.x) * 0.5f, (itemMin.y + itemMax.y) * 0.5f);
+        moveMouse((itemMin.x + itemMax.x) * 0.5f, (itemMin.y + itemMax.y) * 0.5f);
         frame(ui);
     }
 
@@ -83,9 +66,9 @@ class IkGuiDelayedClickTest extends IkGuiHeadless {
         final Runnable ui = itemUI(() -> IkGui.button("Button"));
         frames(2, ui);
         hoverItem(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frame(ui);
         final int releaseFrame = counts.size() - 1;
         frames(20, ui);
@@ -102,10 +85,10 @@ class IkGuiDelayedClickTest extends IkGuiHeadless {
         hoverItem(ui);
         press(ui);
         final int firstRelease = counts.size() - 1;
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        mouseDown();
         frame(ui);
         assertEquals(2, counts.getLast(), "The second click is reported right away");
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        mouseUp();
         frames(20, ui);
         // And there's no delayed single click afterward
         assertEquals(List.of("1:2"), nonZeroCounts(firstRelease));
@@ -115,15 +98,15 @@ class IkGuiDelayedClickTest extends IkGuiHeadless {
     void testCustomDelay() {
         final List<Integer> custom = new ArrayList<>();
         final Runnable ui =
-                () -> {
-                    beginHost();
-                    IkGui.button("Button");
-                    IkGui.getItemRectMin(itemMin);
-                    IkGui.getItemRectMax(itemMax);
-                    custom.add(
-                            IkGui.getItemClickedCountWithSingleClickDelay(MouseButton.LEFT, 1000));
-                    IkGui.end();
-                };
+                host(
+                        () -> {
+                            IkGui.button("Button");
+                            IkGui.getItemRectMin(itemMin);
+                            IkGui.getItemRectMax(itemMax);
+                            custom.add(
+                                    IkGui.getItemClickedCountWithSingleClickDelay(
+                                            MouseButton.LEFT, 1000));
+                        });
         frames(2, ui);
         hoverItem(ui);
         press(ui);
@@ -179,27 +162,19 @@ class IkGuiDelayedClickTest extends IkGuiHeadless {
 
     @Test
     void testDelayMustBeLongerThanDoubleClickTime() {
+        expectErrors("io.mouseSingleClickDelay");
         context.io.mouseSingleClickDelay = context.io.mouseDoubleClickTime;
         frame(() -> {});
         assertTrue(context.io.mouseSingleClickDelay > context.io.mouseDoubleClickTime);
-        assertTrue(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("io.mouseSingleClickDelay")),
-                context.debugLogBuffer.getText());
     }
 
     @Test
     void testUserGuide() {
         frames(
                 2,
-                () -> {
-                    beginHost();
-                    IkGui.showUserGuide();
-                    IkGui.end();
-                });
-        assertFalse(
-                context.debugLogBuffer.snapshot().stream()
-                        .anyMatch(line -> line.contains("[ikgui-error]")),
-                context.debugLogBuffer.getText());
+                host(
+                        () -> {
+                            IkGui.showUserGuide();
+                        }));
     }
 }

@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
-import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerSimulation;
 import com.ikalagaming.factory.world.Chunk;
@@ -19,7 +17,6 @@ import com.ikalagaming.factory.world.World;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,18 +45,7 @@ class TestSmoother {
     private static PathFollower.Status walk(BlockView blocks, NavPath path) {
         final Move start = path.moves().getFirst();
         final PathFollower follower = new PathFollower(path, PLAYER);
-        Movement movement =
-                new Movement(
-                        MoveMode.WALKING,
-                        Fixed.ONE * start.x() + Fixed.ONE / 2,
-                        (long) start.feet() * Fixed.ONE / BlockShape.CELL,
-                        Fixed.ONE * start.z() + Fixed.ONE / 2,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        true);
+        Movement movement = NavFixtures.standingAt(start.x(), start.feet(), start.z());
         final Move last = path.moves().getLast();
         final int frames =
                 300
@@ -78,19 +64,9 @@ class TestSmoother {
     /** On an open floor, a path across at an odd angle becomes one straight walk. */
     @Test
     void testOpenFloor() {
-        final Map<ChunkPos, Chunk> world = new HashMap<>();
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dz = -1; dz <= 1; ++dz) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    world.put(new ChunkPos(dx, dy, dz), NavFixtures.air());
-                }
-            }
-        }
-        for (int z = 0; z < World.CHUNK_SIZE; ++z) {
-            for (int x = 0; x < World.CHUNK_SIZE; ++x) {
-                NavFixtures.set(world, x, 0, z, NavFixtures.STONE);
-            }
-        }
+        final Map<ChunkPos, Chunk> world = NavFixtures.airAroundOrigin();
+        final int edge = World.CHUNK_SIZE - 1;
+        NavFixtures.fill(world, 0, edge, 0, 0, 0, edge, NavFixtures.STONE);
         final NavView view = NavFixtures.view(world);
         final NavPath path =
                 PathSearch.search(
@@ -134,7 +110,7 @@ class TestSmoother {
                             PLAYER.safeDrop(),
                             PLAYER.maxDrop(),
                             PLAYER.hurtCost());
-            final List<Long> places = places(view, size, chunks);
+            final List<Long> places = TestHierarchy.places(navigation, size, chunks);
             final Random random = new Random(size.ordinal());
             int smoothed = 0;
             for (int i = 0; i < 40 && !places.isEmpty(); ++i) {
@@ -166,29 +142,6 @@ class TestSmoother {
             // The biggest bodies find few open stretches among the pillars
             assertTrue(smoothed > 0, size + ": none smoothed");
         }
-    }
-
-    /**
-     * Every place a class fits in some chunks.
-     *
-     * @param view The world.
-     * @param size The class.
-     * @param chunks The chunks.
-     * @return The packed places.
-     */
-    private static List<Long> places(NavView view, SizeClass size, List<ChunkPos> chunks) {
-        final List<Long> places = new java.util.ArrayList<>();
-        for (ChunkPos pos : chunks) {
-            for (int i = 0; i < World.CHUNK_SIZE * World.CHUNK_SIZE * World.CHUNK_SIZE; ++i) {
-                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
-                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
-                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
-                if (view.fits(size, x, y, z)) {
-                    places.add(NavView.pack(x, y, z));
-                }
-            }
-        }
-        return places;
     }
 
     /**

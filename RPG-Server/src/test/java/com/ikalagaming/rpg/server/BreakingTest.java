@@ -22,77 +22,33 @@ import com.ikalagaming.rpg.state.ThingId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
 
 /**
  * Tests doing things to things, with a ruleset that has three actions a round, 2d6 and no such
  * thing as hit points.
  */
-class BreakingTest {
+class BreakingTest extends GameFixture {
 
     private static final String SHOVE = "rules:shove";
     private static final String HEAVE = "rules:heave";
-    private static final ThingId TABLE = new ThingId(TestPacks.HOUSE, "table");
-    private static final ThingId MUG = new ThingId(TestPacks.HOUSE, "mug");
-    private static final ThingId DOOR = new ThingId(TestPacks.HOUSE, "middle");
-    private static final ThingId GOOSE = new ThingId(TestPacks.HOUSE, "goose");
-
-    /** How many steps of time a round has. */
-    private static final int ROUND = 6 * Game.STEPS_PER_SECOND;
-
-    @TempDir Path folder;
-    private TestPacks packs;
-    private Game game;
-    private TestPlayer ann;
-    private ThingId mira;
 
     @BeforeEach
-    void write() {
-        packs = new TestPacks(folder.resolve("packs"));
-        start(1);
-    }
-
-    private void start(long seed) {
-        game = Game.start(packs.load(), "ann", seed);
-        mira = game.enter("rules:person", "ann");
-        ann = new TestPlayer(game, "ann");
-        game.getState().move(entity(mira), at(4000, 5200));
-        game.tick();
-    }
-
-    private static Position at(int x, int y) {
-        return new Position(TestPacks.HOUSE, new Point(x, y), 0, 0);
-    }
-
-    private long entity(ThingId id) {
-        return game.getState().find(id).orElseThrow();
+    void enter() {
+        state.move(entity(mira), at(4000, 5200));
+        tick(1);
     }
 
     private boolean isThere(ThingId id) {
-        return game.getState().find(id).isPresent();
+        return state.find(id).isPresent();
     }
 
     private void act(String action, ThingId patient, ThingId instrument) {
         ann.ask(new ToServer.Order(mira, new Step.Act(action, patient, instrument), false));
-    }
-
-    private void tick(int times) {
-        for (int i = 0; i < times; ++i) {
-            game.tick();
-        }
-    }
-
-    private void until(BooleanSupplier isSo) {
-        for (int i = 0; i < 40 * ROUND && !isSo.getAsBoolean(); ++i) {
-            game.tick();
-        }
-        assertTrue(isSo.getAsBoolean(), () -> "It never happened. Told " + ann.told);
     }
 
     private long tries() {
@@ -103,9 +59,9 @@ class BreakingTest {
 
     private List<Position> rubble() {
         final List<Position> out = new ArrayList<>();
-        for (long thing : game.getState().things()) {
-            if ("rules:rubble".equals(game.getState().blueprint(thing).id())) {
-                out.add(game.getState().whereIs(thing));
+        for (long thing : state.things()) {
+            if ("rules:rubble".equals(state.blueprint(thing).id())) {
+                out.add(state.whereIs(thing));
             }
         }
         return out;
@@ -116,22 +72,25 @@ class BreakingTest {
      */
     @Test
     void thingsBreakIntoPieces() {
-        game.getState().set(entity(TABLE), new State("paint", "red"));
+        state.set(entity(TABLE), new State("paint", "red"));
         act(SHOVE, TABLE, null);
         tick(1);
         assertEquals(1, tries());
         until(() -> !isThere(TABLE));
         assertEquals(List.of(at(3500, 4000), at(4500, 4000)), rubble());
-        assertEquals(at(4000, 4000), game.getState().whereIs(entity(MUG)));
+        assertEquals(at(4000, 4000), state.whereIs(entity(MUG)));
         assertFalse(ann.things.containsKey(TABLE));
         assertTrue(ann.plans.get(mira).steps().isEmpty());
         // The table's 12 take six goes that work
         assertEquals(6, ann.told.stream().filter("rules:well"::equals).count());
         assertTrue(ann.told.contains("rules:ruined"));
-        for (ThingView view : ann.things.values()) {
-            if ("rules:rubble".equals(view.blueprint())) {
-                assertTrue(view.states().contains(new State("paint", "red")));
-            }
+        final List<ThingView> pieces =
+                ann.things.values().stream()
+                        .filter(view -> "rules:rubble".equals(view.blueprint()))
+                        .toList();
+        assertEquals(2, pieces.size());
+        for (ThingView piece : pieces) {
+            assertTrue(piece.states().contains(new State("paint", "red")));
         }
     }
 
@@ -154,12 +113,14 @@ class BreakingTest {
     void turnsGoTheSameWay() {
         for (long seed = 1; seed <= 5; ++seed) {
             start(seed);
+            enter();
             act(SHOVE, TABLE, null);
             until(() -> !isThere(TABLE));
             final List<ToClient.Told> real = told();
             final List<Position> pieces = rubble();
 
             start(seed);
+            enter();
             ann.ask(new ToServer.TakeTurns(mira, true));
             act(SHOVE, TABLE, null);
             until(
@@ -213,7 +174,7 @@ class BreakingTest {
     /** A creature that isn't in the party does as much in the world's turn as in any round. */
     @Test
     void theWorldActsInItsTurn() {
-        game.getState().move(entity(GOOSE), at(4000, 2800));
+        state.move(entity(GOOSE), at(4000, 2800));
         ann.ask(new ToServer.TakeTurns(mira, true));
         tick(1);
         game.order(GOOSE, new Step.Act(SHOVE, TABLE, null), false);
@@ -236,9 +197,8 @@ class BreakingTest {
         until(() -> !isThere(TABLE));
         final List<ToClient.Told> expected = told();
         final long time = expected.size();
-        game = Game.load(file, packs.library());
         ann.all.clear();
-        ann.join(game);
+        load(file);
         until(() -> !isThere(TABLE));
         assertEquals(expected, told());
         assertTrue(time > 0);
@@ -247,13 +207,12 @@ class BreakingTest {
     /** A broken door stays in its wall, open, with its pieces on the side it was broken from. */
     @Test
     void openingsLeaveAHole() {
-        game.getState().move(entity(mira), at(7000, 4000));
+        state.move(entity(mira), at(7000, 4000));
         tick(1);
         act(SHOVE, DOOR, null);
         until(() -> ann.told.contains("rules:well") && ann.plans.get(mira).steps().isEmpty());
         assertEquals(
-                GameState.OPEN,
-                game.getState().get(GameState.STATES, entity(DOOR)).of(GameState.OPENNESS));
+                GameState.OPEN, state.get(GameState.STATES, entity(DOOR)).of(GameState.OPENNESS));
         assertEquals(1, rubble().size());
         assertTrue(rubble().getFirst().at().x() < 8000 - 100);
         ann.walk(mira, 9000, 4000);
@@ -271,16 +230,13 @@ class BreakingTest {
         final ThingId stone = made("rules:boulder", at(4000, 7000));
         act(SHOVE, boulder, stone);
         until(() -> ann.told.contains(MessageIds.ACTION_NOT_HELD));
-        game.getState().put(entity(stone), new Held(Relation.HELD_BY, entity(mira), Point.ZERO, 0));
+        state.put(entity(stone), new Held(Relation.HELD_BY, entity(mira), Point.ZERO, 0));
         tick(1);
         act(SHOVE, boulder, stone);
         until(
                 () ->
                         !new State("shape", "whole")
-                                .equals(
-                                        game.getState()
-                                                .get(GameState.STATES, entity(boulder))
-                                                .of("shape")));
+                                .equals(state.get(GameState.STATES, entity(boulder)).of("shape")));
         final ToClient.Told told =
                 told().stream()
                         .filter(one -> "rules:well".equals(one.message()))
@@ -297,7 +253,7 @@ class BreakingTest {
     @Test
     void carriedThingsAreNotInTheWay() {
         final ThingId stone = made("rules:boulder", at(4000, 7000));
-        game.getState().put(entity(stone), new Held(Relation.HELD_BY, entity(mira), Point.ZERO, 0));
+        state.put(entity(stone), new Held(Relation.HELD_BY, entity(mira), Point.ZERO, 0));
         ann.walk(mira, 2000, 5200);
         until(() -> new Point(2000, 5200).equals(ann.at(mira)));
         act(SHOVE, TABLE, stone);
@@ -312,12 +268,6 @@ class BreakingTest {
                 .orElse(null);
     }
 
-    private ThingId made(String blueprint, Position position) {
-        final long made = game.getState().make(blueprint, position);
-        tick(1);
-        return game.getState().get(GameState.KIND, made).id();
-    }
-
     /** What makes no sense is refused with a reason. */
     @Test
     void nonsenseIsRefused() {
@@ -330,10 +280,9 @@ class BreakingTest {
         act(SHOVE, GOOSE, null);
         tick(1);
         assertTrue(ann.told.contains(MessageIds.THING_UNKNOWN));
-        game.getState().move(entity(GOOSE), at(4500, 6000));
+        state.move(entity(GOOSE), at(4500, 6000));
         final ThingId stone = made("rules:boulder", at(4000, 7000));
-        game.getState()
-                .put(entity(stone), new Held(Relation.HELD_BY, entity(GOOSE), Point.ZERO, 0));
+        state.put(entity(stone), new Held(Relation.HELD_BY, entity(GOOSE), Point.ZERO, 0));
         tick(1);
         act(SHOVE, stone, null);
         until(() -> ann.told.contains(MessageIds.ACTION_CARRIED));
@@ -347,7 +296,6 @@ class BreakingTest {
         tick(1);
         assertTrue(ann.plans.get(mira).steps().isEmpty());
         assertEquals(
-                new State("paint", "red"),
-                game.getState().get(GameState.STATES, entity(TABLE)).of("paint"));
+                new State("paint", "red"), state.get(GameState.STATES, entity(TABLE)).of("paint"));
     }
 }

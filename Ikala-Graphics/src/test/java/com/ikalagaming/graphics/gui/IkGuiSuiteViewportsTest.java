@@ -23,7 +23,6 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,22 +34,10 @@ import org.junit.jupiter.api.Test;
  * headless on a fake platform backend ({@link FakeViewportPlatform}), with the main viewport at the
  * origin of the desktop.
  */
-class IkGuiSuiteViewportsTest {
-    private IkGuiTestContext ctx;
-
+class IkGuiSuiteViewportsTest extends IkGuiSuite {
     @BeforeEach
     void setUp() {
-        ctx = new IkGuiTestContext();
         ctx.enableViewports();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
     }
 
     /** Check that a vector has some value. */
@@ -424,18 +411,6 @@ class IkGuiSuiteViewportsTest {
         final Viewport mainViewport = IkGui.getMainViewport();
         final Window windowA = ctx.getWindowByRef("//Window A");
         final Window windowB = ctx.getWindowByRef("//Window B");
-
-        // Move all the other windows which could be in the way into the main viewport
-        for (Window window : new java.util.ArrayList<>(g.windowFocusOrder)) {
-            if (window != windowA
-                    && window != windowB
-                    && window.viewport != mainViewport
-                    && window.wasActive) {
-                ctx.windowResize(window, 100, 100);
-                ctx.windowMove(window, mainViewport.position.x + 10, mainViewport.position.y + 10);
-                assertSame(mainViewport, window.viewport, window.name);
-            }
-        }
 
         ctx.windowResize("//Window A", 100, 100);
         ctx.windowMove("//Window A", mainViewport.position.x + 10, mainViewport.position.y + 10);

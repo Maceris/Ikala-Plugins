@@ -51,11 +51,6 @@ class IkGuiDemoExamplesTest extends IkGuiHeadless {
         context.io.fonts.texture = new TextureHandle(5, 0, 1, 1, Format.R8G8B8A8_UNORM);
     }
 
-    private boolean logHasErrors() {
-        return context.debugLogBuffer.snapshot().stream()
-                .anyMatch(line -> line.contains("[ikgui-error]"));
-    }
-
     /**
      * The one smoke test of the whole examples file: every example app renders without errors, with
      * docking on and every tree node in the property editor open.
@@ -81,11 +76,9 @@ class IkGuiDemoExamplesTest extends IkGuiHeadless {
                     }
                 };
         frames(4, ui);
-        assertFalse(logHasErrors(), context.debugLogBuffer.getText());
         assertTrue(context.windowStack.isEmpty());
 
-        final Window console = IkGuiInternal.findWindowByName("Example: Console");
-        assertNotNull(console);
+        final Window console = find("Example: Console");
         assertTrue(console.active);
         assertNotNull(IkGuiInternal.findWindowByName("Example: Assets Browser"));
         assertNotNull(IkGuiInternal.findWindowByName("Same title as another window##2"));
@@ -139,7 +132,7 @@ class IkGuiDemoExamplesTest extends IkGuiHeadless {
                     IkGui.end();
                 };
         frames(3, ui);
-        final Window window = IkGuiInternal.findWindowByName("Constrained");
+        final Window window = find("Constrained");
         assertEquals(400, window.size.x, 0.001f);
         assertEquals(200, window.size.y, 0.001f);
     }

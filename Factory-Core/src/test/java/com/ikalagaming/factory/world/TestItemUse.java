@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.content.ContentLoader;
-import com.ikalagaming.content.TagFile;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.sim.Aim;
@@ -18,9 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Map;
 
 /** Tests for items whose use places a block, like a flint and steel's fire. */
 class TestItemUse {
@@ -41,22 +39,6 @@ class TestItemUse {
     private static final String GEAR = "test:gear";
 
     /**
-     * Write a definition file.
-     *
-     * @param folder The data folder.
-     * @param kind The kind's folder.
-     * @param name The file name, without its extension.
-     * @param text What it holds.
-     * @throws IOException If it can't be written.
-     */
-    private static void write(Path folder, String kind, String name, String text)
-            throws IOException {
-        final Path file = folder.resolve(kind).resolve(name + ".kvt");
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
-
-    /**
      * Load a stone block, a fire block with no item, and items that set fire or don't.
      *
      * @param base A temporary folder.
@@ -64,29 +46,24 @@ class TestItemUse {
      * @throws IOException If the files can't be written.
      */
     private static Registries load(Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        Files.createDirectories(folder);
-        Files.writeString(
-                folder.resolve(TagFile.FILE_NAME), Placing.REPLACEABLE_TAG + ":\nsolid:\n");
-        write(folder, ContentLoader.MATERIALS_FOLDER, "flint", "{tags:[T;\"solid\"]}");
-        write(folder, DefinitionLoader.BLOCKS_FOLDER, "stone", "{}");
-        write(
-                folder,
-                DefinitionLoader.BLOCKS_FOLDER,
-                "fire",
-                "{tags:[T;\"replaceable\"], item:false, collision:\"none\","
-                        + " outline:[N;{from:[I;0, 0, 0], to:[I;16, 16, 16]}],"
-                        + " support:\"down\", break:{hardness:0}}");
-        write(
-                folder,
-                DefinitionLoader.ITEMS_FOLDER,
-                "striker",
-                "{material:\"flint\", use:{place:\"test:fire\"}}");
-        write(folder, DefinitionLoader.ITEMS_FOLDER, "broken", "{use:{place:\"test:nothing\"}}");
-        write(folder, DefinitionLoader.ITEMS_FOLDER, "gear", "{}");
-        final Registries registries = new Registries();
-        DefinitionLoader.loadAll(List.of(folder), registries);
-        return registries;
+        return BlockFiles.load(
+                base,
+                Placing.REPLACEABLE_TAG + ":\nsolid:\n",
+                Map.of(
+                        ContentLoader.MATERIALS_FOLDER + "/flint",
+                        "{tags:[T;\"solid\"]}",
+                        DefinitionLoader.BLOCKS_FOLDER + "/stone",
+                        "{}",
+                        DefinitionLoader.BLOCKS_FOLDER + "/fire",
+                        "{tags:[T;\"replaceable\"], item:false, collision:\"none\","
+                                + " outline:[N;{from:[I;0, 0, 0], to:[I;16, 16, 16]}],"
+                                + " support:\"down\", break:{hardness:0}}",
+                        DefinitionLoader.ITEMS_FOLDER + "/striker",
+                        "{material:\"flint\", use:{place:\"test:fire\"}}",
+                        DefinitionLoader.ITEMS_FOLDER + "/broken",
+                        "{use:{place:\"test:nothing\"}}",
+                        DefinitionLoader.ITEMS_FOLDER + "/gear",
+                        "{}"));
     }
 
     /**

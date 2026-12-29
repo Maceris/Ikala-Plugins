@@ -28,8 +28,6 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.graphics.gui.util.KeyChord;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -38,23 +36,7 @@ import java.util.Arrays;
  * Input tests ported from the Dear ImGui test suite (imgui_tests_inputs.cpp), which is MIT
  * licensed. Each test notes the name of the upstream test it is ported from.
  */
-class IkGuiSuiteInputsTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteInputsTest extends IkGuiSuite {
     private static void assertPos(float x, float y, Vector2f pos) {
         assertEquals(x, pos.x, "x");
         assertEquals(y, pos.y, "y");
@@ -92,10 +74,13 @@ class IkGuiSuiteInputsTest {
         assertTrue(g.io.wantCaptureMouse);
     }
 
-    /** inputs_io_inputqueue: trickling the input queue. */
-    @Test
-    void testIoInputQueue() {
-        final boolean[] wantTextInput = {false};
+    /**
+     * Show a window for the input queue tests.
+     *
+     * @param wantTextInput Whether to act like a text input is active, in the first element.
+     * @return The IO to queue inputs with.
+     */
+    private IkIO showInputQueueWindow(boolean[] wantTextInput) {
         ctx.setGui(
                 () -> {
                     IkGui.setNextWindowPos(80, 80);
@@ -111,8 +96,14 @@ class IkGuiSuiteInputsTest {
                     }
                     IkGui.end();
                 });
-        final IkIO io = ctx.context.io;
         ctx.yieldFrame();
+        return ctx.context.io;
+    }
+
+    /** inputs_io_inputqueue: trickling mouse positions and buttons. */
+    @Test
+    void testIoInputQueueMouse() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
 
         // Mouse position: 1 frame
         io.addMousePosEvent(100, 100);
@@ -211,6 +202,12 @@ class IkGuiSuiteInputsTest {
         assertTrue(IkGui.isMouseDoubleClicked(MouseButton.LEFT));
         ctx.yieldFrame();
         assertFalse(io.mouseDown[0]);
+    }
+
+    /** inputs_io_inputqueue: trickling the mouse wheel. */
+    @Test
+    void testIoInputQueueWheel() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
 
         // Mouse position | wheel: 2 frames
         io.addMousePosEvent(100, 100);
@@ -268,6 +265,12 @@ class IkGuiSuiteInputsTest {
         io.addMouseButtonEvent(MouseButton.RIGHT, false);
         ctx.yieldFrame();
         assertFalse(io.mouseDown[1]);
+    }
+
+    /** inputs_io_inputqueue: trickling keys, alone and with the mouse. */
+    @Test
+    void testIoInputQueueKeys() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
 
         // Mouse position, key: 1 frame
         io.addMousePosEvent(120, 120);
@@ -281,49 +284,6 @@ class IkGuiSuiteInputsTest {
         io.addKeyEvent(Key.F, false);
         ctx.yieldFrame();
         assertFalse(IkGui.isKeyDown(Key.F));
-
-        // macOS: Ctrl + left click is aliased to a right click
-        for (int isOSX = 0; isOSX < 2; ++isOSX) {
-            io.configMacOSXBehaviors = isOSX != 0;
-            ctx.yieldFrame();
-            if (io.configMacOSXBehaviors) {
-                // Ctrl is swapped to super for raw inputs
-                io.addKeyEvent(Key.MOD_CTRL, true);
-                io.addMouseButtonEvent(MouseButton.LEFT, true);
-                ctx.yieldFrame();
-                assertFalse(io.mouseDown[0]);
-                // Aliased
-                assertTrue(io.mouseDown[1]);
-                ctx.yieldFrames(3);
-                assertFalse(io.mouseDown[0]);
-                // Still aliased
-                assertTrue(io.mouseDown[1]);
-                io.addKeyEvent(Key.MOD_CTRL, false);
-                ctx.yieldFrame();
-                // Still aliased
-                assertTrue(io.mouseDown[1]);
-                io.addMouseButtonEvent(MouseButton.LEFT, false);
-                ctx.yieldFrame();
-                // Still aliased for the release
-                assertFalse(io.mouseDown[1]);
-            } else {
-                io.addKeyEvent(Key.MOD_SUPER, true);
-                io.addMouseButtonEvent(MouseButton.LEFT, true);
-                ctx.yieldFrame();
-                assertTrue(io.mouseDown[0]);
-                // Not aliased
-                assertFalse(io.mouseDown[1]);
-                ctx.yieldFrames(3);
-                assertTrue(io.mouseDown[0]);
-                assertFalse(io.mouseDown[1]);
-                io.addMouseButtonEvent(MouseButton.LEFT, false);
-                ctx.yieldFrame();
-                assertFalse(io.mouseDown[0]);
-                io.addKeyEvent(Key.MOD_SUPER, false);
-            }
-        }
-        io.configMacOSXBehaviors = false;
-        ctx.yieldFrame();
 
         // Key | mouse position: 2 frames
         io.addKeyEvent(Key.G, true);
@@ -364,6 +324,60 @@ class IkGuiSuiteInputsTest {
         ctx.yieldFrame();
         assertFalse(IkGui.isKeyDown(Key.I));
         assertFalse(IkGui.isKeyDown(Key.J));
+    }
+
+    /** inputs_io_inputqueue: Ctrl + left click is aliased to a right click on macOS. */
+    @Test
+    void testIoInputQueueMacRightClick() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
+
+        io.configMacOSXBehaviors = true;
+        ctx.yieldFrame();
+        // Ctrl is swapped to super for raw inputs
+        io.addKeyEvent(Key.MOD_CTRL, true);
+        io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ctx.yieldFrame();
+        assertFalse(io.mouseDown[0]);
+        // Aliased
+        assertTrue(io.mouseDown[1]);
+        ctx.yieldFrames(3);
+        assertFalse(io.mouseDown[0]);
+        // Still aliased
+        assertTrue(io.mouseDown[1]);
+        io.addKeyEvent(Key.MOD_CTRL, false);
+        ctx.yieldFrame();
+        // Still aliased
+        assertTrue(io.mouseDown[1]);
+        io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ctx.yieldFrame();
+        // Still aliased for the release
+        assertFalse(io.mouseDown[1]);
+    }
+
+    /** inputs_io_inputqueue: Super + left click is only a left click elsewhere. */
+    @Test
+    void testIoInputQueueSuperLeftClick() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
+
+        io.addKeyEvent(Key.MOD_SUPER, true);
+        io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ctx.yieldFrame();
+        assertTrue(io.mouseDown[0]);
+        // Not aliased
+        assertFalse(io.mouseDown[1]);
+        ctx.yieldFrames(3);
+        assertTrue(io.mouseDown[0]);
+        assertFalse(io.mouseDown[1]);
+        io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ctx.yieldFrame();
+        assertFalse(io.mouseDown[0]);
+    }
+
+    /** inputs_io_inputqueue: trickling characters, with and without a text input. */
+    @Test
+    void testIoInputQueueCharacters() {
+        final boolean[] wantTextInput = {false};
+        final IkIO io = showInputQueueWindow(wantTextInput);
 
         // Character: 1 frame
         IkGuiInternal.clearActiveID();
@@ -431,6 +445,23 @@ class IkGuiSuiteInputsTest {
             ctx.yieldFrame();
         }
 
+        // Mouse position | character: 2 frames
+        io.addMousePosEvent(220, 220);
+        io.addInputCharacter('B');
+        ctx.yieldFrame();
+        assertPos(220, 220, io.mousePosition);
+        assertEquals("", io.inputQueueCharacters.toString());
+        ctx.yieldFrame();
+        assertEquals("B", io.inputQueueCharacters.toString());
+        ctx.yieldFrame();
+        assertEquals("", io.inputQueueCharacters.toString());
+    }
+
+    /** inputs_io_inputqueue: trickling modifier keys. */
+    @Test
+    void testIoInputQueueModifiers() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
+
         // Key, modifiers: 1 frame
         assertEquals(KeyModFlags.NONE, io.keyMods);
         io.addKeyEvent(Key.K, true);
@@ -497,17 +528,12 @@ class IkGuiSuiteInputsTest {
         ctx.yieldFrame();
         assertPos(210, 210, io.mousePosition);
         assertEquals(KeyModFlags.NONE, io.keyMods);
+    }
 
-        // Mouse position | character: 2 frames
-        io.addMousePosEvent(220, 220);
-        io.addInputCharacter('B');
-        ctx.yieldFrame();
-        assertPos(220, 220, io.mousePosition);
-        assertEquals("", io.inputQueueCharacters.toString());
-        ctx.yieldFrame();
-        assertEquals("B", io.inputQueueCharacters.toString());
-        ctx.yieldFrame();
-        assertEquals("", io.inputQueueCharacters.toString());
+    /** inputs_io_inputqueue: trickling analog values. */
+    @Test
+    void testIoInputQueueAnalog() {
+        final IkIO io = showInputQueueWindow(new boolean[1]);
 
         // Analog values with trickling
         io.backendFlags |= BackendFlags.HAS_GAMEPAD;

@@ -22,7 +22,6 @@ import com.ikalagaming.factory.world.World;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -93,18 +92,7 @@ class TestFlying {
      * @return The moves.
      */
     private List<Move> moves(MovementProfile profile, int x, int y, int z, Move.Kind kind) {
-        final List<Move> found = new ArrayList<>();
-        new MoveGenerator(navigation.view(), profile)
-                .moves(
-                        x,
-                        y,
-                        z,
-                        move -> {
-                            if (move.kind() == kind) {
-                                found.add(move);
-                            }
-                        });
-        return found;
+        return NavFixtures.moves(navigation.view(), profile, x, y, z, kind);
     }
 
     /**
@@ -154,10 +142,11 @@ class TestFlying {
     @Test
     void testFliesOntoPillar() {
         final Movement end =
-                follow(BIRD, standing(2, 1, 9), 6, TOP, 2, GoTo.Status.ARRIVED).orElseThrow();
+                follow(BIRD, NavFixtures.standing(2, 1, 9), 6, TOP, 2, GoTo.Status.ARRIVED)
+                        .orElseThrow();
         assertEquals(TOP * Fixed.ONE, end.y(), "on the pillar");
         assertTrue(end.onGround());
-        follow(WALKER, standing(2, 1, 9), 6, TOP, 2, GoTo.Status.GAVE_UP);
+        follow(WALKER, NavFixtures.standing(2, 1, 9), 6, TOP, 2, GoTo.Status.GAVE_UP);
     }
 
     /**
@@ -167,7 +156,7 @@ class TestFlying {
     @Test
     void testHoversAtAirGoal() {
         final GoTo goTo = new GoTo(navigation, BIRD, BODY, 2, 6, 2);
-        Movement movement = standing(2, 1, 9);
+        Movement movement = NavFixtures.standing(2, 1, 9);
         final Gait gait = BIRD.gait();
         int arrived = -1;
         for (int frame = 0; frame < FRAMES; ++frame) {
@@ -198,40 +187,17 @@ class TestFlying {
      */
     @Test
     void testMatchesPlainSearch() {
-        int flights = 0;
-        int found = 0;
+        final LevelTrips trips = new LevelTrips();
         for (long seed = 1; seed <= 2; ++seed) {
             final Navigation over = TestHierarchy.navigation(TestHierarchy.generated(seed, SIDE));
             final List<ChunkPos> middle = TestHierarchy.middle(SIDE);
             final List<Long> standing = TestHierarchy.places(over, middle);
             final List<Long> air = leaves(over, middle);
             assertFalse(air.isEmpty());
-            final Hierarchy hierarchy = over.hierarchy(BIRD);
-            final Random random = new Random(seed);
-            int trips = 0;
-            while (trips < TRIPS) {
-                final long start = standing.get(random.nextInt(standing.size()));
-                final List<Long> goals = trips % 2 == 0 ? standing : air;
-                final long goal = goals.get(random.nextInt(goals.size()));
-                if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                    continue;
-                }
-                ++trips;
-                final NavPath best = PathSearch.search(over.view(), BIRD, start, goal, 1_000_000);
-                final TestLevelSearch.Trip trip =
-                        TestLevelSearch.trip(
-                                hierarchy, over.view(), BIRD, start, goal, LevelSearch.NEAR);
-                final String what = seed + ": " + start + " to " + goal;
-                assertEquals(best.reached(), trip.reached(), what);
-                if (best.reached()) {
-                    ++found;
-                    assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    flights += (int) best.moves().stream().filter(m -> m.kind().flies()).count();
-                }
-            }
+            trips.check(over, BIRD, new Random(seed), TRIPS, standing, standing, air);
         }
-        assertTrue(found > 0);
-        assertTrue(flights > 0);
+        assertTrue(trips.found() > 0);
+        assertTrue(trips.moves(Move.Kind::flies) > 0);
     }
 
     /**
@@ -241,31 +207,9 @@ class TestFlying {
      */
     @Test
     void testSkyEditsMatchFreshBuilds() {
-        final int mid = World.CHUNK_SIZE / 2;
-        final int last = World.CHUNK_SIZE - 1;
-        final int sky = World.CHUNK_SIZE;
-        for (int in = 0; in < mid; ++in) {
-            final int[][] blocks = {
-                {in, sky + mid, mid},
-                {last - in, sky + mid, mid},
-                {mid, sky + in, mid},
-                {mid, sky + last - in, mid},
-                {mid, sky + mid, in},
-                {mid, sky + mid, last - in}
-            };
-            for (int[] block : blocks) {
-                final Map<ChunkPos, Chunk> fresh = NavFixtures.world("aviary.txt");
-                final Navigation over = TestHierarchy.navigation(fresh);
-                final Hierarchy hierarchy = over.hierarchy(BIRD);
-                final List<ChunkPos> chunks = new ArrayList<>(fresh.keySet());
-                chunks.forEach(hierarchy::groups);
-                for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
-                    hierarchy.upper(level, 0, 0, 0);
-                }
-                NavFixtures.set(fresh, block[0], block[1], block[2], NavFixtures.STONE);
-                final ChunkPos pos = ChunkPos.containing(block[0], block[1], block[2]);
-                over.blocksChanged(Map.of(pos, fresh.get(pos).copy()), List.of(block));
-                TestEdits.assertMatchesFresh(over, hierarchy, chunks, in);
+        for (int in = 0; in < World.CHUNK_SIZE / 2; ++in) {
+            for (int[] block : TestEdits.inFromFaces(in)) {
+                TestEdits.assertStoneMatchesFresh(NavFixtures.world("aviary.txt"), BIRD, block);
             }
         }
     }
@@ -279,40 +223,7 @@ class TestFlying {
      */
     static List<Long> leaves(Navigation over, List<ChunkPos> chunks) {
         final NavView view = over.view();
-        final List<Long> leaves = new ArrayList<>();
-        for (ChunkPos pos : chunks) {
-            for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
-                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
-                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
-                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
-                if (view.flies(BIRD.size(), x, y, z)) {
-                    leaves.add(NavView.pack(x, y, z));
-                }
-            }
-        }
-        return leaves;
-    }
-
-    /**
-     * A body standing in the middle of a cell.
-     *
-     * @param x The cell's x.
-     * @param y The cell's y, the floor at its bottom.
-     * @param z The cell's z.
-     * @return The movement.
-     */
-    private static Movement standing(int x, int y, int z) {
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                Fixed.ONE * y,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
+        return NavFixtures.cells(chunks, (x, y, z) -> view.flies(BIRD.size(), x, y, z));
     }
 
     /**
@@ -330,15 +241,14 @@ class TestFlying {
             MovementProfile profile, Movement start, int x, int y, int z, GoTo.Status expected) {
         final GoTo goTo = new GoTo(navigation, profile, BODY, x, y, z);
         final Gait gait = profile.gait();
-        Movement movement = start;
-        for (int frame = 0; frame < FRAMES; ++frame) {
-            final PlayerInput input = goTo.input(frame, movement, name -> null);
-            if (goTo.status() == GoTo.Status.ARRIVED || goTo.status() == GoTo.Status.GAVE_UP) {
-                break;
-            }
-            movement = PlayerSimulation.move(movement, input, blocks, BODY, gait);
-        }
+        final Movement end =
+                NavFixtures.follow(
+                        goTo,
+                        start,
+                        FRAMES,
+                        (before, input) ->
+                                PlayerSimulation.move(before, input, blocks, BODY, gait));
         assertEquals(expected, goTo.status(), profile.name());
-        return expected == GoTo.Status.ARRIVED ? Optional.of(movement) : Optional.empty();
+        return expected == GoTo.Status.ARRIVED ? Optional.of(end) : Optional.empty();
     }
 }

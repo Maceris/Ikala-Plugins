@@ -52,19 +52,20 @@ class TestHierarchy {
      * @return The packed places.
      */
     static List<Long> places(Navigation navigation, List<ChunkPos> chunks) {
+        return places(navigation, PLAYER.size(), chunks);
+    }
+
+    /**
+     * Every place for a class in the chunks that have nav chunks.
+     *
+     * @param navigation The navigation.
+     * @param size The class.
+     * @param chunks The chunks to look in.
+     * @return The packed places.
+     */
+    static List<Long> places(Navigation navigation, SizeClass size, List<ChunkPos> chunks) {
         final NavView view = navigation.view();
-        final List<Long> places = new ArrayList<>();
-        for (ChunkPos pos : chunks) {
-            for (int i = 0; i < World.CHUNK_SIZE * World.CHUNK_SIZE * World.CHUNK_SIZE; ++i) {
-                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
-                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
-                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
-                if (view.fits(PLAYER.size(), x, y, z)) {
-                    places.add(NavView.pack(x, y, z));
-                }
-            }
-        }
-        return places;
+        return NavFixtures.cells(chunks, (x, y, z) -> view.fits(size, x, y, z));
     }
 
     /**
@@ -89,14 +90,8 @@ class TestHierarchy {
      * @return The chunks.
      */
     static Map<ChunkPos, Chunk> generated(long seed, int side) {
-        final Map<ChunkPos, Chunk> world = new HashMap<>();
-        for (int cy = 0; cy < 3; ++cy) {
-            for (int cz = 0; cz < side; ++cz) {
-                for (int cx = 0; cx < side; ++cx) {
-                    world.put(new ChunkPos(cx, cy, cz), NavFixtures.air());
-                }
-            }
-        }
+        final Map<ChunkPos, Chunk> world =
+                NavFixtures.air(new ChunkPos(0, 0, 0), new ChunkPos(side - 1, 2, side - 1));
         final int size = side * World.CHUNK_SIZE;
         final Random random = new Random(seed);
         for (int z = 0; z < size; ++z) {
@@ -250,9 +245,7 @@ class TestHierarchy {
         // Fill a standing place with stone: it is no longer in a group
         final int filled = ChunkGroups.index(9, 1, 7);
         assertTrue(first.level1(filled) >= 0);
-        NavFixtures.set(world, 9, 1, 7, NavFixtures.STONE);
-        navigation.blocksChanged(
-                Map.of(origin, world.get(origin).copy()), List.of(new int[] {9, 1, 7}));
+        NavFixtures.edit(navigation, world, NavFixtures.STONE, new int[] {9, 1, 7});
         final ChunkGroups second = hierarchy.groups(origin).orElseThrow();
         assertNotSame(first, second);
         assertEquals(ChunkGroups.NONE, second.level1(filled));

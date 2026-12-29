@@ -1,5 +1,8 @@
 package com.ikalagaming.converter.modelgraph;
 
+import static com.ikalagaming.converter.modelgraph.MeshChecks.assertClosed;
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.link;
+import static com.ikalagaming.converter.modelgraph.ModelGraphs.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -7,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.converter.modelgraph.export.Glb;
 import com.ikalagaming.converter.modelgraph.export.PartExport;
 import com.ikalagaming.converter.modelgraph.field.MeshField;
+import com.ikalagaming.converter.modelgraph.grid.GridException;
 import com.ikalagaming.converter.modelgraph.recipe.ModelEvaluator;
 import com.ikalagaming.converter.modelgraph.recipe.ModelLibrary;
 import com.ikalagaming.converter.modelgraph.recipe.PartNodes;
@@ -18,11 +22,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -111,36 +116,6 @@ class PartNodesTest {
     }
 
     /**
-     * Add a node with settings.
-     *
-     * @param graph The graph.
-     * @param type Its type.
-     * @param settings Its settings, key then value.
-     * @return Its ID.
-     */
-    private static String node(Graph graph, String type, String... settings) {
-        final Graph.Node node = graph.add(type, 0, 0);
-        for (int i = 0; i < settings.length; i += 2) {
-            graph.setParam(node.getId(), settings[i], settings[i + 1]);
-        }
-        return node.getId();
-    }
-
-    /**
-     * Link two pins, which must fit.
-     *
-     * @param graph The graph.
-     * @param from The node linked from.
-     * @param fromPin Its output.
-     * @param to The node linked to.
-     * @param toPin Its input.
-     */
-    private static void link(Graph graph, String from, String fromPin, String to, String toPin) {
-        assertEquals(
-                Graph.LinkResult.LINKED, graph.link(from, fromPin, to, toPin), from + " > " + to);
-    }
-
-    /**
      * A part graph: the body's lower leg with a claw, meshed and output.
      *
      * @return The graph.
@@ -218,7 +193,7 @@ class PartNodesTest {
         }
         assertEquals(0.5, top, 0.004);
         assertEquals(0.05, wide, 0.004);
-        assertClosed(part.mesh().data().getIndices());
+        assertClosed(part.mesh().data());
         // Written out, each slot is a material and the ring a point group
         final Path file = folder.resolve("leg.glb");
         Files.write(file, PartExport.glb(part, "leg"));
@@ -380,14 +355,10 @@ class PartNodesTest {
         // A part must say what it covers, and be named as partgen names briefs
         graph.setParam(part, PartNodes.COVERS, "");
         final Map<String, String> settings = graph.node(part).getParams();
-        assertThrows(
-                com.ikalagaming.converter.modelgraph.grid.GridException.class,
-                () -> PartNodes.brief(settings, "leg", file));
+        assertThrows(GridException.class, () -> PartNodes.brief(settings, "leg", file));
         graph.setParam(part, PartNodes.COVERS, "lowerLeg.L");
         final Map<String, String> covered = graph.node(part).getParams();
-        assertThrows(
-                com.ikalagaming.converter.modelgraph.grid.GridException.class,
-                () -> PartNodes.brief(covered, "Bird Leg", file));
+        assertThrows(GridException.class, () -> PartNodes.brief(covered, "Bird Leg", file));
     }
 
     /** A part output refuses meshes on the grid, and bad colors. */
@@ -407,7 +378,9 @@ class PartNodesTest {
         assertTrue(colors.getMessage().contains("one each"), colors.getMessage());
         final Graph block = library.newGraph();
         assertTrue(!ModelEvaluator.makesPart(block));
-        assertThrows(RuntimeException.class, () -> evaluator.part(block));
+        final Exception none = assertThrows(RuntimeException.class, () -> evaluator.part(block));
+        assertTrue(
+                none.getMessage().contains("a part graph needs a part output"), none.getMessage());
     }
 
     /**
@@ -417,28 +390,7 @@ class PartNodesTest {
      * @return Its JSON.
      */
     static String json(byte[] bytes) {
-        final int length =
-                java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(12);
+        final int length = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(12);
         return new String(bytes, 20, length, StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Check every edge has a partner running the other way.
-     *
-     * @param indices The triangles.
-     */
-    private static void assertClosed(int[] indices) {
-        final Map<Long, Integer> edges = new HashMap<>();
-        for (int t = 0; t < indices.length; t += 3) {
-            for (int e = 0; e < 3; ++e) {
-                edges.merge(
-                        (long) indices[t + e] << 32 | indices[t + (e + 1) % 3], 1, Integer::sum);
-            }
-        }
-        for (Map.Entry<Long, Integer> edge : edges.entrySet()) {
-            final long a = edge.getKey() >>> 32;
-            final long b = edge.getKey() & 0xffffffffL;
-            assertEquals(edge.getValue(), edges.getOrDefault(b << 32 | a, 0), a + " > " + b);
-        }
     }
 }

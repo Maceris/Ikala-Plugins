@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.flags.ConfigFlags;
 import com.ikalagaming.graphics.ui.Button;
@@ -18,26 +17,22 @@ import com.ikalagaming.graphics.ui.Dropdown;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Length;
 import com.ikalagaming.graphics.ui.Node;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.spec.Observable;
 import com.ikalagaming.graphics.ui.spec.ObservableList;
 import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecEvent;
 import com.ikalagaming.graphics.ui.spec.SpecException;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.graphics.ui.spec.UiSpec;
 import com.ikalagaming.graphics.ui.style.StyleKey;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListResourceBundle;
@@ -46,22 +41,14 @@ import java.util.stream.Stream;
 /** UI specs opened on a headless IkGui context. */
 class SpecInstanceTest {
 
+    /** How long to wait for another thread to do its part. */
+    private static final Duration JOIN_LIMIT = Duration.ofSeconds(10);
+
     /** A headless IkGui context and UI manager for each test. */
     @RegisterExtension final HeadlessUi ui = HeadlessUi.create();
 
     /** A list item, read through reflection by bindings. */
     public record Item(String name, int count) {}
-
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
 
     private static UiSpec spec(String content) {
         return spec("surface: { id: test, anchors: top-left, width: 400, height: 300 }\n", content);
@@ -69,12 +56,11 @@ class SpecInstanceTest {
 
     private static UiSpec spec(String header, String content) {
         String yaml = header + content;
-        return SpecLoader.load(
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "test");
+        return Specs.of(yaml);
     }
 
     private SpecInstance open(UiSpec spec, SpecBindings bindings) {
-        SpecInstance instance = SpecInstance.open(manager, owner, spec, bindings);
+        SpecInstance instance = SpecInstance.open(ui.manager(), ui.owner(), spec, bindings);
         ui.frames(2);
         return instance;
     }
@@ -96,8 +82,8 @@ class SpecInstanceTest {
                                 """),
                         new SpecBindings());
 
-        assertEquals(1, manager.surfaceCount());
-        assertEquals(1, manager.specCount());
+        assertEquals(1, ui.manager().surfaceCount());
+        assertEquals(1, ui.manager().specCount());
         Button start = assertInstanceOf(Button.class, instance.find("buttons/start"));
         assertEquals("Start", start.getText());
         assertInstanceOf(Column.class, instance.find(""));
@@ -141,7 +127,7 @@ class SpecInstanceTest {
                 assertThrows(SpecException.class, () -> open(spec, new SpecBindings()))
                         .getMessage();
         assertTrue(message.contains(expected), message);
-        assertEquals(0, manager.surfaceCount());
+        assertEquals(0, ui.manager().surfaceCount());
     }
 
     @Test
@@ -176,11 +162,11 @@ class SpecInstanceTest {
                         new SpecBindings().handler("named", event -> submitted.add(event.value())));
 
         ui.click(instance.find("name"));
-        context.io.addInputCharacters("Ikala");
+        ui.context().io.addInputCharacters("Ikala");
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, true);
+        ui.context().io.addKeyEvent(Key.ENTER, true);
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, false);
+        ui.context().io.addKeyEvent(Key.ENTER, false);
         ui.frames(2);
 
         assertEquals(List.of("Ikala"), submitted);
@@ -209,15 +195,15 @@ content:
         assertEquals("Red", dropdown.getText());
 
         // Open it, then move down one and choose with Enter
-        context.io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
+        ui.context().io.configFlags |= ConfigFlags.NAV_ENABLE_KEYBOARD;
         ui.click(dropdown);
-        context.io.addKeyEvent(Key.ARROW_DOWN, true);
+        ui.context().io.addKeyEvent(Key.ARROW_DOWN, true);
         ui.frame();
-        context.io.addKeyEvent(Key.ARROW_DOWN, false);
+        ui.context().io.addKeyEvent(Key.ARROW_DOWN, false);
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, true);
+        ui.context().io.addKeyEvent(Key.ENTER, true);
         ui.frame();
-        context.io.addKeyEvent(Key.ENTER, false);
+        ui.context().io.addKeyEvent(Key.ENTER, false);
         ui.frames(2);
 
         assertEquals(List.of("1"), chosen);
@@ -270,7 +256,7 @@ content:
                             shown.set(false);
                         });
         other.start();
-        other.join();
+        assertTrue(other.join(JOIN_LIMIT), "The other thread didn't end");
         assertEquals("Count: 1", label.getText(), "Applied on the render thread, next frame");
         ui.frame();
 
@@ -440,14 +426,15 @@ content:
         assertEquals(0, text.listenerCount());
         assertEquals(0, list.listenerCount());
         assertEquals("one", label.getText());
-        assertEquals(0, manager.surfaceCount());
-        assertEquals(0, manager.specCount());
+        assertEquals(0, ui.manager().surfaceCount());
+        assertEquals(0, ui.manager().specCount());
     }
 
     @Test
     void unloadingClosesSpecsAndNodeTypes() {
         GraphicsContext library = new GraphicsContext("Library-Plugin", null);
-        manager.getNodeTypes()
+        ui.manager()
+                .getNodeTypes()
                 .register(
                         library, "library.banner", (id, p) -> new Label(id, p.string("text", "")));
         Observable<String> text = Observable.of("mine");
@@ -458,28 +445,28 @@ content:
         GraphicsContext user = new GraphicsContext("User-Plugin", null);
         SpecInstance usesBanner =
                 SpecInstance.open(
-                        manager,
+                        ui.manager(),
                         user,
                         spec(
                                 "surface: { id: other }\n",
                                 "content: { type: library.banner, id: b, text: Hi }\n"),
                         new SpecBindings());
         ui.frames(2);
-        assertEquals(2, manager.specCount());
+        assertEquals(2, ui.manager().specCount());
 
-        manager.removeAllOwnedBy(library);
+        ui.manager().removeAllOwnedBy(library);
         ui.frame();
 
         assertTrue(usesBanner.isClosed(), "Built from the unloaded plugin's node type");
         assertFalse(mine.isClosed());
-        assertFalse(manager.getNodeTypes().names().contains("library.banner"));
+        assertFalse(ui.manager().getNodeTypes().names().contains("library.banner"));
 
-        manager.removeAllOwnedBy(owner);
+        ui.manager().removeAllOwnedBy(ui.owner());
         ui.frame();
         assertTrue(mine.isClosed());
         assertEquals(0, text.listenerCount());
-        assertEquals(0, manager.specCount());
-        assertEquals(0, manager.surfaceCount());
+        assertEquals(0, ui.manager().specCount());
+        assertEquals(0, ui.manager().surfaceCount());
     }
 
     @Test
@@ -510,14 +497,14 @@ content:
         Label label = (Label) instance.find("");
         Thread other = new Thread(instance::close);
         other.start();
-        other.join();
+        assertTrue(other.join(JOIN_LIMIT), "The other thread didn't end");
         assertTrue(instance.isClosed(), "Closed straight away");
         text.set("two");
         ui.frame();
 
         assertEquals("one", label.getText(), "The queued update was skipped");
         assertEquals(0, text.listenerCount(), "Torn down on the next frame");
-        assertEquals(0, manager.surfaceCount());
+        assertEquals(0, ui.manager().surfaceCount());
     }
 
     @Test
@@ -525,10 +512,10 @@ content:
         SpecInstance instance =
                 open(spec("content: { type: label, id: l, text: Hi }\n"), new SpecBindings());
 
-        manager.add(owner, new com.ikalagaming.graphics.ui.Surface("test"));
+        ui.manager().add(ui.owner(), new com.ikalagaming.graphics.ui.Surface("test"));
 
         assertTrue(instance.isClosed());
-        assertEquals(0, manager.specCount());
-        assertNotNull(manager.get("test"));
+        assertEquals(0, ui.manager().specCount());
+        assertNotNull(ui.manager().get("test"));
     }
 }

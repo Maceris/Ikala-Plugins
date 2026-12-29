@@ -28,8 +28,6 @@ import com.ikalagaming.graphics.gui.util.KeyChord;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.function.IntConsumer;
@@ -41,27 +39,11 @@ import java.util.function.IntConsumer;
  * <p>Upstream the test windows sit on top of the test app's own windows, the demo window and a
  * "Hello, world!" window. Tests that use them call {@link #app()} from their UI.
  */
-class IkGuiSuiteNavTest {
+class IkGuiSuiteNavTest extends IkGuiSuite {
     /** The name of the demo window, which upstream calls "Dear ImGui Demo". */
     private static final String DEMO = "IkGui Demo Window";
 
-    private IkGuiTestContext ctx;
-
     private final IkBoolean showDemoWindow = new IkBoolean(true);
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
 
     /** The windows of the test suite app. */
     private void app() {

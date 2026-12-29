@@ -2,7 +2,6 @@ package com.ikalagaming.factory.server.nav;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.world.ChunkPos;
@@ -34,61 +33,6 @@ class TestLevelSearch {
     /** How much dearer than the cheapest path the paths may be on average. */
     private static final double MEAN_RATIO = 1.03;
 
-    /** What a trip found. */
-    record Trip(boolean reached, long cost, int pieces) {}
-
-    /**
-     * Follow a trip piece by piece, each from where the last ended.
-     *
-     * @param hierarchy The groups.
-     * @param view The world.
-     * @param start The packed start.
-     * @param goal The packed goal.
-     * @param near How many box widths from the goal a group is searched as itself.
-     * @return What it found.
-     */
-    static Trip trip(Hierarchy hierarchy, NavView view, long start, long goal, double near) {
-        return trip(hierarchy, view, PLAYER, start, goal, near);
-    }
-
-    /**
-     * Follow a trip piece by piece, each from where the last ended, for a profile.
-     *
-     * @param hierarchy The groups.
-     * @param view The world.
-     * @param profile How the body moves.
-     * @param start The packed start.
-     * @param goal The packed goal.
-     * @param near How many box widths from the goal a group is searched as itself.
-     * @return What it found.
-     */
-    static Trip trip(
-            Hierarchy hierarchy,
-            NavView view,
-            MovementProfile profile,
-            long start,
-            long goal,
-            double near) {
-        long at = start;
-        long cost = 0;
-        for (int pieces = 1; pieces <= MAX_PIECES; ++pieces) {
-            final NavPath piece =
-                    LevelSearch.next(
-                            hierarchy, view, profile, at, goal, near, PathSearch.DEFAULT_LIMIT);
-            cost += piece.cost();
-            if (piece.reached()) {
-                return new Trip(true, cost, pieces);
-            }
-            if (!piece.onTheWay()) {
-                return new Trip(false, cost, pieces);
-            }
-            final long end = piece.moves().getLast().place();
-            assertNotEquals(at, end, "a piece went nowhere");
-            at = end;
-        }
-        return new Trip(false, cost, MAX_PIECES);
-    }
-
     /**
      * Long trips over seeded terrain, searched coarse and fine: each finds the goal exactly when
      * plain A* does, never cheaper than A*'s path, and not much dearer on average.
@@ -96,42 +40,13 @@ class TestLevelSearch {
     @Test
     void testMatchesPlainSearch() {
         for (double near : new double[] {LevelSearch.NEAR, 0.5}) {
-            double ratios = 0;
-            double worst = 1;
-            int found = 0;
-            int pieces = 0;
-            int missed = 0;
+            final LevelTrips trips = new LevelTrips(near);
             for (long seed = 1; seed <= 3; ++seed) {
                 final Navigation navigation =
                         TestHierarchy.navigation(TestHierarchy.generated(seed, SIDE));
                 final List<Long> places =
                         TestHierarchy.places(navigation, TestHierarchy.middle(SIDE));
-                final Hierarchy hierarchy = navigation.hierarchy(PLAYER);
-                final Random random = new Random(seed);
-                int trips = 0;
-                while (trips < TRIPS) {
-                    final long start = places.get(random.nextInt(places.size()));
-                    final long goal = places.get(random.nextInt(places.size()));
-                    if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                        continue;
-                    }
-                    ++trips;
-                    final NavPath best =
-                            PathSearch.search(navigation.view(), PLAYER, start, goal, 1_000_000);
-                    final Trip trip = trip(hierarchy, navigation.view(), start, goal, near);
-                    assertEquals(
-                            best.reached(), trip.reached(), seed + ": " + start + " to " + goal);
-                    if (!best.reached()) {
-                        ++missed;
-                        continue;
-                    }
-                    assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    final double ratio = (double) trip.cost() / best.cost();
-                    ratios += ratio;
-                    worst = Math.max(worst, ratio);
-                    ++found;
-                    pieces += trip.pieces();
-                }
+                trips.check(navigation, PLAYER, new Random(seed), TRIPS, places, places);
             }
             log.debug(
                     String.format(
@@ -139,13 +54,13 @@ class TestLevelSearch {
                             "near %.1f: %d found, %d unreachable, mean ratio %.4f, worst %.4f,"
                                     + " %.1f pieces a trip",
                             near,
-                            found,
-                            missed,
-                            ratios / found,
-                            worst,
-                            (double) pieces / found));
-            assertTrue(found > 0 && missed > 0);
-            assertTrue(ratios / found <= MEAN_RATIO, String.valueOf(ratios / found));
+                            trips.found(),
+                            trips.missed(),
+                            trips.meanRatio(),
+                            trips.worstRatio(),
+                            trips.meanPieces()));
+            assertTrue(trips.found() > 0 && trips.missed() > 0);
+            assertTrue(trips.meanRatio() <= MEAN_RATIO, String.valueOf(trips.meanRatio()));
         }
     }
 
@@ -172,12 +87,15 @@ class TestLevelSearch {
                 long best = Long.MAX_VALUE;
                 for (int i = 0; i < goals.length; ++i) {
                     goals[i] = places.get(random.nextInt(places.size()));
-                    final NavPath one = PathSearch.search(view, PLAYER, start, goals[i], 1_000_000);
+                    final NavPath one =
+                            PathSearch.search(
+                                    view, PLAYER, start, goals[i], LevelTrips.PLAIN_LIMIT);
                     if (one.reached()) {
                         best = Math.min(best, one.cost());
                     }
                 }
-                final NavPath any = PathSearch.search(view, PLAYER, start, goals, 1_000_000);
+                final NavPath any =
+                        PathSearch.search(view, PLAYER, start, goals, LevelTrips.PLAIN_LIMIT);
                 assertEquals(best != Long.MAX_VALUE, any.reached());
                 if (!any.reached()) {
                     ++missed;
@@ -241,7 +159,8 @@ class TestLevelSearch {
                 continue;
             }
             final NavPath plain =
-                    PathSearch.search(navigation.view(), PLAYER, start, goal, 1_000_000);
+                    PathSearch.search(
+                            navigation.view(), PLAYER, start, goal, LevelTrips.PLAIN_LIMIT);
             final NavPath piece =
                     LevelSearch.next(
                             hierarchy,

@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
@@ -165,5 +167,53 @@ class FiberMathTest {
     @Test
     void ambientAllScatteredIsColor() {
         assertEquals(0.4, FiberMath.ambient(0.4, 0.5, 1), 1e-9);
+    }
+
+    /** The shader has the same math, its paths' fits in particular. */
+    @Test
+    void shaderHasTheSameMath() {
+        final ShaderText lighting = ShaderText.of("include/lighting.glsl");
+        assertEquals((float) FiberMath.IOR, lighting.constant("FIBER_IOR"));
+        assertEquals((float) FiberMath.SHIFT, lighting.constant("FIBER_SHIFT"));
+        assertEquals((float) FiberMath.MIN_ROUGHNESS, lighting.constant("FIBER_MIN_ROUGHNESS"));
+        lighting.function("fiberGaussian")
+                .assertHas("exp(-0.5 * x * x / (width * width)) / (sqrt(2 * PI) * width)");
+        lighting.function("fiberFresnel")
+                .assertHas(
+                        "f0 = sqr((1 - FIBER_IOR) / (1 + FIBER_IOR))",
+                        "f0 + (1 - f0) * pow(1 - clamp(cosTheta, 0, 1), 5)");
+        lighting.function("fiberBSDF")
+                .assertHas(
+                        "cosThetaD = cos(0.5 * abs(asin(sinThetaV) - asin(sinThetaL)))",
+                        "inversesqrt(dot(aroundL, aroundL) * dot(aroundV, aroundV) + 1e-4)",
+                        "cosHalfPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0, 1))",
+                        // R
+                        "fiberGaussian(roughness2 * sqrt(2) * max(cosHalfPhi, 1e-3),"
+                                + " sinSum + 2 * FIBER_SHIFT) * 0.25 * cosHalfPhi"
+                                + " * fiberFresnel(sqrt(clamp(0.5 + 0.5 * dot(toView, toLight), 0,"
+                                + " 1))) * 2 * material.specular",
+                        // TT
+                        "a = 1 / (1.19 / cosThetaD + 0.36 * cosThetaD)",
+                        "h = cosHalfPhi * (1 + a * (0.6 - 0.8 * cosPhi))",
+                        "f = fiberFresnel(cosThetaD * sqrt(clamp(1 - h * h, 0, 1)))",
+                        "fiberGaussian(0.5 * roughness2, sinSum - FIBER_SHIFT)"
+                                + " * exp(-3.65 * cosPhi - 3.98) * sqr(1 - f)"
+                                + " * pow(baseLinear, vec3(0.5 * sqrt(max(1 - sqr(h * a), 0))"
+                                + " / cosThetaD))",
+                        // TRT
+                        "f = fiberFresnel(cosThetaD * 0.5)",
+                        "fiberGaussian(2 * roughness2, sinSum - 4 * FIBER_SHIFT)"
+                                + " * exp(17 * cosPhi - 16.78) * sqr(1 - f) * f"
+                                + " * pow(baseLinear, vec3(0.8 / cosThetaD))",
+                        // Between fibers
+                        "facing = normalize(aroundV + 1e-4 * toView)",
+                        "wrapped = clamp((dot(facing, toLight) + 1) / 4, 0, 1)",
+                        "mix(wrapped, 1 - abs(sinThetaL), 0.33) * 3 / (4 * PI)",
+                        "mix(single, baseLinear * spread, clamp(material.subsurface, 0, 1))");
+        lighting.function("fiberAmbient")
+                .assertHas(
+                        "vec3(0.14 * material.specular) + 0.05 * pow(baseLinear, vec3(0.8))"
+                                + " + 0.44 * sqrt(baseLinear)",
+                        "mix(single, baseLinear, clamp(material.subsurface, 0, 1))");
     }
 }

@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.sim;
 
+import static com.ikalagaming.factory.sim.SimFixtures.run;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -80,32 +81,16 @@ class TestClimbing {
         return new PlayerInput(buttons, TOWARD_WALL, 0);
     }
 
-    /**
-     * Step one input for a number of frames.
-     *
-     * @param start Where to start.
-     * @param input The input, every frame.
-     * @param frames How many frames.
-     * @return Where it ends.
-     */
-    private static Movement run(Movement start, PlayerInput input, int frames) {
-        Movement movement = start;
-        for (int i = 0; i < frames; ++i) {
-            movement = PlayerSimulation.step(movement, input, LADDER, GameMode.SURVIVAL);
-        }
-        return movement;
-    }
-
     /** Walking into the ladder climbs it at the climbing speed, then walks onto the wall's top. */
     @Test
     void testClimbUpAndOff() {
         final PlayerInput forward = holding(PlayerInput.FORWARD);
-        final Movement climbing = run(at(0, true), forward, 30);
+        final Movement climbing = run(at(0, true), forward, 30, LADDER);
         assertEquals(30 * PlayerSimulation.CLIMB_SPEED, climbing.y());
         // Held against the board, not through it
         assertTrue(climbing.z() >= Fixed.ONE / 8 + PlayerSimulation.HALF_WIDTH);
 
-        final Movement off = run(climbing, forward, 240);
+        final Movement off = run(climbing, forward, 240, LADDER);
         assertEquals(HEIGHT * Fixed.ONE, off.y());
         assertTrue(off.z() < -Fixed.ONE, "walked onto the wall, at z " + off.z());
         assertTrue(off.onGround());
@@ -114,14 +99,14 @@ class TestClimbing {
     /** Holding jump climbs without moving into the face. */
     @Test
     void testJumpClimbs() {
-        final Movement after = run(at(0, true), holding(PlayerInput.UP), 30);
+        final Movement after = run(at(0, true), holding(PlayerInput.UP), 30, LADDER);
         assertEquals(30 * PlayerSimulation.CLIMB_SPEED, after.y());
     }
 
     /** Sneaking holds the body where it is. */
     @Test
     void testSneakHolds() {
-        final Movement after = run(at(2 * Fixed.ONE, false), holding(PlayerInput.DOWN), 60);
+        final Movement after = run(at(2 * Fixed.ONE, false), holding(PlayerInput.DOWN), 60, LADDER);
         assertEquals(2 * Fixed.ONE, after.y());
     }
 
@@ -141,7 +126,11 @@ class TestClimbing {
     @Test
     void testSideSpeed() {
         final Movement after =
-                run(at(Fixed.ONE, false), holding(PlayerInput.RIGHT | PlayerInput.SPRINT), 3);
+                run(
+                        at(Fixed.ONE, false),
+                        holding(PlayerInput.RIGHT | PlayerInput.SPRINT),
+                        3,
+                        LADDER);
         assertTrue(after.vx() > 0);
         assertTrue(after.vx() <= PlayerSimulation.CLIMB_SIDE_SPEED);
     }

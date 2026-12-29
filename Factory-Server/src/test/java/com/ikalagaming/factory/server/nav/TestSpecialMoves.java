@@ -10,7 +10,6 @@ import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Body;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.Gait;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
@@ -105,37 +104,6 @@ class TestSpecialMoves {
     }
 
     /**
-     * Fill a box of cells with a block.
-     *
-     * @param world The world.
-     * @param x0 The lowest x.
-     * @param x1 The highest x.
-     * @param y0 The lowest y.
-     * @param y1 The highest y.
-     * @param z0 The lowest z.
-     * @param z1 The highest z.
-     * @param stone Stone if true, else air.
-     */
-    @SuppressWarnings("java:S107") // A box and what goes in it
-    private static void fill(
-            Map<ChunkPos, Chunk> world,
-            int x0,
-            int x1,
-            int y0,
-            int y1,
-            int z0,
-            int z1,
-            boolean stone) {
-        for (int y = y0; y <= y1; ++y) {
-            for (int z = z0; z <= z1; ++z) {
-                for (int x = x0; x <= x1; ++x) {
-                    NavFixtures.set(world, x, y, z, stone ? NavFixtures.STONE : World.AIR);
-                }
-            }
-        }
-    }
-
-    /**
      * The frog's world: a stone floor at y 0, x 0 to 15 and z 0 to 3, with a pit three wide through
      * it at x 4 to 6, and a ledge two blocks high from x 12 on.
      *
@@ -143,9 +111,9 @@ class TestSpecialMoves {
      */
     private static Map<ChunkPos, Chunk> pond() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-        fill(world, 0, 15, 0, 0, 0, 3, true);
-        fill(world, 4, 6, 0, 0, 0, 3, false);
-        fill(world, 12, 15, 1, 2, 0, 3, true);
+        NavFixtures.fill(world, 0, 15, 0, 0, 0, 3, NavFixtures.STONE);
+        NavFixtures.fill(world, 4, 6, 0, 0, 0, 3, World.AIR);
+        NavFixtures.fill(world, 12, 15, 1, 2, 0, 3, NavFixtures.STONE);
         return world;
     }
 
@@ -157,8 +125,8 @@ class TestSpecialMoves {
      */
     private static Map<ChunkPos, Chunk> tower() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-        fill(world, 0, 15, 0, 0, 0, 3, true);
-        fill(world, 0, 1, 1, 4, 0, 3, true);
+        NavFixtures.fill(world, 0, 15, 0, 0, 0, 3, NavFixtures.STONE);
+        NavFixtures.fill(world, 0, 1, 1, 4, 0, 3, NavFixtures.STONE);
         return world;
     }
 
@@ -170,9 +138,9 @@ class TestSpecialMoves {
      */
     private static Map<ChunkPos, Chunk> vault() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-        fill(world, 0, 15, 0, 0, 0, 15, true);
-        fill(world, 5, 9, 1, 4, 5, 9, true);
-        fill(world, 6, 8, 1, 3, 6, 8, false);
+        NavFixtures.fill(world, 0, 15, 0, 0, 0, 15, NavFixtures.STONE);
+        NavFixtures.fill(world, 5, 9, 1, 4, 5, 9, NavFixtures.STONE);
+        NavFixtures.fill(world, 6, 8, 1, 3, 6, 8, World.AIR);
         return world;
     }
 
@@ -184,36 +152,9 @@ class TestSpecialMoves {
      */
     private static Map<ChunkPos, Chunk> chasm() {
         final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-        fill(world, 0, 15, 0, 0, 0, 12, true);
-        fill(world, 6, 9, 0, 0, 2, 12, false);
+        NavFixtures.fill(world, 0, 15, 0, 0, 0, 12, NavFixtures.STONE);
+        NavFixtures.fill(world, 6, 9, 0, 0, 2, 12, World.AIR);
         return world;
-    }
-
-    /**
-     * The moves of a kind out of a place.
-     *
-     * @param view The world.
-     * @param profile Who moves.
-     * @param x The place's x.
-     * @param y The place's y.
-     * @param z The place's z.
-     * @param kind The kind.
-     * @return The moves.
-     */
-    private static List<Move> moves(
-            NavView view, MovementProfile profile, int x, int y, int z, Move.Kind kind) {
-        final List<Move> found = new ArrayList<>();
-        new MoveGenerator(view, profile)
-                .moves(
-                        x,
-                        y,
-                        z,
-                        move -> {
-                            if (move.kind() == kind) {
-                                found.add(move);
-                            }
-                        });
-        return found;
     }
 
     /**
@@ -238,13 +179,19 @@ class TestSpecialMoves {
     void testLeaps() {
         final Map<ChunkPos, Chunk> world = pond();
         final NavView view = NavFixtures.view(world);
-        assertTrue(endsAt(moves(view, FROG, 3, 1, 1, Move.Kind.LEAP), 7, 1, 1), "over the pit");
-        assertFalse(endsAt(moves(view, FROG, 2, 1, 1, Move.Kind.LEAP), 7, 1, 1), "five out");
-        assertTrue(endsAt(moves(view, FROG, 11, 1, 1, Move.Kind.LEAP), 12, 3, 1), "the ledge");
-        assertTrue(moves(view, FROG, 11, 1, 1, Move.Kind.JUMP_UP).isEmpty());
-        assertTrue(moves(view, TOAD, 3, 1, 1, Move.Kind.LEAP).isEmpty());
+        assertTrue(
+                endsAt(NavFixtures.moves(view, FROG, 3, 1, 1, Move.Kind.LEAP), 7, 1, 1),
+                "over the pit");
+        assertFalse(
+                endsAt(NavFixtures.moves(view, FROG, 2, 1, 1, Move.Kind.LEAP), 7, 1, 1),
+                "five out");
+        assertTrue(
+                endsAt(NavFixtures.moves(view, FROG, 11, 1, 1, Move.Kind.LEAP), 12, 3, 1),
+                "the ledge");
+        assertTrue(NavFixtures.moves(view, FROG, 11, 1, 1, Move.Kind.JUMP_UP).isEmpty());
+        assertTrue(NavFixtures.moves(view, TOAD, 3, 1, 1, Move.Kind.LEAP).isEmpty());
         final Move over =
-                moves(view, FROG, 3, 1, 1, Move.Kind.LEAP).stream()
+                NavFixtures.moves(view, FROG, 3, 1, 1, Move.Kind.LEAP).stream()
                         .filter(m -> m.x() == 7)
                         .findFirst()
                         .orElseThrow();
@@ -254,8 +201,12 @@ class TestSpecialMoves {
         // A ceiling a block over the floor's top, over the pit, in the middle row
         NavFixtures.set(world, 5, 3, 1, NavFixtures.STONE);
         final NavView roofed = NavFixtures.view(world);
-        assertFalse(endsAt(moves(roofed, FROG, 3, 1, 1, Move.Kind.LEAP), 7, 1, 1), "under it");
-        assertTrue(endsAt(moves(roofed, FROG, 3, 1, 2, Move.Kind.LEAP), 7, 1, 2), "beside it");
+        assertFalse(
+                endsAt(NavFixtures.moves(roofed, FROG, 3, 1, 1, Move.Kind.LEAP), 7, 1, 1),
+                "under it");
+        assertTrue(
+                endsAt(NavFixtures.moves(roofed, FROG, 3, 1, 2, Move.Kind.LEAP), 7, 1, 2),
+                "beside it");
     }
 
     /**
@@ -265,9 +216,9 @@ class TestSpecialMoves {
     @Test
     void testFrogGoesOver() {
         final Map<ChunkPos, Chunk> world = pond();
-        final Trip trip = follow(world, FROG, TINY, standing(1, 1, 1), 14, 3, 1, true);
+        final Trip trip = follow(world, FROG, TINY, NavFixtures.standing(1, 1, 1), 14, 3, 1, true);
         assertTrue(trip.path().moves().stream().anyMatch(m -> m.kind() == Move.Kind.LEAP));
-        follow(world, TOAD, TINY, standing(1, 1, 1), 14, 3, 1, false);
+        follow(world, TOAD, TINY, NavFixtures.standing(1, 1, 1), 14, 3, 1, false);
     }
 
     /** Every leap in the frog's world, replayed through the real movement code, lands. */
@@ -284,17 +235,20 @@ class TestSpecialMoves {
     void testGlides() {
         final Map<ChunkPos, Chunk> world = tower();
         final NavView view = NavFixtures.view(world);
-        final List<Move> glides = moves(view, GLIDER, 1, 5, 1, Move.Kind.GLIDE);
+        final List<Move> glides = NavFixtures.moves(view, GLIDER, 1, 5, 1, Move.Kind.GLIDE);
         assertFalse(glides.isEmpty());
         for (Move glide : glides) {
             assertEquals(1, glide.y(), glide.toString());
             assertTrue(glide.x() >= 8 && glide.x() <= 13, glide.toString());
         }
-        assertTrue(moves(view, GLIDER, 1, 5, 1, Move.Kind.DROP).isEmpty(), "four is too far");
-        assertTrue(moves(view, TOAD, 1, 5, 1, Move.Kind.GLIDE).isEmpty());
-        fill(world, 5, 5, 1, 3, 0, 3, true);
         assertTrue(
-                moves(NavFixtures.view(world), GLIDER, 1, 5, 1, Move.Kind.GLIDE).isEmpty(),
+                NavFixtures.moves(view, GLIDER, 1, 5, 1, Move.Kind.DROP).isEmpty(),
+                "four is too far");
+        assertTrue(NavFixtures.moves(view, TOAD, 1, 5, 1, Move.Kind.GLIDE).isEmpty());
+        NavFixtures.fill(world, 5, 5, 1, 3, 0, 3, NavFixtures.STONE);
+        assertTrue(
+                NavFixtures.moves(NavFixtures.view(world), GLIDER, 1, 5, 1, Move.Kind.GLIDE)
+                        .isEmpty(),
                 "the wall is in the way");
     }
 
@@ -302,9 +256,10 @@ class TestSpecialMoves {
     @Test
     void testGlidesDown() {
         final Map<ChunkPos, Chunk> world = tower();
-        final Trip trip = follow(world, GLIDER, TINY, standing(0, 5, 1), 15, 1, 1, true);
+        final Trip trip =
+                follow(world, GLIDER, TINY, NavFixtures.standing(0, 5, 1), 15, 1, 1, true);
         assertTrue(trip.path().moves().stream().anyMatch(m -> m.kind() == Move.Kind.GLIDE));
-        follow(world, GLIDER, TINY, standing(15, 1, 1), 0, 5, 1, false);
+        follow(world, GLIDER, TINY, NavFixtures.standing(15, 1, 1), 0, 5, 1, false);
     }
 
     /** Every glide in the glider's world, replayed through the real movement code, lands. */
@@ -322,18 +277,25 @@ class TestSpecialMoves {
     void testBlinksIn() {
         final Map<ChunkPos, Chunk> world = vault();
         final NavView view = NavFixtures.view(world);
-        assertTrue(endsAt(moves(view, BLINKER, 4, 1, 7, Move.Kind.BLINK), 6, 1, 7), "the wall");
-        assertTrue(endsAt(moves(view, BLINKER, 7, 1, 7, Move.Kind.BLINK), 7, 5, 7), "the roof");
-        assertFalse(endsAt(moves(view, BLINKER, 1, 1, 7, Move.Kind.BLINK), 6, 1, 7), "too far");
-        assertTrue(moves(view, WALKER, 4, 1, 7, Move.Kind.BLINK).isEmpty());
+        assertTrue(
+                endsAt(NavFixtures.moves(view, BLINKER, 4, 1, 7, Move.Kind.BLINK), 6, 1, 7),
+                "the wall");
+        assertTrue(
+                endsAt(NavFixtures.moves(view, BLINKER, 7, 1, 7, Move.Kind.BLINK), 7, 5, 7),
+                "the roof");
+        assertFalse(
+                endsAt(NavFixtures.moves(view, BLINKER, 1, 1, 7, Move.Kind.BLINK), 6, 1, 7),
+                "too far");
+        assertTrue(NavFixtures.moves(view, WALKER, 4, 1, 7, Move.Kind.BLINK).isEmpty());
         final Navigation navigation = TestHierarchy.navigation(world);
         final long start = NavView.pack(1, 1, 1);
         final long inside = NavView.pack(7, 1, 7);
         assertEquals(Hierarchy.Answer.YES, navigation.reachable(BLINKER, start, inside));
         assertEquals(Hierarchy.Answer.NO, navigation.reachable(WALKER, start, inside));
-        final Trip trip = follow(world, BLINKER, SMALL, standing(1, 1, 1), 7, 1, 7, true);
+        final Trip trip =
+                follow(world, BLINKER, SMALL, NavFixtures.standing(1, 1, 1), 7, 1, 7, true);
         assertTrue(trip.teleports() > 0);
-        follow(world, WALKER, SMALL, standing(1, 1, 1), 7, 1, 7, false);
+        follow(world, WALKER, SMALL, NavFixtures.standing(1, 1, 1), 7, 1, 7, false);
     }
 
     /**
@@ -343,8 +305,10 @@ class TestSpecialMoves {
     @Test
     void testTeleportsAcross() {
         final Map<ChunkPos, Chunk> world = chasm();
-        final Trip cast = follow(world, CASTER, SMALL, standing(4, 1, 9), 11, 1, 9, true);
-        final Trip walked = follow(world, WALKER, SMALL, standing(4, 1, 9), 11, 1, 9, true);
+        final Trip cast =
+                follow(world, CASTER, SMALL, NavFixtures.standing(4, 1, 9), 11, 1, 9, true);
+        final Trip walked =
+                follow(world, WALKER, SMALL, NavFixtures.standing(4, 1, 9), 11, 1, 9, true);
         assertTrue(cast.teleports() > 0);
         assertTrue(
                 cast.path().moves().stream().noneMatch(m -> m.kind().special()),
@@ -361,38 +325,12 @@ class TestSpecialMoves {
     void testMatchesPlainSearch() {
         for (MovementProfile profile : List.of(FROG, GLIDER, BLINKER)) {
             final Navigation over = TestHierarchy.navigation(TestHierarchy.generated(3, SIDE));
-            final List<Long> places = places(over, profile.size(), TestHierarchy.middle(SIDE));
-            final Hierarchy hierarchy = over.hierarchy(profile);
-            final Random random = new Random(7);
-            int trips = 0;
-            int found = 0;
-            int special = 0;
-            while (trips < TRIPS) {
-                final long start = places.get(random.nextInt(places.size()));
-                final long goal = places.get(random.nextInt(places.size()));
-                if (LevelSearch.distance(start, goal) < LevelSearch.SHORT_TRIP) {
-                    continue;
-                }
-                ++trips;
-                final NavPath best =
-                        PathSearch.search(over.view(), profile, start, goal, 1_000_000);
-                final TestLevelSearch.Trip trip =
-                        TestLevelSearch.trip(
-                                hierarchy, over.view(), profile, start, goal, LevelSearch.NEAR);
-                final String what = profile.name() + ": " + start + " to " + goal;
-                assertEquals(best.reached(), trip.reached(), what);
-                assertEquals(
-                        best.reached(),
-                        over.reachable(profile, start, goal) == Hierarchy.Answer.YES,
-                        what);
-                if (best.reached()) {
-                    ++found;
-                    assertTrue(trip.cost() >= best.cost(), trip.cost() + " < " + best.cost());
-                    special += (int) best.moves().stream().filter(m -> m.kind().special()).count();
-                }
-            }
-            assertTrue(found > 0, profile.name());
-            assertTrue(special > 0, profile.name());
+            final List<Long> places =
+                    TestHierarchy.places(over, profile.size(), TestHierarchy.middle(SIDE));
+            final LevelTrips trips = new LevelTrips();
+            trips.check(over, profile, new Random(7), TRIPS, places, places);
+            assertTrue(trips.found() > 0, profile.name());
+            assertTrue(trips.moves(Move.Kind::special) > 0, profile.name());
         }
     }
 
@@ -407,7 +345,7 @@ class TestSpecialMoves {
         assertEditsMatchFresh(
                 () -> {
                     final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-                    fill(world, 0, last(), 0, 0, 0, last(), true);
+                    NavFixtures.fill(world, 0, last(), 0, 0, 0, last(), NavFixtures.STONE);
                     return world;
                 },
                 far,
@@ -424,8 +362,8 @@ class TestSpecialMoves {
         assertEditsMatchFresh(
                 () -> {
                     final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-                    fill(world, 0, last(), 7, 7, 0, last(), true);
-                    fill(world, 0, 2, 8, 11, 0, last(), true);
+                    NavFixtures.fill(world, 0, last(), 7, 7, 0, last(), NavFixtures.STONE);
+                    NavFixtures.fill(world, 0, 2, 8, 11, 0, last(), NavFixtures.STONE);
                     return world;
                 },
                 GLIDER,
@@ -443,7 +381,7 @@ class TestSpecialMoves {
         assertEditsMatchFresh(
                 () -> {
                     final Map<ChunkPos, Chunk> world = NavFixtures.world("flat.txt");
-                    fill(world, 0, last(), 0, 0, 0, last(), true);
+                    NavFixtures.fill(world, 0, last(), 0, 0, 0, last(), NavFixtures.STONE);
                     return world;
                 },
                 far,
@@ -474,45 +412,10 @@ class TestSpecialMoves {
         for (int in = 0; in < World.CHUNK_SIZE; ++in) {
             for (int y : heights) {
                 for (int[] block : new int[][] {{in, y, mid}, {mid, y, in}}) {
-                    final Map<ChunkPos, Chunk> world = worlds.get();
-                    final Navigation over = TestHierarchy.navigation(world);
-                    final Hierarchy hierarchy = over.hierarchy(profile);
-                    final List<ChunkPos> chunks = new ArrayList<>(world.keySet());
-                    chunks.forEach(hierarchy::groups);
-                    for (int level = GroupRef.CHUNK_LEVEL + 1; level <= hierarchy.top(); ++level) {
-                        hierarchy.upper(level, 0, 0, 0);
-                    }
-                    NavFixtures.set(world, block[0], block[1], block[2], NavFixtures.STONE);
-                    final ChunkPos pos = ChunkPos.containing(block[0], block[1], block[2]);
-                    over.blocksChanged(Map.of(pos, world.get(pos).copy()), List.of(block));
-                    TestEdits.assertMatchesFresh(over, hierarchy, chunks, in * 100 + y);
+                    TestEdits.assertStoneMatchesFresh(worlds.get(), profile, block);
                 }
             }
         }
-    }
-
-    /**
-     * Every place of a class in some chunks.
-     *
-     * @param over The navigation.
-     * @param size The class.
-     * @param chunks The chunks.
-     * @return The packed places.
-     */
-    private static List<Long> places(Navigation over, SizeClass size, List<ChunkPos> chunks) {
-        final NavView view = over.view();
-        final List<Long> places = new ArrayList<>();
-        for (ChunkPos pos : chunks) {
-            for (int i = 0; i < World.CHUNK_VOLUME; ++i) {
-                final int x = (int) pos.blockX() + ChunkGroups.indexX(i);
-                final int y = (int) pos.blockY() + ChunkGroups.indexY(i);
-                final int z = (int) pos.blockZ() + ChunkGroups.indexZ(i);
-                if (view.fits(size, x, y, z)) {
-                    places.add(NavView.pack(x, y, z));
-                }
-            }
-        }
-        return places;
     }
 
     /**
@@ -538,7 +441,7 @@ class TestSpecialMoves {
                         continue;
                     }
                     final Move start = new Move(Move.Kind.START, x, y, z, view.feet(x, y, z), 0);
-                    for (Move move : moves(view, profile, x, y, z, kind)) {
+                    for (Move move : NavFixtures.moves(view, profile, x, y, z, kind)) {
                         ++count;
                         final String result = replay(blocks, view, profile, body, start, move);
                         if (result != null) {
@@ -579,7 +482,7 @@ class TestSpecialMoves {
                         body,
                         view);
         final Gait gait = profile.gait();
-        Movement movement = standingAt(start.x(), start.feet(), start.z());
+        Movement movement = NavFixtures.standingAt(start.x(), start.feet(), start.z());
         for (int frame = 0; frame < MOVE_FRAMES; ++frame) {
             final PlayerInput input = follower.input(movement);
             if (follower.status() == PathFollower.Status.ARRIVED) {
@@ -596,40 +499,6 @@ class TestSpecialMoves {
                 (double) movement.x() / Fixed.ONE,
                 (double) movement.y() / Fixed.ONE,
                 (double) movement.z() / Fixed.ONE);
-    }
-
-    /**
-     * A body standing in the middle of a cell on its floor.
-     *
-     * @param x The cell's x.
-     * @param feet The floor, in grid steps.
-     * @param z The cell's z.
-     * @return The movement.
-     */
-    private static Movement standingAt(int x, int feet, int z) {
-        return new Movement(
-                MoveMode.WALKING,
-                Fixed.ONE * x + Fixed.ONE / 2,
-                (long) feet * Fixed.ONE / BlockShape.CELL,
-                Fixed.ONE * z + Fixed.ONE / 2,
-                0,
-                0,
-                0,
-                0,
-                0,
-                true);
-    }
-
-    /**
-     * A body standing in the middle of a cell, the floor at its bottom.
-     *
-     * @param x The cell's x.
-     * @param y The cell's y.
-     * @param z The cell's z.
-     * @return The movement.
-     */
-    private static Movement standing(int x, int y, int z) {
-        return standingAt(x, y * BlockShape.CELL, z);
     }
 
     /**

@@ -28,6 +28,9 @@ class TestMusicEngine {
     /** Seconds of sound to measure at once. */
     private static final double MOMENT = 0.05;
 
+    /** Seconds of music a change may take to come in, far more than any phrase. */
+    private static final double PATIENCE = 120;
+
     private static Stream<String> genres() {
         return LIBRARY.genres().keySet().stream();
     }
@@ -85,11 +88,11 @@ class TestMusicEngine {
             Files.writeString(
                     folder.resolve(genre + GenreLibrary.GENRE_SUFFIX),
                             """
-                    tempo: [80, 90]
-                    volume: %d
-                    scales: [minor]
-                    parts: {pad: {patch: warm_pad, range: [50, 70]}}
-                    """
+                            tempo: [80, 90]
+                            volume: %d
+                            scales: [minor]
+                            parts: {pad: {patch: warm_pad, range: [50, 70]}}
+                            """
                             .formatted("loud".equals(genre) ? 0 : -80));
         }
         final GenreLibrary library = GenreLibrary.load(folder);
@@ -114,7 +117,8 @@ class TestMusicEngine {
     private static float[] renderUntil(MusicEngine engine, String genre) {
         engine.setTarget(new Target(genre, 4, 2, false));
         float[] sound = new float[0];
-        while (!genre.equals(engine.getView().genre())) {
+        for (double t = 0; !genre.equals(engine.getView().genre()); t += MOMENT) {
+            assertTrue(t < PATIENCE, genre + " never came in");
             sound = Recorder.record(engine, List.of(), MOMENT);
         }
         return sound;

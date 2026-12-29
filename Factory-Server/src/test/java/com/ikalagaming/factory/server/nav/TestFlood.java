@@ -7,7 +7,10 @@ import com.ikalagaming.factory.world.MovementProfile;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Random;
 
@@ -59,6 +62,7 @@ class TestFlood {
                 ++found;
             } else {
                 // Out of reach, or only by leaving the box
+                assertTrue(moves(view, start, goal).isEmpty(), "missed " + start + " to " + goal);
                 ++missed;
             }
         }
@@ -134,8 +138,8 @@ class TestFlood {
      * @return The count, or empty if there is no such path.
      */
     private static OptionalLong moves(NavView view, long start, long goal) {
-        final java.util.Map<Long, Integer> depth = new java.util.HashMap<>();
-        final java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
+        final Map<Long, Integer> depth = new HashMap<>();
+        final ArrayDeque<Long> queue = new ArrayDeque<>();
         final MoveGenerator generator = new MoveGenerator(view, PLAYER);
         depth.put(start, 0);
         queue.add(start);

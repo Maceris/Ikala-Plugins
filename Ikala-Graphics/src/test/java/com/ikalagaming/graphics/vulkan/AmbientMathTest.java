@@ -3,6 +3,8 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -106,5 +108,39 @@ class AmbientMathTest {
         assertEquals(0.04f, plastic.z, EPSILON);
         Vector3f metal = AmbientMath.specularColor(base, 1, 0.5f, 0, new Vector3f());
         assertTrue(metal.equals(base, EPSILON));
+    }
+
+    @Test
+    void theShaderHasTheSameMath() {
+        final ShaderText lighting = ShaderText.of("include/lighting.glsl");
+        assertEquals(
+                AmbientMath.DIELECTRIC_SPECULAR_SCALE,
+                lighting.constant("DIELECTRIC_SPECULAR_SCALE"));
+        assertEquals(AmbientMath.MIN_N_DOT_V, lighting.constant("MIN_N_DOT_V"));
+        assertEquals(
+                AmbientMath.FRESNEL_AVERAGE_DIVISOR, lighting.constant("FRESNEL_AVERAGE_DIVISOR"));
+        lighting.function("specularColor")
+                .assertHas(
+                        "0.3 * baseLinear.x + 0.6 * baseLinear.y + 0.1 * baseLinear.z",
+                        "baseLuminance > 0 ? baseLinear / baseLuminance : vec3(1)",
+                        "material.specular * DIELECTRIC_SPECULAR_SCALE"
+                                + " * mix(vec3(1), baseTint, material.specularTint)",
+                        "baseLinear, material.metallic");
+        lighting.function("environmentBRDF")
+                .assertHas(
+                        "c0 = vec4(-1, -0.0275, -0.572, 0.022)",
+                        "c1 = vec4(1, 0.0425, 1.04, -0.04)",
+                        "r = roughness * c0 + c1",
+                        "min(r.x * r.x, exp2(-9.28 * max(nDotV, MIN_N_DOT_V))) * r.x + r.y",
+                        "vec2(-1.04 * a004 + r.z, max(1.04 * a004 + r.w, 0))");
+        lighting.function("ambientParts")
+                .assertHas(
+                        "singleWhite = scaleBias.x + scaleBias.y",
+                        "min(f0 * scaleBias.x + scaleBias.y, vec3(singleWhite))",
+                        "missed = 1 - singleWhite",
+                        "average = f0 + (1 - f0) / FRESNEL_AVERAGE_DIVISOR",
+                        "singleScatter * average / (1 - missed * average) * missed",
+                        "specular = singleScatter + multiScatter",
+                        "(1 - specular) * baseLinear * (1 - material.metallic)");
     }
 }

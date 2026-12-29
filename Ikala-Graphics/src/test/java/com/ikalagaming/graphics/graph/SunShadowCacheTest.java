@@ -21,27 +21,17 @@ import java.util.Random;
 /** How the sun's far cascades are kept in place and what of them is drawn again. */
 class SunShadowCacheTest {
 
-    private static final int WIDTH = 1920;
-    private static final int HEIGHT = 1080;
     private static final double SHADOW_DISTANCE = 192;
-    private static final Vector3f SUN = new Vector3f(0.3f, -0.85f, 0.4f).normalize();
 
     /** A cache and the cascades it fills out each frame. */
     private static final class Frames {
         final SunShadowCache cache = new SunShadowCache();
-        final CascadeShadowSplit[] cascades =
-                new CascadeShadowSplit[CascadeShadowSplit.SHADOW_MAP_CASCADE_COUNT];
-
-        Frames() {
-            for (int i = 0; i < cascades.length; ++i) {
-                cascades[i] = new CascadeShadowSplit();
-            }
-        }
+        final CascadeShadowSplit[] cascades = ShadowFixtures.cascades();
 
         CascadeShadowSplit[] plan(Camera camera, Vector3f sun) {
             cache.plan(
                     cascades,
-                    new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix(),
+                    ShadowFixtures.projection().getInverseProjectionMatrix(),
                     camera.getInvViewMatrix(),
                     camera.getPosition(),
                     sun,
@@ -51,38 +41,10 @@ class SunShadowCacheTest {
         }
     }
 
-    private static Camera camera(double x, double y, double z, float pitch, float yaw) {
-        Camera camera = new Camera();
-        camera.setPosition(x, y, z);
-        camera.setRotation(pitch, yaw);
-        return camera;
-    }
-
-    /**
-     * Where a world point lands in a cascade's map, in texels, and its depth.
-     *
-     * @param cascade The cascade.
-     * @param camera The camera it was planned for.
-     * @param world The world point.
-     * @return The texel coordinates and depth.
-     */
-    private static Vector3f texelOf(CascadeShadowSplit cascade, Camera camera, Vector3d world) {
-        Vector4f clip =
-                new Vector4f(
-                                (float) (world.x - camera.getPosition().x()),
-                                (float) (world.y - camera.getPosition().y()),
-                                (float) (world.z - camera.getPosition().z()),
-                                1)
-                        .mul(cascade.getProjViewMatrix());
-        return new Vector3f(
-                (clip.x / clip.w * 0.5f + 0.5f) * cascade.getMapSize(),
-                (clip.y / clip.w * 0.5f + 0.5f) * cascade.getMapSize(),
-                clip.z / clip.w);
-    }
-
     @Test
     void theFirstFrameDrawsEverythingWhole() {
-        CascadeShadowSplit[] cascades = new Frames().plan(camera(0, 30, 0, 0.3f, 0), SUN);
+        CascadeShadowSplit[] cascades =
+                new Frames().plan(ShadowFixtures.camera(0, 30, 0, 0.3f, 0), ShadowFixtures.SUN);
         for (int i = 0; i < cascades.length; ++i) {
             assertEquals(SunShadowCache.Redraw.ALL, cascades[i].getRedraw(), "Cascade " + i);
             assertEquals(SunShadowCache.CACHED[i], cascades[i].isCached());
@@ -92,9 +54,10 @@ class SunShadowCacheTest {
     @Test
     void turningDrawsNothingAgain() {
         Frames frames = new Frames();
-        frames.plan(camera(5, 30, -7, 0.3f, 0), SUN);
+        frames.plan(ShadowFixtures.camera(5, 30, -7, 0.3f, 0), ShadowFixtures.SUN);
         for (float yaw = 0.2f; yaw < 2 * Math.PI; yaw += 0.41f) {
-            CascadeShadowSplit[] cascades = frames.plan(camera(5, 30, -7, 0.3f, yaw), SUN);
+            CascadeShadowSplit[] cascades =
+                    frames.plan(ShadowFixtures.camera(5, 30, -7, 0.3f, yaw), ShadowFixtures.SUN);
             for (int i = 0; i < cascades.length; ++i) {
                 if (SunShadowCache.CACHED[i]) {
                     assertEquals(SunShadowCache.Redraw.NONE, cascades[i].getRedraw());
@@ -107,22 +70,22 @@ class SunShadowCacheTest {
     @Test
     void walkingMovesACascadeOnlyAtItsSteps() {
         Frames frames = new Frames();
-        Camera start = camera(0, 30, 0, 0.3f, 1.1f);
-        CascadeShadowSplit[] first = frames.plan(start, SUN);
+        Camera start = ShadowFixtures.camera(0, 30, 0, 0.3f, 1.1f);
+        CascadeShadowSplit[] first = frames.plan(start, ShadowFixtures.SUN);
         Vector3d ground = new Vector3d(11.3, 2, -4.7);
         Vector3f[] before = new Vector3f[first.length];
         for (int i = 0; i < first.length; ++i) {
-            before[i] = texelOf(first[i], start, ground);
+            before[i] = ShadowFixtures.texelOf(first[i], start.getPosition(), ground);
         }
         int[] moves = new int[first.length];
         for (int step = 1; step <= 400; ++step) {
-            Camera moved = camera(step * 0.25, 30, step * 0.1, 0.3f, 1.1f);
-            CascadeShadowSplit[] cascades = frames.plan(moved, SUN);
+            Camera moved = ShadowFixtures.camera(step * 0.25, 30, step * 0.1, 0.3f, 1.1f);
+            CascadeShadowSplit[] cascades = frames.plan(moved, ShadowFixtures.SUN);
             for (int i = 0; i < cascades.length; ++i) {
                 if (!SunShadowCache.CACHED[i]) {
                     continue;
                 }
-                Vector3f texel = texelOf(cascades[i], moved, ground);
+                Vector3f texel = ShadowFixtures.texelOf(cascades[i], moved.getPosition(), ground);
                 if (cascades[i].getRedraw() == SunShadowCache.Redraw.SCROLL) {
                     moves[i] += 1;
                     // Shifted by just as far as the ground moved in the map, at the same depth
@@ -161,12 +124,13 @@ class SunShadowCacheTest {
     @Test
     void walkingShiftsTheMapsAlongInsteadOfDrawingThemWhole() {
         Frames frames = new Frames();
-        frames.plan(camera(0, 30, 0, 0.3f, 1.1f), SUN);
+        frames.plan(ShadowFixtures.camera(0, 30, 0, 0.3f, 1.1f), ShadowFixtures.SUN);
         int[] scrolls = new int[SunShadowCache.CACHED.length];
         int[] wholes = new int[SunShadowCache.CACHED.length];
         for (int step = 1; step <= 800; ++step) {
-            Camera moved = camera(step * 0.25, 30 + step * 0.01, step * 0.1, 0.3f, 1.1f);
-            CascadeShadowSplit[] cascades = frames.plan(moved, SUN);
+            Camera moved =
+                    ShadowFixtures.camera(step * 0.25, 30 + step * 0.01, step * 0.1, 0.3f, 1.1f);
+            CascadeShadowSplit[] cascades = frames.plan(moved, ShadowFixtures.SUN);
             for (int i = 0; i < cascades.length; ++i) {
                 if (!SunShadowCache.CACHED[i]) {
                     continue;
@@ -211,19 +175,19 @@ class SunShadowCacheTest {
     @Test
     void aChangedBoxIsDrawnAfterAShift() {
         Frames frames = new Frames();
-        frames.plan(camera(0, 30, 0, 0.3f, 1.1f), SUN);
+        frames.plan(ShadowFixtures.camera(0, 30, 0, 0.3f, 1.1f), ShadowFixtures.SUN);
         double[] min = {2, 22, 2};
         double[] max = {10, 30, 10};
         // Walk until the middle cascade shifts, with the box changed just before
         for (int step = 1; step <= 400; ++step) {
             frames.cache.invalidate(min, max);
-            Camera moved = camera(step * 0.25, 30, step * 0.1, 0.3f, 1.1f);
-            CascadeShadowSplit[] cascades = frames.plan(moved, SUN);
+            Camera moved = ShadowFixtures.camera(step * 0.25, 30, step * 0.1, 0.3f, 1.1f);
+            CascadeShadowSplit[] cascades = frames.plan(moved, ShadowFixtures.SUN);
             if (cascades[1].getRedraw() != SunShadowCache.Redraw.SCROLL) {
                 continue;
             }
             // The box waits a frame, then is drawn where it now is in the map
-            CascadeShadowSplit[] next = frames.plan(moved, SUN);
+            CascadeShadowSplit[] next = frames.plan(moved, ShadowFixtures.SUN);
             assertEquals(SunShadowCache.Redraw.PART, next[1].getRedraw());
             int[] rect = next[1].getRedrawRect();
             for (int c = 0; c < 8; ++c) {
@@ -232,7 +196,7 @@ class SunShadowCacheTest {
                                 (c & 1) == 0 ? min[0] : max[0],
                                 (c & 2) == 0 ? min[1] : max[1],
                                 (c & 4) == 0 ? min[2] : max[2]);
-                Vector3f texel = texelOf(next[1], moved, corner);
+                Vector3f texel = ShadowFixtures.texelOf(next[1], moved.getPosition(), corner);
                 assertTrue(texel.x >= rect[0] && texel.x <= rect[2], "Corner " + c);
                 assertTrue(texel.y >= rect[1] && texel.y <= rect[3], "Corner " + c);
             }
@@ -245,16 +209,16 @@ class SunShadowCacheTest {
     void theSliceAlwaysFits() {
         Frames frames = new Frames();
         Random random = new Random(5);
-        Matrix4f inverseProjection = new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix();
+        Matrix4f inverseProjection = ShadowFixtures.projection().getInverseProjectionMatrix();
         for (int frame = 0; frame < 200; ++frame) {
             Camera camera =
-                    camera(
+                    ShadowFixtures.camera(
                             frame * 1.7,
                             20 + random.nextDouble() * 40,
                             frame * -0.9,
                             (float) (random.nextDouble() * 1.2 - 0.6),
                             (float) (random.nextDouble() * 2 * Math.PI));
-            CascadeShadowSplit[] cascades = frames.plan(camera, SUN);
+            CascadeShadowSplit[] cascades = frames.plan(camera, ShadowFixtures.SUN);
             for (int i = 0; i < cascades.length; ++i) {
                 if (!SunShadowCache.CACHED[i]) {
                     continue;
@@ -267,7 +231,8 @@ class SunShadowCacheTest {
                         ray.div(-ray.z).mul(far);
                         Vector3f render = camera.getInvViewMatrix().transformPosition(ray);
                         Vector3d world = new Vector3d(render).add(camera.getPosition());
-                        Vector3f texel = texelOf(cascades[i], camera, world);
+                        Vector3f texel =
+                                ShadowFixtures.texelOf(cascades[i], camera.getPosition(), world);
                         int size = cascades[i].getMapSize();
                         assertTrue(texel.x >= 2 && texel.x <= size - 2, "Frame " + frame);
                         assertTrue(texel.y >= 2 && texel.y <= size - 2, "Frame " + frame);
@@ -281,17 +246,19 @@ class SunShadowCacheTest {
     @Test
     void aSunStepIsCaughtUpOneCascadeAFrame() {
         Frames frames = new Frames();
-        Camera camera = camera(0, 30, 0, 0.3f, 0);
-        frames.plan(camera, SUN);
+        Camera camera = ShadowFixtures.camera(0, 30, 0, 0.3f, 0);
+        frames.plan(camera, ShadowFixtures.SUN);
         // Less than a step: nothing moves
-        Vector3f nudged = new Vector3f(SUN).rotateY((float) Math.toRadians(0.1)).normalize();
+        Vector3f nudged =
+                new Vector3f(ShadowFixtures.SUN).rotateY((float) Math.toRadians(0.1)).normalize();
         for (CascadeShadowSplit cascade : frames.plan(camera, nudged)) {
             if (cascade.isCached()) {
                 assertEquals(SunShadowCache.Redraw.NONE, cascade.getRedraw());
             }
         }
         // A whole degree: the middle cascade first, the far one the frame after
-        Vector3f turned = new Vector3f(SUN).rotateY((float) Math.toRadians(1)).normalize();
+        Vector3f turned =
+                new Vector3f(ShadowFixtures.SUN).rotateY((float) Math.toRadians(1)).normalize();
         CascadeShadowSplit[] first = frames.plan(camera, turned);
         assertEquals(SunShadowCache.Redraw.ALL, first[1].getRedraw());
         assertEquals(SunShadowCache.Redraw.NONE, first[2].getRedraw());
@@ -306,12 +273,12 @@ class SunShadowCacheTest {
     @Test
     void aChangedBoxIsDrawnAgainOnce() {
         Frames frames = new Frames();
-        Camera camera = camera(0, 30, 0, 0.3f, 0);
-        frames.plan(camera, SUN);
+        Camera camera = ShadowFixtures.camera(0, 30, 0, 0.3f, 0);
+        frames.plan(camera, ShadowFixtures.SUN);
         double[] min = {2, 22, 2};
         double[] max = {10, 30, 10};
         frames.cache.invalidate(min, max);
-        CascadeShadowSplit[] cascades = frames.plan(camera, SUN);
+        CascadeShadowSplit[] cascades = frames.plan(camera, ShadowFixtures.SUN);
         for (int i = 0; i < cascades.length; ++i) {
             if (!SunShadowCache.CACHED[i]) {
                 continue;
@@ -327,7 +294,7 @@ class SunShadowCacheTest {
                                 (c & 1) == 0 ? min[0] : max[0],
                                 (c & 2) == 0 ? min[1] : max[1],
                                 (c & 4) == 0 ? min[2] : max[2]);
-                Vector3f texel = texelOf(cascade, camera, corner);
+                Vector3f texel = ShadowFixtures.texelOf(cascade, camera.getPosition(), corner);
                 assertTrue(texel.x >= rect[0] && texel.x <= rect[2], "Cascade " + i);
                 assertTrue(texel.y >= rect[1] && texel.y <= rect[3], "Cascade " + i);
             }
@@ -335,7 +302,7 @@ class SunShadowCacheTest {
             long whole = (long) cascade.getMapSize() * cascade.getMapSize();
             assertTrue(area < whole / 4, "Cascade " + i + " part " + area);
         }
-        for (CascadeShadowSplit cascade : frames.plan(camera, SUN)) {
+        for (CascadeShadowSplit cascade : frames.plan(camera, ShadowFixtures.SUN)) {
             if (cascade.isCached()) {
                 assertEquals(SunShadowCache.Redraw.NONE, cascade.getRedraw());
             }
@@ -345,15 +312,15 @@ class SunShadowCacheTest {
     @Test
     void boxesFarApartAreDrawnOnSeparateFrames() {
         Frames frames = new Frames();
-        Camera camera = camera(0, 30, 0, 0.3f, 0);
-        frames.plan(camera, SUN);
+        Camera camera = ShadowFixtures.camera(0, 30, 0, 0.3f, 0);
+        frames.plan(camera, ShadowFixtures.SUN);
         frames.cache.invalidate(new double[] {2, 22, 2}, new double[] {6, 26, 6});
         frames.cache.invalidate(new double[] {-12, 22, 10}, new double[] {-8, 26, 14});
         long total = 0;
         int parts = 0;
         int[] around = {Integer.MAX_VALUE, Integer.MAX_VALUE, 0, 0};
         for (int frame = 0; frame < 3; ++frame) {
-            CascadeShadowSplit cascade = frames.plan(camera, SUN)[1];
+            CascadeShadowSplit cascade = frames.plan(camera, ShadowFixtures.SUN)[1];
             if (cascade.getRedraw() == SunShadowCache.Redraw.PART) {
                 ++parts;
                 int[] rect = cascade.getRedrawRect();
@@ -375,14 +342,14 @@ class SunShadowCacheTest {
     @Test
     void turnedOffEveryCascadeIsFittedAndDrawnWhole() {
         Frames frames = new Frames();
-        Camera camera = camera(0, 30, 0, 0.3f, 0);
-        frames.plan(camera, SUN);
+        Camera camera = ShadowFixtures.camera(0, 30, 0, 0.3f, 0);
+        frames.plan(camera, ShadowFixtures.SUN);
         frames.cache.plan(
                 frames.cascades,
-                new Projection(WIDTH, HEIGHT).getInverseProjectionMatrix(),
+                ShadowFixtures.projection().getInverseProjectionMatrix(),
                 camera.getInvViewMatrix(),
                 camera.getPosition(),
-                SUN,
+                ShadowFixtures.SUN,
                 SHADOW_DISTANCE,
                 false);
         for (CascadeShadowSplit cascade : frames.cascades) {
@@ -390,7 +357,7 @@ class SunShadowCacheTest {
             assertEquals(SunShadowCache.Redraw.ALL, cascade.getRedraw());
         }
         // Turned on again, the cached ones start over
-        CascadeShadowSplit[] again = frames.plan(camera, SUN);
+        CascadeShadowSplit[] again = frames.plan(camera, ShadowFixtures.SUN);
         for (int i = 0; i < again.length; ++i) {
             assertEquals(SunShadowCache.Redraw.ALL, again[i].getRedraw());
         }
@@ -402,8 +369,8 @@ class SunShadowCacheTest {
     void testWalkingAllocatesNothing() {
         Allocations.requireMeaningfulCounts();
         Frames frames = new Frames();
-        Camera camera = camera(0, 30, 0, 0.3f, 1.1f);
-        Projection projection = new Projection(WIDTH, HEIGHT);
+        Camera camera = ShadowFixtures.camera(0, 30, 0, 0.3f, 1.1f);
+        Projection projection = ShadowFixtures.projection();
         int[] step = {0};
         int[] scrolls = {0};
         assertEquals(
@@ -417,7 +384,7 @@ class SunShadowCacheTest {
                                     projection.getInverseProjectionMatrix(),
                                     camera.getInvViewMatrix(),
                                     camera.getPosition(),
-                                    SUN,
+                                    ShadowFixtures.SUN,
                                     SHADOW_DISTANCE,
                                     true);
                             for (int i = 0; i < frames.cascades.length; ++i) {

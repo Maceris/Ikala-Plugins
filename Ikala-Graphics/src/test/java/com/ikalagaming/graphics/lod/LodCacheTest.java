@@ -36,38 +36,6 @@ class LodCacheTest {
         return store;
     }
 
-    /**
-     * A copy of a mesh with one triangle's material, corners or a vertex lock changed.
-     *
-     * @param mesh The mesh.
-     * @param change 0 for a material, 1 to drop a triangle, 2 to lock a vertex.
-     * @return The copy.
-     */
-    private static LodMesh changed(LodMesh mesh, int change) {
-        final LodMesh.Builder builder = LodMesh.builder(mesh.getOrigin().clone());
-        final int[] remap = new int[mesh.getVertexCount()];
-        for (int v = 0; v < remap.length; ++v) {
-            remap[v] =
-                    builder.vertex(mesh.position(v, 0), mesh.position(v, 1), mesh.position(v, 2));
-            if (mesh.isLocked(v) || (change == 2 && v == 0)) {
-                builder.lock(remap[v]);
-            }
-        }
-        for (int t = 0; t < mesh.getTriangleCount(); ++t) {
-            if (change == 1 && t == 0) {
-                continue;
-            }
-            final int material = change == 0 && t == 0 ? mesh.material(t) + 1 : mesh.material(t);
-            builder.triangle(
-                    remap[mesh.corner(t, 0)],
-                    remap[mesh.corner(t, 1)],
-                    remap[mesh.corner(t, 2)],
-                    material,
-                    mesh.visibility(t));
-        }
-        return builder.build();
-    }
-
     /** A second store over the same sections reads every cell, and has the same DAG. */
     @Test
     void testWarmLoadsEverything(@TempDir Path folder) {
@@ -89,7 +57,7 @@ class LodCacheTest {
         final List<LodMesh> sections = LodFixtures.terrain(2);
         final LodStore cold = built(sections, new LodCache(folder, NO_CAP));
         final List<LodMesh> edited = new ArrayList<>(sections);
-        edited.set(0, changed(sections.getFirst(), 1));
+        edited.set(0, LodMeshes.changed(sections.getFirst(), LodMeshes.Change.TRIANGLE_GONE));
         final LodStore warm = built(edited, new LodCache(folder, NO_CAP));
         // The section's cell, then one parent a level up to the root
         int levels = 0;
@@ -107,9 +75,9 @@ class LodCacheTest {
         final LodStore first = built(sections, new LodCache(folder, NO_CAP));
         final LodStore.CellKey leaf = first.cellOf(LodFixtures.position(sections.getFirst()));
         final String key = first.cacheKey(leaf);
-        for (int change = 0; change < 3; ++change) {
+        for (LodMeshes.Change change : LodMeshes.Change.values()) {
             final List<LodMesh> edited = new ArrayList<>(sections);
-            edited.set(0, changed(sections.getFirst(), change));
+            edited.set(0, LodMeshes.changed(sections.getFirst(), change));
             final LodStore store = built(edited, new LodCache(folder, NO_CAP));
             assertNotEquals(key, store.cacheKey(leaf), "Change " + change);
         }
@@ -165,6 +133,8 @@ class LodCacheTest {
         final LodCache small = new LodCache(folder, total / 2);
         final String readKey = store.cacheKey(read);
         assertNotNull(small.load(readKey, LodStore.BUILDER_VERSION));
+        final Path readFile = small.fileOf(readKey);
+        final Path oldestUnread = files.get(files.getFirst().equals(readFile) ? 1 : 0);
         // Saving one more takes it over the cap
         small.save("extra", LodStore.BUILDER_VERSION, read, store.built(read));
         long after = 0;
@@ -173,11 +143,9 @@ class LodCacheTest {
         }
         assertTrue(after <= total / 2 * 0.9 + 1, after + " of a cap of " + total / 2);
         assertTrue(small.stats().evicted() > 0);
-        assertTrue(Files.exists(small.fileOf(readKey)), "The file just read stays");
+        assertTrue(Files.exists(readFile), "The file just read stays");
         assertTrue(Files.exists(small.fileOf("extra")), "The file just saved stays");
-        assertFalse(
-                Files.exists(files.getFirst()) && !files.getFirst().equals(small.fileOf(readKey)),
-                "The oldest file goes");
+        assertFalse(Files.exists(oldestUnread), "The oldest file goes");
         assertEquals(after, small.stats().folderBytes(), "The scan counted what was there");
     }
 

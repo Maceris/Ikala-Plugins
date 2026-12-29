@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.content.TagFile;
-import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.sim.Aim;
 import com.ikalagaming.factory.sim.Angle;
@@ -17,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -45,20 +42,6 @@ class TestBedPlacing {
     private static final Aim.Hit TOP = new Aim.Hit(0, -1, 0, Aim.UP, Fixed.ONE);
 
     /**
-     * Write a definition file.
-     *
-     * @param folder The data folder.
-     * @param name The block's file name, without its extension.
-     * @param text What it holds.
-     * @throws IOException If it can't be written.
-     */
-    private static void block(Path folder, String name, String text) throws IOException {
-        final Path file = folder.resolve(DefinitionLoader.BLOCKS_FOLDER).resolve(name + ".kvt");
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, text);
-    }
-
-    /**
      * Load stone, a bed, and a bed missing a form.
      *
      * @param base A temporary folder.
@@ -66,20 +49,20 @@ class TestBedPlacing {
      * @throws IOException If the files can't be written.
      */
     private static Registries load(Path base) throws IOException {
-        final Path folder = base.resolve("Test/data");
-        Files.createDirectories(folder);
-        Files.writeString(folder.resolve(TagFile.FILE_NAME), "solid:\n");
-        block(folder, "stone", "{}");
         final String states =
                 "states:{facing:[T;\"north\", \"east\", \"south\", \"west\"], part:[T;\"foot\","
                         + " \"head\"]}, orient:\"bed\", place:\"bed\", ";
         final String foot = "foot:{collision:[N;{from:[I;0, 0, 0], to:[I;16, 9, 16]}]}";
         final String head = "head:{collision:[N;{from:[I;0, 0, 0], to:[I;16, 9, 16]}]}";
-        block(folder, "bed", "{" + states + "forms:{" + foot + ", " + head + "}}");
-        block(folder, "broken", "{" + states + "forms:{" + foot + "}}");
-        final Registries registries = new Registries();
-        DefinitionLoader.loadAll(List.of(folder), registries);
-        return registries;
+        return BlockFiles.load(
+                base,
+                Map.of(
+                        "stone",
+                        "{}",
+                        "bed",
+                        "{" + states + "forms:{" + foot + ", " + head + "}}",
+                        "broken",
+                        "{" + states + "forms:{" + foot + "}}"));
     }
 
     /**

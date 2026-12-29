@@ -31,7 +31,7 @@ public final class VoxelizeMath {
     private static final float HALF = 0.5f;
 
     /** How far inside a voxel a triangle must reach to overlap it, rather than touch it. */
-    private static final float TOUCH = 1e-4f;
+    static final float TOUCH = 1e-4f;
 
     /**
      * The voxels a triangle marks.

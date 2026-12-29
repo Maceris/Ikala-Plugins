@@ -4,71 +4,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.networking.request.clientbound.PlayerState;
-import com.ikalagaming.factory.save.Accounts;
-import com.ikalagaming.factory.server.ServerFixtures.Recorder;
+import com.ikalagaming.factory.server.ServerFixtures.Member;
+import com.ikalagaming.factory.server.ServerFixtures.Session;
 import com.ikalagaming.factory.sim.Angle;
 import com.ikalagaming.factory.sim.Fixed;
-import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
-import com.ikalagaming.factory.world.gen.SpawnFinder;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.time.Clock;
 
 /** Tests for fake players and the commands that steer them. */
+@ExtendWith(ServerFixtures.PermissionNodes.class)
 class TestBots {
     /** Where the world would save; worlds here never write to it. */
     @TempDir Path saveFolder;
-
-    /** Who declares the nodes in these tests. */
-    private static final String OWNER = "TestBots";
-
-    /** Declare the plugin's nodes, as it does when enabled. */
-    @BeforeAll
-    static void declare() throws Exception {
-        ServerFixtures.declarePermissions(OWNER);
-    }
-
-    /** Forget the nodes. */
-    @AfterAll
-    static void forget() {
-        ServerFixtures.forgetPermissions(OWNER);
-    }
-
-    /**
-     * Say something in chat and run a frame.
-     *
-     * @param world The world.
-     * @param player Who says it.
-     * @param text What they say.
-     * @param client Their client.
-     * @return The last line they were told.
-     */
-    private static String say(
-            ServerWorld world, ServerPlayer player, String text, Recorder client) {
-        world.post(() -> world.chat(player, text));
-        world.frame();
-        return client.last().plain();
-    }
-
-    /**
-     * Run frames.
-     *
-     * @param world The world.
-     * @param count How many.
-     */
-    private static void frames(ServerWorld world, int count) {
-        for (int i = 0; i < count; ++i) {
-            world.frame();
-        }
-    }
 
     /**
      * Where a player is, in meters, along x and z, after the last frame.
@@ -85,30 +39,11 @@ class TestBots {
      */
     @Test
     void testBots() {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
-            final Accounts.Account ownerAccount =
-                    world.getAccess()
-                            .accounts()
-                            .register(
-                                    "Owner",
-                                    new byte[] {1},
-                                    Accounts.Role.OWNER,
-                                    false,
-                                    Clock.systemUTC());
-            final Recorder ownerClient = new Recorder();
-            final ServerPlayer[] players = new ServerPlayer[1];
-            world.post(
-                    () -> {
-                        players[0] = world.join(ownerAccount, ownerClient);
-                        // Spectators hover, so nobody falls in the empty world
-                        world.setGameMode(players[0], GameMode.SPECTATOR);
-                    });
-            world.frame();
-            final ServerPlayer owner = players[0];
+        try (Session session = Session.inAir(saveFolder)) {
+            final ServerWorld world = session.world;
+            final Member owner = session.joinHoveringOwner();
 
-            assertEquals("Added Alpha.", say(world, owner, "/bot add Alpha", ownerClient));
+            assertEquals("Added Alpha.", owner.say("/bot add Alpha"));
             assertEquals(1, world.playerCount(), "bots don't count as people");
             final ServerPlayer alpha = world.playerNamed("Alpha");
             assertTrue(alpha.isBot());
@@ -116,51 +51,41 @@ class TestBots {
             // The owner stands at the middle of the spawn block, facing -z
             assertEquals(0.5, start[0], 1e-3);
             assertEquals(-1.5, start[1], 1e-3, "in front of the owner");
-            final PlayerState state =
-                    (PlayerState)
-                            ownerClient.sent.stream()
-                                    .filter(PlayerState.class::isInstance)
-                                    .reduce((a, b) -> b)
-                                    .orElseThrow();
+            final PlayerState state = owner.client().newest(PlayerState.class);
             assertEquals(alpha.getEntity(), state.getOthers().getFirst().entity());
             assertEquals(Angle.HALF, state.getOthers().getFirst().movement().yaw());
 
-            say(world, owner, "/bot do Alpha walk forward", ownerClient);
-            frames(world, 30);
+            owner.say("/bot do Alpha walk forward");
+            session.frames(30);
             final double[] walked = place(alpha);
             assertTrue(walked[1] > start[1] + 2, "walked toward +z, facing the owner");
 
-            say(world, owner, "/bot equip Alpha head test:item/helmet", ownerClient);
-            final String[] head = new String[1];
-            world.post(() -> head[0] = world.appearance(alpha).equipment().get("head"));
-            world.frame();
-            assertEquals("test:item/helmet", head[0]);
+            owner.say("/bot equip Alpha head test:item/helmet");
+            assertEquals(
+                    "test:item/helmet",
+                    session.ask(() -> world.appearance(alpha).equipment().get("head")));
 
-            say(world, owner, "/bot do Alpha follow", ownerClient);
-            frames(world, 300);
+            owner.say("/bot do Alpha follow");
+            session.frames(300);
             final double[] followed = place(alpha);
             assertTrue(
                     Math.hypot(followed[0] - 0.5, followed[1] - 0.5)
                             < BotBehavior.FOLLOW_DISTANCE + 1,
                     () -> "came back near the owner: " + followed[0] + ", " + followed[1]);
 
-            say(world, owner, "/bot record still", ownerClient);
-            frames(world, 9);
-            assertEquals("Recorded 10 frames.", say(world, owner, "/bot record stop", ownerClient));
-            assertEquals(
-                    "Alpha will replay still.",
-                    say(world, owner, "/bot do Alpha replay still", ownerClient));
+            owner.say("/bot record still");
+            session.frames(9);
+            assertEquals("Recorded 10 frames.", owner.say("/bot record stop"));
+            assertEquals("Alpha will replay still.", owner.say("/bot do Alpha replay still"));
             assertEquals(
                     "There's no recording named nothing.",
-                    say(world, owner, "/bot do Alpha replay nothing", ownerClient));
-            assertEquals(
-                    "There's no bot named Owner.",
-                    say(world, owner, "/bot do Owner idle", ownerClient));
-            assertTrue(say(world, owner, "/bot do Alpha dance", ownerClient).startsWith("Usage"));
+                    owner.say("/bot do Alpha replay nothing"));
+            assertEquals("There's no bot named Owner.", owner.say("/bot do Owner idle"));
+            assertTrue(owner.say("/bot do Alpha dance").startsWith("Usage"));
 
-            say(world, owner, "/bot add Beta", ownerClient);
-            assertEquals("Bots: Alpha, Beta", say(world, owner, "/bot list", ownerClient));
-            assertEquals("Removed 2 bots.", say(world, owner, "/bot remove all", ownerClient));
+            owner.say("/bot add Beta");
+            assertEquals("Bots: Alpha, Beta", owner.say("/bot list"));
+            assertEquals("Removed 2 bots.", owner.say("/bot remove all"));
             assertEquals(1, world.players().size());
         }
     }

@@ -8,14 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.graphics.gui.data.Context;
 import com.ikalagaming.graphics.gui.enums.MouseButton;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 import com.ikalagaming.graphics.ui.Canvas;
 import com.ikalagaming.graphics.ui.Grid;
 import com.ikalagaming.graphics.ui.Label;
 import com.ikalagaming.graphics.ui.Node;
-import com.ikalagaming.graphics.ui.UiManager;
 import com.ikalagaming.graphics.ui.VirtualGrid;
 import com.ikalagaming.graphics.ui.graph.Edge;
 import com.ikalagaming.graphics.ui.graph.GraphNode;
@@ -27,15 +25,11 @@ import com.ikalagaming.graphics.ui.spec.SpecBindings;
 import com.ikalagaming.graphics.ui.spec.SpecEvent;
 import com.ikalagaming.graphics.ui.spec.SpecException;
 import com.ikalagaming.graphics.ui.spec.SpecInstance;
-import com.ikalagaming.graphics.ui.spec.SpecLoader;
 import com.ikalagaming.graphics.ui.spec.UiSpec;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -48,26 +42,14 @@ class SpecContainersTest {
     /** A list item, read through reflection by bindings. */
     public record Item(String name) {}
 
-    private Context context;
-    private UiManager manager;
-    private GraphicsContext owner;
-
-    @BeforeEach
-    void setUp() {
-        context = ui.context();
-        manager = ui.manager();
-        owner = ui.owner();
-    }
-
     private static UiSpec spec(String content) {
         String yaml =
                 "surface: { id: test, anchors: top-left, width: 600, height: 400 }\n" + content;
-        return SpecLoader.load(
-                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)), "test");
+        return Specs.of(yaml);
     }
 
     private SpecInstance open(UiSpec spec, SpecBindings bindings) {
-        SpecInstance instance = SpecInstance.open(manager, owner, spec, bindings);
+        SpecInstance instance = SpecInstance.open(ui.manager(), ui.owner(), spec, bindings);
         ui.frames(3);
         return instance;
     }
@@ -281,15 +263,15 @@ content:
         Node<?> a = instance.find("a");
         RectFloat start = a.getRect();
 
-        context.io.addMousePosEvent(start.getCenterX(), start.getCenterY());
+        ui.context().io.addMousePosEvent(start.getCenterX(), start.getCenterY());
         ui.frames(1);
-        context.io.addMouseButtonEvent(MouseButton.LEFT, true);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, true);
         ui.frames(1);
         for (int step = 1; step <= 4; ++step) {
-            context.io.addMousePosEvent(start.getCenterX() + 10 * step, start.getCenterY());
+            ui.context().io.addMousePosEvent(start.getCenterX() + 10 * step, start.getCenterY());
             ui.frames(1);
         }
-        context.io.addMouseButtonEvent(MouseButton.LEFT, false);
+        ui.context().io.addMouseButtonEvent(MouseButton.LEFT, false);
         ui.frames(2);
 
         assertEquals(1, moves.size());

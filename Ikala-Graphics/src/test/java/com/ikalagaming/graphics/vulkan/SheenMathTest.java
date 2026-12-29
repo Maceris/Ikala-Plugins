@@ -3,8 +3,12 @@ package com.ikalagaming.graphics.vulkan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Tests for {@link SheenMath}. */
 class SheenMathTest {
@@ -36,14 +40,18 @@ class SheenMathTest {
         return new Vector3f((float) Math.sin(angle), 0, (float) Math.cos(angle));
     }
 
-    @Test
-    void theAlbedoStaysBetweenNothingAndAll() {
-        for (int i = 1; i <= 20; ++i) {
-            for (int j = 1; j <= 20; ++j) {
-                final float albedo = SheenMath.albedo(i / 20f, Math.max(j / 20f, 0.01f));
-                assertTrue(albedo >= 0 && albedo <= 1, "albedo " + albedo + " at " + i + ", " + j);
-            }
-        }
+    @ParameterizedTest
+    @CsvSource({
+        "0.1, 0.1, 0.0439996",
+        "0.5, 0.5, 0.1497176",
+        "0.2, 1, 0.6432339",
+        "1, 0.2, 0.0002798",
+        "1, 1, 0.3446190",
+        // The fit itself dips below zero here
+        "1, 0.05, 0"
+    })
+    void theAlbedoIsTheFits(float nDotV, float roughness, float albedo) {
+        assertEquals(albedo, SheenMath.albedo(nDotV, roughness), 1e-6f);
     }
 
     @Test
@@ -80,5 +88,33 @@ class SheenMathTest {
         assertEquals(0, SheenMath.cover(0, 0.5f, 0.5f));
         final float full = SheenMath.cover(1, 1, 0.5f);
         assertTrue(full > 0 && full <= 1);
+    }
+
+    @Test
+    void theShaderHasTheSameMath() {
+        final ShaderText lighting = ShaderText.of("include/lighting.glsl");
+        assertEquals(SheenMath.MIN_ROUGHNESS, lighting.constant("SHEEN_MIN_ROUGHNESS"));
+        lighting.function("sheenAlbedo")
+                .assertHas(
+                        "s = y * (0.0206607 + 1.58491 * y) / (0.0379424 + y * (1.32227 + y))",
+                        "m = y * (-0.193854 + y * (-1.14885 + y * (1.7932 - 0.95943 * y * y)))"
+                                + " / (0.046391 + y)",
+                        "o = y * (0.000654023 + (-0.0207818 + 0.119681 * y) * y)"
+                                + " / (1.26264 + y * (-1.92021 + y))",
+                        "clamp(exp(-0.5 * sqr((x - m) / s)) / (s * sqrt(2 * PI)) + o, 0, 1)");
+        lighting.function("sheenLobe")
+                .assertHas(
+                        "aInv = (2.58126 * nDotV + 0.813703 * roughness) * roughness"
+                                + " / (1 + 0.310327 * nDotV * nDotV + 2.60994 * nDotV * roughness)",
+                        "bInv = sqrt(1 - nDotV) * (roughness - 1) * roughness * roughness"
+                                + " * roughness / (0.0000254053 + 1.71228 * nDotV"
+                                + " - 1.71506 * nDotV * roughness"
+                                + " + 1.34174 * roughness * roughness)",
+                        "vec3(aInv * w.x + bInv * w.z, aInv * w.y, w.z)",
+                        "max(original.z, 0) / PI * sqr(aInv / originalSquared)");
+        lighting.function("sheenCover")
+                .assertHas(
+                        "material.sheen * sheenAlbedo(max(nDotV, 1e-4),"
+                                + " max(material.roughness, SHEEN_MIN_ROUGHNESS))");
     }
 }

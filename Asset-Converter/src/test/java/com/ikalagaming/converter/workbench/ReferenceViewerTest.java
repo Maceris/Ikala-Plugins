@@ -2,7 +2,6 @@ package com.ikalagaming.converter.workbench;
 
 import static com.ikalagaming.converter.ContentFixture.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.converter.ContentFixture;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -93,6 +93,6 @@ class ReferenceViewerTest {
                 build(snapshot, base.resolve("textures/block/rock.png"));
         assertEquals("Overridden by mod", loser.graph().node(loser.center()).getComment());
         assertEquals(Set.of(), titles(loser, true), "The look uses the winner");
-        assertNull(build(snapshot, base.resolve("looks/block/rock.kvt")).errors().get("t/use0"));
+        assertEquals(Map.of(), build(snapshot, base.resolve("looks/block/rock.kvt")).errors());
     }
 }

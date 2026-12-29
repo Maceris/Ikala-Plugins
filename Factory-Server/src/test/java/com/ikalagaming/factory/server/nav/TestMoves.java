@@ -6,11 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.sim.BlockView;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.sim.MoveMode;
 import com.ikalagaming.factory.sim.Movement;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.sim.PlayerSimulation;
@@ -42,9 +40,7 @@ class TestMoves {
      * @return The moves.
      */
     private static List<Move> movesFrom(NavView view, int x, int y, int z) {
-        final List<Move> moves = new ArrayList<>();
-        new MoveGenerator(view, MovementProfile.PLAYER).moves(x, y, z, moves::add);
-        return moves;
+        return NavFixtures.moves(view, MovementProfile.PLAYER, x, y, z);
     }
 
     /**
@@ -174,18 +170,7 @@ class TestMoves {
                 new PathFollower(
                         new NavPath(List.of(start, move), true, move.cost(), 0),
                         MovementProfile.PLAYER);
-        Movement movement =
-                new Movement(
-                        MoveMode.WALKING,
-                        Fixed.ONE * start.x() + Fixed.ONE / 2,
-                        (long) start.feet() * Fixed.ONE / BlockShape.CELL,
-                        Fixed.ONE * start.z() + Fixed.ONE / 2,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        true);
+        Movement movement = NavFixtures.standingAt(start.x(), start.feet(), start.z());
         for (int frame = 0; frame < FRAMES; ++frame) {
             final PlayerInput input = follower.input(movement);
             if (follower.status() == PathFollower.Status.ARRIVED) {

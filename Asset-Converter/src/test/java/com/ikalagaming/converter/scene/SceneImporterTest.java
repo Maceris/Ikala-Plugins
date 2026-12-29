@@ -198,8 +198,8 @@ class SceneImporterTest {
         }
         MeshData mesh =
                 new MeshData(
-                        new org.joml.Vector3f(),
-                        new org.joml.Vector3f(1, 1, 0),
+                        new Vector3f(),
+                        new Vector3f(1, 1, 0),
                         3,
                         vertices,
                         new int[] {0, 1, 2},
@@ -233,8 +233,7 @@ class SceneImporterTest {
     }
 
     /**
-     * A face naming a vertex the mesh doesn't have is refused, by assimp or by the importer, and
-     * never reaches the mesh data.
+     * A file with a face naming a vertex the mesh doesn't have is refused.
      *
      * @throws IOException If the file can't be written.
      */
@@ -250,17 +249,9 @@ class SceneImporterTest {
                 f 1 2 3
                 f 1 2 99
                 """);
-        ImportedScene scene;
-        try {
-            scene = SceneImporter.read(file, message -> {});
-        } catch (IOException expected) {
-            return;
-        }
-        for (ImportedScene.Mesh mesh : scene.meshes()) {
-            for (int index : mesh.data().getIndices()) {
-                assertTrue(index >= 0 && index < mesh.data().getVertexCount(), "index " + index);
-            }
-        }
+        IOException refused =
+                assertThrows(IOException.class, () -> SceneImporter.read(file, message -> {}));
+        assertTrue(refused.getMessage().contains("bad.obj"), refused.getMessage());
     }
 
     /**
@@ -341,6 +332,7 @@ class SceneImporterTest {
             assertTrue(n.cross(t, new Vector3f()).distance(b) < 1e-4f);
         }
         final int[] indices = mesh.getIndices();
+        int checked = 0;
         for (int i = 0; i < indices.length; i += 3) {
             Vector3f a = position(v, indices[i]);
             Vector3f e1 = position(v, indices[i + 1]).sub(a);
@@ -353,7 +345,9 @@ class SceneImporterTest {
             final int at = indices[i] * stride;
             Vector3f normal = new Vector3f(v[at + 3], v[at + 4], v[at + 5]);
             assertTrue(face.dot(normal) > 0, "Triangle " + i / 3 + " faces in");
+            ++checked;
         }
+        assertTrue(checked > 0, "No triangle has an area");
     }
 
     /**

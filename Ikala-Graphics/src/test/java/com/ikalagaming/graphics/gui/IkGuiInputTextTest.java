@@ -9,13 +9,10 @@ import com.ikalagaming.graphics.gui.callback.GuiInputTextCallback;
 import com.ikalagaming.graphics.gui.data.GuiInputTextCallbackData;
 import com.ikalagaming.graphics.gui.data.IkString;
 import com.ikalagaming.graphics.gui.data.InputTextState;
-import com.ikalagaming.graphics.gui.enums.Condition;
 import com.ikalagaming.graphics.gui.enums.Key;
 import com.ikalagaming.graphics.gui.enums.SliderDataType;
 import com.ikalagaming.graphics.gui.flags.InputTextFlags;
-import com.ikalagaming.graphics.gui.flags.WindowFlags;
 
-import org.joml.Vector2f;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,11 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Tests for text inputs and the scalar inputs built on them. These run headless. */
 class IkGuiInputTextTest extends IkGuiHeadless {
-
-    /** The bounding box of the last item, recorded by the UI code in tests. */
-    private final Vector2f itemMin = new Vector2f();
-
-    private final Vector2f itemMax = new Vector2f();
 
     /** The return value of the widget in the last frame. */
     private boolean lastResult;
@@ -45,15 +37,7 @@ class IkGuiInputTextTest extends IkGuiHeadless {
      * @return The UI for a frame.
      */
     private Runnable window(java.util.function.BooleanSupplier widget) {
-        return () -> {
-            IkGui.setNextWindowPos(100, 100, Condition.FIRST_USE_EVER);
-            IkGui.setNextWindowSize(500, 400, Condition.FIRST_USE_EVER);
-            IkGui.begin("Host", null, WindowFlags.NONE);
-            lastResult = widget.getAsBoolean();
-            IkGui.getItemRectMin(itemMin);
-            IkGui.getItemRectMax(itemMax);
-            IkGui.end();
-        };
+        return host(() -> lastResult = widget.getAsBoolean());
     }
 
     /** Click near the left of the last item, which activates text inputs. */

@@ -48,33 +48,17 @@ import com.ikalagaming.graphics.gui.util.KeyChord;
 import com.ikalagaming.graphics.gui.util.RectFloat;
 
 import org.joml.Vector2f;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.List;
 
 /**
  * Core tests ported from the Dear ImGui test suite (imgui_tests_core.cpp), which is MIT licensed.
  * Each test notes the name of the upstream test it is ported from.
  */
-class IkGuiSuiteCoreTest {
-    private IkGuiTestContext ctx;
-
-    @BeforeEach
-    void setUp() {
-        ctx = new IkGuiTestContext();
-    }
-
-    @AfterEach
-    void tearDown() {
-        try {
-            ctx.assertNoErrors();
-        } finally {
-            ctx.destroy();
-        }
-    }
-
+class IkGuiSuiteCoreTest extends IkGuiSuite {
     private static final float EPSILON = 0.0001f;
 
     /** window_empty: the size of an empty window. */
@@ -911,12 +895,31 @@ class IkGuiSuiteCoreTest {
         return new Vector2f((int) v.x, (int) v.y);
     }
 
+    // {pivot x, pivot y, drag mask unconstrained, drag mask square, auto-fit mask}. Mask bits
+    // index the six handles above: left, right, top, bottom, lower-left, lower-right.
+    private static final float[][] WINDOW_POS_PIVOT_CASES = {
+        // Pinned left/top; auto-fit opposite handles
+        {0.0f, 0.0f, 0x05, 0x00, 0x2A},
+        // Pinned corner, with square constraint
+        {1.0f, 0.0f, 0x00, 0x20, 0x10},
+        // Fully pinned lower-left corner
+        {0.0f, 1.0f, 0x10, 0x00, 0x00},
+        // Pinned right/bottom/corner; top/left auto-fit
+        {1.0f, 1.0f, 0x2A, 0x00, 0x05},
+        // Every handle, both directions
+        {0.5f, 0.5f, 0x3F, 0x00, 0x3F},
+        // One pinned axis with constrained resizing of the other
+        {0.0f, 0.5f, 0x00, 0x10, 0x00},
+        // Every handle with asymmetric pivot and square constraint
+        {0.25f, 0.75f, 0x00, 0x3F, 0x00},
+    };
+
     /**
-     * window_size_with_pos_pivot: setNextWindowPos() anchors manual resizing at its pivot, only on
-     * frames where its condition is honored. Upstream issues #9037 and #5053.
+     * Show a window that is anchored at a pivot, for the window_size_with_pos_pivot tests.
+     *
+     * @return How to show the window, which can be changed between frames.
      */
-    @Test
-    void testWindowSizeWithPosPivot() {
+    private WindowPosPivotResizeVars showPivotedWindow() {
         final WindowPosPivotResizeVars vars = new WindowPosPivotResizeVars();
         ctx.setGui(
                 () -> {
@@ -972,36 +975,25 @@ class IkGuiSuiteCoreTest {
                     }
                     IkGui.end();
                 });
+        ctx.context.io.configWindowsResizeFromEdges = true;
+        return vars;
+    }
 
+    /**
+     * window_size_with_pos_pivot: setNextWindowPos() anchors manual resizing at its pivot, only on
+     * frames where its condition is honored. Upstream issues #9037 and #5053.
+     */
+    @Test
+    void testDragToResizeAroundPivot() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
         final var g = ctx.context;
-        g.io.configWindowsResizeFromEdges = true;
         final Window window = ctx.getWindowByRef("Test Window");
-        vars.anchor.set(IkGui.getMainViewport().position).add(800, 500);
-        // Set to true for the original exhaustive drag, auto-fit and rounding matrices
-        final boolean fullMatrix = false;
-        // {pivot x, pivot y, drag mask unconstrained, drag mask square, auto-fit mask}. Mask bits
-        // index the six handles above: left, right, top, bottom, lower-left, lower-right.
-        final float[][] testCases = {
-            // Pinned left/top; auto-fit opposite handles
-            {0.0f, 0.0f, 0x05, 0x00, 0x2A},
-            // Pinned corner activates adjacent border, with square constraint
-            {1.0f, 0.0f, 0x00, 0x20, 0x10},
-            // Fully pinned lower-left corner
-            {0.0f, 1.0f, 0x10, 0x00, 0x00},
-            // Pinned right/bottom/corner; top/left auto-fit
-            {1.0f, 1.0f, 0x2A, 0x00, 0x05},
-            // Every handle, both directions
-            {0.5f, 0.5f, 0x3F, 0x00, 0x3F},
-            // One pinned axis with constrained resizing of the other
-            {0.0f, 0.5f, 0x00, 0x10, 0x00},
-            // Every handle with asymmetric pivot and square constraint
-            {0.25f, 0.75f, 0x00, 0x3F, 0x00},
-        };
-        for (float[] testCase : testCases) {
+
+        for (float[] testCase : WINDOW_POS_PIVOT_CASES) {
             for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
                 for (int square = 0; square < 2; square++) {
                     for (int sign = -1; sign <= 1; sign += 2) {
-                        if (!fullMatrix && ((int) testCase[2 + square] & (1 << handleN)) == 0) {
+                        if (((int) testCase[2 + square] & (1 << handleN)) == 0) {
                             continue;
                         }
                         final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
@@ -1046,27 +1038,8 @@ class IkGuiSuiteCoreTest {
                         }
                         ctx.mouseMoveToPos(mousePos.x, mousePos.y);
                         ctx.mouseDown(MouseButton.LEFT);
-                        if (pinned && g.activeID != 0) {
-                            // A disabled corner grip may be covered by its enabled adjacent border
-                            assertEquals(3, testData.axisMask(), d);
-                            final int axis = (testData.grabPosX() == pivot.x) ? 1 : 0;
-                            assertNotEquals(testData.grabPos(axis), pivot.get(axis), d);
-                            final int borderN = axis * 2 + (int) testData.grabPos(axis);
-                            assertEquals(
-                                    IkGuiInternal.getWindowResizeHandleID(window, borderN),
-                                    g.activeID,
-                                    d);
-                            expectedSize.setComponent(
-                                    axis,
-                                    expectedSize.get(axis)
-                                            + delta.get(axis)
-                                                    / (testData.grabPos(axis) - pivot.get(axis)));
-                            if (square != 0) {
-                                expectedSize.setComponent(axis ^ 1, expectedSize.get(axis));
-                            }
-                        } else if (!pinned) {
-                            assertNotEquals(0, g.activeID, d);
-                        }
+                        // Handles that are pinned in place can't be dragged
+                        assertEquals(pinned, g.activeID == 0, d);
                         ctx.mouseMoveToPos(mousePos.x + delta.x, mousePos.y + delta.y);
                         for (int frame = 0; frame < 4; frame++) {
                             assertEquals(expectedSize, window.size, d);
@@ -1079,11 +1052,19 @@ class IkGuiSuiteCoreTest {
                 }
             }
         }
+    }
 
-        // Pixel-rounded positioning must not resize a window on click or feed back into stationary
-        // dragging.
+    /**
+     * window_size_with_pos_pivot: pixel-rounded positioning must not resize a window on click or
+     * feed back into stationary dragging.
+     */
+    @Test
+    void testPivotRoundingDoesNotResize() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
+        final Window window = ctx.getWindowByRef("Test Window");
+
         // {pivot x, pivot y, handle, constraint, fractional}
-        final float[][] roundingCasesDefault = {
+        final float[][] roundingCases = {
             // Odd size at center pivot: border/corner, X/Y and both sides
             {0.50f, 0.50f, 1, 0, 0},
             {0.50f, 0.50f, 2, 0, 0},
@@ -1105,42 +1086,12 @@ class IkGuiSuiteCoreTest {
             {0.50f, 0.99f, 3, 1, 1},
             {0.25f, 0.75f, 4, 1, 1},
         };
-        final java.util.List<float[]> roundingCases = new java.util.ArrayList<>();
-        if (fullMatrix) {
-            final float[][] pivots = {
-                {0.5f, 0.5f},
-                {0.99f, 0.5f},
-                {0.5f, 0.99f},
-                {0.01f, 0.5f},
-                {0.5f, 0.01f},
-                {0, 0},
-                {1, 1},
-                {0.25f, 0.75f}
-            };
-            for (float[] pivot : pivots) {
-                for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
-                    for (int fractional = 0; fractional < 2; fractional++) {
-                        for (int constraint = 0; constraint < 3; constraint++) {
-                            roundingCases.add(
-                                    new float[] {
-                                        pivot[0], pivot[1], handleN, constraint, fractional
-                                    });
-                        }
-                    }
-                }
-            }
-        } else {
-            roundingCases.addAll(java.util.Arrays.asList(roundingCasesDefault));
-        }
         for (float[] testCase : roundingCases) {
             final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
             final WindowPosPivotResizeHandle testData =
                     WINDOW_POS_PIVOT_RESIZE_HANDLES[(int) testCase[2]];
             final int constraint = (int) testCase[3];
             final boolean fractional = testCase[4] != 0;
-            if (testData.isPinned(pivot)) {
-                continue;
-            }
             final String d =
                     "pivot "
                             + pivot
@@ -1203,12 +1154,17 @@ class IkGuiSuiteCoreTest {
             ctx.mouseUp(MouseButton.LEFT);
             assertEquals(initialSize, window.size, d);
         }
+    }
 
-        vars.anchor.set(IkGui.getMainViewport().position).add(800, 500);
+    /**
+     * window_size_with_pos_pivot: ignored conditions and omitting setNextWindowPos() must not leave
+     * a persistent anchor.
+     */
+    @Test
+    void testPivotIgnoredWhenConditionIsNot() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
+        final Window window = ctx.getWindowByRef("Test Window");
 
-        // Ignored conditions and omitting setNextWindowPos() must not leave a persistent anchor
-        vars.constraint = 0;
-        vars.pivot.set(0, 0);
         final Condition[] conditions = {
             Condition.ONCE, Condition.FIRST_USE_EVER, Condition.APPEARING, Condition.ALWAYS
         };
@@ -1225,23 +1181,26 @@ class IkGuiSuiteCoreTest {
             assertEquals(new Vector2f(280, 200), window.size, cond.toString());
             assertEquals(new Vector2f(initialPos).sub(40, 0), window.position, cond.toString());
         }
+    }
 
-        // Double click auto-fit must preserve the anchor on the click frame, including constraints
-        // on the other axis
-        vars.setPos = true;
-        vars.cond = Condition.ALWAYS;
-        for (float[] testCase : testCases) {
+    /**
+     * window_size_with_pos_pivot: double click auto-fit must preserve the anchor on the click
+     * frame, including constraints on the other axis.
+     */
+    @Test
+    void testAutoFitAroundPivot() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
+        final Window window = ctx.getWindowByRef("Test Window");
+
+        for (float[] testCase : WINDOW_POS_PIVOT_CASES) {
             for (int handleN = 0; handleN < WINDOW_POS_PIVOT_RESIZE_HANDLES.length; handleN++) {
                 for (int square = 0; square < 2; square++) {
-                    if (!fullMatrix && ((int) testCase[4] & (1 << handleN)) == 0) {
+                    if (((int) testCase[4] & (1 << handleN)) == 0) {
                         continue;
                     }
                     final Vector2f pivot = new Vector2f(testCase[0], testCase[1]);
                     final WindowPosPivotResizeHandle testData =
                             WINDOW_POS_PIVOT_RESIZE_HANDLES[handleN];
-                    if (testData.isPinned(pivot)) {
-                        continue;
-                    }
                     final String d =
                             "auto-fit pivot "
                                     + pivot
@@ -1269,10 +1228,18 @@ class IkGuiSuiteCoreTest {
                 }
             }
         }
+    }
 
-        // Starting setNextWindowPos() or changing its pivot during a drag must immediately stop
-        // resizing a pinned handle
-        vars.constraint = 0;
+    /**
+     * window_size_with_pos_pivot: starting setNextWindowPos() or changing its pivot during a drag
+     * must immediately stop resizing a pinned handle.
+     */
+    @Test
+    void testPivotSetDuringDragStopsResizing() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
+        final var g = ctx.context;
+        final Window window = ctx.getWindowByRef("Test Window");
+
         for (float[] grabPos : new float[][] {{0, 0.5f}, {0, 1}}) {
             for (int setPos = 0; setPos < 2; setPos++) {
                 final String d = "grab " + grabPos[0] + "," + grabPos[1] + ", set pos " + setPos;
@@ -1300,8 +1267,18 @@ class IkGuiSuiteCoreTest {
                 ctx.mouseUp(MouseButton.LEFT);
             }
         }
+    }
 
-        // Keyboard resizing also repositions from the final constrained size
+    /**
+     * window_size_with_pos_pivot: keyboard resizing also repositions from the final constrained
+     * size.
+     */
+    @Test
+    void testKeyboardResizeAroundPivot() {
+        final WindowPosPivotResizeVars vars = showPivotedWindow();
+        final var g = ctx.context;
+        final Window window = ctx.getWindowByRef("Test Window");
+
         vars.pivot.set(0.5f, 1);
         vars.constraint = 1;
         IkGuiImplWindows.setWindowSize(window, 240, 240, Condition.ALWAYS);
@@ -2811,6 +2788,7 @@ class IkGuiSuiteCoreTest {
         IkGuiInternal.focusWindow(
                 null, com.ikalagaming.graphics.gui.flags.WindowFocusRequestFlags.NONE);
         ctx.keyPress(KeyChord.of(KeyModFlags.CTRL, Key.F1));
+        assertEquals(1, ctx.context.openPopupStack.size());
     }
 
     /** window_modal_begin_after: creating a window right after a modal opens. */
@@ -2828,6 +2806,7 @@ class IkGuiSuiteCoreTest {
                     IkGui.end();
                 });
         ctx.yieldFrames(3);
+        assertEquals(1, ctx.context.openPopupStack.size());
     }
 
     /** window_modal_bounds_exceeding_work_area: a modal taller than the work area. */
@@ -5030,44 +5009,113 @@ class IkGuiSuiteCoreTest {
         IkGui.popTextWrapPos();
     }
 
+    /** The errors that {@link #popEverything()} causes. */
+    private static final String[] POPPED_TOO_MUCH = {
+        "Calling popID() too many times!",
+        "Calling popFocusScope() too many times!",
+        "Trying to pop a font when none are pushed",
+        "Calling popItemFlag() too many times!",
+        "Calling popItemWidth() too many times!",
+        "Trying to pop more style colors than we have pushed",
+        "Trying to pop more style variables (pop 1) than we have pushed",
+        "Calling popTextWrapPos() too many times!"
+    };
+
+    /**
+     * The sizes of everything that error recovery cleans up.
+     *
+     * @return The size of each stack.
+     */
+    private static List<Short> stackSizes() {
+        final ErrorRecoveryState state = new ErrorRecoveryState();
+        IkGuiInternal.errorRecoveryStoreState(state);
+        return List.of(
+                state.sizeOfWindowStack,
+                state.sizeOfIDStack,
+                state.sizeOfTreeStack,
+                state.sizeOfColorStack,
+                state.sizeOfStyleVarStack,
+                state.sizeOfFontStack,
+                state.sizeOfFocusScopeStack,
+                state.sizeOfGroupStack,
+                state.sizeOfItemFlagsStack,
+                state.sizeOfBeginPopupStack,
+                state.sizeOfDisabledStack);
+    }
+
+    /**
+     * Show UI that pushes and pops the wrong things for a few frames, checking that each frame
+     * starts with nothing left over from the one before.
+     *
+     * @param ui The UI code.
+     */
+    private void showUnbalanced(Runnable ui) {
+        final var g = ctx.context;
+        final List<List<Short>> sizes = new ArrayList<>();
+        ctx.setGui(
+                () -> {
+                    sizes.add(stackSizes());
+                    ctx.checkEquals(sizes.getFirst(), sizes.getLast(), "stack sizes");
+                    ctx.checkEquals(null, g.currentTable, "current table");
+                    ctx.checkEquals(null, g.currentTabBar, "current tab bar");
+                    ctx.checkEquals(null, g.currentMultiSelect, "current multi-select");
+                    ui.run();
+                });
+        ctx.yieldFrames(2);
+        assertEquals(3, sizes.size());
+    }
+
     /** misc_recover_1: recovering from popping without pushing, and a missing end(). */
     @Test
     void testMiscRecover1() {
-        ctx.expectErrors();
-        ctx.setGui(
+        ctx.expectErrors(POPPED_TOO_MUCH);
+        ctx.expectErrors("Missing end()");
+        showUnbalanced(
                 () -> {
                     IkGui.begin("Test window", null, WindowFlags.NO_SAVED_SETTINGS);
                     popEverything();
                 });
-        ctx.yieldFrames(2);
     }
 
     /** misc_recover_1_nested: misc_recover_1 in a nested window. */
     @Test
     void testMiscRecover1Nested() {
-        ctx.expectErrors();
-        ctx.setGui(
+        ctx.expectErrors(POPPED_TOO_MUCH);
+        ctx.expectErrors("Missing end()");
+        showUnbalanced(
                 () -> {
                     IkGui.begin("Parent Window", null, WindowFlags.NO_SAVED_SETTINGS);
                     IkGui.begin("Test window", null, WindowFlags.NO_SAVED_SETTINGS);
                     popEverything();
                 });
-        ctx.yieldFrames(2);
     }
 
     /** misc_recover_2: recovering from end() without begin(). */
     @Test
     void testMiscRecover2() {
-        ctx.expectErrors();
-        ctx.setGui(IkGui::end);
-        ctx.yieldFrames(2);
+        ctx.expectErrors("Calling end() too many times!");
+        showUnbalanced(IkGui::end);
     }
 
     /** misc_recover_3: recovering from many unclosed scopes. */
     @Test
     void testMiscRecover3() {
-        ctx.expectErrors();
-        ctx.setGui(
+        ctx.expectErrors(
+                "Missing endDisabled()",
+                "Missing end()",
+                "Missing endChild()",
+                "Missing popFocusScope()",
+                "Missing popStyleVar()",
+                "Missing popStyleColor()",
+                "Missing popID()",
+                "Missing popItemFlag()",
+                "Missing popFont()",
+                "Missing endGroup()",
+                "Missing endMultiSelect()",
+                "Missing treePop()",
+                "Missing endTabBar()",
+                "Missing endTable()");
+        showUnbalanced(
                 () -> {
                     IkGui.beginDisabled();
                     IkGui.begin("Test window", null, WindowFlags.NO_SAVED_SETTINGS);
@@ -5088,26 +5136,27 @@ class IkGuiSuiteCoreTest {
                     IkGui.beginChild("child", 200, 200);
                     IkGui.beginTable("table", 4);
                 });
-        // Make sure two frames run
-        ctx.yieldFrames(2);
     }
 
     /** misc_recover_4_table: recovering from an unclosed table that scrolls, as a child window. */
     @Test
     void testMiscRecover4Table() {
-        ctx.expectErrors();
-        ctx.setGui(
+        ctx.expectErrors("Missing endTable()", "Missing end()");
+        showUnbalanced(
                 () -> {
                     IkGui.begin("Test window", null, WindowFlags.NO_SAVED_SETTINGS);
                     IkGui.beginTable("table", 4, TableFlags.SCROLL_Y);
                 });
-        ctx.yieldFrames(2);
     }
 
     /** misc_recover_5_midway: storing and recovering the state manually. */
     @Test
     void testMiscRecover5Midway() {
-        ctx.expectErrors();
+        ctx.expectErrors(
+                "Missing endChild()",
+                "Missing popStyleColor()",
+                "Missing popID()",
+                "Missing end()");
         ctx.setGui(
                 () -> {
                     final var g = IkGuiInternal.context;
@@ -5921,13 +5970,9 @@ class IkGuiSuiteCoreTest {
                 ctx.mouseDown(button);
                 ctx.sleepNoSkip(delay * 0.1f, 1.0f / 60.0f);
                 ctx.mouseUp(button);
-                assertTrue(
-                        maxDownDuration[button.index] - delay * 100 <= 20,
-                        d + " " + maxDownDuration[button.index]);
+                assertEquals(delay * 100, maxDownDuration[button.index], 20, d);
                 assertTrue(io.mouseDownDuration[button.index] <= 0, d);
-                assertTrue(
-                        io.mouseDownDurationPrevious[button.index] - delay * 100 <= 20,
-                        d + " " + io.mouseDownDurationPrevious[button.index]);
+                assertEquals(delay * 100, io.mouseDownDurationPrevious[button.index], 20, d);
             }
         }
     }
@@ -6143,7 +6188,7 @@ class IkGuiSuiteCoreTest {
         ctx.popupCloseAll();
         ctx.menuSetAllChecked("Examples", true);
         ctx.menuSetAllChecked("Examples", false);
-        ctx.menuSetAllChecked("Tools", true);
+        ctx.menuSetAllChecked("Tools", true, "Item Picker");
         ctx.menuSetAllChecked("Tools", false);
     }
 

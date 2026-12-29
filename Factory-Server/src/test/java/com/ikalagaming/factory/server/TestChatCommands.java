@@ -6,227 +6,195 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.save.Accounts;
-import com.ikalagaming.factory.server.ServerFixtures.Recorder;
+import com.ikalagaming.factory.server.ServerFixtures.Member;
+import com.ikalagaming.factory.server.ServerFixtures.Session;
 import com.ikalagaming.factory.sim.GameMode;
-import com.ikalagaming.factory.world.gen.SpawnFinder;
+import com.ikalagaming.permissions.Subject;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.util.concurrent.TimeUnit;
 
 /** Tests for chat, commands and the permissions they need. */
+@ExtendWith(ServerFixtures.PermissionNodes.class)
 class TestChatCommands {
     /** Where the world would save; worlds here never write to it. */
     @TempDir Path saveFolder;
 
-    /** Who declares the nodes in these tests. */
-    private static final String OWNER = "TestChatCommands";
+    /** What someone without the permission a command needs is told. */
+    private static final String NO_PERMISSION = "You don't have permission to do that.";
 
-    /** Declare the plugin's nodes, as it does when enabled. */
-    @BeforeAll
-    static void declare() throws Exception {
-        ServerFixtures.declarePermissions(OWNER);
-    }
-
-    /** Forget the nodes. */
-    @AfterAll
-    static void forget() {
-        ServerFixtures.forgetPermissions(OWNER);
-    }
-
-    /** Chat reaches everyone; commands check permissions, change game modes and roles. */
+    /**
+     * Everyone hears who joins and what is said, marked with the owner's role and the console's.
+     */
     @Test
-    void testChatAndCommands() {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
-            final Accounts accounts = world.getAccess().accounts();
-            final Accounts.Account ownerAccount =
-                    accounts.register(
-                            "Owner", new byte[] {1}, Accounts.Role.OWNER, false, Clock.systemUTC());
-            final Accounts.Account bobAccount =
-                    accounts.register(
-                            "Bob", new byte[] {2}, Accounts.Role.PLAYER, false, Clock.systemUTC());
-            accounts.register(
-                    "Waiting", new byte[] {3}, Accounts.Role.PLAYER, true, Clock.systemUTC());
-            final Recorder ownerClient = new Recorder();
-            final Recorder bobClient = new Recorder();
-            final ServerPlayer[] players = new ServerPlayer[2];
-            world.post(
-                    () -> {
-                        players[0] = world.join(ownerAccount, ownerClient);
-                        players[1] = world.join(bobAccount, bobClient);
-                    });
-            world.frame();
-            final ServerPlayer owner = players[0];
-            final ServerPlayer bob = players[1];
-            assertTrue(ownerClient.chat().contains("Bob joined the game"));
+    void testChat() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            assertTrue(owner.client().chat().contains("Bob joined the game"));
 
-            run(world, () -> world.chat(bob, "hello there"));
-            assertEquals("<Bob> hello there", ownerClient.last().plain());
-            assertEquals("[Owner] <Owner> hi", say(world, owner, "hi", bobClient).plain());
-            assertEquals(ChatText.GOLD, bobClient.last().spans().getFirst().color());
+            bob.say("hello there");
+            assertEquals("<Bob> hello there", owner.heard());
+            owner.say("hi");
+            assertEquals("[Owner] <Owner> hi", bob.heard());
+            assertEquals(ChatText.GOLD, bob.client().last().spans().getFirst().color());
 
-            say(world, bob, "/gamemode creative", bobClient);
-            assertEquals("You don't have permission to do that.", bobClient.last().plain());
-            assertEquals(GameMode.SURVIVAL, gameMode(world, bob));
+            session.run(() -> session.world.commands().dispatch(consoleSender(), "say Hello"));
+            assertEquals("[Server] Hello", bob.heard());
+        }
+    }
 
-            say(world, owner, "/gamemode c Bob", ownerClient);
-            assertEquals(GameMode.CREATIVE, gameMode(world, bob));
-            assertEquals("Your game mode is now creative.", bobClient.last().plain());
+    /** Game modes need permission, which operators have, and can be set for others. */
+    @Test
+    void testGameMode() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            assertEquals(NO_PERMISSION, bob.say("/gamemode creative"));
+            assertEquals(GameMode.SURVIVAL, gameMode(bob));
 
-            say(world, owner, "/op bob", ownerClient);
-            assertEquals(Accounts.Role.OPERATOR, bob.getAccount().role());
-            say(world, bob, "/gamemode spectator", bobClient);
-            assertEquals(GameMode.SPECTATOR, gameMode(world, bob));
+            owner.say("/gamemode c Bob");
+            assertEquals(GameMode.CREATIVE, gameMode(bob));
+            assertEquals("Your game mode is now creative.", bob.heard());
 
-            say(world, bob, "/deop Owner", bobClient);
-            assertEquals("The owner can't be made a player.", bobClient.last().plain());
-            say(world, owner, "/deop Bob", ownerClient);
+            owner.say("/op bob");
+            bob.say("/gamemode spectator");
+            assertEquals(GameMode.SPECTATOR, gameMode(bob));
+        }
+    }
+
+    /** Players are made operators and back, but the owner stays one, and new ones are accepted. */
+    @Test
+    void testRoles() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Accounts accounts = session.world.getAccess().accounts();
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            owner.say("/op bob");
+            assertEquals(Accounts.Role.OPERATOR, bob.player().getAccount().role());
+            assertEquals("The owner can't be made a player.", bob.say("/deop Owner"));
+            owner.say("/deop Bob");
             assertEquals(Accounts.Role.PLAYER, accounts.byName("Bob").orElseThrow().role());
 
-            say(world, owner, "/accept waiting", ownerClient);
+            session.register("Waiting", Accounts.Role.PLAYER, true);
+            owner.say("/accept waiting");
             assertFalse(accounts.byName("Waiting").orElseThrow().pending());
+        }
+    }
 
-            say(world, owner, "/nonsense", ownerClient);
-            assertEquals("Unknown command. Type /help for a list.", ownerClient.last().plain());
-            say(world, bob, "/help", bobClient);
-            assertTrue(bobClient.chat().contains("/help - List the commands you can use"));
-            assertFalse(bobClient.chat().stream().anyMatch(line -> line.startsWith("/op")));
+    /** Help lists just the commands a player can use. */
+    @Test
+    void testHelp() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member bob = session.joinPlayer("Bob");
+            assertEquals("Unknown command. Type /help for a list.", bob.say("/nonsense"));
+            bob.say("/help");
+            assertTrue(bob.client().chat().contains("/help - List the commands you can use"));
+            assertFalse(bob.client().chat().stream().anyMatch(line -> line.startsWith("/op")));
+        }
+    }
 
-            say(world, bob, "/time set noon", bobClient);
-            assertEquals("You don't have permission to do that.", bobClient.last().plain());
-            say(world, owner, "/time set 18:30", ownerClient);
-            assertEquals("Owner set the time to Day 1, 18:30.", bobClient.last().plain());
-            say(world, owner, "/time add 1d", ownerClient);
-            assertEquals("Day 2, 18:30", say(world, owner, "/time", ownerClient).plain());
-            say(world, owner, "/time set teatime", ownerClient);
-            assertTrue(ownerClient.last().plain().startsWith("Usage"), ownerClient.last().plain());
+    /** The time is set and moved on, with permission, and everyone is told. */
+    @Test
+    void testTime() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            assertEquals(NO_PERMISSION, bob.say("/time set noon"));
+            owner.say("/time set 18:30");
+            assertEquals("Owner set the time to Day 1, 18:30.", bob.heard());
+            owner.say("/time add 1d");
+            assertEquals("Day 2, 18:30", owner.say("/time"));
+            assertUsage(owner.say("/time set teatime"));
+        }
+    }
 
-            // The world's clock: players' frames go on, the world's stop
-            say(world, bob, "/tick freeze", bobClient);
-            assertEquals("You don't have permission to do that.", bobClient.last().plain());
-            say(world, owner, "/tick freeze", ownerClient);
-            assertEquals("Owner froze the world.", bobClient.last().plain());
-            final long frozenAt = world.getTime();
-            for (int i = 0; i < 10; ++i) {
-                world.frame();
-            }
-            assertEquals(frozenAt, world.getTime());
-            say(world, owner, "/tick step 2", ownerClient);
-            for (int i = 0; i < 10; ++i) {
-                world.frame();
-            }
-            assertEquals(frozenAt + 2, world.getTime());
-            say(world, owner, "/tick unfreeze", ownerClient);
-            world.setSpeedUpAllowed(false);
-            say(world, owner, "/tick rate 40", ownerClient);
+    /** The world's clock is frozen and stepped, with permission, while players' frames go on. */
+    @Test
+    void testFreeze() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            assertEquals(NO_PERMISSION, bob.say("/tick freeze"));
+            owner.say("/tick freeze");
+            assertEquals("Owner froze the world.", bob.heard());
+            final long frozenAt = session.world.getTime();
+            session.frames(10);
+            assertEquals(frozenAt, session.world.getTime());
+            owner.say("/tick step 2");
+            session.frames(10);
+            assertEquals(frozenAt + 2, session.world.getTime());
+            owner.say("/tick unfreeze");
+            session.frames(10);
+            assertTrue(session.world.getTime() > frozenAt + 2);
+        }
+    }
+
+    /** The world's rate is set, but faster than normal only where that is allowed. */
+    @Test
+    void testTickRate() {
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            session.world.setSpeedUpAllowed(false);
             assertEquals(
                     "The world can only run faster than normal in single player.",
-                    ownerClient.last().plain());
-            say(world, owner, "/tick sprint 100", ownerClient);
-            assertEquals("The world can only sprint in single player.", ownerClient.last().plain());
-            say(world, owner, "/tick rate 10", ownerClient);
-            assertEquals("Owner set the world to 10 ticks a second.", bobClient.last().plain());
-            assertTrue(
-                    say(world, owner, "/tick", ownerClient).plain().startsWith("World: 10 ticks"));
-            say(world, owner, "/tick rate 0", ownerClient);
-            assertTrue(ownerClient.last().plain().startsWith("Usage"), ownerClient.last().plain());
-
-            world.post(() -> world.commands().dispatch(consoleSender(), "say Hello"));
-            world.frame();
-            assertEquals("[Server] Hello", bobClient.last().plain());
+                    owner.say("/tick rate 40"));
+            assertEquals(
+                    "The world can only sprint in single player.", owner.say("/tick sprint 100"));
+            owner.say("/tick rate 10");
+            assertEquals("Owner set the world to 10 ticks a second.", bob.heard());
+            assertTrue(owner.say("/tick").startsWith("World: 10 ticks"));
+            assertUsage(owner.say("/tick rate 0"));
         }
     }
 
     /** /locate answers once its search is done, and refuses what the world doesn't have. */
     @Test
     void testLocate() {
-        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
-        try (ServerWorld world =
-                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
-            final Accounts accounts = world.getAccess().accounts();
-            final Accounts.Account ownerAccount =
-                    accounts.register(
-                            "Owner", new byte[] {1}, Accounts.Role.OWNER, false, Clock.systemUTC());
-            final Accounts.Account bobAccount =
-                    accounts.register(
-                            "Bob", new byte[] {2}, Accounts.Role.PLAYER, false, Clock.systemUTC());
-            final Recorder ownerClient = new Recorder();
-            final Recorder bobClient = new Recorder();
-            final ServerPlayer[] players = new ServerPlayer[2];
-            world.post(
-                    () -> {
-                        players[0] = world.join(ownerAccount, ownerClient);
-                        players[1] = world.join(bobAccount, bobClient);
-                    });
-            world.frame();
-            final ServerPlayer owner = players[0];
-
-            say(world, players[1], "/locate biome plain", bobClient);
-            assertEquals("You don't have permission to do that.", bobClient.last().plain());
-            say(world, owner, "/locate biome", ownerClient);
-            assertTrue(ownerClient.last().plain().startsWith("Usage"), ownerClient.last().plain());
-            say(world, owner, "/locate structure hut", ownerClient);
-            assertEquals("No structure in this world is called hut.", ownerClient.last().plain());
-            say(world, owner, "/locate biome #t:nothing", ownerClient);
+        try (Session session = Session.inAir(saveFolder)) {
+            final Member owner = session.joinOwner();
+            final Member bob = session.joinPlayer("Bob");
+            assertEquals(NO_PERMISSION, bob.say("/locate biome plain"));
+            assertUsage(owner.say("/locate biome"));
             assertEquals(
-                    "No biome in this world has the tag #t:nothing.", ownerClient.last().plain());
+                    "No structure in this world is called hut.",
+                    owner.say("/locate structure hut"));
+            assertEquals(
+                    "No biome in this world has the tag #t:nothing.",
+                    owner.say("/locate biome #t:nothing"));
 
             // From a place given: the middle of the biome cell there
-            say(world, owner, "/locate biome plain 100 64 -40", ownerClient);
-            assertEquals("Looking for t:plain...", ownerClient.last().plain());
+            assertEquals("Looking for t:plain...", owner.say("/locate biome plain 100 64 -40"));
             final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-            while (ownerClient.last().plain().startsWith("Looking") && System.nanoTime() < until) {
-                world.frame();
+            while (owner.heard().startsWith("Looking") && System.nanoTime() < until) {
+                session.world.frame();
             }
-            assertEquals(
-                    "Nearest t:plain is at 102 66 -38, 3 blocks away.", ownerClient.last().plain());
+            assertEquals("Nearest t:plain is at 102 66 -38, 3 blocks away.", owner.heard());
         }
-    }
-
-    /**
-     * Say something as a player and return the last line a client got.
-     *
-     * @param world The world.
-     * @param player Who says it.
-     * @param text What they say.
-     * @param watching The client to read.
-     * @return Its last line.
-     */
-    private static ChatText say(
-            ServerWorld world, ServerPlayer player, String text, Recorder watching) {
-        run(world, () -> world.chat(player, text));
-        return watching.last();
-    }
-
-    /**
-     * Run something on the tick thread and wait for it.
-     *
-     * @param world The world.
-     * @param task The work.
-     */
-    private static void run(ServerWorld world, Runnable task) {
-        world.post(task);
-        world.frame();
     }
 
     /**
      * A player's game mode.
      *
-     * @param world The world.
-     * @param player The player.
+     * @param member The player.
      * @return The mode.
      */
-    private static GameMode gameMode(ServerWorld world, ServerPlayer player) {
-        final GameMode[] mode = new GameMode[1];
-        run(world, () -> mode[0] = world.gameMode(player));
-        return mode[0];
+    private static GameMode gameMode(Member member) {
+        return member.session().ask(() -> member.session().world.gameMode(member.player()));
+    }
+
+    /**
+     * Check an answer says how a command is used.
+     *
+     * @param answer The answer.
+     */
+    private static void assertUsage(String answer) {
+        assertTrue(answer.startsWith("Usage"), answer);
     }
 
     /**
@@ -242,8 +210,8 @@ class TestChatCommands {
             }
 
             @Override
-            public com.ikalagaming.permissions.Subject subject() {
-                return com.ikalagaming.permissions.Subject.CONSOLE;
+            public Subject subject() {
+                return Subject.CONSOLE;
             }
 
             @Override

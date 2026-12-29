@@ -2,6 +2,8 @@ package com.ikalagaming.graphics.vulkan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.ikalagaming.graphics.ShaderText;
+
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
@@ -81,5 +83,53 @@ class EnvironmentMathTest {
         assertDirection(new Vector3d(1, -1, -1), EnvironmentMath.cubeDirection(0, 1, 1));
         // +y: s toward +x, t toward +z
         assertDirection(new Vector3d(1, 1, 1), EnvironmentMath.cubeDirection(2, 1, 1));
+    }
+
+    @Test
+    void theShadersHaveTheSameMath() {
+        ShaderText.of("include/equirect.glsl")
+                .function("equirectUv")
+                .assertHas(
+                        "u = 0.5 + atan(d.x, -d.z) / (2 * PI_EQUIRECT)",
+                        "v = acos(clamp(d.y, -1, 1)) / PI_EQUIRECT",
+                        "return vec2(u, v)");
+        ShaderText.of("environment.comp")
+                .function("harmonicsBasis")
+                .assertHas(
+                        "y[0] = " + EnvironmentMath.BAND_0 + ";",
+                        "y[1] = " + EnvironmentMath.BAND_1 + " * d.y;",
+                        "y[2] = " + EnvironmentMath.BAND_1 + " * d.z;",
+                        "y[3] = " + EnvironmentMath.BAND_1 + " * d.x;",
+                        "y[4] = " + EnvironmentMath.BAND_2_CROSS + " * d.x * d.y;",
+                        "y[5] = " + EnvironmentMath.BAND_2_CROSS + " * d.y * d.z;",
+                        "y[6] = " + EnvironmentMath.BAND_2_Z + " * (3 * d.z * d.z - 1);",
+                        "y[7] = " + EnvironmentMath.BAND_2_CROSS + " * d.x * d.z;",
+                        "y[8] = " + EnvironmentMath.BAND_2_XY + " * (d.x * d.x - d.y * d.y);");
+
+        final ShaderText environment = ShaderText.of("include/environment.glsl");
+        environment
+                .function("environmentAverage")
+                .assertHas("environmentHarmonics[0].rgb * " + EnvironmentMath.BAND_0);
+        environment
+                .function("environmentDiffuse")
+                .assertHas(
+                        "A0 = 1;",
+                        "A1 = 2 / 3;",
+                        "A2 = 0.25;",
+                        "A0 * " + EnvironmentMath.BAND_0 + " * environmentHarmonics[0].rgb",
+                        "A1 * "
+                                + EnvironmentMath.BAND_1
+                                + " * (environmentHarmonics[1].rgb * n.y"
+                                + " + environmentHarmonics[2].rgb * n.z"
+                                + " + environmentHarmonics[3].rgb * n.x)",
+                        "A2 * ("
+                                + EnvironmentMath.BAND_2_CROSS
+                                + " * (environmentHarmonics[4].rgb * n.x * n.y"
+                                + " + environmentHarmonics[5].rgb * n.y * n.z"
+                                + " + environmentHarmonics[7].rgb * n.x * n.z)",
+                        EnvironmentMath.BAND_2_Z
+                                + " * environmentHarmonics[6].rgb * (3 * n.z * n.z - 1)",
+                        EnvironmentMath.BAND_2_XY
+                                + " * environmentHarmonics[8].rgb * (n.x * n.x - n.y * n.y)");
     }
 }

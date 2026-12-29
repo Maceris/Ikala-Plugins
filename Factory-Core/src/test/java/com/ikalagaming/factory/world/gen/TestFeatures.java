@@ -10,19 +10,22 @@ import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.data.Diagnostic;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
-import com.ikalagaming.factory.world.gen.data.WorldgenData;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /** Tests for placed features: single blocks on floors. */
 class TestFeatures {
+
+    /** The mod with features. */
+    private static final String FEATURES = "features";
+
+    /** The fewest desert floors that measure a share. */
+    private static final int MIN_FLOORS = 100;
 
     /** The tuft block. */
     private static final String TUFT = "test:tuft";
@@ -34,63 +37,46 @@ class TestFeatures {
     private static final int SEARCH = 3;
 
     /**
-     * The fixture plus a mod with features: tufts on every grass floor in plains, and flowers or
-     * tufts on 30% of sand floors in deserts.
+     * A chunk near the origin that holds some ground.
      *
-     * @return The generator.
+     * @param pos Where it is.
+     * @param plain The chunk before features.
+     * @param featured The chunk with features.
      */
-    private static WorldGenerator generator() {
-        final Path features;
-        try {
-            features =
-                    Path.of(TestFeatures.class.getResource("/worldgen/features/Feat/data").toURI());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(e);
-        }
-        final Set<String> blocks = new HashSet<>(WorldgenFixtures.BLOCKS);
-        blocks.add(TUFT);
-        blocks.add(FLOWER);
-        final WorldgenCompiler compiler =
-                new WorldgenCompiler(
-                        WorldgenData.load(List.of(WorldgenFixtures.folder(), features)),
-                        WorldgenFixtures.SEED,
-                        blocks);
-        final WorldType type =
-                compiler.worldType(WorldgenFixtures.WORLD, null)
-                        .orElseThrow(
-                                () ->
-                                        new IllegalStateException(
-                                                compiler.getDiagnostics().toString()));
-        assertFalse(compiler.hasErrors(), () -> compiler.getDiagnostics().toString());
-        return new WorldGenerator(type, WorldgenFixtures.SEED);
-    }
+    private record Ground(ChunkPos pos, Chunk plain, Chunk featured) {}
 
     /**
-     * Chunks near the origin that hold some ground: a solid position with open space above.
-     *
-     * @param generator The generator.
-     * @return Their positions.
+     * The fixture plus a mod with features: tufts on every grass floor in plains, and flowers or
+     * tufts on 30% of sand floors in deserts.
      */
-    private static List<ChunkPos> groundChunks(WorldGenerator generator) {
-        final List<ChunkPos> out = new ArrayList<>();
+    private static WorldGenerator generator;
+
+    /** The chunks near the origin that hold some ground: more than one kind of block. */
+    private static List<Ground> grounds;
+
+    /** Generate the chunks near the origin once, for every test that looks at them. */
+    @BeforeAll
+    static void scan() {
+        generator = StructureFixtures.generator(FEATURES);
+        grounds = new ArrayList<>();
         for (int cx = -SEARCH; cx <= SEARCH; ++cx) {
             for (int cz = -SEARCH; cz <= SEARCH; ++cz) {
                 for (int cy = -2; cy <= 2; ++cy) {
                     final ChunkPos pos = new ChunkPos(cx, cy, cz);
-                    final Chunk chunk = generator.generate(pos, Stage.BLOCK_RULES);
-                    if (chunk.paletteBlocks().size() > 1) {
-                        out.add(pos);
+                    final Chunk plain = generator.generate(pos, Stage.BLOCK_RULES);
+                    if (plain.paletteBlocks().size() > 1) {
+                        grounds.add(
+                                new Ground(pos, plain, generator.generate(pos, Stage.FEATURES)));
                     }
                 }
             }
         }
-        return out;
     }
 
     /** Placed features load, sorted by priority, and reach the world type. */
     @Test
     void testCompiles() {
-        final List<PlacedFeature> features = generator().getWorldType().features();
+        final List<PlacedFeature> features = generator.getWorldType().features();
         assertEquals(
                 List.of("feat:tufts", "feat:flowers"),
                 features.stream().map(PlacedFeature::id).toList());
@@ -103,12 +89,12 @@ class TestFeatures {
      */
     @Test
     void testEveryGrassFloor() {
-        final WorldGenerator generator = generator();
         int tufts = 0;
         int bottomRow = 0;
-        for (ChunkPos pos : groundChunks(generator)) {
-            final Chunk plain = generator.generate(pos, Stage.BLOCK_RULES);
-            final Chunk featured = generator.generate(pos, Stage.FEATURES);
+        for (Ground ground : grounds) {
+            final ChunkPos pos = ground.pos();
+            final Chunk plain = ground.plain();
+            final Chunk featured = ground.featured();
             final Chunk below =
                     generator.generate(
                             new ChunkPos(pos.x(), pos.y() - 1, pos.z()), Stage.BLOCK_RULES);
@@ -149,13 +135,13 @@ class TestFeatures {
     /** A chance below 1 places about that share, and the same each time. */
     @Test
     void testChanceAndDeterminism() {
-        final WorldGenerator generator = generator();
-        final WorldGenerator again = generator();
+        final WorldGenerator again = StructureFixtures.generator(FEATURES);
         int floors = 0;
         int placed = 0;
-        for (ChunkPos pos : groundChunks(generator)) {
-            final Chunk plain = generator.generate(pos, Stage.BLOCK_RULES);
-            final Chunk featured = generator.generate(pos, Stage.FEATURES);
+        for (Ground ground : grounds) {
+            final ChunkPos pos = ground.pos();
+            final Chunk plain = ground.plain();
+            final Chunk featured = ground.featured();
             assertEquals(featured.contentHash(), again.generate(pos).contentHash());
             for (int y = 1; y < World.CHUNK_SIZE; ++y) {
                 for (int z = 0; z < World.CHUNK_SIZE; ++z) {
@@ -173,10 +159,7 @@ class TestFeatures {
                 }
             }
         }
-        if (floors < 100) {
-            // Not enough desert near the origin at this seed to measure a share
-            return;
-        }
+        assertTrue(floors >= MIN_FLOORS, "Only " + floors + " desert floors to measure a share");
         final double share = placed / (double) floors;
         assertTrue(share > 0.2 && share < 0.4, "placed " + placed + " of " + floors);
     }

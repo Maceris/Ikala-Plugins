@@ -13,12 +13,11 @@ import org.lwjgl.vulkan.*;
 import java.nio.LongBuffer;
 
 /**
- * The fog volume, see {@link FogMath} and {@code fog.glsl}: froxels of {@link #TILE_SIZE} pixel
- * tiles across the screen by the transparency volume's slices in depth. Each frame the fog's media
- * and the light they scatter toward the camera are sampled at a point jittered within each froxel
- * and blended with the frames before, reprojected, into one of two media images, in turns; then
- * integrated front to back into another image, which every surface reads the fog in front of it
- * from.
+ * The fog volume, see {@code fog.glsl}: froxels of {@link #TILE_SIZE} pixel tiles across the screen
+ * by the transparency volume's slices in depth. Each frame the fog's media and the light they
+ * scatter toward the camera are sampled at a point jittered within each froxel and blended with the
+ * frames before, reprojected, into one of two media images, in turns; then integrated front to back
+ * into another image, which every surface reads the fog in front of it from.
  *
  * <p>The images are shared by every frame in flight, like the {@link OitVolume}: they stay in the
  * general layout, and barriers keep a frame from writing them while an earlier one still reads
