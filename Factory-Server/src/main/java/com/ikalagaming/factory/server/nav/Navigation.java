@@ -52,9 +52,6 @@ public final class Navigation implements ServerWorld.ChunkListener {
     /** How long {@link #close()} waits for the workers to stop. */
     private static final long CLOSE_WAIT_SECONDS = 5;
 
-    /** How many chunks a build reads: the chunk and its 26 neighbors. */
-    private static final int NEIGHBORHOOD = 27;
-
     /** The cells tried, by height from the one asked for, when a goal cell isn't a place. */
     private static final int[] GOAL_NUDGE = {0, -1, 1, -2};
 
@@ -826,8 +823,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
      * @param pos The chunk.
      */
     private void buildIfReady(ChunkPos pos) {
-        final Chunk[] near = new Chunk[NEIGHBORHOOD];
-        int slot = 0;
+        final Chunk[] near = new Chunk[ChunkGroups.NEIGHBORS];
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dz = -1; dz <= 1; ++dz) {
                 for (int dx = -1; dx <= 1; ++dx) {
@@ -835,7 +831,7 @@ public final class Navigation implements ServerWorld.ChunkListener {
                     if (chunk == null) {
                         return;
                     }
-                    near[slot++] = chunk;
+                    near[ChunkGroups.neighbor(dx, dy, dz)] = chunk;
                 }
             }
         }
@@ -849,12 +845,12 @@ public final class Navigation implements ServerWorld.ChunkListener {
                                 NavBuilder.build(
                                         pos,
                                         version,
-                                        other -> {
-                                            final int dx = other.x() - pos.x();
-                                            final int dy = other.y() - pos.y();
-                                            final int dz = other.z() - pos.z();
-                                            return near[dx + 1 + 3 * (dz + 1 + 3 * (dy + 1))];
-                                        },
+                                        other ->
+                                                near[
+                                                        ChunkGroups.neighbor(
+                                                                other.x() - pos.x(),
+                                                                other.y() - pos.y(),
+                                                                other.z() - pos.z())],
                                         blocks);
                     } catch (RuntimeException e) {
                         log.warn("The nav chunk {} couldn't be built", pos, e);

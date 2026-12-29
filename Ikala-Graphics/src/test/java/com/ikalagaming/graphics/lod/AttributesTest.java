@@ -23,7 +23,7 @@ class AttributesTest {
 
     /** Options for a test build: two threads, the open border simplified, no visibility. */
     static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0.5, false, 2, false, 0, false);
+            new DagBuilder.Options(0.5, false, 2, false, 0).withMergePlanar(false);
 
     /**
      * A point on the sphere.

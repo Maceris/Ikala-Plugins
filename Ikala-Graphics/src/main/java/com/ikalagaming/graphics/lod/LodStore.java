@@ -572,9 +572,9 @@ public final class LodStore implements AutoCloseable {
                                 options.lockOpenBorder(),
                                 options.threads(),
                                 false,
-                                options.visibilityReach(),
-                                options.mergePlanar(),
-                                options.averages())
+                                options.visibilityReach())
+                        .withMergePlanar(options.mergePlanar())
+                        .withAverages(options.averages())
                         .withVolumes(options.volumes());
     }
 

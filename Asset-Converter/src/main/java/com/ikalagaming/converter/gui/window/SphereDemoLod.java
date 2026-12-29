@@ -398,15 +398,9 @@ final class SphereDemoLod {
                             // volumes do, so instances' remaps reach them
                             return LodDagCache.build(
                                     List.of(mesh),
-                                    new DagBuilder.Options(
-                                                    defaults.virtualEdgeFactor(),
-                                                    defaults.lockOpenBorder(),
-                                                    defaults.threads(),
-                                                    false,
-                                                    defaults.visibilityReach(),
-                                                    defaults.mergePlanar(),
-                                                    averages,
-                                                    BAKE_TILE)
+                                    defaults.withKeepLineage(false)
+                                            .withAverages(averages)
+                                            .withBakeTile(BAKE_TILE)
                                             .withCutOut(cutOut)
                                             .withVolumes(true)
                                             .withNamed(true));

@@ -14,8 +14,7 @@ class FoldSmallPartsTest {
      * Options for a test build, on two threads, with no visibility and no virtual edges, which
      * would join the parts to the ground instead, as large scenes like Bistro build.
      */
-    private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0, false, 2, false, 0, true);
+    private static final DagBuilder.Options OPTIONS = new DagBuilder.Options(0, false, 2, false, 0);
 
     /** Sections along each side of the test field. */
     private static final int COLUMNS = 4;

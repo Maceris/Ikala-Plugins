@@ -16,7 +16,7 @@ class AveragedMaterialsTest {
 
     /** Options for a test build, on two threads, no visibility. */
     private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0.5, false, 2, false, 0, true);
+            new DagBuilder.Options(0.5, false, 2, false, 0);
 
     /** How far apart two values may be after a round trip through a byte. */
     private static final double BYTE_STEP = 1.0 / 255;

@@ -111,15 +111,7 @@ class LodDagCacheTest {
         assertNotEquals(key, LodDagCache.keyOf(meshes, OPTIONS.withBakeDensity(2)));
         assertNotEquals(key, LodDagCache.keyOf(meshes, OPTIONS.withVolumes(true)));
         final LodCache cache = new LodCache(folder, CAP);
-        final DagBuilder.Options lineage =
-                new DagBuilder.Options(
-                        OPTIONS.virtualEdgeFactor(),
-                        OPTIONS.lockOpenBorder(),
-                        OPTIONS.threads(),
-                        true,
-                        OPTIONS.visibilityReach(),
-                        OPTIONS.mergePlanar(),
-                        OPTIONS.averages());
+        final DagBuilder.Options lineage = OPTIONS.withKeepLineage(true);
         LodDagCache.build(cache, meshes, lineage);
         LodDagCache.build(cache, meshes, lineage);
         assertEquals(0, cache.stats().hits() + cache.stats().misses());

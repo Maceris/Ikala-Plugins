@@ -56,9 +56,6 @@ public final class NavBuilder {
     /** The grid's height: the chunk, the cell below it and the reach above. */
     private static final int HEIGHT = World.CHUNK_SIZE + REACH_DOWN + REACH_UP;
 
-    /** How many chunks a build reads: the chunk and its 26 neighbors. */
-    private static final int NEIGHBORHOOD = 27;
-
     /** The cells around the chunk, x fastest, then z, then y, offset by the reach. */
     private final NavCell[] grid = new NavCell[SPAN * SPAN * HEIGHT];
 
@@ -113,14 +110,14 @@ public final class NavBuilder {
     private void fill(ChunkPos pos, Function<ChunkPos, Chunk> chunks, NavBlocks blocks) {
         // The chunk and its neighbors, by offset from -1 to 1 on each axis, with their palettes
         // as cells, each worked out once
-        final Chunk[] near = new Chunk[NEIGHBORHOOD];
-        final NavCell[][] palettes = new NavCell[NEIGHBORHOOD][];
+        final Chunk[] near = new Chunk[ChunkGroups.NEIGHBORS];
+        final NavCell[][] palettes = new NavCell[ChunkGroups.NEIGHBORS][];
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dz = -1; dz <= 1; ++dz) {
                 for (int dx = -1; dx <= 1; ++dx) {
                     final Chunk chunk =
                             chunks.apply(new ChunkPos(pos.x() + dx, pos.y() + dy, pos.z() + dz));
-                    final int slot = neighbor(dx, dy, dz);
+                    final int slot = ChunkGroups.neighbor(dx, dy, dz);
                     near[slot] = chunk;
                     palettes[slot] = chunk == null ? null : paletteOf(chunk, blocks);
                 }
@@ -133,7 +130,9 @@ public final class NavBuilder {
                 final int chunkZ = Math.floorDiv(z, World.CHUNK_SIZE);
                 final int inZ = Math.floorMod(z, World.CHUNK_SIZE);
                 for (int x = -REACH_LOW; x < World.CHUNK_SIZE + REACH_HIGH; ++x) {
-                    final int slot = neighbor(Math.floorDiv(x, World.CHUNK_SIZE), chunkY, chunkZ);
+                    final int slot =
+                            ChunkGroups.neighbor(
+                                    Math.floorDiv(x, World.CHUNK_SIZE), chunkY, chunkZ);
                     final Chunk chunk = near[slot];
                     final NavCell cell =
                             chunk == null
@@ -214,18 +213,6 @@ public final class NavBuilder {
                 && cell.medium() == Medium.AIR
                 && cell.climbFaces() == 0
                 && cell.marks() == 0;
-    }
-
-    /**
-     * Where a neighbor is in the build's neighbor arrays.
-     *
-     * @param dx Its offset along x, from -1 to 1.
-     * @param dy Its offset along y.
-     * @param dz Its offset along z.
-     * @return The slot.
-     */
-    private static int neighbor(int dx, int dy, int dz) {
-        return dx + 1 + 3 * (dz + 1 + 3 * (dy + 1));
     }
 
     /**

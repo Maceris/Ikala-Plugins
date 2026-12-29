@@ -39,7 +39,7 @@ class LiveCoverageVolumesTest {
 
     /** Options for a test build, on two threads, no visibility, virtual edges or planar merging. */
     private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0, false, 2, false, 0, false).withVolumes(true);
+            new DagBuilder.Options(0, false, 2, false, 0).withMergePlanar(false).withVolumes(true);
 
     /**
      * Hilly sections with bushes floating over them: closed boxes with finely cut faces.

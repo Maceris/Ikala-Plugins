@@ -14,7 +14,7 @@ class CoverageVolumesTest {
 
     /** Options for a test build, on two threads, no visibility, virtual edges or planar merging. */
     private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0, false, 2, false, 0, false);
+            new DagBuilder.Options(0, false, 2, false, 0).withMergePlanar(false);
 
     /** How many bushes stand along each side of the field. */
     private static final int BUSHES = 8;

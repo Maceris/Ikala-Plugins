@@ -4,7 +4,9 @@ import com.ikalagaming.factory.sim.BlockShape;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
 
+import lombok.AccessLevel;
 import lombok.NonNull;
+import lombok.With;
 
 import java.util.Locale;
 
@@ -39,8 +41,8 @@ public record Reach(
         int safeDrop,
         int maxDrop,
         int climb,
-        boolean doors,
-        boolean harm,
+        @With(AccessLevel.PRIVATE) boolean doors,
+        @With(AccessLevel.PRIVATE) boolean harm,
         boolean fly,
         boolean swim,
         int leap,
@@ -139,25 +141,8 @@ public record Reach(
      * @return The need.
      */
     public Reach entering(int marks) {
-        final boolean door = (marks & NavView.MARK_DOOR) != 0;
-        final boolean harmful = (marks & NavView.MARK_HARMFUL) != 0;
-        if (!door && !harmful) {
-            return this;
-        }
-        return new Reach(
-                jump,
-                gap,
-                safeDrop,
-                maxDrop,
-                climb,
-                doors || door,
-                harm || harmful,
-                fly,
-                swim,
-                leap,
-                leapHeight,
-                glide,
-                blink);
+        return withDoors(doors || (marks & NavView.MARK_DOOR) != 0)
+                .withHarm(harm || (marks & NavView.MARK_HARMFUL) != 0);
     }
 
     /**
@@ -176,7 +161,7 @@ public record Reach(
         return need.doors
                 && !doors
                 && (marks & NavView.MARK_CLOSED) == 0
-                && withDoors().covers(need);
+                && withDoors(true).covers(need);
     }
 
     /**
@@ -186,44 +171,7 @@ public record Reach(
      * @return The reach.
      */
     public Reach joining() {
-        return harm
-                ? new Reach(
-                        jump,
-                        gap,
-                        safeDrop,
-                        maxDrop,
-                        climb,
-                        doors,
-                        false,
-                        fly,
-                        swim,
-                        leap,
-                        leapHeight,
-                        glide,
-                        blink)
-                : this;
-    }
-
-    /**
-     * This reach, opening doors.
-     *
-     * @return The reach.
-     */
-    private Reach withDoors() {
-        return new Reach(
-                jump,
-                gap,
-                safeDrop,
-                maxDrop,
-                climb,
-                true,
-                harm,
-                fly,
-                swim,
-                leap,
-                leapHeight,
-                glide,
-                blink);
+        return withHarm(false);
     }
 
     /**

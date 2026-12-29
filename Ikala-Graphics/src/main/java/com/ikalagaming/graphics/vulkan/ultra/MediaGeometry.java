@@ -1,35 +1,25 @@
 package com.ikalagaming.graphics.vulkan.ultra;
 
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
-import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-import static org.lwjgl.vulkan.KHRSynchronization2.VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSynchronization2.VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
 import static org.lwjgl.vulkan.VK13.*;
 
-import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.scene.MediumVolume;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.graphics.vulkan.Commands;
 import com.ikalagaming.graphics.vulkan.ComputePass;
 import com.ikalagaming.graphics.vulkan.ParticlePool;
 import com.ikalagaming.graphics.vulkan.ShaderVulkan;
-import com.ikalagaming.graphics.vulkan.SharedBuffer;
 import com.ikalagaming.graphics.vulkan.VulkanState;
 import com.ikalagaming.graphics.vulkan.stages.FogRender;
 
 import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3fc;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.vulkan.VkAccelerationStructureBuildGeometryInfoKHR;
-import org.lwjgl.vulkan.VkAccelerationStructureBuildRangeInfoKHR;
-import org.lwjgl.vulkan.VkAccelerationStructureBuildSizesInfoKHR;
-import org.lwjgl.vulkan.VkAccelerationStructureGeometryKHR;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.nio.ByteBuffer;
@@ -54,7 +44,6 @@ import java.util.List;
  * leaving their boxes empty, as a ray testing thousands of overlapping boxes costs far more than
  * marching a grid.
  */
-@Slf4j
 public class MediaGeometry {
 
     /** The size of one box, VkAabbPositionsKHR. */
@@ -105,27 +94,6 @@ public class MediaGeometry {
     /** The fewest particle slots kept whenever any particle is volumetric, and their step. */
     private static final int PARTICLE_STEP = 1024;
 
-    /** The fewest media a frame's buffers are made for. */
-    private static final int MIN_CAPACITY = 256;
-
-    /** One frame in flight's media and their structure. */
-    private static final class Frame {
-        /** The media table, the {@code RtMedia} buffer, written by the CPU and the shader. */
-        SharedBuffer table;
-
-        /** The boxes, written by the CPU and the shader. */
-        SharedBuffer boxes;
-
-        /** How many media the table and boxes hold. */
-        int capacity;
-
-        /** The structure and its build scratch. */
-        final GrowingStructure structure = new GrowingStructure();
-
-        /** The media table's address, 0 when the frame has no media. */
-        long tableAddress;
-    }
-
     /** The particle shader. */
     private final ShaderVulkan shader;
 
@@ -133,7 +101,7 @@ public class MediaGeometry {
     private final MediaGrid grid;
 
     /** Each frame in flight's media. */
-    private final Frame[] frames;
+    private final BoxGeometry[] frames;
 
     /** The medium volumes, a scratch list. */
     private final List<MediumVolume> media = new ArrayList<>();
@@ -164,10 +132,7 @@ public class MediaGeometry {
             @NonNull VulkanState state, @NonNull ShaderVulkan shader, @NonNull MediaGrid grid) {
         this.shader = shader;
         this.grid = grid;
-        frames = new Frame[GraphicsManager.MAX_FRAMES_IN_FLIGHT];
-        for (int i = 0; i < frames.length; ++i) {
-            frames[i] = new Frame();
-        }
+        frames = BoxGeometry.forFrames(TABLE_HEADER_SIZE, FogRender.MEDIUM_SIZE, BOX_SIZE);
         compute.create(state, shader, PUSH_CONSTANTS_SIZE);
     }
 
@@ -178,7 +143,7 @@ public class MediaGeometry {
      * @return Its device address, 0 if that frame has no media.
      */
     public long tableAddress(int frameIndex) {
-        return frames[frameIndex].tableAddress;
+        return frames[frameIndex].tableAddress();
     }
 
     /**
@@ -219,8 +184,8 @@ public class MediaGeometry {
             @NonNull VulkanState state,
             @NonNull VkCommandBuffer commandBuffer,
             @NonNull Scene scene) {
-        final Frame frame = frames[state.frameIndex];
-        frame.tableAddress = 0;
+        final BoxGeometry frame = frames[state.frameIndex];
+        frame.clear();
         camera.set(scene.getCamera().getPosition());
         final double viewDistance = scene.getViewDistance();
         scene.getMediumRegistry().snapshot(media);
@@ -244,9 +209,9 @@ public class MediaGeometry {
         if (count == 0) {
             return 0;
         }
-        ensureBuffers(state, frame, count);
-        final long table = frame.table.allocationInfo.pMappedData();
-        final long boxes = frame.boxes.allocationInfo.pMappedData();
+        frame.ensure(state, count);
+        final long table = frame.table().allocationInfo.pMappedData();
+        final long boxes = frame.boxes().allocationInfo.pMappedData();
         MemoryUtil.memSet(table, 0, TABLE_HEADER_SIZE);
         MemoryUtil.memPutInt(table, count);
         final double seconds = FogRender.noiseSeconds();
@@ -276,9 +241,7 @@ public class MediaGeometry {
                         stack);
                 grid.finish(state, commandBuffer);
             }
-            build(state, commandBuffer, frame, count, stack);
-            frame.tableAddress = frame.table.deviceAddress;
-            return RayTracingGeometry.structureAddress(state, frame.structure.getHandle(), stack);
+            return frame.build(state, commandBuffer, count, stack);
         }
     }
 
@@ -351,7 +314,7 @@ public class MediaGeometry {
     private void writeParticles(
             @NonNull VulkanState state,
             @NonNull VkCommandBuffer commandBuffer,
-            @NonNull Frame frame,
+            @NonNull BoxGeometry frame,
             @NonNull ParticlePool pool,
             int first,
             int slots,
@@ -371,8 +334,8 @@ public class MediaGeometry {
         constants.putLong(POOL_OFFSET, pool.getParticles().deviceAddress);
         constants.putLong(DRAWN_OFFSET, pool.aliveListAddress(pool.getCurrent()));
         constants.putLong(CONTROL_OFFSET, pool.getControl().deviceAddress);
-        constants.putLong(TABLE_OFFSET, frame.table.deviceAddress);
-        constants.putLong(BOXES_OFFSET, frame.boxes.deviceAddress);
+        constants.putLong(TABLE_OFFSET, frame.table().deviceAddress);
+        constants.putLong(BOXES_OFFSET, frame.boxes().deviceAddress);
         constants.putLong(GRID_OFFSET, gridAddress);
         constants.putFloat(ANCHOR_OFFSET, (float) anchor.x);
         constants.putFloat(ANCHOR_OFFSET + Float.BYTES, (float) anchor.y);
@@ -392,131 +355,13 @@ public class MediaGeometry {
     }
 
     /**
-     * Fill in the build's one geometry: the boxes, each tested once a ray, as a medium dims a ray
-     * once.
-     *
-     * @param frame The frame.
-     * @param geometries One geometry, to fill in.
-     * @param info The build info, to fill in.
-     */
-    private static void describe(
-            Frame frame,
-            VkAccelerationStructureGeometryKHR.Buffer geometries,
-            VkAccelerationStructureBuildGeometryInfoKHR info) {
-        geometries
-                .get(0)
-                .sType$Default()
-                .geometryType(VK_GEOMETRY_TYPE_AABBS_KHR)
-                .flags(VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
-        geometries
-                .get(0)
-                .geometry()
-                .aabbs()
-                .sType$Default()
-                .stride(BOX_SIZE)
-                .data()
-                .deviceAddress(frame.boxes.deviceAddress);
-        info.sType$Default()
-                .type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
-                .flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
-                .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
-                .geometryCount(1)
-                .pGeometries(geometries);
-    }
-
-    /**
-     * Record the structure's build over a count of boxes, for the top level build to read.
-     *
-     * @param state The Vulkan state.
-     * @param commandBuffer The frame's command buffer.
-     * @param frame The frame.
-     * @param count The boxes.
-     * @param stack The stack.
-     */
-    private static void build(
-            @NonNull VulkanState state,
-            @NonNull VkCommandBuffer commandBuffer,
-            @NonNull Frame frame,
-            int count,
-            @NonNull MemoryStack stack) {
-        final VkAccelerationStructureGeometryKHR.Buffer geometries =
-                VkAccelerationStructureGeometryKHR.calloc(1, stack);
-        final VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos =
-                VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack);
-        describe(frame, geometries, infos.get(0));
-        final VkAccelerationStructureBuildSizesInfoKHR sizes =
-                VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
-        vkGetAccelerationStructureBuildSizesKHR(
-                state.device.logical,
-                VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                infos.get(0),
-                stack.ints(count),
-                sizes);
-        frame.structure.ensure(state, sizes, stack);
-        infos.get(0)
-                .dstAccelerationStructure(frame.structure.getHandle())
-                .scratchData()
-                .deviceAddress(frame.structure.scratchAddress(state));
-        final VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges =
-                VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack);
-        ranges.get(0).primitiveCount(count);
-        final PointerBuffer rangePointers = stack.pointers(ranges.address());
-        vkCmdBuildAccelerationStructuresKHR(commandBuffer, infos, rangePointers);
-        // The top level build reads it
-        Commands.memoryBarrier(
-                commandBuffer,
-                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-    }
-
-    /**
-     * Grow a frame's table and boxes to hold a count of media.
-     *
-     * @param state The Vulkan state.
-     * @param frame The frame.
-     * @param count The media.
-     */
-    private static void ensureBuffers(@NonNull VulkanState state, @NonNull Frame frame, int count) {
-        if (frame.table != null && frame.capacity >= count) {
-            return;
-        }
-        for (SharedBuffer old : new SharedBuffer[] {frame.table, frame.boxes}) {
-            if (old != null) {
-                state.deferFree(() -> SharedBuffer.free(old, state));
-            }
-        }
-        frame.capacity = Math.max(count + count / 2, MIN_CAPACITY);
-        frame.table =
-                SharedBuffer.allocate(
-                        TABLE_HEADER_SIZE + (long) frame.capacity * FogRender.MEDIUM_SIZE,
-                        state,
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        frame.boxes =
-                SharedBuffer.allocate(
-                        (long) frame.capacity * BOX_SIZE,
-                        state,
-                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
-                                | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-    }
-
-    /**
      * Free everything. The device must be idle.
      *
      * @param state The Vulkan state.
      */
     public void cleanup(@NonNull VulkanState state) {
-        for (Frame frame : frames) {
-            frame.structure.cleanup(state);
-            for (SharedBuffer buffer : new SharedBuffer[] {frame.table, frame.boxes}) {
-                if (buffer != null) {
-                    SharedBuffer.free(buffer, state);
-                }
-            }
-            frame.table = null;
-            frame.boxes = null;
-            frame.tableAddress = 0;
+        for (BoxGeometry frame : frames) {
+            frame.cleanup(state);
         }
         grid.cleanup(state);
         compute.destroy(state);

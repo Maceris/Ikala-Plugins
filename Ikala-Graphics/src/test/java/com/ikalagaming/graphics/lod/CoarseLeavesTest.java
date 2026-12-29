@@ -19,7 +19,7 @@ class CoarseLeavesTest {
 
     /** Options for a test build: two threads, no visibility. */
     private static final DagBuilder.Options OPTIONS =
-            new DagBuilder.Options(0.5, false, 2, false, 0, false);
+            new DagBuilder.Options(0.5, false, 2, false, 0).withMergePlanar(false);
 
     /**
      * A copy of a mesh with a leaf error.

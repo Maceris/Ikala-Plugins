@@ -3,6 +3,7 @@ package com.ikalagaming.graphics.lod;
 import com.ikalagaming.util.IntArrayList;
 
 import lombok.NonNull;
+import lombok.With;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
@@ -93,6 +94,7 @@ public final class DagBuilder {
      *     its average, rather than carry a color, as a model's must: its instances may draw it with
      *     other materials (see {@link Attributes#namedAverage}).
      */
+    @With
     public record Options(
             double virtualEdgeFactor,
             boolean lockOpenBorder,
@@ -111,136 +113,8 @@ public final class DagBuilder {
         public static final double DEFAULT_BAKE_DENSITY = 2;
 
         /**
-         * Options with no cut out materials.
-         *
-         * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
-         * @param lockOpenBorder Whether the input's open border is locked at every level.
-         * @param threads Worker threads.
-         * @param keepLineage Whether to keep where every triangle came from.
-         * @param visibilityReach How far a leaf triangle's rays must get to count as seen.
-         * @param mergePlanar Whether to merge each input's coplanar triangles first.
-         * @param averages What each material looks like averaged, or null.
-         * @param bakeTile The side of the tile a baked cluster is expected to need, 0 never to
-         *     bake.
-         * @param bakeDensity Texels across a baked cluster's error.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar,
-                MaterialAverages averages,
-                int bakeTile,
-                double bakeDensity) {
-            this(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    null,
-                    false);
-        }
-
-        /**
-         * Options that bake at the default density.
-         *
-         * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
-         * @param lockOpenBorder Whether the input's open border is locked at every level.
-         * @param threads Worker threads.
-         * @param keepLineage Whether to keep where every triangle came from.
-         * @param visibilityReach How far a leaf triangle's rays must get to count as seen.
-         * @param mergePlanar Whether to merge each input's coplanar triangles first.
-         * @param averages What each material looks like averaged, or null.
-         * @param bakeTile The side of the tile a baked cluster is expected to need, 0 never to
-         *     bake.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar,
-                MaterialAverages averages,
-                int bakeTile) {
-            this(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    DEFAULT_BAKE_DENSITY);
-        }
-
-        /**
-         * Options that never bake.
-         *
-         * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
-         * @param lockOpenBorder Whether the input's open border is locked at every level.
-         * @param threads Worker threads.
-         * @param keepLineage Whether to keep where every triangle came from.
-         * @param visibilityReach How far a leaf triangle's rays must get to count as seen.
-         * @param mergePlanar Whether to merge each input's coplanar triangles first.
-         * @param averages What each material looks like averaged, or null.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar,
-                MaterialAverages averages) {
-            this(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    0);
-        }
-
-        /**
-         * Options that keep materials at every level.
-         *
-         * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
-         * @param lockOpenBorder Whether the input's open border is locked at every level.
-         * @param threads Worker threads.
-         * @param keepLineage Whether to keep where every triangle came from.
-         * @param visibilityReach How far a leaf triangle's rays must get to count as seen.
-         * @param mergePlanar Whether to merge each input's coplanar triangles first.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar) {
-            this(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    null);
-        }
-
-        /**
-         * Options that merge coplanar triangles first.
+         * Options that merge coplanar triangles first, and keep materials at every level with
+         * nothing averaged, baked, cut out or turned into volumes.
          *
          * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
          * @param lockOpenBorder Whether the input's open border is locked at every level.
@@ -254,266 +128,19 @@ public final class DagBuilder {
                 int threads,
                 boolean keepLineage,
                 double visibilityReach) {
-            this(virtualEdgeFactor, lockOpenBorder, threads, keepLineage, visibilityReach, true);
-        }
-
-        /**
-         * The same options, on some other number of threads.
-         *
-         * @param count The threads.
-         * @return The options.
-         */
-        public Options withThreads(int count) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    count,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    named);
-        }
-
-        /**
-         * The same options, averaging materials far out by these averages, or not if null.
-         *
-         * @param materialAverages The averages, or null.
-         * @return The options.
-         */
-        public Options withAverages(MaterialAverages materialAverages) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    materialAverages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    named);
-        }
-
-        /**
-         * The same options, merging coplanar triangles or not.
-         *
-         * @param merge Whether to merge them.
-         * @return The options.
-         */
-        public Options withMergePlanar(boolean merge) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    merge,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    named);
-        }
-
-        /**
-         * The same options, baking far textured groups into tiles of a size, or never if 0.
-         *
-         * @param tile The tile's side, in texels.
-         * @return The options.
-         */
-        public Options withBakeTile(int tile) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    tile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    named);
-        }
-
-        /**
-         * The same options, baking with some other number of texels across a cluster's error.
-         *
-         * @param density The texels, at least 1.
-         * @return The options.
-         */
-        public Options withBakeDensity(double density) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    density,
-                    cutOut,
-                    volumes,
-                    named);
-        }
-
-        /**
-         * Options with no volumes.
-         *
-         * @param virtualEdgeFactor r for virtual edges, as a multiple of the average edge length.
-         * @param lockOpenBorder Whether the input's open border is locked at every level.
-         * @param threads Worker threads.
-         * @param keepLineage Whether to keep where every triangle came from.
-         * @param visibilityReach How far a leaf triangle's rays must get to count as seen.
-         * @param mergePlanar Whether to merge each input's coplanar triangles first.
-         * @param averages What each material looks like averaged, or null.
-         * @param bakeTile The side of the tile a baked cluster is expected to need, 0 never to
-         *     bake.
-         * @param bakeDensity Texels across a baked cluster's error.
-         * @param cutOut Which materials are cut out, or null for none.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar,
-                MaterialAverages averages,
-                int bakeTile,
-                double bakeDensity,
-                IntPredicate cutOut) {
             this(
                     virtualEdgeFactor,
                     lockOpenBorder,
                     threads,
                     keepLineage,
                     visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
+                    true,
+                    null,
+                    0,
+                    DEFAULT_BAKE_DENSITY,
+                    null,
+                    false,
                     false);
-        }
-
-        /**
-         * Options as given, blended corners carrying colors.
-         *
-         * @param virtualEdgeFactor See the record.
-         * @param lockOpenBorder See the record.
-         * @param threads See the record.
-         * @param keepLineage See the record.
-         * @param visibilityReach See the record.
-         * @param mergePlanar See the record.
-         * @param averages See the record.
-         * @param bakeTile See the record.
-         * @param bakeDensity See the record.
-         * @param cutOut See the record.
-         * @param volumes See the record.
-         */
-        public Options(
-                double virtualEdgeFactor,
-                boolean lockOpenBorder,
-                int threads,
-                boolean keepLineage,
-                double visibilityReach,
-                boolean mergePlanar,
-                MaterialAverages averages,
-                int bakeTile,
-                double bakeDensity,
-                IntPredicate cutOut,
-                boolean volumes) {
-            this(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    false);
-        }
-
-        /**
-         * The same options, blended corners naming materials, or carrying colors.
-         *
-         * @param turn Whether they name materials.
-         * @return The options.
-         */
-        public Options withNamed(boolean turn) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    volumes,
-                    turn);
-        }
-
-        /**
-         * The same options, turning what is finer than each group's resolution into volumes, or
-         * not.
-         *
-         * @param turn Whether to.
-         * @return The options.
-         */
-        public Options withVolumes(boolean turn) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    cutOut,
-                    turn,
-                    named);
-        }
-
-        /**
-         * The same options, with some materials cut out.
-         *
-         * @param materials Which materials have holes cut out by their textures, or null for none.
-         * @return The options.
-         */
-        public Options withCutOut(IntPredicate materials) {
-            return new Options(
-                    virtualEdgeFactor,
-                    lockOpenBorder,
-                    threads,
-                    keepLineage,
-                    visibilityReach,
-                    mergePlanar,
-                    averages,
-                    bakeTile,
-                    bakeDensity,
-                    materials,
-                    volumes,
-                    named);
         }
 
         /**

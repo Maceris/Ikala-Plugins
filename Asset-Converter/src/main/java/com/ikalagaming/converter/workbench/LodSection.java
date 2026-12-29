@@ -277,16 +277,11 @@ final class LodSection {
      */
     private DagBuilder.Options options(@Nullable MaterialAverages averages) {
         final DagBuilder.Options defaults = DagBuilder.Options.defaults();
-        return new DagBuilder.Options(
-                virtualEdges.get() ? defaults.virtualEdgeFactor() : 0,
-                defaults.lockOpenBorder(),
-                defaults.threads(),
-                measureFidelity.get(),
-                defaults.visibilityReach(),
-                defaults.mergePlanar(),
-                blendFar.get() ? averages : null,
-                bake.get() ? BAKE_TILE : 0,
-                bakeDensity[0]);
+        return defaults.withVirtualEdgeFactor(virtualEdges.get() ? defaults.virtualEdgeFactor() : 0)
+                .withKeepLineage(measureFidelity.get())
+                .withAverages(blendFar.get() ? averages : null)
+                .withBakeTile(bake.get() ? BAKE_TILE : 0)
+                .withBakeDensity(bakeDensity[0]);
     }
 
     /**

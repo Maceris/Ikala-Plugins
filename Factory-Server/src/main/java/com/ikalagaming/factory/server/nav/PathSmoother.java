@@ -57,7 +57,6 @@ public final class PathSmoother {
         }
         final List<Move> out = new ArrayList<>();
         out.add(moves.getFirst());
-        long cost = 0;
         int at = 0;
         while (at < moves.size() - 1) {
             if (moves.get(at + 1).kind().leafToLeaf()) {
@@ -66,7 +65,6 @@ public final class PathSmoother {
             }
             if (moves.get(at + 1).kind() != Move.Kind.WALK) {
                 out.add(moves.get(at + 1));
-                cost += moves.get(at + 1).cost();
                 ++at;
                 continue;
             }
@@ -80,7 +78,6 @@ public final class PathSmoother {
             final Move to = moves.get(end);
             if (end == at + 1) {
                 out.add(to);
-                cost += to.cost();
             } else {
                 // As much dearer than walking on land as the walks it stands for, which cost
                 // more through water
@@ -109,14 +106,13 @@ public final class PathSmoother {
                                                 ? Math.round(land)
                                                 : Math.round(land * steps / dry));
                 out.add(new Move(Move.Kind.WALK, to.x(), to.y(), to.z(), to.feet(), walked));
-                cost += walked;
             }
             at = end;
         }
         if (out.size() == moves.size()) {
             return path;
         }
-        cost = 0;
+        long cost = 0;
         for (Move move : out) {
             cost += move.cost();
         }
