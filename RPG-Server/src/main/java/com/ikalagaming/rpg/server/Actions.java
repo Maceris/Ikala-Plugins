@@ -10,10 +10,9 @@ import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.ActionKind;
-import com.ikalagaming.rpg.server.space.PathFinder;
-import com.ikalagaming.rpg.server.space.Sight;
-import com.ikalagaming.rpg.server.space.Solid;
-import com.ikalagaming.rpg.server.space.Space;
+import com.ikalagaming.rpg.space.Layout;
+import com.ikalagaming.rpg.space.PathFinder;
+import com.ikalagaming.rpg.space.Space;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -36,17 +35,8 @@ import java.util.function.Predicate;
 @RequiredArgsConstructor
 final class Actions {
 
-    /** How far from something a creature stops when it walks up to it. */
-    private static final int GAP = 50;
-
     /** How close followers stay, from edge to edge. */
     private static final int FOLLOW = 1000;
-
-    /** How far around a place that is taken to look for one that isn't. */
-    private static final int AROUND = 1000;
-
-    /** How many free places to look for. */
-    private static final int PLACES = 8;
 
     /** The furthest from the corner of a map a place can be. */
     private static final int FURTHEST = 100_000_000;
@@ -110,6 +100,7 @@ final class Actions {
             case Step.GoTo go -> goTo(who, go.thing(), time);
             case Step.Follow follow -> follow(who, follow.whom(), time);
             case Step.Act act -> act(who, act, time);
+            case Step.ActAt act -> actAt(who, act, time);
             case Step.Leave leave -> leave(who, leave, time);
         }
         happenings.walked(who, from);
@@ -171,19 +162,17 @@ final class Actions {
             return;
         }
         final Point to = step.at();
-        if (Math.abs((long) to.x()) > FURTHEST || Math.abs((long) to.y()) > FURTHEST) {
+        if (isTooFar(to)) {
             fail(who, MessageIds.WALK_NO_WAY);
             return;
         }
-        final Shape around =
-                Shape.box(to.plus(new Point(-AROUND, -AROUND)), to.plus(new Point(AROUND, AROUND)));
-        if (walk(
-                who,
-                time,
-                space -> space.isFree(to) ? List.of(to) : space.freeIn(around, to, PLACES),
-                end -> true)) {
+        if (walk(who, time, space -> Layout.at(space, to), end -> true)) {
             finish(who);
         }
+    }
+
+    private static boolean isTooFar(@NonNull Point to) {
+        return Math.abs((long) to.x()) > FURTHEST || Math.abs((long) to.y()) > FURTHEST;
     }
 
     /**
@@ -202,9 +191,22 @@ final class Actions {
         final Shape area = surroundings.map(step.map()).areas().get(step.area());
         if (area == null) {
             fail(who, MessageIds.WALK_NO_WAY);
-        } else if (area.contains(from.at()) || walkInto(who, area, time)) {
+        } else if (isThere(who, area) || walkInto(who, area, time)) {
             finish(who);
         }
+    }
+
+    /**
+     * Whether a character is in an area already, and not just on its way through the door.
+     *
+     * @param who The character.
+     * @param area The area.
+     * @return True if so.
+     */
+    private boolean isThere(long who, @NonNull Shape area) {
+        return state.get(Parts.ORDERS, who).path().isEmpty()
+                && state.get(Parts.ORDERS, who).waited() == 0
+                && area.contains(state.whereIs(who).at());
     }
 
     /**
@@ -219,7 +221,7 @@ final class Actions {
         return walk(
                 who,
                 time,
-                space -> space.freeIn(area, state.whereIs(who).at(), PLACES),
+                space -> Layout.in(space, area, state.whereIs(who).at()),
                 area::contains);
     }
 
@@ -239,17 +241,6 @@ final class Actions {
     }
 
     /**
-     * What a known thing takes up.
-     *
-     * @param view What is known about it.
-     * @return What it takes up.
-     */
-    private Solid solid(@NonNull ThingView view) {
-        return surroundings.solid(
-                view.id(), state.getPacks().blueprint(view.blueprint()), view.at());
-    }
-
-    /**
      * Whether something can be touched from a place, which it can't through a wall.
      *
      * @param who The character.
@@ -260,15 +251,15 @@ final class Actions {
      */
     private boolean isInReach(
             long who, @NonNull ThingView root, @NonNull Point from, int distance) {
-        final int radius = Surroundings.radius(state.blueprint(who));
-        if (solid(root).distance(from) > radius + distance) {
-            return false;
-        }
-        final Sight sight = surroundings.sight(root.at().map());
-        return sight.seesAny(
-                new Sight.Spot(from, surroundings.eye(who).height()),
-                surroundings.spots(
-                        sight, root.id(), state.getPacks().blueprint(root.blueprint()), root.at()));
+        return surroundings
+                .layout(root.at().map())
+                .isInReach(
+                        state.blueprint(who),
+                        new Position(root.at().map(), from, 0, 0),
+                        root.id().id(),
+                        state.getPacks().blueprint(root.blueprint()),
+                        root.at(),
+                        distance);
     }
 
     /**
@@ -280,15 +271,17 @@ final class Actions {
      * @return True once the character is there.
      */
     private boolean approach(long who, @NonNull ThingView root, long time) {
-        final int radius = Surroundings.radius(state.blueprint(who));
+        final Layout layout = surroundings.layout(root.at().map());
         return walk(
                 who,
                 time,
                 space ->
-                        solid(root).beside(radius + (double) GAP).stream()
-                                .filter(place -> isInReach(who, root, place, Surroundings.REACH))
-                                .toList(),
-                end -> isInReach(who, root, end, Surroundings.REACH));
+                        layout.nextTo(
+                                state.blueprint(who),
+                                root.id().id(),
+                                state.getPacks().blueprint(root.blueprint()),
+                                root.at()),
+                end -> isInReach(who, root, end, Layout.REACH));
     }
 
     /**
@@ -325,7 +318,7 @@ final class Actions {
             fail(who, MessageIds.WALK_OTHER_MAP);
             return false;
         }
-        if (!isInReach(who, root, at.at(), Surroundings.REACH)) {
+        if (!isInReach(who, root, at.at(), Layout.REACH)) {
             // It only sees what is in there once it had a look
             if (!approach(who, root, time) || !knowledge.view(thing).inSight()) {
                 return false;
@@ -354,7 +347,12 @@ final class Actions {
             return;
         }
         final boolean isSelf = step.patient().equals(surroundings.id(who));
-        if (!isSelf && !reach(who, step.patient(), time)) {
+        final long tool = instrument(who, step.instrument());
+        if (!isSelf
+                && !(action.aim() == null || tool < 0
+                        ? reach(who, step.patient(), time)
+                        : comeIntoRange(
+                                who, step.patient(), happenings.range(who, action, tool), time))) {
             return;
         }
         final long patient = state.find(step.patient()).orElseThrow();
@@ -373,7 +371,7 @@ final class Actions {
             fail(who, MessageIds.ACTION_NEEDS_INSTRUMENT, value);
             return;
         }
-        final long instrument = instrument(who, step);
+        final long instrument = instrument(who, step.instrument());
         if (instrument < 0 || instrument == patient && step.instrument() != null) {
             fail(
                     who,
@@ -417,9 +415,128 @@ final class Actions {
             }
         }
         state.detach(Parts.WORK, who);
-        if (!happenings.perform(who, action, instrument, patient)) {
+        final int distance = action.aim() == null || isSelf ? 0 : distance(who, step.patient());
+        if (!happenings.perform(who, action, instrument, patient, distance)) {
             finish(who);
         }
+    }
+
+    /**
+     * Go on walking until something is close enough to be aimed at, or give up. Whoever has to walk
+     * anyway goes on until it is close enough to hit it well.
+     *
+     * @param who The character.
+     * @param thing What to aim at.
+     * @param range How far it can be aimed.
+     * @param time Which step of time it is.
+     * @return True once it is close enough and in sight.
+     */
+    private boolean comeIntoRange(
+            long who, @NonNull ThingId thing, @NonNull Happenings.Range range, long time) {
+        final Knowledge knowledge = state.get(Parts.KNOWLEDGE, who);
+        final ThingView root = root(knowledge, thing);
+        if (root != null
+                && root.at().map().equals(state.whereIs(who).map())
+                && knowledge.view(thing).inSight()
+                && state.find(thing).isPresent()
+                && isInReach(who, root, state.whereIs(who).at(), enough(who, range))) {
+            stand(who);
+            return true;
+        }
+        return reach(who, thing, time);
+    }
+
+    private int enough(long who, @NonNull Happenings.Range range) {
+        return state.get(Parts.ORDERS, who).path().isEmpty() ? range.far() : range.near();
+    }
+
+    /**
+     * Forget the rest of the way a character was on.
+     *
+     * @param who The character.
+     */
+    private void stand(long who) {
+        final Orders orders = state.get(Parts.ORDERS, who);
+        if (!orders.path().isEmpty()) {
+            state.attach(Parts.ORDERS, who, orders.along(List.of(), 0));
+        }
+    }
+
+    /**
+     * How far away a character is from something.
+     *
+     * @param who The character.
+     * @param thing The thing.
+     * @return The distance between them, 0 if they touch.
+     */
+    private int distance(long who, @NonNull ThingId thing) {
+        final ThingView root = root(state.get(Parts.KNOWLEDGE, who), thing);
+        return surroundings
+                .layout(root.at().map())
+                .distance(
+                        state.blueprint(who),
+                        state.whereIs(who).at(),
+                        root.id().id(),
+                        state.getPacks().blueprint(root.blueprint()),
+                        root.at());
+    }
+
+    /**
+     * Go on doing something to a place.
+     *
+     * @param who The character.
+     * @param step What it does.
+     * @param time Which step of time it is.
+     */
+    private void actAt(long who, @NonNull Step.ActAt step, long time) {
+        final ActionKind action = state.getPacks().rules().actions().get(step.action());
+        if (action == null) {
+            fail(who, MessageIds.ACTION_UNKNOWN);
+            return;
+        }
+        if (!state.whereIs(who).map().equals(step.map())) {
+            fail(who, MessageIds.WALK_OTHER_MAP);
+            return;
+        }
+        final long instrument = instrument(who, step.instrument());
+        if (instrument < 0) {
+            fail(
+                    who,
+                    MessageIds.ACTION_NOT_HELD,
+                    new ToClient.Value(MessageIds.INSTRUMENT, step.instrument().toString()));
+            return;
+        }
+        if (action.aim() == null
+                || action.aim().place() == null
+                || !happenings.fits(action.instrument(), instrument)) {
+            fail(
+                    who,
+                    MessageIds.ACTION_CANNOT,
+                    new ToClient.Value(MessageIds.THING, step.instrument().toString()));
+            return;
+        }
+        if (isTooFar(step.at())) {
+            fail(who, MessageIds.WALK_NO_WAY);
+            return;
+        }
+        final Position from = state.whereIs(who);
+        final int range = enough(who, happenings.range(who, action, instrument));
+        final boolean isClose =
+                from.at().distance(step.at())
+                                <= Layout.radius(state.blueprint(who)) + (double) range
+                        && surroundings
+                                .layout(step.map())
+                                .sees(state.blueprint(who), from, step.at());
+        if (!isClose && !walk(who, time, space -> Layout.at(space, step.at()), end -> true)) {
+            return;
+        }
+        stand(who);
+        if (!move(who, step, action) || !spend(who, action.cost())) {
+            return;
+        }
+        state.detach(Parts.WORK, who);
+        happenings.performAt(who, action, instrument, step.at());
+        finish(who);
     }
 
     /**
@@ -476,15 +593,15 @@ final class Actions {
      * What a character does something with.
      *
      * @param who The character.
-     * @param step What it does.
+     * @param tool What it should be, or null for bare hands.
      * @return The thing in its hands, the character itself for bare hands, or -1 if it doesn't hold
      *     what it should.
      */
-    private long instrument(long who, @NonNull Step.Act step) {
-        if (step.instrument() == null) {
+    private long instrument(long who, ThingId tool) {
+        if (tool == null) {
             return who;
         }
-        final OptionalLong found = state.find(step.instrument());
+        final OptionalLong found = state.find(tool);
         if (found.isEmpty()) {
             return -1;
         }

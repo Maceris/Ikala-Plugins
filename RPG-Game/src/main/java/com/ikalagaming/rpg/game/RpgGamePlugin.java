@@ -2,8 +2,11 @@ package com.ikalagaming.rpg.game;
 
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.launcher.AppPaths;
+import com.ikalagaming.launcher.events.Shutdown;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.client.TextPlayer;
 import com.ikalagaming.rpg.client.view.GameView;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.pack.PackException;
@@ -11,11 +14,14 @@ import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problems;
 
+import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Plays the game in the window: {@code -Drpg.play=<campaign>} starts one, and {@code
@@ -43,6 +49,12 @@ public class RpgGamePlugin extends Plugin {
 
     /** Instead of a map, for all of them. */
     private static final String ALL = "all";
+
+    /** The folder with saves, in the game's Home. */
+    private static final String SAVES_FOLDER = "saves";
+
+    /** What saves end in. */
+    private static final String SAVE = ".save";
 
     private GraphicsContext graphics;
     private LoadedPacks packs;
@@ -140,8 +152,25 @@ public class RpgGamePlugin extends Plugin {
         return new Vector3d(Double.parseDouble(parts[0]), 0, Double.parseDouble(parts[1]));
     }
 
+    /** Where a new game can be saved without replacing another. */
+    private static Path file(@NonNull String campaign) {
+        final Path saves = AppPaths.home().resolve(SAVES_FOLDER);
+        Path out = saves.resolve(campaign + SAVE);
+        for (int i = 2; Files.exists(out); ++i) {
+            out = saves.resolve(campaign + "-" + i + SAVE);
+        }
+        return out;
+    }
+
     private void play() {
         try {
+            final Path file = file(System.getProperty(PLAY_PROPERTY));
+            final AtomicReference<TextPlayer> player = new AtomicReference<>();
+            player.set(
+                    view.play(
+                            message -> game.send(message),
+                            () -> game.save(file, isSaved -> player.get().saved(isSaved)),
+                            () -> new Shutdown().fire()));
             game = new LocalGame(packs, view::hear);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.client;
 
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.language.Choice;
 import com.ikalagaming.rpg.language.Deed;
 import com.ikalagaming.rpg.language.GameCommand;
 import com.ikalagaming.rpg.language.Known;
@@ -9,11 +10,13 @@ import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.language.Places;
+import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
+import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
@@ -28,9 +31,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Plays the game by text: takes what the server says and what the player types, and tells the
@@ -46,6 +51,9 @@ public final class TextPlayer {
 
     /** From how far away it is worth telling that someone walks to something first. */
     private static final int FAR = 2500;
+
+    /** How many things "it" could mean besides what was clicked last. */
+    private static final int MOST_MENTIONED = 4;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final LoadedPacks packs;
@@ -89,6 +97,12 @@ public final class TextPlayer {
     /** What is left to do once the character is done with what it does now. */
     private Waiting waiting;
 
+    /** Goes up whenever the player knows something new. */
+    private int version;
+
+    /** What {@link #now} gave last, or null. */
+    private Moment moment;
+
     /** How often the server was asked to say when it is up to date. */
     private int checks;
 
@@ -102,6 +116,7 @@ public final class TextPlayer {
      * @param mentioned What "it" could mean then.
      * @param replies What was said to earlier questions about it.
      * @param question What isn't clear now.
+     * @param asking How that was asked.
      * @param options How each option of the question was written.
      */
     private record Asked(
@@ -109,9 +124,10 @@ public final class TextPlayer {
             @NonNull List<List<ThingId>> mentioned,
             @NonNull List<Reply<ThingId>> replies,
             @NonNull Answer.Unclear<ThingId> question,
+            @NonNull String asking,
             @NonNull List<String> options) {
         private Asked(@NonNull String text, @NonNull List<List<ThingId>> mentioned) {
-            this(text, mentioned, List.of(), NOTHING_ASKED, List.of());
+            this(text, mentioned, List.of(), NOTHING_ASKED, "", List.of());
         }
     }
 
@@ -165,8 +181,10 @@ public final class TextPlayer {
                 case ToClient.Situation now -> clock(now);
                 case ToClient.Plan plan -> plans.put(plan.who(), plan);
                 case ToClient.Told told -> tell(told);
+                case ToClient.Lost lost -> lose(lost);
                 case ToClient.Checked now -> checked = now.number();
             }
+            ++version;
             goOn();
         } finally {
             lock.unlock();
@@ -199,6 +217,7 @@ public final class TextPlayer {
             final String text = typed.strip();
             if (isReady() && !text.isEmpty()) {
                 understand(text);
+                ++version;
             }
         } finally {
             lock.unlock();
@@ -264,15 +283,73 @@ public final class TextPlayer {
     }
 
     private void say(@NonNull String message, @NonNull Map<String, ?> values) {
-        surface.print(narration.say(message, known(), values));
+        final List<ThingId> about =
+                values.values().stream()
+                        .filter(ThingId.class::isInstance)
+                        .map(ThingId.class::cast)
+                        .toList();
+        surface.print(
+                new Line(narration.say(message, known(), values), Line.Kind.ANSWER, about, null));
+    }
+
+    private void print(@NonNull String text, @NonNull ThingId... about) {
+        surface.print(new Line(text, Line.Kind.ANSWER, List.of(about), null));
     }
 
     private void tell(@NonNull ToClient.Told told) {
         final boolean isOwnArrival =
                 MessageIds.PLAYER_JOINED.equals(told.message())
                         && told.values().contains(new ToClient.Value(MessageIds.PLAYER, player));
-        if (!isOwnArrival) {
-            surface.print(narration.tell(told, known()));
+        if (isOwnArrival) {
+            return;
+        }
+        final Map<String, String> values = new HashMap<>();
+        told.values().forEach(value -> values.put(value.name(), value.value()));
+        final List<ThingId> about =
+                Stream.of(MessageIds.THING, MessageIds.WHO, MessageIds.INSTRUMENT)
+                        .map(values::get)
+                        .filter(Objects::nonNull)
+                        .map(ThingId::parse)
+                        .toList();
+        final String detail =
+                values.containsKey(MessageIds.DICE)
+                        ? narration.say(MessageIds.CHECK_DETAIL, known(), values)
+                        : null;
+        surface.print(new Line(narration.tell(told, known()), Line.Kind.TOLD, about, detail));
+        if (values.containsKey(MessageIds.DEGREE) && !about.isEmpty()) {
+            narration
+                    .degree(values.get(MessageIds.DEGREE))
+                    .ifPresent(word -> show(about.getFirst(), word, Floating.PLAIN));
+        }
+    }
+
+    /**
+     * Take in that something lost hit points, or whatever the rules call it.
+     *
+     * @param lost What, and how much.
+     */
+    private void lose(@NonNull ToClient.Lost lost) {
+        final Info.Health health = packs.rules().info().health();
+        final BigDecimal amount = BigDecimal.valueOf(lost.amount(), DECIMALS).stripTrailingZeros();
+        show(
+                lost.thing(),
+                "-" + amount.toPlainString(),
+                health.colors().getOrDefault(lost.why(), Floating.PLAIN));
+        surface.print(
+                new Line(
+                        narration.say(
+                                health.say(),
+                                known(),
+                                Map.of(MessageIds.THING, lost.thing(), MessageIds.AMOUNT, amount)),
+                        Line.Kind.NUMBERS,
+                        List.of(lost.thing()),
+                        null));
+    }
+
+    private void show(@NonNull ThingId thing, @NonNull String text, int color) {
+        final ThingView view = things.get(thing);
+        if (view != null) {
+            surface.show(new Floating(thing, view.at(), text, color));
         }
     }
 
@@ -309,17 +386,21 @@ public final class TextPlayer {
         final ToClient.Member now = member(self);
         if (isTurnNews && now != null && things.containsKey(self)) {
             isTurnNews = false;
-            say(
-                    MessageIds.TURNS_NOW,
-                    Map.of(
-                            MessageIds.WHO,
-                            now.who(),
-                            MessageIds.ROUND,
-                            now.round(),
-                            MessageIds.METERS,
-                            BigDecimal.valueOf(now.moveLeft(), DECIMALS).stripTrailingZeros(),
-                            MessageIds.ACTIONS,
-                            now.actionsLeft()));
+            final String text =
+                    narration.say(
+                            MessageIds.TURNS_NOW,
+                            known(),
+                            Map.of(
+                                    MessageIds.WHO,
+                                    now.who(),
+                                    MessageIds.ROUND,
+                                    now.round(),
+                                    MessageIds.METERS,
+                                    BigDecimal.valueOf(now.moveLeft(), DECIMALS)
+                                            .stripTrailingZeros(),
+                                    MessageIds.ACTIONS,
+                                    now.actionsLeft()));
+            surface.print(new Line(text, Line.Kind.TURN, List.of(now.who()), null));
         }
     }
 
@@ -336,7 +417,7 @@ public final class TextPlayer {
     private void arrive() {
         final ThingView view = self == null ? null : things.get(self);
         if (view != null && !view.at().map().equals(maps.put(self, view.at().map()))) {
-            surface.print(narration.arrive(view.at().map(), known(), List.of()));
+            print(narration.arrive(view.at().map(), known(), List.of()));
             tellPlaces(self);
         }
     }
@@ -358,8 +439,12 @@ public final class TextPlayer {
         }
     }
 
+    private KnownWorld world() {
+        return new KnownWorld(packs, self, own(), things.values()).with(places);
+    }
+
     private void understand(@NonNull String text) {
-        final KnownWorld world = new KnownWorld(packs, self, own(), things.values()).with(places);
+        final KnownWorld world = world();
         final Answer<ThingId> answer = language.understand(text, world, mentioned);
         if (answer instanceof Answer.Understood<ThingId> || asked == null) {
             answer(new Asked(text, mentioned), answer, world);
@@ -371,6 +456,16 @@ public final class TextPlayer {
             answer(new Asked(text, mentioned), answer, world);
             return;
         }
+        takeReply(reply, world);
+    }
+
+    /**
+     * Go on with what was typed, now that more of it is clear.
+     *
+     * @param reply What was said to the question about it.
+     * @param world What the player knows.
+     */
+    private void takeReply(@NonNull Reply<ThingId> reply, @NonNull KnownWorld world) {
         final List<Reply<ThingId>> replies = new ArrayList<>(asked.replies());
         replies.add(reply);
         final Asked before = asked;
@@ -380,6 +475,7 @@ public final class TextPlayer {
                         before.mentioned(),
                         replies,
                         before.question(),
+                        before.asking(),
                         before.options()),
                 language.understand(before.text(), world, before.mentioned(), replies),
                 world);
@@ -447,7 +543,7 @@ public final class TextPlayer {
         if (answer instanceof Answer.Understood<ThingId> clear) {
             asked = null;
             mentioned = clear.mentioned();
-            begin(clear.who(), world.deeds(clear));
+            begin(clear.who(), world.deeds(clear), false, true);
             return;
         }
         if (answer instanceof Answer.Unclear<ThingId> unclear) {
@@ -459,8 +555,14 @@ public final class TextPlayer {
                                 about.mentioned(),
                                 about.replies(),
                                 unclear,
+                                question.text(),
                                 question.options());
-                surface.print(text(question));
+                surface.print(
+                        new Line(
+                                text(question),
+                                Line.Kind.QUESTION,
+                                unclear.options().stream().filter(things::containsKey).toList(),
+                                null));
                 return;
             }
             if (unclear.reason() == Answer.Reason.NOT_THEIRS) {
@@ -482,7 +584,7 @@ public final class TextPlayer {
                                                             known(),
                                                             Map.of(MessageIds.OTHER, other))));
         }
-        surface.print(out.toString());
+        print(out.toString());
     }
 
     private static String text(@NonNull Narration.Question question) {
@@ -494,20 +596,29 @@ public final class TextPlayer {
     }
 
     /**
-     * Begin with what was typed.
+     * Begin with something the player wants.
      *
      * @param who Who is to do it.
      * @param deeds What.
+     * @param then Whether to do it after what they do already.
+     * @param isTold Whether to say where they go, for someone who may not see it.
      */
-    private void begin(@NonNull ThingId who, @NonNull List<Deed> deeds) {
+    private void begin(
+            @NonNull ThingId who, @NonNull List<Deed> deeds, boolean then, boolean isTold) {
+        if (then && waiting != null && waiting.who().equals(who)) {
+            final List<Deed> all = new ArrayList<>(waiting.deeds());
+            all.addAll(deeds);
+            waiting = new Waiting(who, all);
+            return;
+        }
         if (deeds.stream().anyMatch(Deed.Do.class::isInstance)) {
             // Just looking doesn't keep anyone from what they are at
             waiting = null;
         }
-        if (deeds.getFirst() instanceof Deed.Do(Step step)) {
+        if (isTold && deeds.getFirst() instanceof Deed.Do(Step step)) {
             setOut(who, step);
         }
-        carryOut(who, deeds);
+        carryOut(who, deeds, then);
     }
 
     /**
@@ -552,9 +663,10 @@ public final class TextPlayer {
      *
      * @param who Who is to do it.
      * @param deeds What.
+     * @param then Whether to do it after what they do already.
      */
-    private void carryOut(@NonNull ThingId who, @NonNull List<Deed> deeds) {
-        boolean isBusy = false;
+    private void carryOut(@NonNull ThingId who, @NonNull List<Deed> deeds, boolean then) {
+        boolean isBusy = then;
         for (int i = 0; i < deeds.size(); ++i) {
             switch (deeds.get(i)) {
                 case Deed.Do(Step step) -> {
@@ -584,19 +696,19 @@ public final class TextPlayer {
         if (waiting != null && checked == checks && isDone(waiting.who())) {
             final Waiting now = waiting;
             waiting = null;
-            carryOut(now.who(), now.deeds());
+            carryOut(now.who(), now.deeds(), false);
         }
     }
 
     private void carryOut(@NonNull ThingId who, @NonNull GameCommand command, ThingId thing) {
         switch (command) {
             case LOOK_AROUND -> {
-                surface.print(narration.lookAround(things.get(who).at().map(), known(), List.of()));
+                print(narration.lookAround(things.get(who).at().map(), known(), List.of()));
                 tellPlaces(who);
             }
             case LOOK_AT -> {
                 if (things.containsKey(thing)) {
-                    surface.print(narration.look(thing, known(), List.of()));
+                    print(narration.look(thing, known(), List.of()), thing);
                 } else {
                     say(MessageIds.LOOK_PLAIN, Map.of(MessageIds.THING, thing));
                 }
@@ -604,13 +716,14 @@ public final class TextPlayer {
             case LOOK_IN -> {
                 // Why they didn't get there was told already
                 if (things.containsKey(thing) && isClose(who, thing)) {
-                    surface.print(narration.lookInto(thing, known()));
+                    print(narration.lookInto(thing, known()), thing);
                 }
             }
             case INSPECT -> {
                 if (things.containsKey(thing)) {
-                    surface.print(
-                            String.join("\n", narration.card(thing, known(), List.of()).plain()));
+                    print(
+                            String.join("\n", narration.card(thing, known(), List.of()).plain()),
+                            thing);
                 } else {
                     say(MessageIds.LOOK_PLAIN, Map.of(MessageIds.THING, thing));
                 }
@@ -696,7 +809,7 @@ public final class TextPlayer {
                     known.on(thing.id(), Relation.IN),
                     out);
         }
-        surface.print(String.join("\n", out));
+        print(String.join("\n", out));
     }
 
     private void list(
@@ -715,6 +828,251 @@ public final class TextPlayer {
                                     about,
                                     MessageIds.THINGS,
                                     there.stream().map(ThingView::id).toList())));
+        }
+    }
+
+    /**
+     * All the player knows now. It is the same object as long as nothing changes.
+     *
+     * @return It, or null before they are {@link #isReady ready}.
+     */
+    public Moment now() {
+        lock.lock();
+        try {
+            if (!isReady()) {
+                return null;
+            }
+            if (moment == null || moment.version() != version) {
+                moment =
+                        new Moment(
+                                version,
+                                world(),
+                                known(),
+                                self,
+                                own(),
+                                situation,
+                                plans,
+                                asked == null
+                                        ? null
+                                        : new Moment.Question(
+                                                asked.asking(),
+                                                asked.question().options(),
+                                                asked.options()));
+            }
+            return moment;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Do something that was clicked, the same way as if it was typed. It isn't told that someone
+     * sets out for it, since that is plain to see.
+     *
+     * @param action The ID of an action or a {@link GameCommand}.
+     * @param involved Who and what it involves, by role.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void act(@NonNull String action, @NonNull Map<String, ThingId> involved, boolean then) {
+        whenReady(
+                () -> {
+                    asked = null;
+                    involved.values().forEach(this::remember);
+                    begin(self, world().deeds(KnownWorld.order(action, involved)), then, false);
+                });
+    }
+
+    /**
+     * Do something to a place that was clicked, such as throwing something there.
+     *
+     * @param action The ID of an action that can be aimed at places.
+     * @param at The place, on the character's map.
+     * @param instrument What to do it with.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void actAt(
+            @NonNull String action, @NonNull Point at, @NonNull ThingId instrument, boolean then) {
+        whenReady(
+                () -> {
+                    asked = null;
+                    remember(instrument);
+                    begin(self, world().deedsAt(action, at, instrument), then, false);
+                });
+    }
+
+    /**
+     * Walk to a place that was clicked.
+     *
+     * @param at The place, on the character's map.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void walk(@NonNull Point at, boolean then) {
+        whenReady(
+                () -> {
+                    asked = null;
+                    final String map = things.get(self).at().map();
+                    begin(self, List.of(new Deed.Do(new Step.WalkTo(map, at))), then, false);
+                });
+    }
+
+    /**
+     * Play another of the player's characters from now on.
+     *
+     * @param who The character. Nothing happens if it isn't theirs.
+     */
+    public void select(@NonNull ThingId who) {
+        whenReady(
+                () -> {
+                    if (!who.equals(self) && own().contains(who)) {
+                        playAs(who);
+                    }
+                });
+    }
+
+    /**
+     * Do something that isn't about a thing, such as {@link GameCommand#END_TURN}.
+     *
+     * @param command What.
+     */
+    public void command(@NonNull GameCommand command) {
+        whenReady(() -> begin(self, List.of(new Deed.Command(command, null)), false, false));
+    }
+
+    /**
+     * Pick an option of the question about something typed.
+     *
+     * @param option Which, from 0. Nothing happens if there is no such option.
+     */
+    public void answer(int option) {
+        whenReady(
+                () -> {
+                    if (asked != null
+                            && option >= 0
+                            && option < asked.question().options().size()) {
+                        takeReply(option(asked.question(), option), world());
+                    }
+                });
+    }
+
+    /**
+     * Answer the question about something typed with a thing that was clicked.
+     *
+     * @param thing The thing.
+     * @return Whether there is a question it could be the answer to.
+     */
+    public boolean answer(@NonNull ThingId thing) {
+        lock.lock();
+        try {
+            if (!isReady() || asked == null || asked.question().action() == null) {
+                return false;
+            }
+            final List<ThingId> options = asked.question().options();
+            final int option = options.indexOf(thing);
+            if (option < 0 && !options.isEmpty()) {
+                return false;
+            }
+            takeReply(
+                    option < 0
+                            ? new Reply<>(
+                                    asked.question().action(),
+                                    asked.question().role(),
+                                    List.of(thing),
+                                    true)
+                            : option(asked.question(), option),
+                    world());
+            ++version;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Forget the question about something typed, and what it was about. */
+    public void dropQuestion() {
+        whenReady(() -> asked = null);
+    }
+
+    private void whenReady(@NonNull Runnable what) {
+        lock.lock();
+        try {
+            if (isReady()) {
+                what.run();
+                ++version;
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Have "it" mean something that was clicked, unless that is unclear.
+     *
+     * @param thing The thing.
+     */
+    private void remember(@NonNull ThingId thing) {
+        if (thing.equals(self) || Places.isPlace(thing)) {
+            return;
+        }
+        final List<List<ThingId>> all = new ArrayList<>(List.of(List.of(thing)));
+        mentioned.stream()
+                .filter(one -> !one.equals(all.getFirst()))
+                .limit(MOST_MENTIONED)
+                .forEach(all::add);
+        mentioned = all;
+    }
+
+    /**
+     * What to call something that can be done.
+     *
+     * @param choice What.
+     * @return Its name and what it does.
+     */
+    public Narration.Label label(@NonNull Choice choice) {
+        return narration.label(choice.action(), choice.role());
+    }
+
+    /**
+     * Say why something can't be done.
+     *
+     * @param reason Why.
+     * @return The text.
+     */
+    public String say(@NonNull Choice.Reason reason) {
+        lock.lock();
+        try {
+            return narration.say(reason.message(), known(), reason.about());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * What to call a thing or a place on a label.
+     *
+     * @param thing What.
+     * @return The name.
+     */
+    public String title(@NonNull ThingId thing) {
+        lock.lock();
+        try {
+            return narration.title(thing, known());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * What is to be seen of a thing.
+     *
+     * @param thing The thing.
+     * @return The remarks, or none if the player doesn't know it.
+     */
+    public List<String> remarks(@NonNull ThingId thing) {
+        lock.lock();
+        try {
+            return things.containsKey(thing) ? narration.remarks(thing, known()) : List.of();
+        } finally {
+            lock.unlock();
         }
     }
 }

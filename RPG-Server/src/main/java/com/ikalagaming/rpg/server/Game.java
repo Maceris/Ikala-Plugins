@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.space.Layout;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.SaveFile;
@@ -373,7 +374,7 @@ public final class Game {
         final long entity =
                 state.find(who)
                         .orElseThrow(() -> new IllegalArgumentException("There is no " + who));
-        if (!state.blueprint(entity).has(Surroundings.CREATURE)) {
+        if (!Layout.isCreature(state.blueprint(entity))) {
             throw new IllegalArgumentException(who + " isn't a creature");
         }
         return entity;
@@ -578,6 +579,7 @@ public final class Game {
                     case Step.GoTo(ThingId to) -> to;
                     case Step.Follow(ThingId whom) -> whom;
                     case Step.Act act -> act.patient();
+                    case Step.ActAt act -> act.instrument();
                     case Step.WalkTo walk -> null;
                     case Step.WalkInto walk -> null;
                     case Step.Leave leave -> null;

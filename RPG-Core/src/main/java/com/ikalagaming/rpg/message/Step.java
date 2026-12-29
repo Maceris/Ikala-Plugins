@@ -50,6 +50,22 @@ public sealed interface Step {
             implements Step {}
 
     /**
+     * Do something with a thing to a place, such as throwing it there. Whoever does it walks until
+     * the place is near enough.
+     *
+     * @param action The ID of the action.
+     * @param map The map the place is on, which has to be the one the character is on by then.
+     * @param at The place.
+     * @param instrument What to do it with, which the character has to hold.
+     */
+    record ActAt(
+            @NonNull String action,
+            @NonNull String map,
+            @NonNull Point at,
+            @NonNull ThingId instrument)
+            implements Step {}
+
+    /**
      * Go to another map.
      *
      * @param map The map the link is on, which has to be the one the character is on by then.

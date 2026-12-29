@@ -4,8 +4,10 @@ import static com.ikalagaming.util.schema.Nested.fields;
 
 import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.References;
+import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.pack.PackFile;
+import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
@@ -17,10 +19,12 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedMap;
@@ -44,6 +48,19 @@ final class InfoReader {
     private static final String KEY_UNITS = "units";
     private static final String KEY_TAG = "tag";
     private static final String KEY_OTHERWISE = "otherwise";
+    private static final String KEY_HEALTH = "health";
+    private static final String KEY_DANGERS = "dangers";
+    private static final String KEY_POOL = "pool";
+    private static final String KEY_COLORS = "colors";
+
+    /** What starts a color. */
+    private static final String COLOR = "#";
+
+    /** What a color is written in. */
+    private static final int HEX = 16;
+
+    /** How many digits of a color say what it is. More say how solid. */
+    private static final int DIGITS = 6;
 
     private static final Schema NUMBER =
             Schema.of(
@@ -96,7 +113,23 @@ final class InfoReader {
                                             Field.text(KEY_TAG, null, "One for each under this"),
                                             Field.text(KEY_OTHERWISE, null, "The usual tag")),
                                     "One fact"),
-                            "What the rules say about things"));
+                            "What the rules say about things"),
+                    Field.object(
+                            KEY_HEALTH,
+                            Schema.of(
+                                    "what tells how well a thing is",
+                                    Field.text(KEY_POOL, null, "The pool").asRequired(),
+                                    Field.text(EffectReader.KEY_SAY, null, "For losing some")
+                                            .asRequired(),
+                                    Field.map(
+                                            KEY_COLORS,
+                                            Field.color("color", null, "The color"),
+                                            "Colors by what took it")),
+                            "What everyone can see of everything"),
+                    Field.textList(
+                            KEY_DANGERS,
+                            null,
+                            "The states of what it is better to stay away from"));
 
     /** The packs. */
     private final PackSet packs;
@@ -112,6 +145,8 @@ final class InfoReader {
 
     private Formula items;
     private Formula listed;
+    private Info.Health health;
+    private final Set<State> dangers = new HashSet<>();
     private final SequencedMap<String, Info.TextKind> texts = new LinkedHashMap<>();
     private final SequencedMap<String, Info.FactKind> facts = new LinkedHashMap<>();
 
@@ -141,7 +176,7 @@ final class InfoReader {
         for (PackFile file : packs.files(RuleReader.INFO_FILE)) {
             PackYaml.read(file, SCHEMA, problems).ifPresent(values -> read(file, values));
         }
-        return new Info(items, listed, texts, facts);
+        return new Info(items, listed, texts, facts, health, dangers);
     }
 
     private void read(@NonNull PackFile file, @NonNull Schema.Values values) {
@@ -164,8 +199,48 @@ final class InfoReader {
                                             text.get(KEY_REMARKS) == Boolean.TRUE,
                                             chosen(Info.Style.values(), text, KEY_STYLE)));
                         });
+        if (values.get(KEY_DANGERS) instanceof List<?> given) {
+            given.stream()
+                    .map(text -> definitions.state(file, KEY_DANGERS, String.valueOf(text)))
+                    .filter(Objects::nonNull)
+                    .forEach(dangers::add);
+        }
+        if (values.get(KEY_HEALTH) != null) {
+            readHealth(file, fields(values.get(KEY_HEALTH)));
+        }
         fields(values.get(KEY_FACTS))
                 .forEach((id, given) -> readFact(file, String.valueOf(id), fields(given)));
+    }
+
+    private void readHealth(@NonNull PackFile file, @NonNull Map<String, Object> given) {
+        final String pool = String.valueOf(given.get(KEY_POOL));
+        if (!rules.pools().contains(pool)) {
+            problems.add(
+                    file,
+                    KEY_HEALTH + "." + KEY_POOL,
+                    ProblemKind.FORMULA_NAME,
+                    pool,
+                    References.suggestion(pool, rules.pools()));
+            return;
+        }
+        final SortedMap<String, Integer> colors = new TreeMap<>();
+        fields(given.get(KEY_COLORS))
+                .forEach(
+                        (what, color) ->
+                                colors.put(
+                                        what,
+                                        Integer.parseInt(
+                                                String.valueOf(color)
+                                                        .substring(
+                                                                COLOR.length(),
+                                                                COLOR.length() + DIGITS),
+                                                HEX)));
+        health =
+                new Info.Health(
+                        pool,
+                        PackIds.within(
+                                file.pack(), String.valueOf(given.get(EffectReader.KEY_SAY))),
+                        colors);
     }
 
     private Formula formula(@NonNull PackFile file, @NonNull String field, @NonNull Object text) {

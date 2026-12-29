@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.LightHandle;
 import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.gui.util.Color;
 import com.ikalagaming.graphics.scene.debug.DebugLabel;
+import com.ikalagaming.rpg.client.scene.Bounds;
 import com.ikalagaming.rpg.client.scene.MapCamera;
 import com.ikalagaming.rpg.client.scene.Motion;
 import com.ikalagaming.rpg.client.scene.Piece;
@@ -50,6 +51,7 @@ final class ThingNode {
      * @param top How high up things on it are, in meters.
      * @param light The light it gives, or null.
      * @param name What to write over it, or null.
+     * @param bounds What is around it, which is moved along.
      */
     record Appearance(
             @NonNull Model model,
@@ -59,7 +61,8 @@ final class ThingNode {
             double height,
             double top,
             Glow light,
-            String name) {}
+            String name,
+            @NonNull Bounds bounds) {}
 
     /** What is known of it. */
     ThingView view;
@@ -172,8 +175,27 @@ final class ThingNode {
                             at.y + glow.up(),
                             at.z - cos * glow.deep() - sin * glow.across());
         }
+        appearance.bounds().move(at, holder == null && !appearance.isCard() ? turn : -yaw);
         hide(camera, step);
         name();
+    }
+
+    /**
+     * What is around it where it is drawn.
+     *
+     * @return The box, which moves with it.
+     */
+    Bounds bounds() {
+        return appearance.bounds();
+    }
+
+    /**
+     * Whether it is out of the way of something else now.
+     *
+     * @return True if there is nothing to click.
+     */
+    boolean isHidden() {
+        return fade >= 1;
     }
 
     private void hide(@NonNull MapCamera camera, float step) {

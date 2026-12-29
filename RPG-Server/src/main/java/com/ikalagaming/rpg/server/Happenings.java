@@ -14,14 +14,16 @@ import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Outcome;
 import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
 import com.ikalagaming.rpg.rules.Trigger;
-import com.ikalagaming.rpg.server.space.Solid;
-import com.ikalagaming.rpg.server.space.Space;
+import com.ikalagaming.rpg.space.Layout;
+import com.ikalagaming.rpg.space.Solid;
+import com.ikalagaming.rpg.space.Space;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -74,6 +76,9 @@ final class Happenings {
 
     /** Whether someone should give up on what they keep doing. */
     private boolean isStopped;
+
+    /** What was done to the thing that rules answer now, or empty. */
+    private String cause = "";
 
     /** How many rules have set each other off so far. */
     private int depth;
@@ -261,7 +266,7 @@ final class Happenings {
     private long putsDown(@NonNull Scene scene, long what) {
         long out = scene.actor();
         for (Held held : state.holding(what)) {
-            if (state.blueprint(held.holder()).has(Surroundings.CREATURE)) {
+            if (Layout.isCreature(state.blueprint(held.holder()))) {
                 out = held.holder();
             }
         }
@@ -279,7 +284,7 @@ final class Happenings {
         final long what = scene.get(move.what());
         final Blueprint kind = state.blueprint(what);
         final Held held = state.get(GameState.HELD, what);
-        if (kind.has(Surroundings.CREATURE) && what == scene.actor()
+        if (Layout.isCreature(kind) && what == scene.actor()
                 || kind.size() != null && kind.size().isOpening()) {
             return MessageIds.ACTION_CANNOT;
         }
@@ -346,22 +351,49 @@ final class Happenings {
      * @param action What it does.
      * @param instrument What it uses, which is the character itself for bare hands.
      * @param patient What it does it to.
+     * @param distance How far away it does that from, in thousandths of a meter, or 0 for what
+     *     takes touching.
      * @return Whether there is a point in doing it again.
      */
-    boolean perform(long actor, @NonNull ActionKind action, long instrument, long patient) {
+    boolean perform(
+            long actor, @NonNull ActionKind action, long instrument, long patient, int distance) {
         final Scene scene = new Scene(actor, instrument, patient);
         final List<ToClient.Value> values = new ArrayList<>();
         String degree = ActionKind.ALWAYS;
         Map<String, Long> locals = Map.of();
         if (action.check() != null) {
             final Check check = state.getPacks().rules().checks().get(action.check());
-            final Names names = new Names(state, scene, locals);
-            final long total = check.total().value(names, this::roll);
+            final long near = action.aim() == null ? 0 : range(actor, action, instrument).near();
+            final Names names =
+                    new Names(
+                            state,
+                            scene,
+                            Map.of(Check.DISTANCE, (long) distance, Check.NEAR, near));
+            final List<String> dice = new ArrayList<>();
+            final long total =
+                    check.total()
+                            .value(
+                                    names,
+                                    sides -> {
+                                        final int side = roll(sides);
+                                        dice.add(Integer.toString(side));
+                                        return side;
+                                    });
             final long against = check.against().value(names, Dice.MOST);
             locals = Map.of(Check.TOTAL, total, Check.AGAINST, against);
+            values.add(new ToClient.Value(MessageIds.DICE, String.join(", ", dice)));
             degree = degree(check, new Names(state, scene, locals));
             values.add(new ToClient.Value(MessageIds.TOTAL, text(total)));
             values.add(new ToClient.Value(MessageIds.AGAINST, text(against)));
+            values.add(new ToClient.Value(MessageIds.DEGREE, degree));
+        }
+        if (action.aim() != null && action.aim().lands()) {
+            long root = patient;
+            for (Held held : state.holding(patient)) {
+                root = held.holder();
+            }
+            state.move(
+                    instrument, beside(new Scene(actor, actor, root), state.blueprint(instrument)));
         }
         isStopped = false;
         depth = 0;
@@ -371,6 +403,54 @@ final class Happenings {
                 && !isStopped
                 && isThere(patient)
                 && !until.equals(state.get(GameState.STATES, patient).of(until.group()));
+    }
+
+    /**
+     * Have a character do something to a place once, such as throwing something there.
+     *
+     * @param actor The character.
+     * @param action What it does, which can be aimed at places.
+     * @param instrument What it uses.
+     * @param at The place, on the map the character is on.
+     */
+    void performAt(long actor, @NonNull ActionKind action, long instrument, @NonNull Point at) {
+        if (action.aim().lands()) {
+            final Blueprint kind = state.blueprint(instrument);
+            final String map = state.whereIs(actor).map();
+            final List<Point> free =
+                    Layout.at(surroundings.space(kind, map, -1, kind.blocks()), at);
+            state.move(
+                    instrument,
+                    free.isEmpty()
+                            ? state.whereIs(actor)
+                            : new Position(map, free.getFirst(), 0, 0));
+        }
+        isStopped = false;
+        depth = 0;
+        carryOut(new Scene(actor, actor, instrument), action.aim().place(), Map.of(), List.of());
+    }
+
+    /**
+     * How far something can be aimed.
+     *
+     * @param near How far it goes well, in thousandths of a meter.
+     * @param far How far it goes at all.
+     */
+    record Range(int near, int far) {}
+
+    /**
+     * How far away a character can do something from.
+     *
+     * @param actor The character.
+     * @param action What it does, which can be aimed.
+     * @param instrument What it uses, which is the character itself for bare hands.
+     * @return How far.
+     */
+    Range range(long actor, @NonNull ActionKind action, long instrument) {
+        final Names names = new Names(state, new Scene(actor, instrument, actor), Map.of());
+        return new Range(
+                (int) action.aim().near().value(names, Dice.MOST),
+                (int) action.aim().far().value(names, Dice.MOST));
     }
 
     /**
@@ -593,9 +673,14 @@ final class Happenings {
             log.warn("Rules keep setting each other off, the last one {}", rule.id());
             return;
         }
+        final String before = cause;
+        if (trigger.kind() == Trigger.Kind.APPLIED) {
+            cause = trigger.what();
+        }
         ++depth;
         carryOut(scene, rule.outcome(), locals, List.of());
         --depth;
+        cause = before;
     }
 
     /**
@@ -626,6 +711,12 @@ final class Happenings {
                 isStopped = true;
             } else if (isThere(scene.patient())) {
                 carryOut(scene, effect, names);
+            } else if (effect instanceof Effect.To(List<String> targets, Effect what)
+                    && targets.equals(List.of(Rules.INSTRUMENT))
+                    && isThere(scene.instrument())) {
+                // What it was done with is still there to be done something to
+                final Scene left = new Scene(scene.actor(), scene.actor(), scene.instrument());
+                carryOut(left, what, new Names(state, left, locals));
             }
         }
     }
@@ -653,6 +744,10 @@ final class Happenings {
                 final int amount = (int) Math.max(0, by.value(names, this::roll));
                 if (amount > 0) {
                     state.lose(patient, pool, amount);
+                    final Info.Health health = state.getPacks().rules().info().health();
+                    if (health != null && health.pool().equals(pool)) {
+                        party.tellLost(patient, amount, cause);
+                    }
                     happen(scene, new Trigger(Trigger.Kind.LOWERED, pool), Map.of());
                 }
             }
@@ -783,7 +878,7 @@ final class Happenings {
                         surroundings.id(scene.patient()), state.blueprint(scene.patient()), at);
         final Space space = surroundings.space(kind, at.map(), -1, false);
         final Point place =
-                solid.beside(Surroundings.radius(kind) + 1.0).stream()
+                solid.beside(Layout.radius(kind) + 1.0).stream()
                         .filter(space::isFree)
                         .min(
                                 Comparator.comparingDouble(

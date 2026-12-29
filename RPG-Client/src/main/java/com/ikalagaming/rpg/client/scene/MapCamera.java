@@ -105,6 +105,16 @@ public final class MapCamera {
         wantedDistance = Math.clamp(wantedDistance * Math.pow(ZOOM, -steps), NEAREST, FURTHEST);
     }
 
+    /**
+     * Go to a place, which stops following. It is looked at from where the player likes to.
+     *
+     * @param place The place, on the floor.
+     */
+    public void lookAt(@NonNull Vector3dc place) {
+        isFollowing = false;
+        wantedFocus.set(place).add(0, FOCUS_HEIGHT, 0);
+    }
+
     /** Go back to the character and follow them. */
     public void follow() {
         isFollowing = true;

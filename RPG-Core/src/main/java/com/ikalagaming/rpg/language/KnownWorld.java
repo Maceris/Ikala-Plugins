@@ -9,12 +9,16 @@ import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Info;
+import com.ikalagaming.rpg.rules.Odds;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
@@ -32,12 +36,15 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What a player knows of the world, for finding out what they mean. It never changes. The rules are
@@ -59,6 +66,23 @@ public final class KnownWorld implements World<ThingId> {
 
     /** How much speaks against using a place like a thing. */
     private static final int NOT_A_THING = 3;
+
+    /** How much a click means each command. Actions say it in their files, mostly from 1 to 99. */
+    private static final Map<GameCommand, Integer> CLICKS =
+            Map.of(
+                    GameCommand.PLAY_AS, 200,
+                    GameCommand.LEAVE, 100,
+                    GameCommand.LOOK_IN, 25,
+                    GameCommand.GO_TO, 1);
+
+    /** The commands that are about a thing, in the order they are offered. */
+    private static final List<GameCommand> OFFERED =
+            List.of(
+                    GameCommand.PLAY_AS,
+                    GameCommand.LEAVE,
+                    GameCommand.LOOK_IN,
+                    GameCommand.GO_TO,
+                    GameCommand.FOLLOW);
 
     /** The packs. */
     private final LoadedPacks packs;
@@ -481,13 +505,20 @@ public final class KnownWorld implements World<ThingId> {
             judge(command, involved.get(Rules.PATIENT), out);
             return;
         }
-        for (ThingId thing : involved.values()) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        for (Map.Entry<String, ThingId> entry : involved.entrySet()) {
+            final ThingId thing = entry.getValue();
             if (Places.isPlace(thing)) {
-                out.add(NOT_A_THING, "AGAINST_PLACE", Places.name(thing));
+                if (Rules.INSTRUMENT.equals(entry.getKey()) || !mayAimAt(kind, thing)) {
+                    out.add(NOT_A_THING, "AGAINST_PLACE", Places.name(thing));
+                    return;
+                }
+                final Map<String, ThingId> rest = new LinkedHashMap<>(involved);
+                rest.remove(Rules.PATIENT);
+                judge(action, rest, out);
                 return;
             }
         }
-        final ActionKind kind = packs.rules().actions().get(action);
         final Scene scene = new Scene(kind, involved);
         final ThingId patient = scene.patient;
         final ThingId instrument = involved.get(Rules.INSTRUMENT);
@@ -614,6 +645,12 @@ public final class KnownWorld implements World<ThingId> {
         private final ThingId patient;
         private final ThingId instrument;
 
+        /** The names that aren't anybody's. */
+        private final Map<String, Long> locals = new HashMap<>();
+
+        /** Whether only what never changes counts as known. */
+        private boolean isTimeless;
+
         private Scene(@NonNull ActionKind kind, @NonNull Map<String, ThingId> involved) {
             final ThingId given = involved.get(Rules.PATIENT);
             patient = given == null && kind.self() == ActionKind.Self.ONLY ? self : given;
@@ -664,6 +701,39 @@ public final class KnownWorld implements World<ThingId> {
         }
 
         /**
+         * Why it can't be done.
+         *
+         * @param kind The action.
+         * @return The ID of the message that says so, or null if the player knows of nothing.
+         */
+        private String obstacle(@NonNull ActionKind kind) {
+            for (ActionKind.Need need : kind.needs()) {
+                if (!mayBe(need.test())) {
+                    return need.say();
+                }
+            }
+            for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
+                if (effect instanceof Effect.Move move && isPointless(move)) {
+                    return MessageIds.ACTION_ALREADY;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Whether it can't be done because of what things are, or because it is so already.
+         *
+         * @param kind The action.
+         * @return True if so.
+         */
+        private boolean isNever(@NonNull ActionKind kind) {
+            isTimeless = true;
+            final boolean out = obstacle(kind) != null;
+            isTimeless = false;
+            return out;
+        }
+
+        /**
          * Whether something could be true.
          *
          * @param test What.
@@ -701,8 +771,11 @@ public final class KnownWorld implements World<ThingId> {
 
         @Override
         public long number(@NonNull Formula.Name name, @NonNull Dice dice) {
-            if (name.role() == null) {
+            if (isTimeless || name.role() == null && !locals.containsKey(name.name())) {
                 throw new UnknowableException();
+            }
+            if (name.role() == null) {
+                return locals.get(name.name());
             }
             final ThingId thing = get(name.role());
             if (!name.name().startsWith(Rules.CARRIED)) {
@@ -716,10 +789,16 @@ public final class KnownWorld implements World<ThingId> {
         }
 
         private long own(@NonNull ThingId thing, @NonNull String name, @NonNull Dice dice) {
-            if (packs.rules().isPool(name)) {
+            final long full = packs.rules().number(kind(thing), name, dice);
+            if (!packs.rules().isPool(name)) {
+                return full;
+            }
+            // Everyone can see how well something is, but only while they see it
+            final Info.Health health = packs.rules().info().health();
+            if (health == null || !health.pool().equals(name) || !things.get(thing).inSight()) {
                 throw new UnknowableException();
             }
-            return packs.rules().number(kind(thing), name, dice);
+            return full - things.get(thing).missing(name);
         }
 
         @Override
@@ -729,6 +808,9 @@ public final class KnownWorld implements World<ThingId> {
 
         @Override
         public boolean is(@NonNull String role, @NonNull String state) {
+            if (isTimeless) {
+                throw new UnknowableException();
+            }
             final State wanted = State.parse(state).orElseThrow();
             return wanted.equals(state(get(role), wanted.group()));
         }
@@ -862,23 +944,75 @@ public final class KnownWorld implements World<ThingId> {
         KnownWorld world = as(wanted.who(), things);
         final List<Deed> out = new ArrayList<>();
         for (Order<ThingId> order : wanted.orders()) {
-            final GameCommand command = GameCommand.of(order.action()).orElse(null);
-            if (command != null) {
-                out.addAll(world.deeds(command, order.things().get(Rules.PATIENT)));
-                continue;
-            }
-            final ThingId instrument = order.things().get(Rules.INSTRUMENT);
-            if (instrument != null && take != null && !world.isHeld(instrument)) {
-                out.add(new Deed.Do(new Step.Act(take.id(), instrument, null)));
-            }
-            final ThingId patient = order.things().getOrDefault(Rules.PATIENT, wanted.who());
-            if (world.hasToBeFetched(order, patient)) {
-                out.add(new Deed.Do(new Step.Act(take.id(), patient, null)));
-            }
-            out.add(new Deed.Do(new Step.Act(order.action(), patient, instrument)));
+            out.addAll(world.deeds(order));
             world = world.after(order);
         }
         return out;
+    }
+
+    /**
+     * Something to do, for {@link #deeds(Order)}.
+     *
+     * @param action The ID of an action or a {@link GameCommand}.
+     * @param involved Who and what it involves, by role.
+     * @return It.
+     */
+    public static Order<ThingId> order(
+            @NonNull String action, @NonNull Map<String, ThingId> involved) {
+        return new Order<>(action, new TreeMap<>(involved), Set.of());
+    }
+
+    /**
+     * What there is to do for whoever acts to get something done, see {@link
+     * #deeds(Answer.Understood)}. Clicking and typing both come to this.
+     *
+     * @param order What is to be done.
+     * @return It.
+     */
+    public List<Deed> deeds(@NonNull Order<ThingId> order) {
+        final GameCommand command = GameCommand.of(order.action()).orElse(null);
+        if (command != null) {
+            return deeds(command, order.things().get(Rules.PATIENT));
+        }
+        final List<Deed> out = new ArrayList<>(fetching(order.things().get(Rules.INSTRUMENT)));
+        final ThingId instrument = order.things().get(Rules.INSTRUMENT);
+        final ThingId patient = order.things().getOrDefault(Rules.PATIENT, self);
+        if (Places.isPlace(patient)) {
+            out.add(
+                    new Deed.Do(
+                            new Step.ActAt(
+                                    order.action(),
+                                    patient.map(),
+                                    Places.middle(Places.shape(packs, patient)),
+                                    instrument)));
+            return out;
+        }
+        if (hasToBeFetched(order, patient)) {
+            out.add(new Deed.Do(new Step.Act(take.id(), patient, null)));
+        }
+        out.add(new Deed.Do(new Step.Act(order.action(), patient, instrument)));
+        return out;
+    }
+
+    /**
+     * What there is to do for whoever acts to do something to a place that has no name.
+     *
+     * @param action The ID of an action that can be aimed at places.
+     * @param at The place, on the map of whoever acts.
+     * @param instrument What to do it with.
+     * @return It.
+     */
+    public List<Deed> deedsAt(
+            @NonNull String action, @NonNull Point at, @NonNull ThingId instrument) {
+        final List<Deed> out = new ArrayList<>(fetching(instrument));
+        out.add(new Deed.Do(new Step.ActAt(action, things.get(self).at().map(), at, instrument)));
+        return out;
+    }
+
+    private List<Deed> fetching(ThingId instrument) {
+        return instrument != null && take != null && !isHeld(instrument)
+                ? List.of(new Deed.Do(new Step.Act(take.id(), instrument, null)))
+                : List.of();
     }
 
     /**
@@ -891,6 +1025,7 @@ public final class KnownWorld implements World<ThingId> {
      */
     private boolean hasToBeFetched(@NonNull Order<ThingId> order, @NonNull ThingId patient) {
         if (take == null
+                || !things.containsKey(patient)
                 || patient.equals(self)
                 || Places.isPlace(patient)
                 || isCarried(patient)
@@ -943,5 +1078,356 @@ public final class KnownWorld implements World<ThingId> {
                                     new Deed.Command(command, thing));
             default -> List.of(new Deed.Command(command, thing));
         };
+    }
+
+    /**
+     * The commands that can be offered for a thing, see {@link #choices}.
+     *
+     * @return The commands.
+     */
+    public static List<GameCommand> offered() {
+        final List<GameCommand> out = new ArrayList<>(OFFERED);
+        out.add(GameCommand.INSPECT);
+        return out;
+    }
+
+    /**
+     * Whether an action can be done to an area.
+     *
+     * @param kind The action.
+     * @param place What stands for a place.
+     * @return True if so.
+     */
+    private static boolean mayAimAt(@NonNull ActionKind kind, @NonNull ThingId place) {
+        return kind.aim() != null && kind.aim().place() != null && Places.isArea(place);
+    }
+
+    /**
+     * Everything whoever acts can do with a thing, or could if something about it was different.
+     * What would never make sense isn't in here.
+     *
+     * @param thing The thing.
+     * @return What can be done, what the thing is used for after what is done to it, and at last
+     *     finding out about it.
+     */
+    public List<Choice> choices(@NonNull ThingId thing) {
+        final List<Choice> out = new ArrayList<>();
+        if (self == null || !things.containsKey(thing)) {
+            return out;
+        }
+        final List<ActionKind> actions = List.copyOf(packs.rules().actions().values());
+        actions.forEach(kind -> addTo(kind, thing, out));
+        if (!thing.equals(self) && (isCarried(thing) || canTake(thing))) {
+            actions.stream()
+                    .filter(kind -> kind.instrument() != null && !isSenseless(kind, null, thing))
+                    .forEach(
+                            kind ->
+                                    out.add(
+                                            new Choice(
+                                                    kind.id(),
+                                                    Rules.INSTRUMENT,
+                                                    List.of(thing),
+                                                    false,
+                                                    null,
+                                                    kind.harms(),
+                                                    0)));
+        }
+        for (GameCommand command : OFFERED) {
+            if (isOffered(command, thing)) {
+                final Choice.Reason reason =
+                        command == GameCommand.LEAVE && isClosed(thing)
+                                ? new Choice.Reason(
+                                        MessageIds.LEAVE_CLOSED, Map.of(MessageIds.WHO, self))
+                                : null;
+                out.add(command(command, reason));
+            }
+        }
+        out.add(command(GameCommand.INSPECT, null));
+        return out;
+    }
+
+    private static Choice command(@NonNull GameCommand command, Choice.Reason reason) {
+        return new Choice(
+                command.getId(),
+                Rules.PATIENT,
+                List.of(),
+                true,
+                reason,
+                false,
+                CLICKS.getOrDefault(command, 0) * (long) Formula.ONE);
+    }
+
+    private boolean isOffered(@NonNull GameCommand command, @NonNull ThingId thing) {
+        final int[] against = new int[1];
+        judge(command, thing, (weight, key, arguments) -> against[0] += weight);
+        return against[0] == 0
+                && !(command == GameCommand.PLAY_AS && thing.equals(self))
+                && !(command == GameCommand.LOOK_IN && isClosed(thing));
+    }
+
+    private boolean isClosed(@NonNull ThingId thing) {
+        final State openness = state(thing, GameState.OPENNESS);
+        return openness != null && !GameState.OPEN.equals(openness);
+    }
+
+    /**
+     * Add what an action can do to a thing.
+     *
+     * @param kind The action.
+     * @param thing The thing.
+     * @param out Where to add it.
+     */
+    private void addTo(
+            @NonNull ActionKind kind, @NonNull ThingId thing, @NonNull List<Choice> out) {
+        final boolean isBare = kind.instrument() == null;
+        final List<ThingId> usable = new ArrayList<>();
+        Choice.Reason reason = null;
+        if (isBare) {
+            if (isSenseless(kind, thing, null)) {
+                return;
+            }
+            reason = whyNot(kind.id(), thing, null);
+        }
+        if (!isBare || kind.mayHaveInstrument()) {
+            boolean isSensible = isBare;
+            for (ThingId tool : carried()) {
+                if (tool.equals(thing) || isSenseless(kind, thing, tool)) {
+                    continue;
+                }
+                isSensible = true;
+                final Choice.Reason why = whyNot(kind.id(), thing, tool);
+                if (why == null) {
+                    usable.add(tool);
+                } else if (reason == null && !isBare) {
+                    reason = why;
+                }
+            }
+            if (!isSensible) {
+                return;
+            }
+        }
+        final boolean isPossible = isBare ? reason == null : !usable.isEmpty();
+        out.add(
+                new Choice(
+                        kind.id(),
+                        Rules.PATIENT,
+                        isPossible ? usable : List.of(),
+                        isBare,
+                        isPossible ? null : reason,
+                        kind.harms(),
+                        click(kind, thing)));
+    }
+
+    /**
+     * What whoever acts has on them, what is in their hands first.
+     *
+     * @return The things.
+     */
+    private List<ThingId> carried() {
+        return things.keySet().stream()
+                .filter(this::isCarried)
+                .sorted(Comparator.comparing((ThingId thing) -> !isHeld(thing)))
+                .toList();
+    }
+
+    private long click(@NonNull ActionKind kind, @NonNull ThingId thing) {
+        if (kind.click() == null || kind.harms()) {
+            return 0;
+        }
+        try {
+            return kind.click().value(new Scene(kind, Map.of(Rules.PATIENT, thing)), Dice.MOST);
+        } catch (UnknowableException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * What a click on a thing means.
+     *
+     * @param thing The thing.
+     * @return What it means, or empty if nothing can be done with it.
+     */
+    public Optional<Choice> obvious(@NonNull ThingId thing) {
+        return choices(thing).stream()
+                .filter(choice -> choice.reason() == null && choice.click() > 0)
+                .max(Comparator.comparingLong(Choice::click));
+    }
+
+    /**
+     * Whether something would never make sense, whatever state things were in, or not the way they
+     * are.
+     *
+     * @param kind The action.
+     * @param patient What it is done to, or null if that isn't known yet.
+     * @param instrument What it is done with, or null for bare hands or if that isn't known yet.
+     * @return True if nobody needs to be told that it can't be done.
+     */
+    private boolean isSenseless(@NonNull ActionKind kind, ThingId patient, ThingId instrument) {
+        if (patient != null) {
+            final boolean isSelf = patient.equals(self);
+            if (kind.self() == (isSelf ? ActionKind.Self.NEVER : ActionKind.Self.ONLY)
+                    || !fits(kind.patient(), patient)) {
+                return true;
+            }
+        }
+        if (instrument != null
+                && kind.instrument() != null
+                && !fits(kind.instrument(), instrument)) {
+            return true;
+        }
+        final Map<String, ThingId> involved = involved(patient, instrument);
+        final KnownWorld world = patient == null ? this : fetched(kind, involved);
+        final Scene scene = world.new Scene(kind, involved);
+        return scene.isNever(kind);
+    }
+
+    private boolean fits(@NonNull Selector selector, @NonNull ThingId thing) {
+        return selector.fits(
+                thing.toString(), kind(thing), group -> state(thing, group), packs.definitions());
+    }
+
+    private static Map<String, ThingId> involved(ThingId patient, ThingId instrument) {
+        final Map<String, ThingId> out = new LinkedHashMap<>();
+        if (patient != null) {
+            out.put(Rules.PATIENT, patient);
+        }
+        if (instrument != null) {
+            out.put(Rules.INSTRUMENT, instrument);
+        }
+        return out;
+    }
+
+    /**
+     * What is known once what something is done to is in one's hands, if that is how it is done.
+     *
+     * @param kind The action.
+     * @param involved Who and what it involves.
+     * @return What is known then.
+     */
+    private KnownWorld fetched(@NonNull ActionKind kind, @NonNull Map<String, ThingId> involved) {
+        final ThingId patient = involved.get(Rules.PATIENT);
+        if (!hasToBeFetched(order(kind.id(), involved), patient)) {
+            return this;
+        }
+        final Map<ThingId, ThingView> now = new LinkedHashMap<>(things);
+        put(now, patient, Relation.HELD_BY, self);
+        return as(self, now);
+    }
+
+    /**
+     * Why something can't be done, as far as the player can know.
+     *
+     * @param action The ID of the action.
+     * @param patient What it is done to.
+     * @param instrument What it is done with, or null for bare hands.
+     * @return Why not, or null if nothing speaks against it.
+     */
+    public Choice.Reason whyNot(
+            @NonNull String action, @NonNull ThingId patient, ThingId instrument) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        final Map<String, ThingId> about = new LinkedHashMap<>();
+        about.put(MessageIds.WHO, self);
+        about.put(MessageIds.THING, patient);
+        if (instrument != null) {
+            about.put(MessageIds.INSTRUMENT, instrument);
+        }
+        if (Places.isPlace(patient)) {
+            return mayAimAt(kind, patient)
+                    ? null
+                    : new Choice.Reason(MessageIds.ACTION_CANNOT, about);
+        }
+        if (isSomeoneElses(patient)) {
+            return new Choice.Reason(MessageIds.ACTION_CARRIED, about);
+        }
+        final boolean isSelf = patient.equals(self);
+        if (kind.self() == (isSelf ? ActionKind.Self.NEVER : ActionKind.Self.ONLY)
+                || !fits(kind.patient(), patient)
+                || patient.equals(instrument)) {
+            return new Choice.Reason(MessageIds.ACTION_CANNOT, about);
+        }
+        if (kind.instrument() != null) {
+            if (instrument == null) {
+                return new Choice.Reason(MessageIds.ACTION_NEEDS_INSTRUMENT, about);
+            }
+            if (!fits(kind.instrument(), instrument)) {
+                about.put(MessageIds.THING, instrument);
+                return new Choice.Reason(MessageIds.ACTION_CANNOT, about);
+            }
+        }
+        if (instrument != null && !isHeld(instrument) && !canTake(instrument)) {
+            return new Choice.Reason(MessageIds.ACTION_NOT_HELD, about);
+        }
+        final Map<String, ThingId> involved = involved(patient, instrument);
+        final String message = fetched(kind, involved).new Scene(kind, involved).obstacle(kind);
+        return message == null ? null : new Choice.Reason(message, about);
+    }
+
+    /**
+     * How far something can be aimed.
+     *
+     * @param near How far it goes well, in thousandths of a meter.
+     * @param far How far it goes at all.
+     */
+    public record Range(int near, int far) {}
+
+    /**
+     * How far something can be done from.
+     *
+     * @param action The ID of the action.
+     * @param instrument What it is done with, or null for bare hands.
+     * @return How far, or null if it takes touching.
+     */
+    public Range range(@NonNull String action, ThingId instrument) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        if (kind == null || kind.aim() == null) {
+            return null;
+        }
+        final Scene scene = new Scene(kind, involved(null, instrument));
+        try {
+            final long near = kind.aim().near().value(scene, Dice.MOST);
+            return new Range((int) near, (int) kind.aim().far().value(scene, Dice.MOST));
+        } catch (UnknowableException e) {
+            return null;
+        }
+    }
+
+    /**
+     * How likely something is to go as hoped.
+     *
+     * @param percent How likely, from 0 to 100.
+     * @param against What the total has to be compared with.
+     */
+    public record Chance(int percent, long against) {}
+
+    /**
+     * How likely something is to go as hoped, which is the first way its check can go.
+     *
+     * @param action The ID of the action.
+     * @param patient What it is done to.
+     * @param instrument What it is done with, or null for bare hands.
+     * @param distance How far away it is done from, in thousandths of a meter.
+     * @return How likely, or null if nothing is rolled or nobody can know.
+     */
+    public Chance chance(
+            @NonNull String action, @NonNull ThingId patient, ThingId instrument, int distance) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        if (kind == null || kind.check() == null) {
+            return null;
+        }
+        final Range range = range(action, instrument);
+        final Scene scene = new Scene(kind, involved(patient, instrument));
+        scene.locals.put(Check.DISTANCE, range == null ? 0L : distance);
+        scene.locals.put(Check.NEAR, range == null ? 0L : range.near());
+        final Check check = packs.rules().checks().get(kind.check());
+        try {
+            final SequencedMap<String, Double> odds = Odds.of(check, scene);
+            return odds.isEmpty()
+                    ? null
+                    : new Chance(
+                            (int) Math.round(odds.firstEntry().getValue() * 100),
+                            Math.floorDiv(Odds.against(check, scene), Formula.ONE));
+        } catch (UnknowableException e) {
+            return null;
+        }
     }
 }

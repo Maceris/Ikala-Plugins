@@ -5,14 +5,13 @@ import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
-import com.ikalagaming.rpg.map.Cell;
 import com.ikalagaming.rpg.map.GameMap;
-import com.ikalagaming.rpg.map.Ground;
 import com.ikalagaming.rpg.map.Point;
-import com.ikalagaming.rpg.server.space.Sight;
-import com.ikalagaming.rpg.server.space.Solid;
-import com.ikalagaming.rpg.server.space.Space;
-import com.ikalagaming.rpg.server.space.Walls;
+import com.ikalagaming.rpg.space.Layout;
+import com.ikalagaming.rpg.space.Sight;
+import com.ikalagaming.rpg.space.Solid;
+import com.ikalagaming.rpg.space.Space;
+import com.ikalagaming.rpg.space.Walls;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -32,23 +31,14 @@ import java.util.OptionalLong;
 @RequiredArgsConstructor
 final class Surroundings {
 
-    /** How far from something a creature can touch it, from its own edge. */
-    static final int REACH = 500;
-
-    /** What is lower than this is under what stands in the same place, like a puddle. */
-    private static final int FLAT = 20;
-
-    /** The tag of what is alive, which others have to walk around. */
-    static final String CREATURE = "creature";
-
     /** The tag of openings that can be looked through while they are closed. */
     static final String SEE_THROUGH = "see_through";
 
     /** The playthrough. */
     private final GameState state;
 
-    /** The walls of maps, which never change. */
-    private final Map<String, Walls> walls = new HashMap<>();
+    /** How maps are laid out, by their IDs. What can change in them is asked for each time. */
+    private final Map<String, Layout> layouts = new HashMap<>();
 
     /**
      * What a thing is called.
@@ -171,7 +161,7 @@ final class Surroundings {
                 .filter(other -> other != opening && isOnFloor(other))
                 .filter(
                         other ->
-                                state.blueprint(other).has(CREATURE)
+                                Layout.isCreature(state.blueprint(other))
                                         || state.blueprint(other).blocks())
                 .anyMatch(
                         other ->
@@ -202,54 +192,43 @@ final class Surroundings {
     }
 
     /**
-     * A map's walls.
+     * How a map is laid out, as things are now.
      *
      * @param map The map's ID.
-     * @return The walls.
+     * @return The layout, which keeps up with what changes.
      */
-    Walls walls(@NonNull String map) {
-        return walls.computeIfAbsent(map, id -> Walls.of(state.getPacks(), map(id)));
+    Layout layout(@NonNull String map) {
+        return layouts.computeIfAbsent(
+                map,
+                id ->
+                        new Layout(
+                                Walls.of(state.getPacks(), map(id)),
+                                cell -> state.ground(id, cell),
+                                opening -> isOpen(id, opening),
+                                opening ->
+                                        state.find(new ThingId(id, opening)).stream()
+                                                .anyMatch(
+                                                        door ->
+                                                                state.blueprint(door)
+                                                                        .has(SEE_THROUGH)),
+                                state.getPacks().definitions().turns().climb()));
     }
 
     /**
      * Whether an opening isn't closed.
      *
      * @param map The map's ID.
-     * @param opening The opening.
+     * @param opening What the map calls the opening.
      * @return True if it is open, or can't be closed.
      */
-    private boolean isOpen(@NonNull String map, @NonNull Walls.Opening opening) {
-        final OptionalLong entity = state.find(new ThingId(map, opening.id()));
+    private boolean isOpen(@NonNull String map, @NonNull String opening) {
+        final OptionalLong entity = state.find(new ThingId(map, opening));
         if (entity.isEmpty()) {
             return true;
         }
         final State openness =
                 state.get(GameState.STATES, entity.getAsLong()).of(GameState.OPENNESS);
         return openness == null || GameState.OPEN.equals(openness);
-    }
-
-    /**
-     * How much room a kind of creature takes up, from its middle.
-     *
-     * @param blueprint The kind.
-     * @return Its radius.
-     */
-    static int radius(@NonNull Blueprint blueprint) {
-        final Size size = blueprint.size();
-        if (size == null) {
-            return 0;
-        }
-        return size.isRound() ? size.radius() : Math.max(size.width(), size.depth()) / 2;
-    }
-
-    /**
-     * How high a kind of thing is.
-     *
-     * @param blueprint The kind.
-     * @return Its height, 0 if nobody says.
-     */
-    private static int height(@NonNull Blueprint blueprint) {
-        return blueprint.size() == null ? 0 : blueprint.size().height();
     }
 
     /**
@@ -262,40 +241,14 @@ final class Surroundings {
      * @return Where it can walk.
      */
     Space space(@NonNull Blueprint blueprint, @NonNull String map, long self, boolean others) {
-        final int height = height(blueprint);
-        final List<Solid> solids = new ArrayList<>();
+        final List<Layout.Body> bodies = new ArrayList<>();
         for (long entity : thingsOn(map)) {
-            final Blueprint kind = state.blueprint(entity);
-            final Size size = kind.size();
-            final boolean creature = kind.has(CREATURE);
-            if (entity == self
-                    || size == null
-                    || size.isOpening()
-                    || !(creature ? others : kind.blocks())
-                    || isInside(entity)
-                    || isCarried(entity)) {
-                continue;
-            }
-            final Position at = state.whereIs(entity);
-            if (at.up() < Math.max(height, 1)) {
-                final Solid solid = Solid.of(size, at.at(), at.turn());
-                // What something fell on can get out from under it
-                if (self < 0
-                        || solid.distance(state.whereIs(self).at()) >= radius(blueprint) / 2.0) {
-                    solids.add(solid);
-                }
+            if (entity != self && !isInside(entity) && !isCarried(entity)) {
+                bodies.add(new Layout.Body(state.blueprint(entity), state.whereIs(entity)));
             }
         }
-        return new Space(
-                walls(map),
-                solids,
-                opening ->
-                        opening.size().up() == 0
-                                && opening.size().height() >= height
-                                && isOpen(map, opening),
-                cell -> state.ground(map, cell),
-                state.getPacks().definitions().turns().climb(),
-                height < FLAT && !blueprint.blocks() ? 0 : radius(blueprint));
+        return layout(map)
+                .space(blueprint, self < 0 ? null : state.whereIs(self).at(), bodies, others);
     }
 
     /**
@@ -351,7 +304,7 @@ final class Surroundings {
         final Position from = state.whereIs(who);
         return at.map().equals(from.map())
                 && solid(id(root), state.blueprint(root), at).distance(from.at())
-                        <= radius(state.blueprint(who)) + (double) REACH;
+                        <= Layout.radius(state.blueprint(who)) + (double) Layout.REACH;
     }
 
     private boolean isShut(long entity) {
@@ -373,7 +326,7 @@ final class Surroundings {
         final Sight.Spot eye = eye(who);
         final Point place =
                 Solid.of(state.blueprint(who).size(), from.at(), from.turn())
-                        .beside(radius(kind) + 50.0)
+                        .beside(Layout.radius(kind) + 50.0)
                         .stream()
                         .filter(space::isFree)
                         .filter(
@@ -406,27 +359,11 @@ final class Surroundings {
      * @return What can be seen from where.
      */
     Sight sight(@NonNull String map) {
-        return new Sight(
-                walls(map),
-                opening ->
-                        isOpen(map, opening)
-                                || state.find(new ThingId(map, opening.id())).stream()
-                                        .anyMatch(door -> state.blueprint(door).has(SEE_THROUGH)));
+        return layout(map).sight();
     }
 
-    /**
-     * How high the floor is somewhere.
-     *
-     * @param map The map's ID.
-     * @param at The place.
-     * @return The height, 0 if there is no floor.
-     */
     private int floor(@NonNull String map, @NonNull Point at) {
-        if (map(map).roomAt(at).isPresent()) {
-            return 0;
-        }
-        final Ground ground = state.ground(map, Cell.at(at));
-        return ground == null ? 0 : ground.height();
+        return layout(map).floor(at);
     }
 
     /**
@@ -437,8 +374,7 @@ final class Surroundings {
      */
     Sight.Spot eye(long entity) {
         final Position at = state.whereIs(entity);
-        final int height = height(state.blueprint(entity));
-        return new Sight.Spot(at.at(), floor(at.map(), at.at()) + at.up() + height * 9 / 10);
+        return layout(at.map()).eye(state.blueprint(entity), at);
     }
 
     /**
@@ -455,14 +391,7 @@ final class Surroundings {
             @NonNull ThingId id,
             @NonNull Blueprint blueprint,
             @NonNull Position at) {
-        final int bottom = floor(at.map(), at.at()) + at.up();
-        final Size size = blueprint.size();
-        if (size == null) {
-            return List.of(new Sight.Spot(at.at(), bottom));
-        }
-        return size.isOpening()
-                ? sight.openingSpots(id.id())
-                : Sight.spots(size, at.at(), bottom, at.turn());
+        return layout(at.map()).spots(sight, id.id(), blueprint, at);
     }
 
     /**
@@ -474,12 +403,6 @@ final class Surroundings {
      * @return What it takes up.
      */
     Solid solid(@NonNull ThingId id, @NonNull Blueprint blueprint, @NonNull Position at) {
-        final Size size = blueprint.size();
-        if (size == null) {
-            return Solid.of(new Size(0, 0, 1, 0, 0), at.at(), 0);
-        }
-        return size.isOpening()
-                ? walls(at.map()).solid(id.id())
-                : Solid.of(size, at.at(), at.turn());
+        return layout(at.map()).solid(id.id(), blueprint, at);
     }
 }

@@ -122,6 +122,7 @@ public final class TestPacks {
                     .append("\"]\n");
         }
         write(COMMANDS_FILE, commands.toString());
+        write(ACTIONS_FILE, ACTIONS);
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
         write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
@@ -259,6 +260,24 @@ public final class TestPacks {
             facts:
               sort: { place: subtitle, tag: sort, otherwise: plain }
               grit: { place: footer, numbers: { grit: { number: grit, units: { dozen: 12, bit: 1 } } } }
+            """;
+
+    /** The file with what there is to do is called. */
+    public static final String ACTIONS_FILE = "rules/lang/en/actions.yml";
+
+    private static final String ACTIONS =
+            """
+            actions:
+              kick: { name: Kick, text: Kick it. }
+              grab: { name: Grab, with: Grab something with it, text: Grab it. }
+            commands:
+              play_as: { name: Play, text: Play them. }
+              leave: { name: Leave, text: Go there. }
+              look_in: { name: Look inside, text: See what is in it. }
+              go_to: { name: Go there, text: Walk to it. }
+              follow: { name: Follow, text: Follow them. }
+              inspect: { name: Examine, text: Find out about it. }
+            degrees: { bad: Missed }
             """;
 
     /** The file with how to say it. */

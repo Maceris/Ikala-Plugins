@@ -225,6 +225,10 @@ public enum ProblemKind {
     INFO_MISSING(false),
     /** A way to say something the rules don't know. */
     INFO_UNUSED(false),
+    /** Something to do that has no name. */
+    LABEL_MISSING(false),
+    /** A name for something nobody can do. */
+    LABEL_UNUSED(false),
 
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),

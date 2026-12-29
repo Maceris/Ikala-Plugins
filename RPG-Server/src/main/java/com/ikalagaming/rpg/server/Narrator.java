@@ -13,5 +13,5 @@ interface Narrator {
      * @param player The player's ID. If they aren't here, nobody hears it.
      * @param told What to tell them.
      */
-    void tell(@NonNull String player, @NonNull ToClient.Told told);
+    void tell(@NonNull String player, @NonNull ToClient told);
 }

@@ -3,6 +3,7 @@ package com.ikalagaming.rpg.rules;
 import lombok.NonNull;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * How to find out how well something goes.
@@ -23,6 +24,15 @@ public record Check(
 
     /** What formulas call what the total is compared with. */
     public static final String AGAINST = "against";
+
+    /** What formulas call how far away it is done from, in meters. */
+    public static final String DISTANCE = "distance";
+
+    /** What they call how far it goes well. */
+    public static final String NEAR = "near";
+
+    /** What the total and what it is compared with can use. Both are 0 for what takes touching. */
+    static final Set<String> DISTANCES = Set.of(DISTANCE, NEAR);
 
     /**
      * A way it can go.

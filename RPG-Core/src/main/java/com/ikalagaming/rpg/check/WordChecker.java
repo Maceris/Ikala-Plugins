@@ -6,6 +6,7 @@ import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.StateGroup;
 import com.ikalagaming.rpg.language.GameCommand;
+import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Lines;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.language.PackLanguage;
@@ -24,6 +25,7 @@ import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.textcommand.Line;
 import com.ikalagaming.textcommand.Wording;
+import com.ikalagaming.util.schema.Nested;
 import com.ikalagaming.util.schema.Schema;
 
 import lombok.NonNull;
@@ -61,7 +63,8 @@ final class WordChecker {
                     MessageIds.THING,
                     MessageIds.INSTRUMENT,
                     MessageIds.TOTAL,
-                    MessageIds.AGAINST);
+                    MessageIds.AGAINST,
+                    MessageIds.AMOUNT);
 
     /** In the descriptions, between what they are about. */
     private static final String DOT = ".";
@@ -83,6 +86,7 @@ final class WordChecker {
         final Set<String> game = new TreeSet<>();
         final Set<String> texts = new TreeSet<>();
         final Set<String> info = new TreeSet<>();
+        final Set<String> labels = new TreeSet<>();
         for (PackManifest pack : packs.packs().packs()) {
             boolean hasSource = false;
             for (String code : languages(pack)) {
@@ -95,12 +99,14 @@ final class WordChecker {
                 final Set<String> own = checkGame(pack, code);
                 final Set<String> facts = checkInfo(pack, code);
                 final Set<String> found = checkRemarks(pack, code);
+                final Set<String> called = checkLabels(pack, code);
                 if (isSource) {
                     remarked.addAll(found);
                     written.addAll(messages);
                     game.addAll(own);
                     texts.addAll(described);
                     info.addAll(facts);
+                    labels.addAll(called);
                 }
             }
             if (!hasSource) {
@@ -111,6 +117,7 @@ final class WordChecker {
         checkGameComplete(game);
         checkItemsDescribed(texts);
         checkInfoComplete(info);
+        checkLabelsComplete(labels);
         for (ActionKind action : packs.rules().actions().values()) {
             action.messages().forEach(said -> checkSaid(action.file(), said, written));
         }
@@ -118,6 +125,10 @@ final class WordChecker {
             if (rule.outcome().say() != null) {
                 checkSaid(rule.file(), rule.outcome().say(), written);
             }
+        }
+        final Info.Health health = packs.rules().info().health();
+        if (health != null) {
+            checkSaid(source(Sayings.MESSAGES_FILE), health.say(), written);
         }
     }
 
@@ -443,6 +454,97 @@ final class WordChecker {
                     source(Sayings.INFO_FILE),
                     "",
                     ProblemKind.INFO_MISSING,
+                    String.join(", ", missing));
+        }
+    }
+
+    /**
+     * Check what a language calls the things there are to do.
+     *
+     * @param pack The pack.
+     * @param code The language.
+     * @return The IDs of those it has a name for, and once more with {@link Sayings#KEY_WITH} at
+     *     the end if it has one for what they are done with.
+     */
+    private Set<String> checkLabels(@NonNull PackManifest pack, @NonNull String code) {
+        final PackFile file = pack.find(PackLanguage.path(code, Sayings.ACTIONS_FILE)).orElse(null);
+        final Schema.Values values =
+                file == null ? null : PackYaml.read(file, Sayings.ACTIONS, problems).orElse(null);
+        final Set<String> out = new TreeSet<>();
+        if (values == null) {
+            return out;
+        }
+        final Set<String> actions = packs.rules().actions().keySet();
+        Nested.fields(values.given().get(Sayings.KEY_ACTIONS))
+                .forEach(
+                        (id, given) -> {
+                            final List<String> meant = Sayings.meant(packs, pack.id(), id, actions);
+                            if (meant.isEmpty()) {
+                                unusedLabel(file, Sayings.KEY_ACTIONS, id, usable(pack, actions));
+                            }
+                            out.addAll(meant);
+                            if (Nested.fields(given).containsKey(Sayings.KEY_WITH)) {
+                                meant.forEach(action -> out.add(action + DOT + Sayings.KEY_WITH));
+                            }
+                        });
+        Nested.fields(values.given().get(Sayings.KEY_COMMANDS))
+                .keySet()
+                .forEach(
+                        id -> {
+                            if (GameCommand.of(id).isEmpty()) {
+                                unusedLabel(file, Sayings.KEY_COMMANDS, id, List.of());
+                            }
+                            out.add(id);
+                        });
+        final Set<String> degrees = new TreeSet<>();
+        packs.rules()
+                .checks()
+                .values()
+                .forEach(check -> check.degrees().forEach(one -> degrees.add(one.name())));
+        Nested.fields(values.given().get(Sayings.KEY_DEGREES)).keySet().stream()
+                .filter(degree -> !degrees.contains(degree))
+                .forEach(degree -> unusedLabel(file, Sayings.KEY_DEGREES, degree, degrees));
+        return out;
+    }
+
+    private void unusedLabel(
+            @NonNull PackFile file,
+            @NonNull String section,
+            @NonNull String id,
+            @NonNull Collection<String> there) {
+        problems.add(
+                file,
+                section + DOT + id,
+                ProblemKind.LABEL_UNUSED,
+                References.suggestion(id, there));
+    }
+
+    /**
+     * Check that English has names for everything there is to do.
+     *
+     * @param written What has one, as {@link #checkLabels} has it.
+     */
+    private void checkLabelsComplete(@NonNull Set<String> written) {
+        if (read.get(PackLanguage.SOURCE) == null) {
+            // Nothing can be said at all, which was told already
+            return;
+        }
+        final Set<String> missing = new TreeSet<>();
+        for (ActionKind action : packs.rules().actions().values()) {
+            missing.add(action.id());
+            if (action.instrument() != null) {
+                missing.add(action.id() + DOT + Sayings.KEY_WITH);
+            }
+        }
+        for (GameCommand command : KnownWorld.offered()) {
+            missing.add(command.getId());
+        }
+        missing.removeAll(written);
+        if (!missing.isEmpty()) {
+            problems.add(
+                    source(Sayings.ACTIONS_FILE),
+                    "",
+                    ProblemKind.LABEL_MISSING,
                     String.join(", ", missing));
         }
     }

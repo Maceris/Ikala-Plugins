@@ -30,6 +30,8 @@ class RecordTreesTest {
                 new ToServer.Order(GOOSE, new Step.GoTo(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
+                new ToServer.Order(
+                        GOOSE, new Step.ActAt("a:b", "inn:room", new Point(1, 2), GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Leave("inn:room", "road:way_out"), false),
                 new ToServer.Stop(GOOSE),
                 new ToServer.CarryOn(GOOSE),
@@ -51,7 +53,8 @@ class RecordTreesTest {
                         GOOSE,
                         List.of(new State("mood", "angry")),
                         1L << 40,
-                        true);
+                        true,
+                        List.of(new ThingView.Missing("grit", 1500)));
         return Stream.of(
                 new ToClient.Welcome("first", "second"),
                 new ToClient.Seen(
@@ -60,6 +63,7 @@ class RecordTreesTest {
                                 new ThingView(
                                         GOOSE, "x", view.at(), null, null, List.of(), -1, false))),
                 new ToClient.Forgotten(List.of(GOOSE)),
+                new ToClient.Lost(GOOSE, 1500, "kick"),
                 new ToClient.Situation(
                         true,
                         false,

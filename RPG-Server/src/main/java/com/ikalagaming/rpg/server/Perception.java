@@ -3,7 +3,8 @@ package com.ikalagaming.rpg.server;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.message.ThingView;
-import com.ikalagaming.rpg.server.space.Sight;
+import com.ikalagaming.rpg.rules.Info;
+import com.ikalagaming.rpg.space.Sight;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -15,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -171,6 +173,19 @@ final class Perception {
                 known ? surroundings.id(held.holder()) : null,
                 state.get(GameState.STATES, entity).values(),
                 ThingView.IN_SIGHT,
-                state.isUndisturbed(entity));
+                state.isUndisturbed(entity),
+                missing(entity));
+    }
+
+    /**
+     * What everyone can see is missing from a thing, such as hit points.
+     *
+     * @param entity The thing.
+     * @return That pool, or nothing if it is full.
+     */
+    private List<ThingView.Missing> missing(long entity) {
+        final Info.Health health = state.getPacks().rules().info().health();
+        final int amount = health == null ? 0 : state.get(GameState.LOST, entity).of(health.pool());
+        return amount == 0 ? List.of() : List.of(new ThingView.Missing(health.pool(), amount));
     }
 }

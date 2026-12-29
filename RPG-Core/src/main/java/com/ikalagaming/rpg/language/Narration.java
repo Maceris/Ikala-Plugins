@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
 import com.ikalagaming.rpg.rules.Info;
+import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Language;
@@ -421,6 +422,8 @@ public final class Narration {
                         .orElse(null);
         for (ToClient.Value value : told.values()) {
             switch (value.name()) {
+                case MessageIds.DEGREE, MessageIds.DICE ->
+                        out.put(value.name(), new Value.Text(value.value()));
                 case MessageIds.PLAYER -> out.put(value.name(), Value.proper(value.value()));
                 case MessageIds.TOTAL, MessageIds.AGAINST ->
                         out.put(value.name(), new Value.Number(new BigDecimal(value.value())));
@@ -1019,6 +1022,78 @@ public final class Narration {
 
     private static Value number(long thousandths) {
         return new Value.Number(BigDecimal.valueOf(thousandths, DECIMALS));
+    }
+
+    /**
+     * What something to do is called.
+     *
+     * @param name Its name.
+     * @param text What it does.
+     */
+    public record Label(@NonNull String name, @NonNull String text) {}
+
+    /**
+     * What to call something that can be done.
+     *
+     * @param action The ID of an action or a {@link GameCommand}.
+     * @param role What the thing it is offered for is to it, see {@link Choice#role()}.
+     * @return Its name, or its ID if nobody wrote one.
+     */
+    public Label label(@NonNull String action, @NonNull String role) {
+        return languages.stream()
+                .map(language -> language.labels.get(action))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .map(
+                        label ->
+                                new Label(
+                                        Rules.INSTRUMENT.equals(role) && label.with() != null
+                                                ? label.with()
+                                                : label.name(),
+                                        label.text()))
+                .orElseGet(() -> new Label(action, ""));
+    }
+
+    /**
+     * A word for how a check went.
+     *
+     * @param degree What the rules call it.
+     * @return The word, or empty if nothing needs to be said.
+     */
+    public Optional<String> degree(@NonNull String degree) {
+        return languages.stream()
+                .map(language -> language.degrees.get(degree))
+                .filter(Objects::nonNull)
+                .findFirst();
+    }
+
+    /**
+     * What is to be seen of a thing, and what to call it, without what looking at it says.
+     *
+     * @param thing The thing.
+     * @param known Whom it is for.
+     * @return The remarks, the most striking first.
+     * @throws IllegalArgumentException If they don't know the thing.
+     */
+    public List<String> remarks(@NonNull ThingId thing, @NonNull Known known) {
+        final ThingView view = view(thing, known);
+        return remarks(
+                new Subject(
+                        language -> values(language, view, known),
+                        facts(view, known),
+                        new HashSet<>()),
+                false);
+    }
+
+    /**
+     * What to call a thing or a place, such as in a list.
+     *
+     * @param thing What.
+     * @param known Whom it is for.
+     * @return The name.
+     */
+    public String title(@NonNull ThingId thing, @NonNull Known known) {
+        return say(MessageIds.CARD_TITLE, known, Map.of(MessageIds.THING, thing));
     }
 
     /**

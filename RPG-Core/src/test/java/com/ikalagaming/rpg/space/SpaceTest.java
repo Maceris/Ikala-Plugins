@@ -1,15 +1,16 @@
-package com.ikalagaming.rpg.server.space;
+package com.ikalagaming.rpg.space;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.TestPacks;
 import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.map.Shape;
-import com.ikalagaming.rpg.server.TestPacks;
+import com.ikalagaming.rpg.pack.PackException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,14 +31,34 @@ class SpaceTest {
 
     private static final int RADIUS = 300;
 
+    /** A west and an east room with a door between them, and a yard to the south with a step. */
+    private static final String HOUSE =
+            """
+            rooms:
+              west: { box: [0, 0, 8, 8], floor: rules:boards, walls: rules:planks, ceiling: rules:beams }
+              east: { box: [8, 0, 20, 8], floor: rules:boards, walls: rules:planks, ceiling: rules:beams }
+            ground:
+              from: [0, 8]
+              legend: { ",": { terrain: rules:grass }, "^": { terrain: rules:grass, height: 0.5 } }
+              rows: |
+                ,,,,,,,,,,,,,,,,,,,,
+                ,,,,,,,,,,,,,,,,,,,,
+                ,,,,,,,,,^^^^,,,,,,,
+                ,,,,,,,,,^^^^,,,,,,,
+            in_walls:
+              middle: { is: rules:door, at: [8, 4] }
+              front: { is: rules:door, at: [4, 8] }
+            """;
+
     @TempDir Path folder;
     private Walls walls;
     private GameMap map;
 
     @BeforeEach
-    void load() {
-        final LoadedPacks packs = new TestPacks(folder).load();
-        map = packs.maps().get(TestPacks.HOUSE);
+    void load() throws PackException {
+        final LoadedPacks packs =
+                new TestPacks(folder).write("inn/maps/house.yml", HOUSE).load(TestPacks.INN);
+        map = packs.maps().get("inn:house");
         walls = Walls.of(packs, map);
     }
 

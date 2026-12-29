@@ -33,6 +33,9 @@ final class TestPlayer implements Client {
     /** The IDs of the messages for the transcript, in order. */
     final List<String> told = new ArrayList<>();
 
+    /** What the player was told that things lost, in order. */
+    final List<ToClient.Lost> lost = new ArrayList<>();
+
     /** Every message, in order. */
     final List<ToClient> all = new ArrayList<>();
 
@@ -70,6 +73,7 @@ final class TestPlayer implements Client {
             case ToClient.Situation now -> situation = now;
             case ToClient.Plan plan -> plans.put(plan.who(), plan);
             case ToClient.Checked(int number) -> checked = number;
+            case ToClient.Lost one -> lost.add(one);
             case ToClient.Told one -> told.add(one.message());
         }
     }

@@ -5,6 +5,12 @@ import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.graphics.RenderConfig;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.client.Floating;
+import com.ikalagaming.rpg.client.Line;
+import com.ikalagaming.rpg.client.Moment;
+import com.ikalagaming.rpg.client.Surface;
+import com.ikalagaming.rpg.client.TextPlayer;
+import com.ikalagaming.rpg.client.play.Journal;
 import com.ikalagaming.rpg.client.scene.KnownScene;
 import com.ikalagaming.rpg.client.scene.MapCamera;
 import com.ikalagaming.rpg.language.Known;
@@ -13,9 +19,12 @@ import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.look.Looks;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.message.ToServer;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.state.ThingId;
 
 import lombok.NonNull;
+import org.joml.Vector3dc;
 
 import java.util.List;
 import java.util.Queue;
@@ -41,6 +50,21 @@ public final class GameView {
     /** Where the player looks from. */
     private final MapCamera camera = new MapCamera();
 
+    private final GraphicsContext graphics;
+    private final LoadedPacks packs;
+    private final List<PackLanguage> languages;
+
+    /** What was told so far. */
+    private final Journal journal = new Journal();
+
+    private final Runnable input = this::input;
+
+    /** Whoever plays, or null while the map is only looked at. */
+    private volatile TextPlayer player;
+
+    /** What is over the map while someone plays, or null. */
+    private GameWindow window;
+
     private long last = System.nanoTime();
 
     /**
@@ -54,6 +78,9 @@ public final class GameView {
             @NonNull GraphicsContext graphics,
             @NonNull LoadedPacks packs,
             @NonNull List<PackLanguage> languages) {
+        this.graphics = graphics;
+        this.packs = packs;
+        this.languages = languages;
         shown = GraphicsManager.getScene();
         known = new KnownScene(packs);
         final Narration narration = new Narration(packs, languages);
@@ -67,6 +94,10 @@ public final class GameView {
                         known,
                         view -> name(narration, view));
         CameraKeys.register(graphics);
+        graphics.addInputTask(input);
+        // The right button is for menus, and the keys move over the map
+        GraphicsManager.getCameraManager().setMoving(false);
+        GraphicsManager.getCameraManager().setTurning(false);
         GraphicsManager.swapPipeline(RenderConfig.WORLD.withDebug(true));
     }
 
@@ -77,11 +108,93 @@ public final class GameView {
     }
 
     /**
+     * Let someone play, before anything is {@link #hear heard}. Until then the map is only looked
+     * at.
+     *
+     * @param send Sends something to the server, from any thread.
+     * @param save Saves the game.
+     * @param quit Stops playing.
+     * @return Whoever plays, to tell whether the game was saved.
+     */
+    public TextPlayer play(
+            @NonNull Consumer<ToServer> send, @NonNull Runnable save, @NonNull Runnable quit) {
+        final TextPlayer now =
+                new TextPlayer(
+                        packs,
+                        languages,
+                        new Surface() {
+                            @Override
+                            public void send(@NonNull ToServer message) {
+                                send.accept(message);
+                            }
+
+                            @Override
+                            public void print(@NonNull String text) {
+                                print(new Line(text, Line.Kind.ANSWER, List.of(), null));
+                            }
+
+                            @Override
+                            public void print(@NonNull Line line) {
+                                waiting.add(() -> journal.add(line));
+                            }
+
+                            @Override
+                            public void show(@NonNull Floating floating) {
+                                waiting.add(() -> journal.show(floating));
+                            }
+
+                            @Override
+                            public void save() {
+                                save.run();
+                            }
+
+                            @Override
+                            public void quit() {
+                                quit.run();
+                            }
+                        });
+        window = new GameWindow(packs, now, journal, scene, camera, this::lookAt);
+        GameKeys.register(graphics);
+        GraphicsManager.getWindowManager().addWindow(graphics, GameWindow.WINDOW_NAME, window);
+        player = now;
+        return now;
+    }
+
+    private void lookAt(@NonNull ThingId thing) {
+        final Vector3dc at = scene.where(thing);
+        if (at != null) {
+            camera.lookAt(at);
+        }
+    }
+
+    private void input() {
+        CameraKeys.poll(camera);
+        if (player != null) {
+            GameKeys.poll(window, player);
+        }
+    }
+
+    /** Look at whoever is played. */
+    private void follow() {
+        final Moment now = player == null ? null : player.now();
+        if (now != null
+                && !now.self().equals(known.getSelf())
+                && known.things().containsKey(now.self())) {
+            known.follow(now.self());
+            camera.follow();
+        }
+    }
+
+    /**
      * Take in something the server says. This can be called from any thread.
      *
      * @param message What.
      */
     public void hear(@NonNull ToClient message) {
+        final TextPlayer now = player;
+        if (now != null) {
+            now.hear(message);
+        }
         waiting.add(() -> known.hear(message));
     }
 
@@ -104,6 +217,8 @@ public final class GameView {
             next.run();
             next = waiting.poll();
         }
+        follow();
+        journal.update(seconds);
         final boolean isOther = scene.refresh();
         CameraKeys.apply(camera, seconds);
         if (isOther) {

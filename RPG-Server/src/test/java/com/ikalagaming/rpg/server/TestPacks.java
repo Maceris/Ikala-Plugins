@@ -158,6 +158,16 @@ public final class TestPacks {
         write(
                 "rules/actions/shut.yml",
                 "{ patient: { tag: openable }, cost: 0, do: { set_state: openness!closed } }");
+        write("rules/info.yml", "{ health: { pool: grit, say: lost } }");
+        write(
+                "rules/actions/toss.yml",
+                """
+                patient: {}
+                instrument: { tag: solid }
+                aim: { near: 2, far: 4, lands: true, place: { do: { set_state: glow!glowing }, say: lands } }
+                do: { apply: { warmth: 2 } }
+                say: tossed
+                """);
         write("rules/blueprints/bog.yml", "{ tags: [bog], round: 0.8, height: 0.01 }");
         write(
                 "rules/actions/grab.yml",

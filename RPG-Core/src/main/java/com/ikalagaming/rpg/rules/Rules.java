@@ -255,6 +255,9 @@ public record Rules(
                 out.add(rule.outcome().say());
             }
         }
+        if (info.health() != null) {
+            out.add(info.health().say());
+        }
         return out;
     }
 

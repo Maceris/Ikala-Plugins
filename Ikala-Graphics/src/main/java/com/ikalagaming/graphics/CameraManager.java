@@ -104,6 +104,15 @@ public class CameraManager {
     @Getter @Setter private boolean moving = true;
 
     /**
+     * Whether holding the right button turns the camera, with the cursor held meanwhile. A game
+     * that turns the camera itself and has something else for that button turns this off.
+     *
+     * @param turning True to turn the camera with the right button.
+     * @return True if the right button turns the camera.
+     */
+    @Getter @Setter private boolean turning = true;
+
+    /**
      * Create a new camera manager, moved by the keys of whichever window shows the scene.
      *
      * @param camera The camera we are managing.
@@ -142,8 +151,9 @@ public class CameraManager {
         }
         lastCursor[0] = Double.NaN;
         IkIO ikIO = IkGui.getIO();
-        final boolean turning = !ikIO.wantCaptureMouse && ikIO.getMouseDown(MouseButton.RIGHT);
-        if (turning && !wasTurning) {
+        final boolean isTurned =
+                turning && !ikIO.wantCaptureMouse && ikIO.getMouseDown(MouseButton.RIGHT);
+        if (isTurned && !wasTurning) {
             /*
              * Like Dear ImGui, IkGui only drops window focus for a left click in empty space, so
              * the last window used would keep the keyboard and the movement keys would do nothing.
@@ -151,14 +161,14 @@ public class CameraManager {
              */
             IkGui.setWindowFocus(null);
         }
-        wasTurning = turning;
+        wasTurning = isTurned;
 
         if (moving) {
             moveByKeys(deltaTime);
         }
 
         // Update camera based on mouse
-        if (turning) {
+        if (isTurned) {
             float deltaX = ikIO.mouseDelta.x * sensitivity;
             float deltaY = ikIO.mouseDelta.y * sensitivity;
             camera.addRotation(deltaY, deltaX);

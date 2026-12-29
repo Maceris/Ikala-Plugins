@@ -1,4 +1,4 @@
-package com.ikalagaming.rpg.server.space;
+package com.ikalagaming.rpg.space;
 
 import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.map.Point;

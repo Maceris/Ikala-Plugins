@@ -61,7 +61,7 @@ final class CameraKeys {
     }
 
     /**
-     * Do what the player does. What is meant for a window or a text box isn't for the camera.
+     * Do what the player holds down. What is meant for a window or a text box isn't for the camera.
      *
      * @param camera The camera.
      * @param seconds How long it has been.
@@ -72,14 +72,27 @@ final class CameraKeys {
         if (!io.wantCaptureKeyboard) {
             camera.move(way(keys, RIGHT, LEFT), way(keys, FORWARD, BACK), seconds);
             camera.turn(way(keys, TURN_RIGHT, TURN_LEFT) * KEY_TURN * seconds, 0);
-            if (keys.wasPressed(FOLLOW)) {
-                camera.follow();
-            }
         }
         if (!io.wantCaptureMouse) {
             if (keys.isDown(DRAG)) {
                 camera.turn(io.mouseDelta.x * MOUSE_TURN, io.mouseDelta.y * MOUSE_TURN);
             }
+        }
+    }
+
+    /**
+     * Do what was pressed since the keys were read last, which can be more often than there are
+     * frames.
+     *
+     * @param camera The camera.
+     */
+    static void poll(@NonNull MapCamera camera) {
+        final Controls keys = GraphicsManager.getControls();
+        final IkIO io = IkGui.getIO();
+        if (!io.wantCaptureKeyboard && keys.wasPressed(FOLLOW)) {
+            camera.follow();
+        }
+        if (!io.wantCaptureMouse) {
             camera.zoom((keys.wasPressed(CLOSER) ? 1 : 0) - (keys.wasPressed(FURTHER) ? 1 : 0));
         }
     }

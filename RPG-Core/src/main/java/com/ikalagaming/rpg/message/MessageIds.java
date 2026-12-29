@@ -38,6 +38,18 @@ public final class MessageIds {
     /** The value for what the total of a check was compared with. */
     public static final String AGAINST = "against";
 
+    /** The value for how a check went, as the rules call it. */
+    public static final String DEGREE = "degree";
+
+    /** The value for the dice that were rolled for a check, with commas between them. */
+    public static final String DICE = "dice";
+
+    /** The value for how much of something there is. */
+    public static final String AMOUNT = "amount";
+
+    /** How a check came about. */
+    public static final String CHECK_DETAIL = "check.detail";
+
     /** There is no such action. */
     public static final String ACTION_UNKNOWN = "action.unknown";
 
@@ -281,7 +293,7 @@ public final class MessageIds {
                 List.of(HOST_ONLY, PAUSE_KEPT, PAUSE_SHARED, ACTION_UNKNOWN, TYPED_SENSELESS)) {
             out.put(id, Set.of());
         }
-        for (String part : List.of("object", "tool", "in", "on", "receiver")) {
+        for (String part : List.of("object", "tool", "in", "on", "receiver", "at")) {
             out.put(ASK + part, Set.of());
         }
         for (String id : List.of(TYPED_NO_IT, ASK_WHICH, HELP, SAVE_DONE, SAVE_FAILED)) {
@@ -303,6 +315,7 @@ public final class MessageIds {
             out.put(id, Set.of(WHO, THINGS));
         }
         out.put(OPTION_AWAY, Set.of(THING, METERS));
+        out.put(CHECK_DETAIL, Set.of(TOTAL, AGAINST, DICE));
         out.put(LOOK_PLACES, Set.of(THINGS));
         out.put(TYPED_SUGGESTION, Set.of(OTHER));
         out.put(WALK_STARTED, Set.of(WHO, THING));

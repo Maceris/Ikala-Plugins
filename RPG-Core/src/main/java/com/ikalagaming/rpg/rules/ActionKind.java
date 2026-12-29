@@ -33,6 +33,10 @@ import java.util.stream.Stream;
  * @param until The state after which there is no point in going on. Null for doing it once.
  * @param check The ID of the check that says how it goes, or null.
  * @param outcomes What comes of it, for each degree of the check, or {@link #ALWAYS} without one.
+ * @param aim How it is done from further away, or null for what takes touching.
+ * @param click How much a click on a thing means this rather than anything else that can be done
+ *     with it, or null if it never does. If it comes to 0, it doesn't for that thing.
+ * @param harms Whether it does harm, so that nobody should do it by accident.
  */
 public record ActionKind(
         @NonNull String id,
@@ -47,14 +51,17 @@ public record ActionKind(
         int move,
         State until,
         String check,
-        @NonNull SortedMap<String, Outcome> outcomes) {
+        @NonNull SortedMap<String, Outcome> outcomes,
+        Aim aim,
+        Formula click,
+        boolean harms) {
 
     /** What the outcome is under if there is no check. */
     public static final String ALWAYS = "";
 
     /** The parts a sentence can have. Each language says how it marks them. */
     public static final Set<String> PARTS =
-            Set.of(Language.OBJECT, Language.TOOL, Language.FROM, "in", "on", "receiver");
+            Set.of(Language.OBJECT, Language.TOOL, Language.FROM, "in", "on", "receiver", "at");
 
     /**
      * Something that has to be true before anyone can do this.
@@ -82,6 +89,26 @@ public record ActionKind(
      */
     public record Takes(@NonNull Formula rounds, String say) {}
 
+    /**
+     * That something is done from further away.
+     *
+     * @param near How far it goes well, in meters.
+     * @param far How far it goes at all.
+     * @param lands Whether the instrument flies there. What comes of it comes after that.
+     * @param place What comes of doing it to a place instead of a thing, or null if one can't. The
+     *     patient is the instrument then.
+     */
+    public record Aim(@NonNull Formula near, @NonNull Formula far, boolean lands, Outcome place) {}
+
+    /**
+     * Whether it can be done with something in hand as well as without.
+     *
+     * @return True if so.
+     */
+    public boolean mayHaveInstrument() {
+        return instrument == null && said.containsKey(Rules.INSTRUMENT);
+    }
+
     /** Makes the collections unchangeable. */
     public ActionKind {
         said = Collections.unmodifiableSortedMap(new TreeMap<>(said));
@@ -98,7 +125,11 @@ public record ActionKind(
         return Stream.of(
                         needs.stream().map(Need::say),
                         Stream.ofNullable(takes).map(Takes::say),
-                        outcomes.values().stream().map(Outcome::say))
+                        outcomes.values().stream().map(Outcome::say),
+                        Stream.ofNullable(aim)
+                                .map(Aim::place)
+                                .filter(Objects::nonNull)
+                                .map(Outcome::say))
                 .flatMap(Function.identity())
                 .filter(Objects::nonNull)
                 .toList();

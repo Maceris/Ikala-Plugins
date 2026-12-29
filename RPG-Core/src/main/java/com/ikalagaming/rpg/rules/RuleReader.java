@@ -91,6 +91,13 @@ public final class RuleReader {
     private static final String KEY_TAKES = "takes";
     private static final String KEY_ROUNDS = "rounds";
     private static final String KEY_SAID = "said";
+    private static final String KEY_AIM = "aim";
+    private static final String KEY_NEAR = "near";
+    private static final String KEY_FAR = "far";
+    private static final String KEY_LANDS = "lands";
+    private static final String KEY_PLACE = "place";
+    private static final String KEY_CLICK = "click";
+    private static final String KEY_HARMS = "harms";
 
     /** The only patient of an action is whoever does it. */
     private static final String SELF_ONLY = "only";
@@ -168,6 +175,20 @@ public final class RuleReader {
                             KEY_THEN,
                             Field.object("outcome", Schema.of("an outcome", DO, SAY), "What comes"),
                             "What comes of each way it can go"),
+                    Field.object(
+                            KEY_AIM,
+                            Schema.of(
+                                    "how it is aimed",
+                                    formula(KEY_NEAR, "How far it goes well").asRequired(),
+                                    formula(KEY_FAR, "How far it goes at all").asRequired(),
+                                    Field.flag(KEY_LANDS, false, "The instrument flies there"),
+                                    Field.object(
+                                            KEY_PLACE,
+                                            Schema.of("an outcome", DO, SAY),
+                                            "What comes of aiming at a place")),
+                            "How it is done from further away"),
+                    formula(KEY_CLICK, "How much a click means this"),
+                    Field.flag(KEY_HARMS, false, "Whether it does harm"),
                     DO,
                     SAY);
 
@@ -296,10 +317,15 @@ public final class RuleReader {
                         return;
                     }
                     final Formula total =
-                            stats.formula(file, KEY_TOTAL, values.get(KEY_TOTAL), ROLES, Set.of());
+                            stats.formula(
+                                    file, KEY_TOTAL, values.get(KEY_TOTAL), ROLES, Check.DISTANCES);
                     final Formula against =
                             stats.formula(
-                                    file, KEY_AGAINST, values.get(KEY_AGAINST), ROLES, Set.of());
+                                    file,
+                                    KEY_AGAINST,
+                                    values.get(KEY_AGAINST),
+                                    ROLES,
+                                    Check.DISTANCES);
                     final List<Check.Degree> degrees =
                             readDegrees(file, fields(values.get(KEY_DEGREES)));
                     if (total != null && against != null && degrees != null) {
@@ -449,6 +475,14 @@ public final class RuleReader {
         }
         final SortedMap<String, String> said =
                 said(file, fields(values.get(KEY_SAID)), self, instrument);
+        final Formula click =
+                values.get(KEY_CLICK) == null
+                        ? null
+                        : stats.formula(file, KEY_CLICK, values.get(KEY_CLICK), ROLES, Set.of());
+        final ActionKind.Aim aim = aim(file, fields(values.get(KEY_AIM)));
+        if (aim != null && instrument == null && (aim.lands() || aim.place() != null)) {
+            problems.add(file, KEY_AIM, ProblemKind.MOVE_NO_INSTRUMENT);
+        }
         return problems.errors().size() == before
                 ? new ActionKind(
                         id,
@@ -463,8 +497,32 @@ public final class RuleReader {
                         move,
                         state,
                         check,
-                        outcomes)
+                        outcomes,
+                        aim,
+                        click,
+                        values.flag(KEY_HARMS))
                 : null;
+    }
+
+    private ActionKind.Aim aim(@NonNull PackFile file, @NonNull Map<String, Object> given) {
+        if (given.isEmpty()) {
+            return null;
+        }
+        final Formula near =
+                stats.formula(file, KEY_AIM + "." + KEY_NEAR, given.get(KEY_NEAR), ROLES, Set.of());
+        final Formula far =
+                stats.formula(file, KEY_AIM + "." + KEY_FAR, given.get(KEY_FAR), ROLES, Set.of());
+        final Outcome place =
+                given.containsKey(KEY_PLACE)
+                        ? effects.outcome(
+                                file,
+                                KEY_AIM + "." + KEY_PLACE + ".",
+                                fields(given.get(KEY_PLACE)),
+                                Set.of())
+                        : null;
+        return near == null || far == null
+                ? null
+                : new ActionKind.Aim(near, far, given.get(KEY_LANDS) == Boolean.TRUE, place);
     }
 
     /**

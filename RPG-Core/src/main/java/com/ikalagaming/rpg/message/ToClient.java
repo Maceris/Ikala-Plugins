@@ -44,6 +44,15 @@ public sealed interface ToClient {
         }
     }
 
+    /**
+     * A thing lost some of what tells how well it is, such as hit points.
+     *
+     * @param thing The thing.
+     * @param amount How much, in thousandths.
+     * @param why What was done to it, as the rules call it, or empty if nothing was.
+     */
+    record Lost(@NonNull ThingId thing, int amount, @NonNull String why) implements ToClient {}
+
     /** What the clock is doing for a character. */
     enum Mode {
         /** Time passes by itself. */

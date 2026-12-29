@@ -101,6 +101,9 @@ public final class GraphicsContext {
     /** What runs every frame, see {@link #addFrameTask}. */
     private final List<Runnable> frameTasks = new CopyOnWriteArrayList<>();
 
+    /** What runs after every reading of the keys, see {@link #addInputTask}. */
+    private final List<Runnable> inputTasks = new CopyOnWriteArrayList<>();
+
     /** Whether the plugin was unloaded. */
     private volatile boolean closed;
 
@@ -392,17 +395,50 @@ public final class GraphicsContext {
         frameTasks.remove(task);
     }
 
-    /** Run the frame tasks, each on its own, so one failing doesn't stop the rest. */
+    /**
+     * Run something on the render thread each time the keys were read, which can be more often than
+     * frames are drawn. Only here is every press seen, as {@link
+     * com.ikalagaming.graphics.input.Controls#wasPressed} is over by the next reading. Removed when
+     * the plugin unloads.
+     *
+     * @param task The task, run until removed.
+     * @throws IllegalStateException If the plugin was unloaded.
+     */
+    public void addInputTask(@NonNull Runnable task) {
+        checkOpen();
+        inputTasks.add(task);
+    }
+
+    /**
+     * Stop running an input task. Nothing happens if it isn't running.
+     *
+     * @param task The task.
+     */
+    public void removeInputTask(@NonNull Runnable task) {
+        inputTasks.remove(task);
+    }
+
+    /** Run the frame tasks. */
     void runFrameTasks() {
+        run(frameTasks);
+    }
+
+    /** Run the input tasks. */
+    void runInputTasks() {
+        run(inputTasks);
+    }
+
+    /** Run tasks, each on its own, so one failing doesn't stop the rest. */
+    private void run(@NonNull List<Runnable> tasks) {
         // Most frames have none, so no iterator is made for them
-        if (closed || frameTasks.isEmpty()) {
+        if (closed || tasks.isEmpty()) {
             return;
         }
-        for (Runnable task : frameTasks) {
+        for (Runnable task : tasks) {
             try {
                 task.run();
             } catch (RuntimeException e) {
-                log.warn("A frame task of {} failed", ownerKey, e);
+                log.warn("A task of {} failed", ownerKey, e);
             }
         }
     }

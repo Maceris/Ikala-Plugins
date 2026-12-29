@@ -572,6 +572,22 @@ class BrokenPacksTest {
                 broken(ProblemKind.INFO_MISSING, "").remove(TestPacks.INFO_WORDS_FILE),
                 broken(ProblemKind.INFO_UNUSED, "facts.grid")
                         .change(TestPacks.INFO_WORDS_FILE, "grit: { name", "grid: { name"),
+                broken(ProblemKind.LABEL_MISSING, "")
+                        .change(TestPacks.ACTIONS_FILE, "with: Grab something with it, ", ""),
+                broken(ProblemKind.LABEL_MISSING, "").remove(TestPacks.ACTIONS_FILE),
+                broken(ProblemKind.LABEL_UNUSED, "actions.kiss")
+                        .change(TestPacks.ACTIONS_FILE, "kick: {", "kiss: {"),
+                broken(ProblemKind.LABEL_UNUSED, "commands.jump")
+                        .change(TestPacks.ACTIONS_FILE, "follow: {", "jump: {"),
+                broken(ProblemKind.LABEL_UNUSED, "degrees.awful")
+                        .change(TestPacks.ACTIONS_FILE, "bad: Missed", "awful: Missed"),
+                broken(ProblemKind.FORMULA_NAME, "health.pool")
+                        .change(
+                                TestPacks.INFO_FILE,
+                                "items:",
+                                "health: { pool: gut, say: missed }\nitems:"),
+                broken(ProblemKind.STATE_UNKNOWN, "dangers")
+                        .change(TestPacks.INFO_FILE, "items:", "dangers: [fire!warm]\nitems:"),
                 broken(ProblemKind.FORMULA_NAME, "facts.grit.numbers.grit")
                         .change(TestPacks.INFO_FILE, "number: grit", "number: grid"),
                 broken(ProblemKind.TAG_UNKNOWN, "facts.sort.otherwise")

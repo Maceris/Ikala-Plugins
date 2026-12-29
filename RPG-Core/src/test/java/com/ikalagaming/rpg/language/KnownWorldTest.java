@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.language;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,7 @@ import com.ikalagaming.rpg.TestPacks;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.pack.PackException;
@@ -269,5 +271,107 @@ class KnownWorldTest {
         see(id("other"), "inn:cook", null, null);
         assertEquals(List.of(act("kick", COOK, null)), steps("kick Ada"));
         assertEquals(List.of(act("kick", id("other"), null)), steps("kick the cook"));
+    }
+
+    private static final String TOSS = "rules:toss";
+
+    /** Something that is done to things, or to places, from up to 6 m away. */
+    private void addTossing() {
+        files.write(
+                "rules/actions/toss.yml",
+                """
+                patient: {}
+                instrument: { tag: solid }
+                harms: true
+                aim: { near: 2, far: 6 * instrument.toughness, lands: true, place: { say: missed } }
+                check: rules:luck
+                then: { good: { say: missed }, bad: { say: missed } }
+                """);
+        files.write(
+                "rules/actions/open_up.yml",
+                "{ patient: { tag: openable }, click: 40, do: { set_state: openness!open } }");
+    }
+
+    private static Choice choice(List<Choice> choices, String action, String role) {
+        return choices.stream()
+                .filter(one -> one.action().equals(action) && one.role().equals(role))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** All there is to do with something is offered, and only what makes sense. */
+    @Test
+    void whatCanBeDoneIsOffered() throws PackException {
+        addTossing();
+        see(GOOSE, "rules:goose", null, null);
+        see(MUG, "rules:mug", Relation.HELD_BY, COOK, UNLIT);
+        final ThingId door = id("door");
+        see(door, "rules:door", null, null, new State("openness", "closed"));
+        final KnownWorld world = world();
+
+        final List<Choice> table = world.choices(TABLE);
+        assertTrue(choice(table, "rules:kick", "patient").mayBeBare());
+        assertEquals(List.of(MUG), choice(table, TOSS, "patient").instruments());
+        assertTrue(choice(table, TOSS, "patient").harms());
+        assertNull(choice(table, "rules:open_up", "patient"), "It has no lid");
+        assertNull(choice(table, "follow", "patient"), "It doesn't go anywhere");
+        assertEquals("inspect", table.getLast().action());
+
+        assertNull(choice(world.choices(GOOSE), "rules:kick", "patient"), "It isn't solid");
+        assertTrue(choice(world.choices(MUG), TOSS, "instrument").needsTarget());
+        assertNull(choice(world.choices(GOOSE), "play_as", "patient"));
+
+        assertEquals("rules:open_up", world.obvious(door).orElseThrow().action());
+        assertFalse(world.obvious(TABLE).orElseThrow().harms(), "One click does no harm");
+        assertEquals(List.of(), world.choices(id("nothing")));
+    }
+
+    /** What can't be done now comes with a reason. */
+    @Test
+    void reasonsAreGiven() throws PackException {
+        see(MUG, "rules:mug", Relation.HELD_BY, COOK, UNLIT);
+        final ThingId fire = id("fire");
+        see(fire, "rules:table", null, null, BURNING);
+        final KnownWorld world = world();
+        assertNull(world.whyNot("rules:grab", TABLE, MUG));
+        final Choice.Reason why = world.whyNot("rules:grab", fire, MUG);
+        assertEquals("rules:refused", why.message());
+        assertEquals(fire, why.about().get(MessageIds.THING));
+        final Choice burning = choice(world.choices(fire), "rules:grab", "patient");
+        assertEquals(why, burning.reason());
+        assertEquals(List.of(), burning.instruments());
+        assertEquals(
+                MessageIds.ACTION_NEEDS_INSTRUMENT,
+                world.whyNot("rules:grab", TABLE, null).message());
+        assertEquals(MessageIds.ACTION_CANNOT, world.whyNot("rules:kick", COOK, null).message());
+    }
+
+    /** How far and how likely comes from the same formulas that the server uses. */
+    @Test
+    void chancesAreKnown() throws PackException {
+        addTossing();
+        see(MUG, "rules:mug", Relation.HELD_BY, COOK, UNLIT);
+        final KnownWorld world = world();
+        assertNull(world.range("rules:kick", null));
+        final KnownWorld.Range range = world.range(TOSS, MUG);
+        assertEquals(2000, range.near());
+        assertEquals(6000, range.far());
+        // Two dice show at least 7 in 21 of 36 cases
+        assertEquals(new KnownWorld.Chance(58, 7), world.chance(TOSS, TABLE, MUG, 3000));
+        assertEquals(new KnownWorld.Chance(58, 7), world.chance("rules:kick", TABLE, null, 0));
+        assertNull(world.chance("rules:grab", TABLE, MUG, 0), "Nothing is rolled");
+    }
+
+    /** What is aimed at a place is fetched first, too. */
+    @Test
+    void placesAreAimedAt() throws PackException {
+        addTossing();
+        see(MUG, "rules:mug", null, null, UNLIT);
+        final Point at = new Point(2500, 500);
+        assertEquals(
+                List.of(
+                        new Deed.Do(act("take", MUG, null)),
+                        new Deed.Do(new Step.ActAt(TOSS, TestPacks.ROOM, at, MUG))),
+                world().deedsAt(TOSS, at, MUG));
     }
 }

@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.rules;
 
 import com.ikalagaming.rpg.content.Blueprint;
+import com.ikalagaming.rpg.content.State;
 
 import lombok.NonNull;
 
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SequencedMap;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
@@ -22,21 +24,41 @@ import java.util.TreeMap;
  *     around, or null if all are.
  * @param texts The kinds of texts by ID. The first is what looking at something says.
  * @param facts What the rules can say about things, by ID, in the order it is shown.
+ * @param health What tells how well a thing is, or null if nothing does.
+ * @param dangers The states in which it is better to stay away from a thing.
  */
 public record Info(
         Formula items,
         Formula listed,
         @NonNull SequencedMap<String, TextKind> texts,
-        @NonNull SequencedMap<String, FactKind> facts) {
+        @NonNull SequencedMap<String, FactKind> facts,
+        Health health,
+        @NonNull Set<State> dangers) {
 
     /** Nothing to tell. */
     public static final Info NONE =
-            new Info(null, null, new LinkedHashMap<>(), new LinkedHashMap<>());
+            new Info(null, null, new LinkedHashMap<>(), new LinkedHashMap<>(), null, Set.of());
 
     /** Makes the maps unchangeable. */
     public Info {
+        dangers = Set.copyOf(dangers);
         texts = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(texts));
         facts = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(facts));
+    }
+
+    /**
+     * The pool everyone can see of everything, and is told about when it changes.
+     *
+     * @param pool The pool, such as hit points.
+     * @param say The ID of the message for how much of it is lost.
+     * @param colors Colors by what was done to a thing that took some, as {@code 0xRRGGBB}.
+     */
+    public record Health(
+            @NonNull String pool, @NonNull String say, @NonNull SortedMap<String, Integer> colors) {
+        /** Makes the map unchangeable. */
+        public Health {
+            colors = Collections.unmodifiableSortedMap(new TreeMap<>(colors));
+        }
     }
 
     /** Where a fact is shown, from the top of a card to its end. */

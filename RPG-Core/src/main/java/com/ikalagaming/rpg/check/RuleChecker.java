@@ -38,6 +38,9 @@ final class RuleChecker {
     void check() {
         for (ActionKind action : rules.actions().values()) {
             action.outcomes().values().forEach(outcome -> gather(action.file(), "", outcome));
+            if (action.aim() != null && action.aim().place() != null) {
+                gather(action.file(), "aim", action.aim().place());
+            }
         }
         for (Rule rule : rules.rules()) {
             gather(rule.file(), name(rule), rule.outcome());

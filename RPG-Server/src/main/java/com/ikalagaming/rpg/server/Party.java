@@ -133,13 +133,38 @@ final class Party {
         final List<ToClient.Value> values = new ArrayList<>();
         values.add(new ToClient.Value(MessageIds.WHO, surroundings.id(actor).toString()));
         values.addAll(more);
-        final SortedSet<String> players = new TreeSet<>();
+        watching(actor, thing)
+                .forEach(
+                        player -> narrator.tell(player, ToClient.Told.at(message, values, time())));
+    }
+
+    /**
+     * Tell every player who sees it that a thing lost some of what tells how well it is.
+     *
+     * @param thing The thing.
+     * @param amount How much, in thousandths.
+     * @param why What was done to it, or empty.
+     */
+    void tellLost(long thing, int amount, @NonNull String why) {
+        final ToClient lost = new ToClient.Lost(surroundings.id(thing), amount, why);
+        watching(thing, thing).forEach(player -> narrator.tell(player, lost));
+    }
+
+    /**
+     * The players with a character that does something or sees it.
+     *
+     * @param actor Who does it.
+     * @param thing What it is done to.
+     * @return Their IDs, sorted.
+     */
+    private SortedSet<String> watching(long actor, long thing) {
+        final SortedSet<String> out = new TreeSet<>();
         for (long member : members()) {
             if (member == actor || isWatching(member, actor) || isWatching(member, thing)) {
-                players.add(state.get(Parts.CONTROL, member).player());
+                out.add(state.get(Parts.CONTROL, member).player());
             }
         }
-        players.forEach(player -> narrator.tell(player, ToClient.Told.at(message, values, time())));
+        return out;
     }
 
     private boolean isWatching(long who, long thing) {

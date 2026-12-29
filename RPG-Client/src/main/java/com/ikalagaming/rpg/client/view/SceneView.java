@@ -7,12 +7,14 @@ import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.client.scene.Bounds;
 import com.ikalagaming.rpg.client.scene.KnownScene;
 import com.ikalagaming.rpg.client.scene.MapCamera;
 import com.ikalagaming.rpg.client.scene.Piece;
 import com.ikalagaming.rpg.client.scene.RoomShapes;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.content.Size;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.look.Looks;
 import com.ikalagaming.rpg.look.ThingLook;
@@ -39,7 +41,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /** Draws what a character knows of the map they are on. Render thread only. */
-final class SceneView {
+final class SceneView implements Shown {
 
     /** How long hiding or showing something takes, in seconds. */
     private static final float FADE_SECONDS = 0.25f;
@@ -67,6 +69,9 @@ final class SceneView {
 
     /** The scale that keeps such light in range. */
     private static final float PRE_EXPOSURE = 0.05f;
+
+    /** How wide a flat character counts as, as a part of its height. */
+    private static final double CARD_WIDTH = 0.4;
 
     /** Something that can be out of the way. */
     @RequiredArgsConstructor
@@ -271,8 +276,10 @@ final class SceneView {
                     look.height(),
                     look.height(),
                     look.light(),
-                    null);
+                    null,
+                    new Bounds(look.height() * CARD_WIDTH, 0, look.height()));
         }
+        final Bounds bounds = bounds(kind.size());
         final Optional<Model> model =
                 look == null || look.model() == null ? Optional.empty() : art.model(look);
         if (model.isPresent()) {
@@ -284,7 +291,8 @@ final class SceneView {
                     height,
                     look.top() == null ? height : look.top(),
                     look.light(),
-                    null);
+                    null,
+                    bounds);
         }
         final boolean isCreature = kind.has(Relation.HELD_BY.getHolderTag());
         final String paint =
@@ -297,7 +305,42 @@ final class SceneView {
                 height,
                 height,
                 look == null ? null : look.light(),
-                names.apply(view));
+                names.apply(view),
+                isCreature ? new Bounds(height * CARD_WIDTH, 0, height) : bounds);
+    }
+
+    private static Bounds bounds(@NonNull Size size) {
+        return new Bounds(
+                RoomShapes.meters(size.isRound() ? 2 * size.radius() : size.width()),
+                RoomShapes.meters(size.isRound() ? 2 * size.radius() : size.depth()),
+                RoomShapes.meters(size.height()));
+    }
+
+    @Override
+    public ThingId pick(@NonNull Vector3dc eye, @NonNull Vector3dc way) {
+        ThingId out = null;
+        double closest = Double.POSITIVE_INFINITY;
+        for (Map.Entry<ThingId, ThingNode> entry : things.entrySet()) {
+            final ThingNode node = entry.getValue();
+            final double far =
+                    node.isHidden() ? Double.POSITIVE_INFINITY : node.bounds().hit(eye, way);
+            if (far < closest) {
+                closest = far;
+                out = entry.getKey();
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public Bounds bounds(@NonNull ThingId thing) {
+        final ThingNode node = things.get(thing);
+        return node == null ? null : node.bounds();
+    }
+
+    @Override
+    public Set<ThingId> shown() {
+        return things.keySet();
     }
 
     /**

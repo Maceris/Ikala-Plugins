@@ -1027,6 +1027,9 @@ public class GraphicsManager {
         guiBackend.pollEvents();
         keyState.latchWheel();
         controls.update(keyState);
+        for (GraphicsContext context : contextArray()) {
+            context.runInputTasks();
+        }
         if (sceneWindow != null) {
             sceneWindow.inputRead();
         }
@@ -1062,7 +1065,7 @@ public class GraphicsManager {
                 sceneWindow.enableCursor();
             } else if (!ikIO.wantCaptureMouse) {
                 // The camera turns in the window that shows the scene
-                if (ikIO.getMouseDown(MouseButton.RIGHT)) {
+                if (cameraManager.isTurning() && ikIO.getMouseDown(MouseButton.RIGHT)) {
                     sceneWindow.disableCursor();
                 } else {
                     sceneWindow.enableCursor();

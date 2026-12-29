@@ -110,6 +110,15 @@ final class StatReader {
     }
 
     /**
+     * The numbers that go down and up again.
+     *
+     * @return Their names.
+     */
+    Set<String> pools() {
+        return Collections.unmodifiableSet(pools);
+    }
+
+    /**
      * Read how big things can be.
      *
      * @return The sizes, the smallest first.

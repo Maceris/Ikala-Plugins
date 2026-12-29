@@ -49,6 +49,21 @@ public final class Sayings {
     /** The file with how to say what the rules know about things. */
     public static final String INFO_FILE = "info.yml";
 
+    /** The file with what actions, commands and the ways checks can go are called. */
+    public static final String ACTIONS_FILE = "actions.yml";
+
+    /** In {@link #ACTIONS_FILE}, the actions. */
+    public static final String KEY_ACTIONS = "actions";
+
+    /** In {@link #ACTIONS_FILE}, the commands. */
+    public static final String KEY_COMMANDS = "commands";
+
+    /** In {@link #ACTIONS_FILE}, words for the ways checks can go. */
+    public static final String KEY_DEGREES = "degrees";
+
+    /** For an action, what it is called on what it is done with. */
+    public static final String KEY_WITH = "with";
+
     /** In the info, how to say each fact. */
     public static final String KEY_FACTS = "facts";
 
@@ -67,6 +82,27 @@ public final class Sayings {
     private static final String KEY_NAME = "name";
     private static final String KEY_TEXT = "text";
     private static final String KEY_RANK = "rank";
+
+    private static final Field LABELS =
+            Field.object(
+                    "label",
+                    Schema.of(
+                            "what something to do is called",
+                            Field.text(KEY_NAME, null, "On what it is done to").asRequired(),
+                            Field.text(KEY_WITH, null, "On what it is done with"),
+                            Field.text(KEY_TEXT, null, "What it does").asRequired()),
+                    "What it is called");
+
+    /** What an {@link #ACTIONS_FILE} can hold. */
+    public static final Schema ACTIONS =
+            Schema.of(
+                    "what can be done",
+                    Field.map(KEY_ACTIONS, LABELS, "The actions"),
+                    Field.map(KEY_COMMANDS, LABELS, "The commands"),
+                    Field.map(
+                            KEY_DEGREES,
+                            Field.text("word", null, "The word"),
+                            "Words for the ways checks can go"));
 
     /** What to say about a fact. */
     public static final Schema REMARK =
@@ -98,6 +134,15 @@ public final class Sayings {
      */
     record Info(String name, @NonNull String text) {}
 
+    /**
+     * What something to do is called.
+     *
+     * @param name Its name on what it is done to.
+     * @param with Its name on what it is done with, or null.
+     * @param text What it does.
+     */
+    record Label(@NonNull String name, String with, @NonNull String text) {}
+
     /** How things are put together. */
     final Wording wording;
 
@@ -109,6 +154,12 @@ public final class Sayings {
 
     /** How to say facts about things, by the fact or the fact, a dot and a tag. */
     final Map<String, Info> info = new HashMap<>();
+
+    /** What actions and commands are called, by their IDs. */
+    final Map<String, Label> labels = new HashMap<>();
+
+    /** Words for the ways checks can go. */
+    final Map<String, String> degrees = new HashMap<>();
 
     /** What tags are called there. */
     final Map<String, Map<String, Object>> tags = new HashMap<>();
@@ -189,6 +240,7 @@ public final class Sayings {
             pack.find(PackLanguage.path(code, REMARKS_FILE)).ifPresent(this::readRemarks);
             pack.find(PackLanguage.path(code, INFO_FILE))
                     .ifPresent(file -> readInfo(file, infoSchema));
+            pack.find(PackLanguage.path(code, ACTIONS_FILE)).ifPresent(this::readActions);
         }
     }
 
@@ -320,6 +372,30 @@ public final class Sayings {
         infoLines(all).forEach(info::put);
         fields(all.get(KEY_TAGS)).forEach((id, name) -> tags.put(id, fields(name)));
         fields(all.get(KEY_UNITS)).forEach((id, name) -> units.put(id, fields(name)));
+    }
+
+    private void readActions(@NonNull PackFile file) {
+        final Map<String, Object> all =
+                PackYaml.read(file, ACTIONS, new Problems())
+                        .map(Schema.Values::given)
+                        .orElse(Map.of());
+        final Set<String> there = packs.rules().actions().keySet();
+        fields(all.get(KEY_ACTIONS))
+                .forEach(
+                        (id, given) ->
+                                meant(packs, file.pack(), id, there)
+                                        .forEach(action -> labels.put(action, label(given))));
+        fields(all.get(KEY_COMMANDS)).forEach((id, given) -> labels.put(id, label(given)));
+        fields(all.get(KEY_DEGREES))
+                .forEach((degree, word) -> degrees.put(degree, String.valueOf(word)));
+    }
+
+    private static Label label(Object given) {
+        final Map<String, Object> all = fields(given);
+        return new Label(
+                String.valueOf(all.get(KEY_NAME)),
+                (String) all.get(KEY_WITH),
+                String.valueOf(all.get(KEY_TEXT)));
     }
 
     /**
