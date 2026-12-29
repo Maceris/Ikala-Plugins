@@ -30,12 +30,12 @@ RULE_KEYS = frozenset((
     "bottomBelow", "bottomOffset", "bySocket", "cavityClearance", "clear", "clearance", "contact",
     "covers", "cuffs", "cut", "darkInside", "eyesAt", "faces", "fills", "fit", "flap", "flare",
     "floorLeast", "floorWhole", "forms", "gap", "guideEnd", "guideStrength", "hangs", "hides",
-    "isolated", "keepPaint", "keepShapes", "keepThin", "layer", "legGap", "length", "line", "locks",
-    "maskDown", "maskGrow", "maxSize", "maxWidth", "metal", "negative", "offset", "onePiece",
-    "open", "openEnd", "order", "palette", "piece", "prompt", "reach", "reinLeast", "replaces",
-    "roll", "root", "scale", "shell", "show", "side", "size", "slots", "socket", "standIn",
-    "stretch", "template", "texture", "tintSplit", "topClearance", "triangles", "turn", "up",
-    "view", "voxel", "wholeMask", "wrap"))
+    "insideMost", "isolated", "keepPaint", "keepShapes", "keepThin", "layer", "legGap", "length",
+    "line", "locks", "maskDown", "maskGrow", "maxSize", "maxWidth", "metal", "negative", "offset",
+    "onePiece", "open", "openEnd", "order", "palette", "piece", "prompt", "reach", "reinLeast",
+    "replaces", "roll", "root", "scale", "shell", "show", "showingMost", "side", "size", "slots",
+    "socket", "standIn", "stretch", "template", "texture", "thinGray", "tintSmallest", "tintSplit",
+    "topClearance", "triangles", "turn", "up", "view", "voxel", "wholeMask", "wrap"))
 # The prompt for an outfit filling several layers, like a bodysuit
 OUTFIT_PROMPT = "wearing only {description}"
 # The side body parts are generated on, as their slot names end; the other side is its mirror
@@ -115,6 +115,10 @@ def layer_of(brief):
     if not all(r.get("shell", False) for _, r in found):
         for key in ("shell", "flap", "cuffs"):
             rule.pop(key, None)
+    # A skirt's looser pose limits are for one on its own: an outfit's top half, which hardly
+    # goes into the body, brings its share down
+    for key in ("showingMost", "insideMost"):
+        rule.pop(key, None)
     # An outfit stays within a reach only if every layer it stands for does
     rule.pop("reach", None)
     if all("reach" in r for _, r in found):

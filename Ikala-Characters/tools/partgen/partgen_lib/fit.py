@@ -22,7 +22,8 @@ MASK_PALETTE = {"r": "primary", "g": "secondary", "b": "tertiary", "a": "accent"
 # has more than FOLDED_MOST percent of its faces folded back onto a neighbor or UV_OVERLAP_MOST
 # percent of its UV area covered twice, or fewer than TEXELS_LEAST texels a meter; or when a
 # garment shows more than SHOWING_MOST percent of the body, or has more than INSIDE_MOST percent
-# of itself inside it, in any test pose. Non-manifold edges are only reported: open hems and
+# of itself inside it, in any test pose, unless its layer's rule or its brief's "fit" sets
+# "showingMost" or "insideMost". Non-manifold edges are only reported: open hems and
 # sheets have them. A thin shell's rim, its top and bottom faces meeting, counts as folded:
 # helmets have up to 2.2%. A cape made from a template has both its sides on the one picture,
 # so its UV overlap isn't checked; up to 8% is small overlaps the unwrap leaves, which don't show
@@ -229,7 +230,9 @@ def fit_layer(config, batch, brief):
         "--image", image, "--painted", painted,
         *(["--colored", out / COLORED_MASK] if (out / COLORED_MASK).exists() else []),
         "--guide", guides(config) / "guide.json", "--out", out,
-        "--name", brief["id"], *back_args)
+        "--name", brief["id"],
+        *(["--tint-smallest", rule["tintSmallest"]] if "tintSmallest" in rule else []),
+        *back_args)
     if report["bake"] is None:
         print("Baking failed for %s; see %s" % (brief["id"], folder / "bake.log"))
         return
@@ -854,10 +857,13 @@ def check_fit(config, batch, brief, staging, fields):
                                     % (mesh, c["uv_overlap_pct"]))
                 if c["texels_per_meter"] is not None and c["texels_per_meter"] < TEXELS_LEAST:
                     rejected.append("%s has %d texels a meter" % (mesh, c["texels_per_meter"]))
+    limits = rule_of(brief)[1] if brief["kind"] == "layer" else {}
+    showing_most = limits.get("showingMost", SHOWING_MOST)
+    inside_most = limits.get("insideMost", INSIDE_MOST)
     for pose, p in fields.get("lineUp", {}).get("poses", {}).items():
-        if p.get("body_showing_pct", 0) > SHOWING_MOST:
+        if p.get("body_showing_pct", 0) > showing_most:
             rejected.append("%.1f%% of the body shows in the %s pose" % (p["body_showing_pct"], pose))
-        if p.get("garment_inside_pct", 0) > INSIDE_MOST:
+        if p.get("garment_inside_pct", 0) > inside_most:
             rejected.append("%.1f%% of it is inside the body in the %s pose"
                             % (p["garment_inside_pct"], pose))
     posed = None

@@ -137,11 +137,12 @@ def shades(centers):
     return alike
 
 
-def color_groups(linear, split_share=TINT_SPLIT_SHARE):
+def color_groups(linear, split_share=TINT_SPLIT_SHARE, smallest=TINT_SMALLEST):
     """Split texel colors into up to four groups a tint can recolor alike. Lightness counts
     less than hue, so the shading across one cloth stays in one group; the fewest groups that
     keep each one tight are used, and groups too small or too alike are merged. A group's
-    colorless texels are split off at split_share (see TINT_SPLIT_SHARE)."""
+    colorless texels are split off at split_share (see TINT_SPLIT_SHARE), and a group keeps at
+    least the smallest share of the texels."""
     features = lab(linear) * np.array([TINT_LIGHTNESS, 1, 1])
     sample = features[:: max(1, len(features) // TINT_SAMPLE)]
     for k in range(1, len(MASK_CHANNELS) + 1):
@@ -156,7 +157,7 @@ def color_groups(linear, split_share=TINT_SPLIT_SHARE):
         counts = np.bincount(more_labels, minlength=len(more))
         gaps = np.linalg.norm(more[:, None] - more[None], axis=2)
         np.fill_diagonal(gaps, np.inf)
-        if counts.min() < TINT_SMALLEST * len(sample) or gaps.min() < TINT_DISTINCT:
+        if counts.min() < smallest * len(sample) or gaps.min() < TINT_DISTINCT:
             break
         labels, centers = more_labels, more
     labels = np.argmin(((features[:, None, :] - centers[None]) ** 2).sum(2), axis=1)
@@ -167,7 +168,7 @@ def color_groups(linear, split_share=TINT_SPLIT_SHARE):
         small = np.argmin(counts)
         shaded = shades(group_colors(features, labels, len(centers)))
         into = None
-        if counts[small] < TINT_SMALLEST * len(labels):
+        if counts[small] < smallest * len(labels):
             gone = small
         elif gaps.min() < TINT_ALIKE:
             a, b = np.unravel_index(np.argmin(gaps), gaps.shape)
@@ -194,7 +195,7 @@ def color_groups(linear, split_share=TINT_SPLIT_SHARE):
         gray = members & (colorful < TINT_COLORLESS)
         colored = members & (colorful > TINT_COLORED)
         if min(gray.sum(), colored.sum()) >= max(split_share * share,
-                                                  TINT_SMALLEST * len(labels)):
+                                                  smallest * len(labels)):
             labels[members & (colorful < TINT_SPLIT)] = count
             count, split = count + 1, True
     # The biggest group takes the first mask channel
@@ -227,7 +228,8 @@ def saturation(linear):
 
 
 def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
-               split_share=TINT_SPLIT_SHARE, groups=None, painted=False):
+               split_share=TINT_SPLIT_SHARE, groups=None, painted=False,
+               smallest=TINT_SMALLEST):
     """Make the baked base color recolorable: split it into color groups, turn each group's
     base color white (or gray with some of its lightness, see TINT_DETAIL), and write a mask
     whose channels pick the groups. A group's typical color is its default tint. Given another
@@ -238,7 +240,8 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
     pixels; adds to the list kept, if given, the channels that keep their lightness (see
     TINT_SPLIT). Given each texel's group already (groups, as for a hand-made part whose
     materials are its groups), the colors aren't grouped at all. A painted part keeps its light and
-    dark, and the colors its tints can't make (see PAINTED_APART)."""
+    dark, and the colors its tints can't make (see PAINTED_APART). A group too small a share of
+    the texels (smallest) joins another."""
     size = image.size[0]
     pixels = texels.read(image)
     original = pixels.copy()
@@ -249,7 +252,7 @@ def tint_masks(image, covered, folder, match=None, surface=None, kept=None,
         found = np.searchsorted(present, groups[covered])
         count, split = len(present), False
     else:
-        found, count, split = color_groups(linear[covered], split_share)
+        found, count, split = color_groups(linear[covered], split_share, smallest)
     if match:
         found = matched_channels(found, count, linear[covered], match)
     labels[covered] = found

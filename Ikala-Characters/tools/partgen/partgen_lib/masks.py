@@ -537,6 +537,20 @@ def repainted(image, gray):
     return differs & ~bare, bare, colored
 
 
+def thin_gray(painted, bare):
+    """Which of the pixels taken for the bare mannequin are too narrow to be its skin and lie well
+    inside the garment's painted area, for a garment with thin silver or gray detail of its own,
+    like runes on a hem (a rule or brief fit's "thinGray"). The skin at a slit is narrow too, so
+    other garments don't take it."""
+    from PIL import Image, ImageFilter
+    import numpy as np
+    inner = Image.fromarray(painted.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5))
+    wide = Image.fromarray(bare.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(BARE_OPEN))
+    # Grown back a little further than it was shrunk, so a wide region's rounded corners stay skin
+    wide = wide.filter(ImageFilter.MaxFilter(BARE_OPEN + 4))
+    return (np.asarray(inner) > 127) & ~(np.asarray(wide) > 127)
+
+
 def painted_area(config, brief, out):
     """Where the brief's picked image was painted, as a mask the guide's size: the pixels that
     differ from the mannequin's render, inside the layer's mask, with gaps closed, holes filled
@@ -624,6 +638,7 @@ def painted_area(config, brief, out):
     # mannequin, nor the soft edge round it. The hands in front of a robe count as painted, and
     # the skin at a slit's edges falls inside the outline: their gray came out on the robe's
     # cuffs and down its slit
+    bare = bare & ~thin_gray(painted, bare) if rule.get("thinGray") else bare
     skin = Image.fromarray(bare.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(BARE_EDGE))
     Image.fromarray((painted & ~(np.asarray(skin) > 127)).astype(np.uint8) * 255).save(
         out / COLORED_MASK)
@@ -684,6 +699,7 @@ def back_area(config, brief, out, picture):
     mask = Image.fromarray(differs.astype(np.uint8) * 255).filter(ImageFilter.MedianFilter(5))
     mask = mask.filter(ImageFilter.MaxFilter(PAINT_CLOSE)).filter(ImageFilter.MinFilter(PAINT_CLOSE))
     painted = np.asarray(mask) > 127
+    bare = bare & ~thin_gray(painted, bare) if rule.get("thinGray") else bare
     skin = Image.fromarray(bare.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(BARE_EDGE))
     Image.fromarray(painted.astype(np.uint8) * 255).save(out / BACK_PAINTED)
     Image.fromarray((painted & ~(np.asarray(skin) > 127)).astype(np.uint8) * 255).save(

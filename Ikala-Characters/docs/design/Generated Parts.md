@@ -349,6 +349,17 @@ collar on a skirt's bare neck, adds nothing. A back picture is made from the pic
 picture, since only the fitted one needs a back, and the fit stage makes any a garment lacks, so a fit never falls
 back to the front's blur only because a step was skipped.
 
+Silver runes along a skirt's hem came out plain navy: they are as gray as the mannequin, so they were taken for bare
+skin and left out of the garment's colors, and what was left was too small a share for a tint of its own. Gray too
+narrow to be skin can be kept (a brief's `thinGray`) and the smallest tint group lowered (`tintSmallest`). Both are up
+to the brief: the skin at a robe's slit is narrow and gray too, and kept for every garment it would color parts of
+most of them.
+
+A skirt on its own has looser limits on how much of it may be inside the body, and how much of the body may show, when
+posed (`insideMost` and `showingMost`). Seated or crouched, the lap folds into the belly and the hem into the calves,
+and even the skin the skirt is built from, moved out by its gap, goes over the usual inside limit seated. A robe folds
+the same way below the waist, but its upper half brings its share down.
+
 ## Tints match across bodies
 
 Tint groups are found per mesh by color, so the same hat on two bodies could put its band on different palette

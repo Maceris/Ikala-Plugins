@@ -362,6 +362,9 @@ def main():
     for name in ("--back-painted", "--back-colored", "--back-guide"):
         parser.add_argument(name, help="With --back-image: its painted and colored pixels "
                             "(partgen_lib.masks.back_area) and its guide.json.")
+    parser.add_argument("--tint-smallest", type=float, default=tints.TINT_SMALLEST,
+                        help="The smallest share of the texels a tint group keeps (see "
+                             "tints.TINT_SMALLEST).")
     parser.add_argument("--size", type=int, default=None,
                         help="Texture size; by default from the garment's area (see "
                         "texels.texture_size)")
@@ -423,7 +426,8 @@ def main():
     painted_texels = np.linalg.norm(normal, axis=1) > 0.5
     baking.grow_baked(base_image, painted_texels, args.size)
     defaults, original = tints.tint_masks(base_image, painted_texels,
-                                        out / (args.name + "_masks"), surface=(position, normal))
+                                        out / (args.name + "_masks"), surface=(position, normal),
+                                        smallest=args.tint_smallest)
     base_image.pack()
     bpy.data.objects.remove(high)
 
