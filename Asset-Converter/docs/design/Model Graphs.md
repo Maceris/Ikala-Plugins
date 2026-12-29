@@ -200,6 +200,21 @@ UVs are positions: a face's UV is where it is, in meters, along the axes block t
 the model's origin or the part's corner. A material texture therefore tiles once per meter, parts next to each other
 continue one pattern like blocks in a wall, and an oak chair and the oak planks block share one texture.
 
+### Lines
+
+A Lines node after Merge on grid draws edges the way a pen would, for models that should look inked. A recipe has it as
+`lines`:
+
+```yaml
+slots: [wood, flame, ink]
+lines: {slot: ink, width: 0.01, without: [flame]}     # also angle: 35 and outline: true
+```
+
+It adds plain triangles in a slot of their own (`mesh/EdgeLines`): a strip on each face along every edge where faces turn more than
+`angle` degrees, and a copy of the mesh, bigger by a line's width and turned inside out. Of that only the far side is seen, which makes
+a line around the whole. So the lines are lit like everything else and need nothing from the renderer. On faces less than four lines wide
+they get thinner. The lines are off the grid; what the report says about the grid is about the mesh without them.
+
 ## Building
 
 `./gradlew buildModels` in Ikala-Asset-Editor, or `bin/buildModels <recipes> <meshes>` without gradle, builds every

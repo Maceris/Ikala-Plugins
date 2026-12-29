@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Model graphs can draw lines along the edges of a model and around it, with a Lines node or `lines` in a recipe
+
 ### Fixed
 - Discarding a model graph's or a look's edits to open another no longer drops unsaved shared texture parameters
 - A texture graph's maps are no longer put on the next scene opened when its own model can't be loaded

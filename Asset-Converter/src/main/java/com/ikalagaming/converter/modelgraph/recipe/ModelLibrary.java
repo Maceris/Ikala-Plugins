@@ -10,6 +10,7 @@ import com.ikalagaming.converter.modelgraph.grid.Primitive;
 import com.ikalagaming.converter.modelgraph.grid.Transform;
 import com.ikalagaming.converter.modelgraph.grid.Vec;
 import com.ikalagaming.converter.modelgraph.grid.VoxelGrid;
+import com.ikalagaming.converter.modelgraph.mesh.EdgeLines;
 import com.ikalagaming.converter.modelgraph.mesh.ModelMesher;
 import com.ikalagaming.graphics.bake.Face;
 import com.ikalagaming.graphics.gui.util.Color;
@@ -25,9 +26,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -108,6 +111,24 @@ public final class ModelLibrary {
 
     /** The type ID of a node meshing grid parts as the block mesher does. */
     public static final String MERGE = "model/merge";
+
+    /** Lines along a mesh's sharp edges and around it, like ink. */
+    public static final String LINES = "model/lines";
+
+    /** How wide lines are, in meters. */
+    public static final String LINE_WIDTH = "width";
+
+    /** How far apart two faces turn before their edge gets a line, in degrees. */
+    public static final String LINE_ANGLE = "angle";
+
+    /** The slots that get no lines. */
+    public static final String LINE_WITHOUT = "without";
+
+    /** Whether there is a line around the whole, {@code true} or {@code false}. */
+    public static final String LINE_OUTLINE = "outline";
+
+    /** The angle lines start at unless set: past that of a round part with 12 sides or more. */
+    private static final double USUAL_ANGLE = 35;
 
     /** A part's name. */
     public static final String NAME = "name";
@@ -303,6 +324,14 @@ public final class ModelLibrary {
                 List.of(),
                 ModelLibrary::merge);
         registerGeometry(
+                LINES,
+                "Lines",
+                OUTPUTS,
+                List.of(new NodeTypes.Pin(MESH, MESH)),
+                List.of(new NodeTypes.Pin(MESH, MESH)),
+                List.of(SLOT, LINE_WIDTH, LINE_ANGLE, LINE_WITHOUT, LINE_OUTLINE),
+                ModelLibrary::lines);
+        registerGeometry(
                 OUTPUT,
                 "Block Output",
                 OUTPUTS,
@@ -325,6 +354,40 @@ public final class ModelLibrary {
             list.add(part);
         }
         return Geometry.Mesh.onGrid(ModelMesher.build(list, input.slots()), list);
+    }
+
+    /**
+     * Draw lines on a mesh merged on the grid.
+     *
+     * @param input The mesh, and how to draw them.
+     * @return The mesh with lines, which still remembers the parts it was made from.
+     */
+    private static Geometry lines(@NonNull NodeInput input) {
+        final Geometry.Mesh mesh = input.mesh(MESH);
+        if (mesh.grid() == null) {
+            throw new GridException("lines go on a mesh on the grid, as Merge on Grid makes");
+        }
+        final String outline = input.text(LINE_OUTLINE);
+        if (!outline.isEmpty() && !TRUE.equals(outline) && !FALSE.equals(outline)) {
+            throw new GridException("outline is true or false, not " + outline);
+        }
+        final Set<String> without = new LinkedHashSet<>();
+        for (String slot : input.text(LINE_WITHOUT).split(",")) {
+            if (!slot.isBlank()) {
+                without.add(slot.strip());
+            }
+        }
+        return Geometry.Mesh.onGrid(
+                EdgeLines.add(
+                        mesh.grid().built(),
+                        input.slots(),
+                        new EdgeLines.Settings(
+                                input.name(SLOT),
+                                input.real(LINE_WIDTH),
+                                input.real(LINE_ANGLE, USUAL_ANGLE),
+                                without,
+                                !FALSE.equals(outline))),
+                mesh.grid().parts());
     }
 
     /**

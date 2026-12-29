@@ -90,6 +90,10 @@ public final class ModelHelp {
                 "Meshes grid parts as a block's are: faces hidden where parts touch, merged where"
                         + " they lie flat together, and split where an edge meets a corner.");
         describe(
+                ModelLibrary.LINES,
+                "Draws lines along a mesh's sharp edges and around it, like ink, as triangles in a"
+                        + " slot of their own.");
+        describe(
                 ModelLibrary.OUTPUT,
                 "The block model: a mesh merged on the grid, with its slots, footprint,"
                         + " parameters and variants.");
@@ -241,6 +245,21 @@ public final class ModelHelp {
                 ShapeNodes.COMBINE,
                 ModelLibrary.NAME,
                 "The combined part's name, unique in the model.");
+        describeOn(ModelLibrary.LINES, ModelLibrary.SLOT, "The slot the lines belong to.");
+        describeOn(
+                ModelLibrary.LINES, ModelLibrary.LINE_WIDTH, "How wide the lines are, in meters.");
+        describeOn(
+                ModelLibrary.LINES,
+                ModelLibrary.LINE_ANGLE,
+                "How many degrees two faces turn before their edge gets a line; 35 if empty.");
+        describeOn(
+                ModelLibrary.LINES,
+                ModelLibrary.LINE_WITHOUT,
+                "Slots that get no lines, separated by commas, like flames.");
+        describeOn(
+                ModelLibrary.LINES,
+                ModelLibrary.LINE_OUTLINE,
+                "true or false: whether there is a line around the whole, too. It is if empty.");
         describeOn(
                 ModelLibrary.OUTPUT,
                 ModelLibrary.MESH_NAME,

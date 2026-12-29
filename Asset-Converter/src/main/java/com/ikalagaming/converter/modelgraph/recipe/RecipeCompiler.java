@@ -85,6 +85,9 @@ public final class RecipeCompiler {
     /** The key holding a file of shared parts' format version. */
     public static final String PARTS_FORMAT_KEY = "model parts";
 
+    /** The key of the lines drawn on the model. */
+    public static final String LINES = "lines";
+
     /** The keys a recipe may have. */
     private static final Set<String> TOP_KEYS =
             Set.of(
@@ -98,7 +101,17 @@ public final class RecipeCompiler {
                     ModelLibrary.BUDGET,
                     FieldNode.FIELDS,
                     PREVIEW,
+                    LINES,
                     PARTS);
+
+    /** The keys of a recipe's lines. */
+    private static final Set<String> LINE_KEYS =
+            Set.of(
+                    ModelLibrary.SLOT,
+                    ModelLibrary.LINE_WIDTH,
+                    ModelLibrary.LINE_ANGLE,
+                    ModelLibrary.LINE_WITHOUT,
+                    ModelLibrary.LINE_OUTLINE);
 
     /** The keys a file of shared parts may have. */
     private static final Set<String> PARTS_FILE_KEYS =
@@ -546,8 +559,19 @@ public final class RecipeCompiler {
             fieldText = fields(entries.get(FieldNode.FIELDS));
         }
         final Graph.Node merge = graph.add(ModelLibrary.MERGE, COLUMN * 3, 0);
-        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, COLUMN * 4, 0);
-        link(merge.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
+        final Node pen = entries.get(LINES);
+        final Graph.Node output = graph.add(ModelLibrary.OUTPUT, COLUMN * (pen == null ? 4 : 5), 0);
+        if (pen == null) {
+            link(merge.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
+        } else {
+            final Graph.Node drawn = graph.add(ModelLibrary.LINES, COLUMN * 4, 0);
+            for (Map.Entry<String, Node> setting :
+                    entries(map(pen, LINES), LINE_KEYS, LINES).entrySet()) {
+                set(drawn, setting.getKey(), setting.getValue(), setting.getKey());
+            }
+            link(merge.getId(), ModelLibrary.MESH, drawn.getId(), ModelLibrary.MESH);
+            link(drawn.getId(), ModelLibrary.MESH, output.getId(), ModelLibrary.MESH);
+        }
         if (entries.containsKey(ModelLibrary.BUDGET)) {
             graph.setParam(
                     output.getId(),
