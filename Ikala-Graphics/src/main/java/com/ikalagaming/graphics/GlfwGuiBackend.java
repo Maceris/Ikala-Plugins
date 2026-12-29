@@ -401,6 +401,9 @@ final class GlfwGuiBackend {
                     if (io == null) {
                         return;
                     }
+                    if (action == GLFW_PRESS) {
+                        window.keyPressed(key);
+                    }
                     updateKeyModifiers(io, keyToModifier(key, action, mods));
                     final int translatedKey = translateUntranslatedKey(key, scancode);
                     io.addKeyEvent(mapGLFWToIkGuiKey(translatedKey), action == GLFW_PRESS);
@@ -467,6 +470,9 @@ final class GlfwGuiBackend {
                     final IkIO io = getPlayerInputIO();
                     if (io == null) {
                         return;
+                    }
+                    if (action == GLFW_PRESS) {
+                        window.mouseButtonPressed(button);
                     }
                     updateKeyModifiers(io, mods);
                     io.addMouseButtonEvent(buttonType, action == GLFW_PRESS);

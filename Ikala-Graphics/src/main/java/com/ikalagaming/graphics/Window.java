@@ -13,6 +13,7 @@ import com.ikalagaming.plugins.config.ConfigManager;
 import com.ikalagaming.plugins.config.PluginConfig;
 import com.ikalagaming.util.SafeResourceLoader;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -23,8 +24,6 @@ import org.lwjgl.system.MemoryStack;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -35,11 +34,20 @@ import java.util.function.Consumer;
 @Getter
 public class Window {
 
-    /** Keys held by automation, as GLFW key codes. Main thread only. */
-    private final Set<Integer> heldKeys = new HashSet<>();
+    /**
+     * Keys held by automation and keys pressed since {@link #inputRead}, as GLFW key codes. Main
+     * thread only.
+     */
+    @Getter(AccessLevel.NONE)
+    private final HeldInputs keys = new HeldInputs();
 
     /** Mouse buttons held by {@link #holdMouseButton}, for automation. Main thread only. */
-    private final Set<Integer> heldMouseButtons = new HashSet<>();
+    @Getter(AccessLevel.NONE)
+    private final HeldInputs automatedButtons = new HeldInputs();
+
+    /** Mouse buttons pressed since {@link #inputRead}. Main thread only. */
+    @Getter(AccessLevel.NONE)
+    private final HeldInputs clickedButtons = new HeldInputs();
 
     /**
      * Wheel notches turned over this window since {@link #takeWheel}, positive up, for the game's
@@ -230,13 +238,15 @@ public class Window {
     }
 
     /**
-     * Whether a mouse button is held, straight from GLFW, whatever the GUI thinks of the mouse.
+     * Whether a mouse button is held or was pressed since {@link #inputRead}, straight from GLFW,
+     * whatever the GUI thinks of the mouse.
      *
      * @param button The GLFW button, like {@code GLFW_MOUSE_BUTTON_LEFT}.
      * @return True if held.
      */
     public boolean isMouseButtonPressed(int button) {
-        return heldMouseButtons.contains(button)
+        return automatedButtons.isDown(button)
+                || clickedButtons.isDown(button)
                 || glfwGetMouseButton(windowHandle, button) == GLFW_PRESS;
     }
 
@@ -247,7 +257,7 @@ public class Window {
      * @return True if held.
      */
     public boolean isMouseButtonHeld(int button) {
-        return heldMouseButtons.contains(button);
+        return automatedButtons.isDown(button);
     }
 
     /**
@@ -258,7 +268,7 @@ public class Window {
      * @param button The GLFW button, like {@code GLFW_MOUSE_BUTTON_RIGHT}.
      */
     public void holdMouseButton(int button) {
-        heldMouseButtons.add(button);
+        automatedButtons.hold(button);
     }
 
     /**
@@ -289,7 +299,36 @@ public class Window {
      * @param button The GLFW button.
      */
     public void releaseMouseButton(int button) {
-        heldMouseButtons.remove(button);
+        automatedButtons.release(button);
+    }
+
+    /**
+     * Note the player pressing a key, so it is seen even if it is let go before the keys are next
+     * read. Main thread only.
+     *
+     * @param keyCode The GLFW key code.
+     */
+    void keyPressed(int keyCode) {
+        keys.tap(keyCode);
+    }
+
+    /**
+     * Note the player pressing a mouse button, like {@link #keyPressed}. Main thread only.
+     *
+     * @param button The GLFW button.
+     */
+    void mouseButtonPressed(int button) {
+        clickedButtons.tap(button);
+    }
+
+    /**
+     * Note that the game's controls have read the keys and buttons, so those let go since no longer
+     * count as down. Main thread only.
+     */
+    void inputRead() {
+        keys.read();
+        automatedButtons.read();
+        clickedButtons.read();
     }
 
     /**
@@ -302,7 +341,8 @@ public class Window {
     }
 
     /**
-     * Checks if a key is pressed, or held by {@link #holdKey}.
+     * Checks if a key is pressed, was pressed since {@link #inputRead}, or is held by {@link
+     * #holdKey}.
      *
      * @param keyCode The keycode to look for.
      * @return True if the key is pressed, false if not.
@@ -314,7 +354,7 @@ public class Window {
                 return false;
             }
         }
-        return heldKeys.contains(keyCode) || glfwGetKey(windowHandle, keyCode) == GLFW_PRESS;
+        return keys.isDown(keyCode) || glfwGetKey(windowHandle, keyCode) == GLFW_PRESS;
     }
 
     /**
@@ -324,7 +364,7 @@ public class Window {
      * @param keyCode The GLFW key code.
      */
     public void holdKey(int keyCode) {
-        heldKeys.add(keyCode);
+        keys.hold(keyCode);
     }
 
     /**
@@ -333,7 +373,7 @@ public class Window {
      * @param keyCode The GLFW key code.
      */
     public void releaseKey(int keyCode) {
-        heldKeys.remove(keyCode);
+        keys.release(keyCode);
     }
 
     /**
