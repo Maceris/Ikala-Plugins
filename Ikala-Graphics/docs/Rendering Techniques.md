@@ -213,7 +213,8 @@ What the renderer does and the work it builds on.
 - Wind waves from a `WaterBody`'s wind speed, direction and fetch: the JONSWAP spectrum
   (Pierson-Moskowitz on the open sea), spread as cos^2 about the wind, sampled into periodic 1D
   profiles that a compute pass refills each frame and the surface sums over 16 directions, after
-  Water Surface Wavelets (Jeschke et al. 2018). Vertices rise and fall with the waves of 4 m and
+  Water Surface Wavelets (Jeschke et al. 2018). Each direction's crests are cut into 20 m stretches that
+  fade into each other, so none runs to the horizon. Vertices rise and fall with the waves of 4 m and
   longer; normals come from the profile layer whose shortest waves a pixel can still show, and the
   slopes of the waves left out become roughness (Bruneton, Neyret and Holzschuch 2010), so far water
   doesn't shimmer. Each tile's fetch is limited by its own size, so a pool gets a pool's waves.

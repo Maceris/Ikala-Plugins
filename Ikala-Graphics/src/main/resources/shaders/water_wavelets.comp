@@ -389,8 +389,9 @@ void main() {
                 continue;
             }
             vec2 direction = waveDirection(b);
-            float along = dot(render, direction) + climates.climates[climate].offsets[b];
-            vec4 profile = waveProfile(profiles, climate, level, b, WAVE_LAST_LAYER, along);
+            float crestSlope;
+            vec4 profile = waveProfile(profiles, climate, level, b, WAVE_LAST_LAYER,
+                wavePlace(climates, climate, b, render), crestSlope);
             sums += amplitude * profile.w * vec3(direction.x * direction.x,
                 direction.y * direction.y, direction.x * direction.y);
             crestHeight += amplitude * profile.x;

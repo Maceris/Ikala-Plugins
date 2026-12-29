@@ -8,7 +8,8 @@ package com.ikalagaming.graphics.vulkan;
  * it; each profile sums the spectrum's waves, at whole harmonics of the profile's length so it
  * tiles exactly, each with a fixed random phase, and each direction's profile turns every wave's
  * phase by its own amount, so no two directions share a profile and no crest pattern repeats across
- * them. Keep in step with the shaders.
+ * them. The shaders read the short profile from another place every 20 m along the crests, so they
+ * end. Keep in step with the shaders.
  *
  * <p>The spectrum is JONSWAP (Hasselmann et al. 1973) for a wind blowing over a fetch, becoming
  * Pierson-Moskowitz (1964) for a fully developed sea: S(w) = alpha g^2 w^-5 exp(-5/4 (wp / w)^4)

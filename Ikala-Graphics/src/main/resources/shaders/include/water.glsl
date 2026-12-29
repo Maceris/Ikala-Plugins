@@ -264,9 +264,41 @@ vec4 waveProfileAt(WaveProfileList list, int base, int samples, float length, fl
         waveProfileSample(list.profiles[base + i1]), at - lower);
 }
 
-// A direction's height, slope, along-profile displacement and Jacobian sum at a distance along it,
-// in a layer: its short profile's and its long one's, whose waves every layer keeps
+// Where a point is among a direction's waves: how far along its profile, and which way its crests
+// run, along x and z; and the stretch of the crests it is in and, near that one's end, the next,
+// see WAVE_CREST_STRETCHES: where each reads the short profile from, how much each counts, the next
+// 0 away from an end, and how fast the next's weight's angle changes along the crest
+struct WavePlace {
+    float distance;
+    vec2 crest;
+    float start;
+    float nextStart;
+    float weight;
+    float nextWeight;
+    float fade;
+};
+
+// A direction's height, slope, along-profile displacement and Jacobian sum at a place along it, in
+// a layer: its short profile's, from the crests' stretches there, and its long one's, whose waves
+// every layer keeps; and the slope along the crest, from fading between the stretches
 vec4 waveProfile(WaveProfileList list, int climate, int level, int direction, int layer,
+        WavePlace place, out float crestSlope) {
+    int base = waveShortBase(climate, level, direction, layer);
+    vec4 sums = waveProfileAt(list, base, WAVE_PROFILE_SAMPLES, WAVE_PROFILE_LENGTH,
+        place.distance + place.start);
+    crestSlope = 0.0;
+    if (place.nextWeight > 0.0) {
+        vec4 next = waveProfileAt(list, base, WAVE_PROFILE_SAMPLES, WAVE_PROFILE_LENGTH,
+            place.distance + place.nextStart);
+        crestSlope = place.fade * (next.x * place.weight - sums.x * place.nextWeight);
+        sums = place.weight * sums + place.nextWeight * next;
+    }
+    return sums + waveProfileAt(list, waveLongBase(climate, level, direction), WAVE_LONG_SAMPLES,
+        WAVE_LONG_LENGTH, place.distance);
+}
+
+// The same for ripples, whose rings are short already, so their crests aren't cut
+vec4 rippleProfile(WaveProfileList list, int climate, int level, int direction, int layer,
         float distance) {
     return waveProfileAt(list, waveShortBase(climate, level, direction, layer),
             WAVE_PROFILE_SAMPLES, WAVE_PROFILE_LENGTH, distance)
@@ -302,6 +334,56 @@ float waveFlowWeight(float time) {
 vec2 waveDirection(int b) {
     float angle = 6.28318530718 * float(b) / float(WAVE_DIRECTIONS);
     return vec2(cos(angle), sin(angle));
+}
+
+// How the short profiles' crests end: along its crests each direction is cut into this many stretches
+// over WAVE_LONG_LENGTH, 20 m each, that read the profile from places of their own, fading from one
+// to the next around where they meet, their weights' squares adding up to 1 so the waves are as
+// strong everywhere. Endless crests met in streaks at a point on the horizon, looking along one of
+// the directions, and cut the sun's glint off at a line. The long profile's waves, as long as
+// several stretches, keep their crests.
+const int WAVE_CREST_STRETCHES = 64;
+const float WAVE_CREST_LENGTH = WAVE_LONG_LENGTH / float(WAVE_CREST_STRETCHES);
+// How much of a stretch's length the fade to the next takes: past it one read is enough
+const float WAVE_CREST_FADE = 0.5;
+
+// Where a stretch of crests reads its profile from, in meters along it: the golden ratio's multiples
+// put neighbors far apart. The same for every direction, whose profiles differ already.
+float waveStretchStart(int stretch) {
+    return WAVE_PROFILE_LENGTH
+        * fract(float(stretch & (WAVE_CREST_STRETCHES - 1)) * 0.61803398875);
+}
+
+// Where a point relative to the camera is among a climate's waves in a direction
+WavePlace wavePlace(WaveClimateList climates, int climate, int b, vec2 renderXZ) {
+    WavePlace place;
+    vec2 direction = waveDirection(b);
+    place.crest = vec2(-direction.y, direction.x);
+    // The crest runs in the direction a quarter turn on, so that one's offset places the camera
+    int quarter = (b + WAVE_DIRECTIONS / 4) & (WAVE_DIRECTIONS - 1);
+    float across = dot(renderXZ, place.crest) + climates.climates[climate].offsets[quarter];
+    place.distance = dot(renderXZ, direction) + climates.climates[climate].offsets[b];
+    float at = across / WAVE_CREST_LENGTH;
+    int stretch = int(floor(at));
+    place.start = waveStretchStart(stretch);
+    place.nextStart = 0.0;
+    place.weight = 1.0;
+    place.nextWeight = 0.0;
+    place.fade = 0.0;
+    // How far past the nearer end of the stretch, negative inside it, over the fade's length
+    float inside = fract(at);
+    bool ahead = inside > 0.5;
+    float past = (ahead ? inside - 1.0 : -inside) / WAVE_CREST_FADE;
+    if (past > -0.5) {
+        place.nextStart = waveStretchStart(ahead ? stretch + 1 : stretch - 1);
+        float faded = past + 0.5;
+        float angle = 1.57079632679 * faded * faded * (3.0 - 2.0 * faded);
+        place.weight = cos(angle);
+        place.nextWeight = sin(angle);
+        place.fade = (ahead ? 1.0 : -1.0) * 1.57079632679 * 6.0 * faded * (1.0 - faded)
+            / (WAVE_CREST_FADE * WAVE_CREST_LENGTH);
+    }
+    return place;
 }
 
 // The wave amplitude grid around the camera, see WaveletMath: cells along a side and their size in
@@ -491,22 +573,24 @@ vec3 waveDisplacement(WaveField field, vec2 all[WAVE_DIRECTIONS], int layer, vec
     for (int b = 0; b < WAVE_DIRECTIONS; ++b) {
         vec2 amplitudes = all[b];
         vec2 direction = waveDirection(b);
-        float along = dot(renderXZ - field.shift, direction);
         vec2 sums = vec2(0.0);
+        float crestSlope;
         if (amplitudes.x > WAVE_FAINTEST || swell) {
-            float distance = along + field.climates.climates[field.climate].offsets[b];
+            WavePlace place = wavePlace(field.climates, field.climate, b, renderXZ - field.shift);
             if (amplitudes.x > WAVE_FAINTEST) {
                 sums += amplitudes.x
-                    * waveProfile(field.profiles, field.climate, windLevel, b, layer, distance).xz;
+                    * waveProfile(field.profiles, field.climate, windLevel, b, layer, place,
+                        crestSlope).xz;
             }
             if (swell) {
-                sums += waveSwell(field, windLevel, b, distance).xz;
+                sums += waveSwell(field, windLevel, b, place.distance).xz;
             }
         }
         if (amplitudes.y > WAVE_FAINTEST) {
-            float distance = along + field.climates.climates[field.ripples].offsets[b];
+            float distance = dot(renderXZ - field.shift, direction)
+                + field.climates.climates[field.ripples].offsets[b];
             sums += amplitudes.y
-                * waveProfile(field.profiles, field.ripples, rippleLevel, b, layer, distance).xz;
+                * rippleProfile(field.profiles, field.ripples, rippleLevel, b, layer, distance).xz;
         }
         moved += vec3(WAVE_CHOP * sums.y * direction.x, sums.x, WAVE_CHOP * sums.y * direction.y);
     }
@@ -539,40 +623,50 @@ vec3 waveSlope(WaveField field, vec2 all[WAVE_DIRECTIONS], int layer, vec2 rende
     for (int b = 0; b < WAVE_DIRECTIONS; ++b) {
         vec2 amplitudes = all[b];
         vec2 direction = waveDirection(b);
-        float along = dot(renderXZ - field.shift, direction);
+        WavePlace place;
+        float crestSlope;
+        if (amplitudes.x > WAVE_FAINTEST || swell) {
+            place = wavePlace(field.climates, field.climate, b, renderXZ - field.shift);
+        }
         if (amplitudes.x > WAVE_FAINTEST) {
             // Past the wind's own height in this direction, painted or reflected waves grow only
             // their swell: short waves are already as steep as they get, as in a rougher sea
             float own = field.climates.climates[field.climate].amplitudes[b];
             float fine = min(amplitudes.x, own);
             float swell = amplitudes.x - fine;
-            float distance = along + field.climates.climates[field.climate].offsets[b];
-            vec4 profile = fine > WAVE_FAINTEST
-                ? waveProfile(field.profiles, field.climate, windLevel, b, layer, distance)
-                : vec4(0.0);
-            vec4 swellProfile = swell <= WAVE_FAINTEST ? vec4(0.0)
-                : layer == WAVE_LAST_LAYER ? profile
-                : waveProfile(field.profiles, field.climate, windLevel, b, WAVE_LAST_LAYER,
-                    distance);
-            vec4 sums = fine * profile + swell * swellProfile;
-            slope += direction * sums.y;
+            vec4 sums = vec4(0.0);
+            float heights = 0.0;
+            if (fine > WAVE_FAINTEST) {
+                sums = fine * waveProfile(field.profiles, field.climate, windLevel, b, layer, place,
+                    crestSlope);
+                heights = fine * crestSlope;
+            }
+            if (swell > WAVE_FAINTEST && layer == WAVE_LAST_LAYER && fine > WAVE_FAINTEST) {
+                sums *= amplitudes.x / fine;
+                heights *= amplitudes.x / fine;
+            } else if (swell > WAVE_FAINTEST) {
+                sums += swell * waveProfile(field.profiles, field.climate, windLevel, b,
+                    WAVE_LAST_LAYER, place, crestSlope);
+                heights += swell * crestSlope;
+            }
+            slope += direction * sums.y + heights * place.crest;
             jacobian += sums.w * vec3(direction.x * direction.x, direction.y * direction.y,
                 direction.x * direction.y);
             windEnergy += fine * fine;
         }
         if (swell) {
             // The swell's own waves, long, so every layer keeps them
-            vec4 sums = waveSwell(field, windLevel, b,
-                along + field.climates.climates[field.climate].offsets[b]);
+            vec4 sums = waveSwell(field, windLevel, b, place.distance);
             slope += direction * sums.y;
             jacobian += sums.w * vec3(direction.x * direction.x, direction.y * direction.y,
                 direction.x * direction.y);
         }
         if (amplitudes.y > WAVE_FAINTEST) {
-            float distance = along + field.climates.climates[field.ripples].offsets[b];
+            float distance = dot(renderXZ - field.shift, direction)
+                + field.climates.climates[field.ripples].offsets[b];
             // Ripples tilt the surface but don't break: they stay out of the Jacobian
             slope += amplitudes.y * direction
-                * waveProfile(field.profiles, field.ripples, rippleLevel, b, layer, distance).y;
+                * rippleProfile(field.profiles, field.ripples, rippleLevel, b, layer, distance).y;
             rippleEnergy += amplitudes.y * amplitudes.y;
         }
     }

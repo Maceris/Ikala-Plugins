@@ -61,6 +61,15 @@ rivers then come from real concentrations.
   reason (0.3 ms unused); the water and gate pipelines come in four variants.
 - **Each direction has its own profile.** Sharing one, shifted, made straight crest lines in a lattice and swells
   2.5 times too tall.
+- **Crests end:** each direction's short profile is read from another place every 20 m along its crests, the reads
+  fading into each other with weights whose squares add up to 1. With endless straight crests, a view along one of
+  the 16 directions saw them all run to one point on the horizon: they lit up in streaks and cut the sun's glint
+  off at a vertical line, whatever the wind. Bending the crests only curved the streaks. Making each direction's
+  height a slow sine along its crests, which is cheaper and the same as splitting it into crossing waves, left
+  places where one direction stood alone, and the water looked brushed; the fade keeps every direction as strong
+  everywhere. 40 m stretches still showed short streaks. The long profile's waves and the swell keep their crests,
+  being longer than several stretches, and so do ripples, whose rings are short. It costs about 0.4 ms where rough
+  sea fills a 1920 x 1017 screen (2.2 to 2.5 ms).
 - **Band-limited layers** (all, 0.25, 1 and 4 m): vertices ride the 4 m layer, and normals use the layer a pixel's
   footprint can show, with the rest turned into roughness. A pixel shades one layer, picked at random by its blend,
   and TAA blends them.
