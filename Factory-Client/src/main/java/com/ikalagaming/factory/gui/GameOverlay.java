@@ -8,7 +8,6 @@ import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.Prediction;
 import com.ikalagaming.factory.lab.LabTool;
 import com.ikalagaming.factory.networking.request.clientbound.DebugLines;
-import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.render.ItemRenderer;
 import com.ikalagaming.factory.render.WorldRenderer;
@@ -32,6 +31,7 @@ import com.ikalagaming.graphics.gui.windows.ScriptMonitor;
 import com.ikalagaming.graphics.scene.debug.DebugArrow;
 import com.ikalagaming.graphics.scene.debug.DebugBox;
 import com.ikalagaming.graphics.scene.debug.DebugLine;
+import com.ikalagaming.networking.udp.UdpConnection;
 import com.ikalagaming.plugins.PluginInfo;
 import com.ikalagaming.plugins.PluginManager;
 
@@ -354,7 +354,7 @@ public final class GameOverlay {
                                 prediction.getServerMisses(),
                                 prediction.getMispredicts(),
                                 clock.getResyncs()));
-        if (session.getConnection() instanceof UdpConnection udp) {
+        if (session.getConnection() instanceof UdpConnection<?> udp) {
             text.append(
                             String.format(
                                     Locale.ROOT,

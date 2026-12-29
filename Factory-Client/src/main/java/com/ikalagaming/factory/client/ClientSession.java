@@ -1,12 +1,8 @@
 package com.ikalagaming.factory.client;
 
-import com.ikalagaming.factory.auth.Ed25519;
-import com.ikalagaming.factory.auth.Identity;
-import com.ikalagaming.factory.auth.KnownHosts;
-import com.ikalagaming.factory.auth.SignInProof;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.inventory.Hotbars;
-import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
@@ -54,17 +50,20 @@ import com.ikalagaming.factory.world.NeighborUpdates;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.auth.ClientSignIn;
+import com.ikalagaming.networking.auth.HostProof;
+import com.ikalagaming.networking.auth.Identity;
+import com.ikalagaming.networking.auth.KnownHosts;
+import com.ikalagaming.networking.auth.PlayerProof;
+import com.ikalagaming.networking.auth.SignInException;
 
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
-import java.security.KeyPair;
-import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collection;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,12 +79,6 @@ import java.util.function.Consumer;
  */
 @Slf4j
 public final class ClientSession implements ClientBoundRequestHandler {
-
-    /** Makes nonces. */
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    private static final Base64.Encoder BASE64 = Base64.getEncoder();
-    private static final Base64.Decoder UNBASE64 = Base64.getDecoder();
 
     /**
      * The chunks the server sent.
@@ -160,11 +153,8 @@ public final class ClientSession implements ClientBoundRequestHandler {
     /** The host keys seen before, by server id. */
     private final KnownHosts knownHosts;
 
-    /** The name the player signs in as. */
-    private String username;
-
-    /** This connection's nonce, sent in {@code Hello}. */
-    private byte[] clientNonce;
+    /** Proves both ends to each other; set once connected. */
+    private ClientSignIn signIn;
 
     /** Whether the sign-in was sent, so a second {@code ServerHello} is ignored. */
     private boolean signInSent;
@@ -182,7 +172,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
     private Consumer<ChatText> onChat = text -> {};
 
     /** Sends requests to the server; set once connected. */
-    private Connection toServer;
+    private Connection<Request> toServer;
 
     /**
      * The player's id, once joined.
@@ -230,17 +220,15 @@ public final class ClientSession implements ClientBoundRequestHandler {
 
     /**
      * Join the server over a connection: say hello, check the server's proof of who it is, then
-     * sign in with this player's key for that server. See {@link SignInProof}.
+     * sign in with this player's key for that server. See {@link ClientSignIn}.
      *
      * @param connection Sends requests to the server.
      * @param name The name to join as.
      */
-    public void join(@NonNull Connection connection, @NonNull String name) {
+    public void join(@NonNull Connection<Request> connection, @NonNull String name) {
         toServer = connection;
-        username = name;
-        clientNonce = new byte[SignInProof.NONCE_BYTES];
-        RANDOM.nextBytes(clientNonce);
-        toServer.send(new Hello(BASE64.encodeToString(clientNonce)));
+        signIn = new ClientSignIn(LotomationKeys.GAME, identity, knownHosts, name);
+        toServer.send(new Hello(signIn.nonce()));
     }
 
     @Override
@@ -248,52 +236,28 @@ public final class ClientSession implements ClientBoundRequestHandler {
         if (signInSent || refused || toServer == null) {
             return;
         }
-        final byte[] serverId;
-        final byte[] hostKey;
-        final byte[] serverNonce;
-        final boolean proven;
+        final PlayerProof proof;
         try {
-            serverId = UNBASE64.decode(request.getServerId());
-            hostKey = UNBASE64.decode(request.getHostKey());
-            serverNonce = UNBASE64.decode(request.getServerNonce());
-            proven =
-                    serverId.length == SignInProof.SERVER_ID_BYTES
-                            && Ed25519.verify(
-                                    Ed25519.publicKey(hostKey),
-                                    SignInProof.host(serverId, hostKey, clientNonce, serverNonce),
-                                    UNBASE64.decode(request.getSignature()));
-        } catch (IllegalArgumentException | NullPointerException e) {
-            refuse("The server sent a greeting this can't read");
+            proof =
+                    signIn.answer(
+                            new HostProof(
+                                    request.getServerId(),
+                                    request.getHostKey(),
+                                    request.getServerNonce(),
+                                    request.getSignature()));
+        } catch (SignInException e) {
+            refuse(
+                    switch (e.getReason()) {
+                        case MALFORMED -> "The server sent a greeting this can't read";
+                        case UNPROVEN -> "The server couldn't prove who it is";
+                        case HOST_KEY_CHANGED ->
+                                "This server's host key changed since you last joined it, so it may"
+                                        + " not be the same server. Not signing in.";
+                    });
             return;
         }
-        if (!proven) {
-            refuse("The server couldn't prove who it is");
-            return;
-        }
-        switch (knownHosts.check(serverId, hostKey)) {
-            case CHANGED -> {
-                refuse(
-                        "This server's host key changed since you last joined it, so it may not"
-                                + " be the same server. Not signing in.");
-                return;
-            }
-            case NEW ->
-                    log.info("First visit to server {}; its host key is now pinned", hex(serverId));
-            case MATCH -> log.debug("Server {} proved its host key", hex(serverId));
-        }
-        final KeyPair key = identity.keyFor(serverId);
-        final byte[] publicKey = key.getPublic().getEncoded();
-        final byte[] signature =
-                Ed25519.sign(
-                        key.getPrivate(),
-                        SignInProof.signIn(
-                                serverId, hostKey, clientNonce, serverNonce, username, publicKey));
         signInSent = true;
-        toServer.send(
-                new SignIn(
-                        username,
-                        BASE64.encodeToString(publicKey),
-                        BASE64.encodeToString(signature)));
+        toServer.send(new SignIn(proof.username(), proof.publicKey(), proof.signature()));
     }
 
     /**
@@ -383,16 +347,6 @@ public final class ClientSession implements ClientBoundRequestHandler {
         refused = true;
         log.warn("Not playing on the server: {}", reason);
         onRefused.accept(reason);
-    }
-
-    /**
-     * Bytes as hex, for logs.
-     *
-     * @param bytes The bytes.
-     * @return The hex.
-     */
-    private static String hex(byte @NonNull [] bytes) {
-        return HexFormat.of().formatHex(bytes);
     }
 
     /**
@@ -987,7 +941,7 @@ public final class ClientSession implements ClientBoundRequestHandler {
      *
      * @return The connection, or null before joining or after leaving.
      */
-    public Connection getConnection() {
+    public Connection<Request> getConnection() {
         return toServer;
     }
 

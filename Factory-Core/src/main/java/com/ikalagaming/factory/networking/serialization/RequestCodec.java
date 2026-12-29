@@ -8,16 +8,13 @@ import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.base.RequestDirection;
 import com.ikalagaming.util.SafeResourceLoader;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufInputStream;
-import io.netty.buffer.ByteBufOutputStream;
-import io.netty.handler.codec.EncoderException;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.Optional;
 
 /**
@@ -39,34 +36,32 @@ public final class RequestCodec {
      *
      * @param request The request.
      * @param direction The direction it travels.
-     * @param out Where to write it.
-     * @throws EncoderException If it isn't registered, can't be serialized, or is too big for a
-     *     frame.
+     * @param out Where to write it. What it holds is no use if this fails.
+     * @throws IllegalArgumentException If it isn't registered, can't be serialized, or is too big
+     *     for a frame.
      */
     public static void encode(
-            @NonNull Request request, @NonNull RequestDirection direction, @NonNull ByteBuf out) {
+            @NonNull Request request,
+            @NonNull RequestDirection direction,
+            @NonNull ByteArrayOutputStream out) {
         final int id = RequestRegistry.getID(direction, request.getClass());
         if (id == -1) {
-            throw new EncoderException(
+            throw new IllegalArgumentException(
                     SafeResourceLoader.getStringFormatted(
                             "UNSUPPORTED_REQUEST_TYPE",
                             FactoryStrings.bundle(),
                             request.getClass().getSimpleName()));
         }
-        Node tree = TreeRequestSerialization.fromObject(request).orElseThrow(() -> failed(id));
-        final int start = out.writerIndex();
-        out.writeInt(id);
-        try (OutputStream output = new ByteBufOutputStream(out)) {
-            if (!TreeBinarySerialization.write(tree, output)) {
-                throw failed(id);
-            }
-        } catch (IOException e) {
-            throw new EncoderException(e);
+        final Node tree =
+                TreeRequestSerialization.fromObject(request).orElseThrow(() -> failed(id));
+        final int start = out.size();
+        out.writeBytes(ByteBuffer.allocate(Integer.BYTES).putInt(id).array());
+        if (!TreeBinarySerialization.write(tree, out)) {
+            throw failed(id);
         }
-        final int size = out.writerIndex() - start;
+        final int size = out.size() - start;
         if (size > MAX_FRAME_BYTES) {
-            out.writerIndex(start);
-            throw new EncoderException(
+            throw new IllegalArgumentException(
                     SafeResourceLoader.getStringFormatted(
                             "REQUEST_TOO_BIG",
                             FactoryStrings.bundle(),
@@ -82,8 +77,8 @@ public final class RequestCodec {
      * @param id The request ID.
      * @return The exception.
      */
-    private static EncoderException failed(int id) {
-        return new EncoderException(
+    private static IllegalArgumentException failed(int id) {
+        return new IllegalArgumentException(
                 SafeResourceLoader.getStringFormatted(
                         "ERROR_ENCODING_REQUEST", FactoryStrings.bundle(), Integer.toString(id)));
     }
@@ -91,21 +86,21 @@ public final class RequestCodec {
     /**
      * Decode one whole frame.
      *
-     * @param frame The frame, which this reads all of.
+     * @param frame The frame, all that remains in an array backed buffer.
      * @param direction The direction the request travels.
      * @return The request, or empty if the frame isn't a valid request (which is logged).
      */
     public static Optional<Request> decode(
-            @NonNull ByteBuf frame, @NonNull RequestDirection direction) {
-        if (frame.readableBytes() < Integer.BYTES) {
+            @NonNull ByteBuffer frame, @NonNull RequestDirection direction) {
+        if (frame.remaining() < Integer.BYTES) {
             log.warn(
                     SafeResourceLoader.getStringFormatted(
                             "REQUEST_TOO_SHORT",
                             FactoryStrings.bundle(),
-                            Integer.toString(frame.readableBytes())));
+                            Integer.toString(frame.remaining())));
             return Optional.empty();
         }
-        final int id = frame.readInt();
+        final int id = frame.getInt();
         Class<? extends Request> type = RequestRegistry.getType(direction, id);
         if (type == null) {
             log.warn(
@@ -113,10 +108,12 @@ public final class RequestCodec {
                             "UNKNOWN_REQUEST_ID", FactoryStrings.bundle(), Integer.toString(id)));
             return Optional.empty();
         }
-        try (InputStream input = new ByteBufInputStream(frame)) {
+        try (ByteArrayInputStream input =
+                new ByteArrayInputStream(
+                        frame.array(), frame.arrayOffset() + frame.position(), frame.remaining())) {
             Optional<Node> contents = TreeBinarySerialization.read(input);
             // Leftover bytes mean the sizes inside don't match the frame
-            if (contents.isPresent() && !frame.isReadable()) {
+            if (contents.isPresent() && input.available() == 0) {
                 Optional<? extends Request> request =
                         TreeRequestSerialization.toObject(contents.get(), type);
                 if (request.isPresent()) {

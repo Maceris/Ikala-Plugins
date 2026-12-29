@@ -1,8 +1,8 @@
 package com.ikalagaming.rpg.state;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
-import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
@@ -19,20 +19,16 @@ import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.pack.Version;
-import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -124,13 +120,7 @@ public final class SaveFile {
      * @throws IOException If it can't be written.
      */
     public static void save(@NonNull Node root, @NonNull Path file) throws IOException {
-        SafeFiles.write(
-                file,
-                stream -> {
-                    if (!TreeBinarySerialization.write(root, stream)) {
-                        throw new IOException("Couldn't encode " + file);
-                    }
-                });
+        KvtFiles.write(root, file);
     }
 
     /**
@@ -145,19 +135,16 @@ public final class SaveFile {
      */
     public static Loaded load(@NonNull Path file, @NonNull PackLibrary library)
             throws IOException, PackException {
-        Optional<Node> root;
-        try (InputStream stream = new BufferedInputStream(Files.newInputStream(file))) {
-            root = TreeBinarySerialization.read(stream);
-        } catch (RuntimeException e) {
-            root = Optional.empty();
-        }
         final String name = file.getFileName().toString();
-        if (root.isEmpty()) {
+        final Node root;
+        try {
+            root = KvtFiles.read(file).orElseThrow(() -> new NoSuchFileException(file.toString()));
+        } catch (KvtFiles.DamagedException e) {
             throw broken(name, ProblemKind.SAVE_UNREADABLE);
         }
         try {
-            final LoadedPacks packs = LoadedPacks.load(packsOf(root.get(), name, library));
-            return read(root.get(), packs, name);
+            final LoadedPacks packs = LoadedPacks.load(packsOf(root, name, library));
+            return read(root, packs, name);
         } catch (IllegalArgumentException | ClassCastException | NullPointerException e) {
             // A tree that isn't laid out like a save
             final PackException out = broken(name, ProblemKind.SAVE_UNREADABLE);

@@ -1,7 +1,6 @@
 package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.chat.ChatText;
-import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
@@ -15,6 +14,7 @@ import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
+import com.ikalagaming.networking.Connection;
 import com.ikalagaming.permissions.PermissionDefault;
 import com.ikalagaming.permissions.PermissionPlugin;
 
@@ -43,7 +43,7 @@ final class ServerFixtures {
     static final String PERMISSIONS_FILE = "/permissions.yml";
 
     /** A local client that records what the server sends it. */
-    static final class Recorder implements Connection {
+    static final class Recorder implements Connection<Request> {
         /** Everything sent, in order. */
         final List<Request> sent = new CopyOnWriteArrayList<>();
 

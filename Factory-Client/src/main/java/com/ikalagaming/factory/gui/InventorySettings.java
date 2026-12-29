@@ -1,8 +1,8 @@
 package com.ikalagaming.factory.gui;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
-import com.ikalagaming.factory.save.Saves;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -142,7 +142,7 @@ public final class InventorySettings {
         if (file == null) {
             return settings;
         }
-        Saves.readNode(file).ifPresent(settings::read);
+        KvtFiles.tryRead(file).ifPresent(settings::read);
         return settings;
     }
 
@@ -239,7 +239,7 @@ public final class InventorySettings {
         }
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
-            Saves.write(write(), file);
+            KvtFiles.write(write(), file);
         } catch (IOException e) {
             log.warn("Could not save the inventory settings to {}", file, e);
         }

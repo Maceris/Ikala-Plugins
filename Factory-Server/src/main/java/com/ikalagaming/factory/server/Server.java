@@ -2,15 +2,10 @@ package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.FactoryPlugin;
 import com.ikalagaming.factory.FactoryServerPlugin;
-import com.ikalagaming.factory.auth.HostIdentity;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.factory.chat.ChatText;
-import com.ikalagaming.factory.networking.LocalConnection;
-import com.ikalagaming.factory.networking.SimulatedLink;
-import com.ikalagaming.factory.networking.base.Connection;
-import com.ikalagaming.factory.networking.base.RequestHandler;
-import com.ikalagaming.factory.networking.udp.PacketEndpoint;
-import com.ikalagaming.factory.networking.udp.UdpConnection;
-import com.ikalagaming.factory.networking.udp.UdpServer;
+import com.ikalagaming.factory.networking.base.Request;
+import com.ikalagaming.factory.networking.serialization.ConnectionCodec;
 import com.ikalagaming.factory.registry.DefinitionLoader;
 import com.ikalagaming.factory.registry.Registries;
 import com.ikalagaming.factory.registry.events.LoadingTags;
@@ -33,6 +28,14 @@ import com.ikalagaming.factory.world.gen.WorldType;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
 import com.ikalagaming.launcher.AppPaths;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.LocalConnection;
+import com.ikalagaming.networking.MessageHandler;
+import com.ikalagaming.networking.SimulatedLink;
+import com.ikalagaming.networking.auth.HostIdentity;
+import com.ikalagaming.networking.udp.PacketEndpoint;
+import com.ikalagaming.networking.udp.UdpConnection;
+import com.ikalagaming.networking.udp.UdpServer;
 import com.ikalagaming.permissions.PermissionStore;
 import com.ikalagaming.permissions.Subject;
 import com.ikalagaming.util.SafeResourceLoader;
@@ -102,7 +105,7 @@ public class Server {
     private static final long LOOP_STOP_MILLIS = 2000;
 
     /** Simulated links made for local clients, stopped when the world closes. */
-    private final List<SimulatedLink> links = new CopyOnWriteArrayList<>();
+    private final List<SimulatedLink<Request>> links = new CopyOnWriteArrayList<>();
 
     /** Runs the open world's frames and ticks. */
     private ServerLoop loop;
@@ -114,7 +117,7 @@ public class Server {
     public static final String PORT_PROPERTY = "ikala.server.port";
 
     /** Players connected over the network, or null when not listening. */
-    private UdpServer udp;
+    private UdpServer<Request> udp;
 
     /** The thread {@link #loop} runs on. */
     private Thread loopThread;
@@ -261,7 +264,7 @@ public class Server {
             try {
                 opened.setAccess(
                         new ServerWorld.Access(
-                                HostIdentity.loadOrCreate(saveFolder),
+                                HostIdentity.loadOrCreate(LotomationKeys.GAME, saveFolder),
                                 Accounts.load(saveFolder),
                                 Saves.readRegistration(saveFolder, isDedicated(saveFolder)),
                                 true,
@@ -306,7 +309,7 @@ public class Server {
      * @return The client's connection, which sends requests to the server.
      * @throws IllegalStateException If no world is open.
      */
-    public Connection connect(@NonNull RequestHandler client) {
+    public Connection<Request> connect(@NonNull MessageHandler<Request> client) {
         final ServerWorld open = world;
         if (open == null) {
             throw new IllegalStateException("No world is open to connect to");
@@ -314,17 +317,19 @@ public class Server {
         final ServerSession session = new ServerSession(open, true);
         final SimulatedLink.Settings link = SimulatedLink.Settings.fromProperties();
         if (!link.isActive()) {
-            session.setConnection(new LocalConnection(session, client));
-            return new LocalConnection(client, session);
+            session.setConnection(new LocalConnection<>(session, client));
+            return new LocalConnection<>(client, session);
         }
         log.info(
                 "Simulating a bad network: {} ms delay, up to {} ms jitter, {}% loss each way",
                 link.delayMillis(), link.jitterMillis(), String.format("%.1f", link.loss() * 100));
         final long seed = System.nanoTime();
-        final SimulatedLink toClient =
-                new SimulatedLink(new LocalConnection(session, client), link, seed);
-        final SimulatedLink toServer =
-                new SimulatedLink(new LocalConnection(client, session), link, ~seed);
+        final SimulatedLink<Request> toClient =
+                new SimulatedLink<>(
+                        new LocalConnection<>(session, client), Request::isReliable, link, seed);
+        final SimulatedLink<Request> toServer =
+                new SimulatedLink<>(
+                        new LocalConnection<>(client, session), Request::isReliable, link, ~seed);
         links.add(toClient);
         links.add(toServer);
         session.setConnection(toClient);
@@ -359,8 +364,9 @@ public class Server {
                         : new InetSocketAddress(hosting.bind(), hosting.port());
         try {
             udp =
-                    new UdpServer(
+                    new UdpServer<>(
                             bind,
+                            ConnectionCodec::forServer,
                             connection -> accept(opened, connection),
                             Server::remoteClosed,
                             PacketEndpoint.Settings.DEFAULT,
@@ -390,8 +396,8 @@ public class Server {
      * @param connection The connection.
      * @return The session, which handles the requests the player sends.
      */
-    private static RequestHandler accept(
-            @NonNull ServerWorld opened, @NonNull UdpConnection connection) {
+    private static MessageHandler<Request> accept(
+            @NonNull ServerWorld opened, @NonNull UdpConnection<Request> connection) {
         final ServerSession session = new ServerSession(opened, false);
         session.setConnection(connection);
         return session;
@@ -402,7 +408,7 @@ public class Server {
      *
      * @param connection The connection.
      */
-    private static void remoteClosed(@NonNull UdpConnection connection) {
+    private static void remoteClosed(@NonNull UdpConnection<Request> connection) {
         if (connection.getLocal() instanceof ServerSession session) {
             session.leave();
         }
@@ -414,7 +420,7 @@ public class Server {
      * @return The port, or -1 when not listening.
      */
     public int getListeningPort() {
-        final UdpServer listening = udp;
+        final UdpServer<Request> listening = udp;
         return listening == null ? -1 : listening.getPort();
     }
 
@@ -521,7 +527,7 @@ public class Server {
                 loop = null;
                 loopThread = null;
             }
-            for (SimulatedLink link : links) {
+            for (SimulatedLink<Request> link : links) {
                 link.disconnect();
             }
             links.clear();

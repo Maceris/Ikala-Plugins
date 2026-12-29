@@ -14,11 +14,9 @@ import com.ikalagaming.factory.gui.HotbarHud;
 import com.ikalagaming.factory.gui.InventoryScreen;
 import com.ikalagaming.factory.gui.InventorySettings;
 import com.ikalagaming.factory.gui.ItemCatalog;
-import com.ikalagaming.factory.networking.base.Connection;
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.Joined;
-import com.ikalagaming.factory.networking.udp.PacketEndpoint;
-import com.ikalagaming.factory.networking.udp.UdpClient;
-import com.ikalagaming.factory.networking.udp.UdpServer;
+import com.ikalagaming.factory.networking.serialization.ConnectionCodec;
 import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.render.PlayerCharacters;
@@ -42,6 +40,10 @@ import com.ikalagaming.graphics.input.KeyBinding;
 import com.ikalagaming.graphics.scene.Camera;
 import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.launcher.Launcher;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.udp.PacketEndpoint;
+import com.ikalagaming.networking.udp.UdpClient;
+import com.ikalagaming.networking.udp.UdpServer;
 import com.ikalagaming.util.SafeResourceLoader;
 
 import lombok.NonNull;
@@ -423,7 +425,7 @@ public final class SinglePlayerGame {
     private static void join() {
         final ClientSession joining = begin();
         local = true;
-        final Connection connection = LocalServer.connect(joining);
+        final Connection<Request> connection = LocalServer.connect(joining);
         joining.join(connection, username());
     }
 
@@ -440,6 +442,7 @@ public final class SinglePlayerGame {
         final ClientSession joining = begin();
         UdpClient.connect(
                         address,
+                        ConnectionCodec.forClient(),
                         joining,
                         connection -> GraphicsManager.runOnMainThread(() -> lost(joining)),
                         PacketEndpoint.Settings.DEFAULT,

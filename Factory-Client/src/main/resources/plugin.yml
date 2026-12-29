@@ -6,6 +6,7 @@ authors: [maceris]
 main-class: com.ikalagaming.factory.FactoryClientPlugin
 dependencies:
   - Ikala-Content
+  - Ikala-Networking
   - Factory-Core
   - EntityComponentSystem
   - Ikala-Graphics

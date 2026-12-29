@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.ChunkStore;
@@ -104,7 +105,7 @@ class TestWorldSaving {
         Files.createDirectories(worldFile.getParent());
         final Node worldNode = new Node();
         worldNode.add("name", "world");
-        Saves.write(worldNode, worldFile);
+        KvtFiles.write(worldNode, worldFile);
         // Somewhere the road doesn't change
         int[] built = null;
         for (int x = 0; x < World.CHUNK_SIZE && built == null; ++x) {
@@ -253,7 +254,7 @@ class TestWorldSaving {
         Files.createDirectories(worldFile.getParent());
         final Node worldNode = new Node();
         worldNode.add("name", "world");
-        Saves.write(worldNode, worldFile);
+        KvtFiles.write(worldNode, worldFile);
         try (ServerWorld world = open()) {
             final ServerWorld.Access memory = world.getAccess();
             world.setAccess(
@@ -278,13 +279,13 @@ class TestWorldSaving {
             final Path playerFile = PlayerFiles.fileFor(saveFolder, account.id());
             final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
             while (!Files.exists(playerFile)
-                    || !Saves.readNode(worldFile).orElseThrow().hasChild(Saves.KEY_WEATHER)) {
+                    || !KvtFiles.tryRead(worldFile).orElseThrow().hasChild(Saves.KEY_WEATHER)) {
                 if (System.nanoTime() > deadline) {
                     throw new AssertionError("The player, time and weather were never saved");
                 }
                 Thread.sleep(5);
             }
-            assertTrue(Saves.readNode(worldFile).orElseThrow().hasChild(KEY_TIME));
+            assertTrue(KvtFiles.tryRead(worldFile).orElseThrow().hasChild(KEY_TIME));
             // Leaving and coming back at once finds what was saved, on disk or not
             world.leave(player);
             assertEquals(player.getY(), world.join(account, new ServerFixtures.Recorder()).getY());

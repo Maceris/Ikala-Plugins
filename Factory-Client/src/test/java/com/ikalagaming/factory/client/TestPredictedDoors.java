@@ -4,8 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.auth.Identity;
-import com.ikalagaming.factory.auth.KnownHosts;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.ChunkData;
@@ -28,6 +27,8 @@ import com.ikalagaming.factory.world.RelativeFace;
 import com.ikalagaming.factory.world.StateList;
 import com.ikalagaming.factory.world.StateTable;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.networking.auth.Identity;
+import com.ikalagaming.networking.auth.KnownHosts;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -101,7 +102,7 @@ class TestPredictedDoors {
         final ClientSession session =
                 new ClientSession(
                         Runnable::run,
-                        new Identity(new byte[Identity.SECRET_BYTES]),
+                        new Identity(LotomationKeys.GAME, new byte[Identity.SECRET_BYTES]),
                         new KnownHosts(folder.resolve(KnownHosts.FILE)),
                         joined -> {},
                         reason -> {});

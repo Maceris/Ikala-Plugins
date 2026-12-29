@@ -1,0 +1,8 @@
+---
+name: Ikala-Networking
+version: 0.0.1-alpha
+description: Carries a game's messages between players and servers, and proves who each one is
+authors: [maceris]
+main-class: com.ikalagaming.networking.NetworkingPlugin
+dependencies: [Ikala-Content]
+libraries: [netty-buffer, netty-common, netty-resolver, netty-transport]

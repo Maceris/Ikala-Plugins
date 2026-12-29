@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.save;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
 import com.ikalagaming.factory.sim.Appearance;
@@ -142,7 +143,7 @@ public final class PlayerFiles {
             throws IOException {
         final Path file = fileFor(saveFolder, accountId);
         try {
-            final Optional<Node> node = Saves.readExisting(file);
+            final Optional<Node> node = KvtFiles.read(file);
             if (node.isEmpty()) {
                 return Optional.empty();
             }
@@ -194,7 +195,7 @@ public final class PlayerFiles {
         if (!data.hotbars().isEmpty()) {
             node.add(KEY_HOTBARS, NodeType.STRING_ARRAY, List.copyOf(data.hotbars()));
         }
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
     }
 
     /**

@@ -2,11 +2,12 @@ package com.ikalagaming.factory.server;
 
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.inventory.MergedInventory;
-import com.ikalagaming.factory.networking.base.Connection;
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.PlayerInput;
 import com.ikalagaming.factory.world.ChunkPos;
+import com.ikalagaming.networking.Connection;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -58,7 +59,7 @@ public final class ServerPlayer {
      *
      * @return The connection.
      */
-    @Getter private final Connection connection;
+    @Getter private final Connection<Request> connection;
 
     /**
      * The x of the player's feet, in blocks.
@@ -217,7 +218,7 @@ public final class ServerPlayer {
      */
     ServerPlayer(
             @NonNull Accounts.Account account,
-            @NonNull Connection connection,
+            @NonNull Connection<Request> connection,
             long entity,
             double x,
             double y,

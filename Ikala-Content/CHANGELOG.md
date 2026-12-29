@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Content folders that aren't plugins', which say their own namespace
 - Materials have properties and products, which they inherit from their parents
 - Materials can be registered from values read from any file format
+- `KvtFiles` reads and writes files that hold one binary KVT tree, and tells missing files from damaged ones
 
 ### Changed
 - KVT text with a value its type can't hold is refused, rather than read without what follows it

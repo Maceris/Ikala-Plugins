@@ -1,0 +1,22 @@
+plugins {
+    id 'java'
+    id 'eclipse'
+    id 'idea'
+    id 'io.franzbecker.gradle-lombok' version '5.0.0'
+    id 'com.diffplug.spotless' version '8.0.0'
+}
+
+apply from: '../gradle/plugin.gradle'
+
+dependencies {
+	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Content')
+	// Sockets. It brings the parts of Netty it needs, which plugin.yml lists too
+	implementation "io.netty:netty-transport:${nettyVersion}"
+	library "io.netty:netty-transport:${nettyVersion}"
+
+	// Testing
+	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Content')
+	testImplementation "org.awaitility:awaitility:${awaitilityVersion}"
+}

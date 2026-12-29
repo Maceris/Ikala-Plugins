@@ -1,9 +1,10 @@
 package com.ikalagaming.factory.saves;
 
 import com.ikalagaming.factory.FactoryPlugin;
-import com.ikalagaming.factory.auth.Identity;
-import com.ikalagaming.factory.auth.KnownHosts;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.launcher.AppPaths;
+import com.ikalagaming.networking.auth.Identity;
+import com.ikalagaming.networking.auth.KnownHosts;
 import com.ikalagaming.util.SafeFiles;
 import com.ikalagaming.util.SafeResourceLoader;
 
@@ -78,7 +79,7 @@ public class UserDataUtil {
         LOCK.lock();
         try {
             if (identity == null) {
-                identity = Identity.loadOrCreate(keysFile());
+                identity = Identity.loadOrCreate(LotomationKeys.GAME, keysFile());
             }
             return identity;
         } catch (IOException e) {

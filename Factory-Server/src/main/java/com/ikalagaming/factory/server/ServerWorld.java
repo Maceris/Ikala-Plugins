@@ -3,12 +3,8 @@ package com.ikalagaming.factory.server;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.ecs.Schedule;
 import com.ikalagaming.ecs.World;
-import com.ikalagaming.factory.auth.Ed25519;
-import com.ikalagaming.factory.auth.HostIdentity;
-import com.ikalagaming.factory.auth.SignInProof;
 import com.ikalagaming.factory.chat.ChatText;
 import com.ikalagaming.factory.inventory.Hotbars;
-import com.ikalagaming.factory.networking.base.Connection;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
@@ -57,6 +53,10 @@ import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldGenerator;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.auth.Ed25519;
+import com.ikalagaming.networking.auth.HostIdentity;
+import com.ikalagaming.networking.auth.SignInProof;
 import com.ikalagaming.permissions.Group;
 import com.ikalagaming.permissions.PermissionPlugin;
 import com.ikalagaming.permissions.PermissionStore;
@@ -422,8 +422,8 @@ public final class ServerWorld implements AutoCloseable {
     private final Map<String, List<PlayerInput>> recordings = new HashMap<>();
 
     /** Where a bot's messages go: nowhere, since it has no client. */
-    private static final Connection NOWHERE =
-            new Connection() {
+    private static final Connection<Request> NOWHERE =
+            new Connection<>() {
                 @Override
                 public void connect() {
                     // Nothing to connect to
@@ -1379,7 +1379,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param connection Sends requests to the player's client.
      * @return The player.
      */
-    ServerPlayer join(@NonNull String name, @NonNull Connection connection) {
+    ServerPlayer join(@NonNull String name, @NonNull Connection<Request> connection) {
         return join(
                 new Accounts.Account(
                         UUID.randomUUID().toString(),
@@ -1410,7 +1410,7 @@ public final class ServerWorld implements AutoCloseable {
      * @param connection Sends requests to the player's client.
      * @return The player.
      */
-    ServerPlayer join(@NonNull Accounts.Account account, @NonNull Connection connection) {
+    ServerPlayer join(@NonNull Accounts.Account account, @NonNull Connection<Request> connection) {
         return join(account, connection, null);
     }
 
@@ -1424,7 +1424,9 @@ public final class ServerWorld implements AutoCloseable {
      * @return The player.
      */
     private ServerPlayer join(
-            @NonNull Accounts.Account account, @NonNull Connection connection, BotBehavior bot) {
+            @NonNull Accounts.Account account,
+            @NonNull Connection<Request> connection,
+            BotBehavior bot) {
         final long entity = sim.create();
         double startX = spawn.x() + HALF_BLOCK;
         double startY = spawn.y();

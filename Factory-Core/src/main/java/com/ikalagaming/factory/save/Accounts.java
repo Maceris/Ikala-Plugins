@@ -1,5 +1,6 @@
 package com.ikalagaming.factory.save;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
 
@@ -203,7 +204,7 @@ public final class Accounts {
      */
     public static Accounts load(@NonNull Path saveFolder) throws IOException {
         final Accounts accounts = new Accounts(saveFolder.resolve(FILE));
-        final Optional<Node> root = Saves.readExisting(accounts.file);
+        final Optional<Node> root = KvtFiles.read(accounts.file);
         if (root.isEmpty() || !root.get().hasChild(KEY_ACCOUNTS)) {
             return accounts;
         }
@@ -429,7 +430,7 @@ public final class Accounts {
         }
         root.add(KEY_ACCOUNTS, list);
         try {
-            Saves.write(root, file);
+            KvtFiles.write(root, file);
         } catch (IOException e) {
             log.warn("Could not save the accounts to {}", file, e);
         }

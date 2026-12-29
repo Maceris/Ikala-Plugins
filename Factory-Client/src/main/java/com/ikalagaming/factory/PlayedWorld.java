@@ -5,7 +5,6 @@ import com.ikalagaming.factory.client.ClientSession;
 import com.ikalagaming.factory.client.FrameClock;
 import com.ikalagaming.factory.client.OtherPlayers;
 import com.ikalagaming.factory.client.Prediction;
-import com.ikalagaming.factory.networking.udp.UdpConnection;
 import com.ikalagaming.factory.render.BlockEffects;
 import com.ikalagaming.factory.render.CreatureRenderer;
 import com.ikalagaming.factory.render.Footprints;
@@ -25,6 +24,7 @@ import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
+import com.ikalagaming.networking.udp.UdpConnection;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -327,7 +327,7 @@ final class PlayedWorld implements AutoCloseable {
                 session.getFrameClock().getTarget(),
                 String.format("%.1f", session.getFrameClock().rate() * 100),
                 session.getFrameClock().getResyncs());
-        if (session.getConnection() instanceof UdpConnection udp) {
+        if (session.getConnection() instanceof UdpConnection<?> udp) {
             log.trace(
                     "UDP traffic: {} B/s up, {} B/s down",
                     Math.round(udp.sendRate()),

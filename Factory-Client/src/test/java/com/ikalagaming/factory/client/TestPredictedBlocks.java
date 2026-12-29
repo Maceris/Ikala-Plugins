@@ -5,8 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ikalagaming.factory.auth.Identity;
-import com.ikalagaming.factory.auth.KnownHosts;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.factory.inventory.Hotbars;
 import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
@@ -23,6 +22,8 @@ import com.ikalagaming.factory.world.ChunkCodec;
 import com.ikalagaming.factory.world.Hardness;
 import com.ikalagaming.factory.world.Placing;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.networking.auth.Identity;
+import com.ikalagaming.networking.auth.KnownHosts;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,7 +78,7 @@ class TestPredictedBlocks {
         final ClientSession session =
                 new ClientSession(
                         Runnable::run,
-                        new Identity(new byte[Identity.SECRET_BYTES]),
+                        new Identity(LotomationKeys.GAME, new byte[Identity.SECRET_BYTES]),
                         new KnownHosts(folder.resolve(KnownHosts.FILE)),
                         joined -> {},
                         reason -> {});
@@ -152,7 +153,7 @@ class TestPredictedBlocks {
         final ClientSession session =
                 new ClientSession(
                         Runnable::run,
-                        new Identity(new byte[Identity.SECRET_BYTES]),
+                        new Identity(LotomationKeys.GAME, new byte[Identity.SECRET_BYTES]),
                         new KnownHosts(folder.resolve(KnownHosts.FILE)),
                         joined -> {},
                         reason -> {});

@@ -17,6 +17,7 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Ikala-Content` - Reads games' content folders, tags, materials and key value trees (KVT).
 * `Ikala-Graphics` - Proivides utilities for graphics, using LWJGL.
 * `Ikala-Music` - Composes music as it plays, from genres kept as data.
+* `Ikala-Networking` - Carries a game's messages between players and servers, and proves who each one is.
 * `Ikala-Permissions` - Provides role-based permissions to provide fine-grained control over what can and can't be done in a game.
 * `RPG-Client` - A player's side of a text-driven role-playing game: understanding what they type, and telling them what happens.
 * `RPG-Console` - Plays that game in a plain console.

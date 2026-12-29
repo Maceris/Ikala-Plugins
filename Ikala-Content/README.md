@@ -53,6 +53,9 @@ The `kvt` package reads and writes key value trees, as text for files people wri
 `KvtSchemas` reads a tree through a `Schema`. Its `write` keeps only the values that differ from their defaults, and its
 `edit` changes a file in place, so hand-laid-out files keep their layout.
 
+`KvtFiles` is for files a game saves, one binary tree each. It writes them whole or not at all. Its `read` tells a damaged
+file from a missing one, so that something that could be rescued isn't taken for new and written over.
+
 The parser is generated with antlr from the g4 files in `docs`. After changing them, regenerate it with
 
 ```bash

@@ -1,0 +1,160 @@
+package com.ikalagaming.networking.auth;
+
+import com.ikalagaming.util.SafeFiles;
+
+import lombok.Getter;
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+
+/**
+ * A save's identity as a server: a random id made with the save and never changed, which players'
+ * keys are derived from, and a host key that proves the server is the one players registered with.
+ * Both live in {@code <save>/host/}, so they move with the save.
+ */
+@Slf4j
+public final class HostIdentity {
+
+    /** The folder in a save. */
+    public static final String FOLDER = "host";
+
+    /** The file holding the server id. */
+    public static final String ID_FILE = "server.id";
+
+    /** The file holding the host key. */
+    public static final String KEY_FILE = "host.key";
+
+    /** The server id, 32 bytes. */
+    private final byte[] serverId;
+
+    /**
+     * The host key pair.
+     *
+     * @return The keys.
+     */
+    @Getter private final KeyPair hostKey;
+
+    /**
+     * A host identity.
+     *
+     * @param serverId The server id.
+     * @param hostKey The host key.
+     */
+    public HostIdentity(byte @NonNull [] serverId, @NonNull KeyPair hostKey) {
+        if (serverId.length != SignInProof.SERVER_ID_BYTES) {
+            throw new IllegalArgumentException("A server id is 32 bytes");
+        }
+        this.serverId = serverId.clone();
+        this.hostKey = hostKey;
+    }
+
+    /**
+     * The server id.
+     *
+     * @return A copy of it.
+     */
+    public byte[] getServerId() {
+        return serverId.clone();
+    }
+
+    /**
+     * The server id as hex, for file names and logs.
+     *
+     * @return The id.
+     */
+    public String serverIdHex() {
+        return HexFormat.of().formatHex(serverId);
+    }
+
+    /**
+     * The encoded host public key, as sent to clients.
+     *
+     * @return The key.
+     */
+    public byte[] publicKey() {
+        return hostKey.getPublic().getEncoded();
+    }
+
+    /**
+     * Read a save's host identity, or make it if the save has none yet.
+     *
+     * @param game The game the save is of.
+     * @param saveFolder The save.
+     * @return The identity.
+     * @throws IOException If the files can't be read or written, or are damaged.
+     */
+    public static HostIdentity loadOrCreate(@NonNull GameName game, @NonNull Path saveFolder)
+            throws IOException {
+        final Path folder = saveFolder.resolve(FOLDER);
+        final Path idFile = folder.resolve(ID_FILE);
+        final Path keyFile = folder.resolve(KEY_FILE);
+        final byte[] id;
+        if (Files.isRegularFile(idFile)) {
+            try {
+                id =
+                        HexFormat.of()
+                                .parseHex(
+                                        Files.readString(idFile, StandardCharsets.US_ASCII)
+                                                .strip());
+            } catch (IllegalArgumentException e) {
+                throw new IOException("The server id in " + idFile + " is damaged", e);
+            }
+        } else {
+            id = new byte[SignInProof.SERVER_ID_BYTES];
+            new SecureRandom().nextBytes(id);
+            SafeFiles.write(idFile, HexFormat.of().formatHex(id) + "\n");
+            log.info("Made the server id for {}", saveFolder.getFileName());
+        }
+        final KeyPair key;
+        if (Files.isRegularFile(keyFile)) {
+            key = readKey(game, keyFile);
+        } else {
+            key = Ed25519.generate();
+            final Base64.Encoder base64 = Base64.getEncoder();
+            Identity.writePrivate(
+                    keyFile,
+                    game.hostKeyHeader()
+                            + "\n"
+                            + base64.encodeToString(key.getPrivate().getEncoded())
+                            + "\n"
+                            + base64.encodeToString(key.getPublic().getEncoded())
+                            + "\n");
+            log.info("Made the host key for {}", saveFolder.getFileName());
+        }
+        return new HostIdentity(id, key);
+    }
+
+    /**
+     * Read a host key file.
+     *
+     * @param game The game it is for.
+     * @param file The file.
+     * @return The keys.
+     * @throws IOException If it can't be read or is damaged.
+     */
+    private static KeyPair readKey(@NonNull GameName game, @NonNull Path file) throws IOException {
+        final List<String> lines = Files.readAllLines(file, StandardCharsets.US_ASCII);
+        if (lines.size() < 3 || !game.hostKeyHeader().equals(lines.get(0).strip())) {
+            throw new IOException(file + " isn't a host key");
+        }
+        try {
+            final Base64.Decoder base64 = Base64.getDecoder();
+            final PrivateKey privateKey = Ed25519.privateKey(base64.decode(lines.get(1).strip()));
+            final PublicKey publicKey = Ed25519.publicKey(base64.decode(lines.get(2).strip()));
+            return new KeyPair(publicKey, privateKey);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("The host key in " + file + " is damaged", e);
+        }
+    }
+}

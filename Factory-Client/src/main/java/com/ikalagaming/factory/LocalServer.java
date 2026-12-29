@@ -1,8 +1,9 @@
 package com.ikalagaming.factory;
 
-import com.ikalagaming.factory.networking.base.Connection;
-import com.ikalagaming.factory.networking.base.RequestHandler;
+import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.MessageHandler;
 import com.ikalagaming.plugins.PluginManager;
 
 import lombok.NonNull;
@@ -69,7 +70,7 @@ public final class LocalServer {
      * @return The connection that sends requests to the server.
      * @throws IllegalStateException If the server plugin isn't enabled or no world is open.
      */
-    public static Connection connect(@NonNull RequestHandler client) {
+    public static Connection<Request> connect(@NonNull MessageHandler<Request> client) {
         if (!isAvailable()) {
             throw new IllegalStateException(SERVER_PLUGIN + " isn't enabled");
         }
@@ -129,7 +130,7 @@ public final class LocalServer {
          * @param client Handles the requests the server sends.
          * @return The client's connection.
          */
-        static Connection connect(@NonNull RequestHandler client) {
+        static Connection<Request> connect(@NonNull MessageHandler<Request> client) {
             return FactoryServerPlugin.getServer().connect(client);
         }
 

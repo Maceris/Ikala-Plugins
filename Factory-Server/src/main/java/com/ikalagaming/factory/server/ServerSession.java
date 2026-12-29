@@ -1,9 +1,6 @@
 package com.ikalagaming.factory.server;
 
-import com.ikalagaming.factory.auth.Ed25519;
-import com.ikalagaming.factory.auth.HostIdentity;
-import com.ikalagaming.factory.auth.SignInProof;
-import com.ikalagaming.factory.networking.base.Connection;
+import com.ikalagaming.factory.auth.LotomationKeys;
 import com.ikalagaming.factory.networking.base.Request;
 import com.ikalagaming.factory.networking.request.clientbound.Disconnect;
 import com.ikalagaming.factory.networking.request.clientbound.ServerHello;
@@ -19,13 +16,16 @@ import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.save.Registration;
 import com.ikalagaming.factory.sim.Appearance;
 import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.networking.Connection;
+import com.ikalagaming.networking.auth.HostProof;
+import com.ikalagaming.networking.auth.PlayerProof;
+import com.ikalagaming.networking.auth.ServerSignIn;
+import com.ikalagaming.networking.auth.SignInException;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
-import java.security.SecureRandom;
 import java.time.Clock;
-import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,17 +36,11 @@ import java.util.Optional;
 @Slf4j
 final class ServerSession implements ServerBoundRequestHandler {
 
-    /** Makes nonces. */
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    private static final Base64.Encoder BASE64 = Base64.getEncoder();
-    private static final Base64.Decoder BASE64_DECODER = Base64.getDecoder();
-
     /** The world the client joins. */
     private final ServerWorld world;
 
     /** Sends requests to the client; set once the connection is made. */
-    private volatile Connection toClient;
+    private volatile Connection<Request> toClient;
 
     /** The client's player, once it has joined. Tick thread only. */
     private ServerPlayer player;
@@ -54,11 +48,8 @@ final class ServerSession implements ServerBoundRequestHandler {
     /** Whether the client is in this process: single player, which can be the save's owner. */
     private final boolean local;
 
-    /** The client's nonce from {@code Hello}, or null before it. Tick thread only. */
-    private byte[] clientNonce;
-
-    /** This session's nonce, sent in {@code ServerHello}. Tick thread only. */
-    private byte[] serverNonce;
+    /** Checks who the client is, or null before its {@code Hello}. Tick thread only. */
+    private ServerSignIn signIn;
 
     /** Whether the client was turned away, so nothing more is handled. Tick thread only. */
     private boolean refused;
@@ -79,7 +70,7 @@ final class ServerSession implements ServerBoundRequestHandler {
      *
      * @param connection Sends requests to the client.
      */
-    void setConnection(@NonNull Connection connection) {
+    void setConnection(@NonNull Connection<Request> connection) {
         toClient = connection;
     }
 
@@ -101,33 +92,23 @@ final class ServerSession implements ServerBoundRequestHandler {
 
     @Override
     public void handle(@NonNull Hello request) {
-        if (refused || clientNonce != null) {
+        if (refused || signIn != null) {
             return;
         }
         try {
-            clientNonce = BASE64_DECODER.decode(request.getClientNonce());
-        } catch (IllegalArgumentException | NullPointerException e) {
-            clientNonce = null;
-        }
-        if (clientNonce == null || clientNonce.length != SignInProof.NONCE_BYTES) {
+            signIn =
+                    new ServerSignIn(
+                            LotomationKeys.GAME,
+                            world.getAccess().host(),
+                            request.getClientNonce());
+        } catch (SignInException e) {
             refuse("The greeting was malformed");
             return;
         }
-        serverNonce = new byte[SignInProof.NONCE_BYTES];
-        RANDOM.nextBytes(serverNonce);
-        final HostIdentity host = world.getAccess().host();
-        final byte[] serverId = host.getServerId();
-        final byte[] hostKey = host.publicKey();
-        final byte[] signature =
-                Ed25519.sign(
-                        host.getHostKey().getPrivate(),
-                        SignInProof.host(serverId, hostKey, clientNonce, serverNonce));
+        final HostProof proof = signIn.proof();
         toClient.send(
                 new ServerHello(
-                        BASE64.encodeToString(serverId),
-                        BASE64.encodeToString(hostKey),
-                        BASE64.encodeToString(serverNonce),
-                        BASE64.encodeToString(signature)));
+                        proof.serverId(), proof.hostKey(), proof.serverNonce(), proof.signature()));
     }
 
     @Override
@@ -139,37 +120,25 @@ final class ServerSession implements ServerBoundRequestHandler {
             log.warn("{} tried to sign in twice", player.getName());
             return;
         }
-        if (serverNonce == null) {
+        if (signIn == null) {
             refuse("Sign in after saying hello");
             return;
         }
         final String username = request.getUsername();
         final byte[] publicKey;
-        final boolean proven;
-        final ServerWorld.Access access = world.getAccess();
         try {
-            publicKey = BASE64_DECODER.decode(request.getPublicKey());
-            final byte[] signature = BASE64_DECODER.decode(request.getSignature());
-            proven =
-                    username != null
-                            && Ed25519.verify(
-                                    Ed25519.publicKey(publicKey),
-                                    SignInProof.signIn(
-                                            access.host().getServerId(),
-                                            access.host().publicKey(),
-                                            clientNonce,
-                                            serverNonce,
-                                            username,
-                                            publicKey),
-                                    signature);
-        } catch (IllegalArgumentException | NullPointerException e) {
-            refuse("The sign-in was malformed");
+            publicKey =
+                    signIn.verify(
+                            new PlayerProof(
+                                    username, request.getPublicKey(), request.getSignature()));
+        } catch (SignInException e) {
+            refuse(
+                    e.getReason() == SignInException.Reason.MALFORMED
+                            ? "The sign-in was malformed"
+                            : "The sign-in's signature didn't check out");
             return;
         }
-        if (!proven) {
-            refuse("The sign-in's signature didn't check out");
-            return;
-        }
+        final ServerWorld.Access access = world.getAccess();
         final Accounts accounts = access.accounts();
         Optional<Accounts.Account> account = accounts.byKey(publicKey);
         if (account.isEmpty()) {

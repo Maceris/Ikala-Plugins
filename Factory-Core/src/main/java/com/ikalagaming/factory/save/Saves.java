@@ -1,22 +1,19 @@
 package com.ikalagaming.factory.save;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.content.kvt.NodeType;
-import com.ikalagaming.content.kvt.TreeBinarySerialization;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.WorldTime;
 import com.ikalagaming.factory.world.gen.Settlements;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 import com.ikalagaming.factory.world.gen.WorldgenHash;
-import com.ikalagaming.util.SafeFiles;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -181,7 +178,7 @@ public final class Saves {
         worldNode.add(KEY_SEED, seed);
         worldNode.add(KEY_SETTLEMENTS, game.settlements().getId());
         worldNode.add(KEY_TIME, WorldTime.START_TICKS);
-        Saves.write(
+        KvtFiles.write(
                 worldNode, saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
 
         Node save = new Node();
@@ -193,7 +190,7 @@ public final class Saves {
         save.add(KEY_DEV_BUILD, devBuild);
         save.add(KEY_WORLDS, NodeType.STRING_ARRAY, List.of(world));
         // Written last, so a folder without it is a save that never finished being made
-        Saves.write(save, saveFolder.resolve(SAVE_FILE));
+        KvtFiles.write(save, saveFolder.resolve(SAVE_FILE));
 
         return new SaveSummary(
                 folder,
@@ -271,13 +268,13 @@ public final class Saves {
      */
     public static boolean markPlayed(@NonNull Path saveFolder, @NonNull Clock clock) {
         final Path file = saveFolder.resolve(SAVE_FILE);
-        final Optional<Node> save = Saves.readNode(file);
+        final Optional<Node> save = KvtFiles.tryRead(file);
         if (save.isEmpty()) {
             return false;
         }
         save.get().add(KEY_LAST_PLAYED, clock.millis());
         try {
-            Saves.write(save.get(), file);
+            KvtFiles.write(save.get(), file);
             return true;
         } catch (IOException e) {
             log.warn("Could not record when {} was played", saveFolder, e);
@@ -312,7 +309,7 @@ public final class Saves {
      * @return The summary, or empty if {@value #SAVE_FILE} is missing or can't be read.
      */
     public static Optional<SaveSummary> read(@NonNull Path saveFolder) {
-        final Optional<Node> maybeSave = Saves.readNode(saveFolder.resolve(SAVE_FILE));
+        final Optional<Node> maybeSave = KvtFiles.tryRead(saveFolder.resolve(SAVE_FILE));
         if (maybeSave.isEmpty()) {
             return Optional.empty();
         }
@@ -323,7 +320,7 @@ public final class Saves {
         long seed = 0;
         if (!worlds.isEmpty()) {
             final Optional<Node> world =
-                    Saves.readNode(
+                    KvtFiles.tryRead(
                             saveFolder
                                     .resolve(WORLDS_FOLDER)
                                     .resolve(worlds.getFirst())
@@ -398,63 +395,6 @@ public final class Saves {
     }
 
     /**
-     * Read a binary KVT file, telling a missing file from a broken one. For files that are written
-     * back later: one that is broken still holds something to rescue, so it mustn't pass for one
-     * that was never made.
-     *
-     * @param file The file.
-     * @return The tree, or empty if there is no such file.
-     * @throws IOException If the file is there but can't be read or is broken.
-     */
-    public static Optional<Node> readExisting(@NonNull Path file) throws IOException {
-        if (!Files.exists(file)) {
-            return Optional.empty();
-        }
-        try (InputStream stream = new BufferedInputStream(Files.newInputStream(file))) {
-            final Optional<Node> node = TreeBinarySerialization.read(stream);
-            if (node.isEmpty()) {
-                throw new IOException(file + " is damaged");
-            }
-            return node;
-        } catch (RuntimeException e) {
-            throw new IOException(file + " is damaged", e);
-        }
-    }
-
-    /**
-     * Read a binary KVT file.
-     *
-     * @param file The file.
-     * @return The tree, or empty if the file is missing or broken.
-     */
-    public static Optional<Node> readNode(@NonNull Path file) {
-        try {
-            return Saves.readExisting(file);
-        } catch (IOException e) {
-            log.warn("Could not read {}", file, e);
-            return Optional.empty();
-        }
-    }
-
-    /**
-     * Write a binary KVT file whole: to a temporary file first, which is forced to disk and then
-     * moved into place, so a crash or a power cut never leaves half of one.
-     *
-     * @param node The tree.
-     * @param file The file.
-     * @throws IOException If it can't be written.
-     */
-    public static void write(@NonNull Node node, @NonNull Path file) throws IOException {
-        SafeFiles.write(
-                file,
-                stream -> {
-                    if (!TreeBinarySerialization.write(node, stream)) {
-                        throw new IOException("Could not encode " + file);
-                    }
-                });
-    }
-
-    /**
      * A value in a tree, if it is there.
      *
      * @param node The tree.
@@ -511,7 +451,7 @@ public final class Saves {
      * @return The settings.
      */
     public static Hosting readHosting(@NonNull Path saveFolder) {
-        final Optional<Node> node = Saves.readNode(saveFolder.resolve(SERVER_FILE));
+        final Optional<Node> node = KvtFiles.tryRead(saveFolder.resolve(SERVER_FILE));
         if (node.isEmpty()) {
             return Hosting.SINGLE_PLAYER;
         }
@@ -537,7 +477,7 @@ public final class Saves {
      */
     public static Registration readRegistration(@NonNull Path saveFolder, boolean dedicated) {
         final Registration fallback = Registration.defaultFor(dedicated);
-        return Saves.readNode(saveFolder.resolve(SERVER_FILE))
+        return KvtFiles.tryRead(saveFolder.resolve(SERVER_FILE))
                 .map(
                         node ->
                                 Registration.named(
@@ -554,7 +494,7 @@ public final class Saves {
      */
     public static Optional<WorldInfo> readWorld(@NonNull Path saveFolder, @NonNull String world) {
         final Optional<Node> node =
-                Saves.readNode(
+                KvtFiles.tryRead(
                         saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
         if (node.isEmpty()) {
             return Optional.empty();
@@ -593,10 +533,10 @@ public final class Saves {
             throws IOException {
         final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
         final Node node =
-                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+                KvtFiles.tryRead(file).orElseThrow(() -> new IOException("Can't read " + file));
         node.add(KEY_SPAWN, NodeType.INTEGER_ARRAY, List.of(spawn.x(), spawn.y(), spawn.z()));
         node.add(KEY_SPAWN_PLATFORM, spawn.platform());
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
     }
 
     /**
@@ -611,9 +551,9 @@ public final class Saves {
             throws IOException {
         final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
         final Node node =
-                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+                KvtFiles.tryRead(file).orElseThrow(() -> new IOException("Can't read " + file));
         node.add(KEY_TIME, ticks);
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
     }
 
     /**
@@ -629,7 +569,7 @@ public final class Saves {
             throws IOException {
         final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
         final Node node =
-                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+                KvtFiles.tryRead(file).orElseThrow(() -> new IOException("Can't read " + file));
         final Node weather = new Node();
         if (forced != null) {
             final Node held = new Node();
@@ -639,7 +579,7 @@ public final class Saves {
             weather.add(KEY_FORCED, NodeType.NODE, held);
         }
         node.add(KEY_WEATHER, NodeType.NODE, weather);
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
     }
 
     /**
@@ -652,7 +592,7 @@ public final class Saves {
     public static Optional<Weather.Forced> readWeather(
             @NonNull Path saveFolder, @NonNull String world) {
         final Optional<Node> node =
-                Saves.readNode(
+                KvtFiles.tryRead(
                         saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
         if (node.isEmpty()
                 || !(Saves.value(node.get(), KEY_WEATHER) instanceof Node weather)
@@ -681,7 +621,7 @@ public final class Saves {
      */
     public static Set<ChunkPos> readRoadsPending(@NonNull Path saveFolder, @NonNull String world) {
         final Optional<Node> node =
-                Saves.readNode(
+                KvtFiles.tryRead(
                         saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE));
         final Set<ChunkPos> out = new HashSet<>();
         if (node.isPresent()
@@ -710,7 +650,7 @@ public final class Saves {
             throws IOException {
         final Path file = saveFolder.resolve(WORLDS_FOLDER).resolve(world).resolve(WORLD_FILE);
         final Node node =
-                Saves.readNode(file).orElseThrow(() -> new IOException("Can't read " + file));
+                KvtFiles.tryRead(file).orElseThrow(() -> new IOException("Can't read " + file));
         final List<Integer> numbers = new ArrayList<>(chunks.size() * CHUNK_NUMBERS);
         for (ChunkPos pos : chunks) {
             numbers.add(pos.x());
@@ -718,7 +658,7 @@ public final class Saves {
             numbers.add(pos.z());
         }
         node.add(KEY_ROADS_PENDING, NodeType.INTEGER_ARRAY, numbers);
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
     }
 
     /** Private constructor so this class is not instantiated. */

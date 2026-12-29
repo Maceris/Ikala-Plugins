@@ -1,6 +1,7 @@
 package com.ikalagaming.factory.networking.request.serverbound;
 
-import com.ikalagaming.factory.networking.base.RequestHandler;
+import com.ikalagaming.factory.networking.base.Request;
+import com.ikalagaming.networking.MessageHandler;
 
 import lombok.NonNull;
 
@@ -8,7 +9,7 @@ import lombok.NonNull;
  * The receiving end of a connection, handles the client requests that are sent. The requests that
  * are handled are from the client, but this would be implemented on a server.
  */
-public interface ServerBoundRequestHandler extends RequestHandler {
+public interface ServerBoundRequestHandler extends MessageHandler<Request> {
     /**
      * A client says hello.
      *

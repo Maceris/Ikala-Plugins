@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.content.kvt.KvtFiles;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.world.Weather;
 import com.ikalagaming.factory.world.gen.Settlements;
@@ -207,7 +208,7 @@ class TestSaves {
         final Node node = new Node();
         node.add(Saves.KEY_WORLD_TYPE, OVERWORLD);
         node.add(Saves.KEY_SEED, 1L);
-        Saves.write(node, file);
+        KvtFiles.write(node, file);
 
         assertEquals(
                 Settlements.NORMAL,
