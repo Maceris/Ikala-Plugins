@@ -1,16 +1,15 @@
 package com.ikalagaming.factory.inventory;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
 
-import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.util.*;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -18,7 +17,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * @author Ches Burks
  */
-@Slf4j
 class TestInventory {
     /** Numbers the items {@link #getUniqueItem()} makes, so no two share a name. */
     private static final AtomicInteger NEXT_ID = new AtomicInteger();
@@ -28,78 +26,101 @@ class TestInventory {
     }
 
     /**
-     * Check the status of the whole inventory based on what we expect to be there.
+     * Check what is in every slot of an inventory.
      *
      * @param inventory The inventory to check.
-     * @param expectedItems The items we expect in each slot.
-     * @param expectedAmounts The amounts we expect in each slot.
+     * @param expected What we expect in each slot, null for an empty one.
      */
-    private void checkStacks(
-            @NonNull Inventory inventory,
-            @NonNull List<Item> expectedItems,
-            @NonNull List<Integer> expectedAmounts) {
-        // Might as well fail instead of throwing an exception
-        Assertions.assertEquals(expectedItems.size(), expectedAmounts.size());
-        Assertions.assertEquals(expectedItems.size(), inventory.getSize());
+    private static void checkStacks(Inventory inventory, ItemStack... expected) {
+        assertEquals(expected.length, inventory.getSize());
 
-        for (int i = 0; i < expectedItems.size(); ++i) {
-            Item item = expectedItems.get(i);
-            int count = expectedAmounts.get(i);
-            if (item == null) {
-                Assertions.assertTrue(inventory.isEmpty(i));
-                Assertions.assertTrue(inventory.getItem(i).isEmpty());
-                Assertions.assertEquals(0, inventory.getItemCount(i));
-            } else {
-                Assertions.assertFalse(inventory.isEmpty(i));
-                Assertions.assertEquals(item, inventory.getItem(i).get());
-                Assertions.assertEquals(count, inventory.getItemCount(i));
-            }
+        for (int i = 0; i < expected.length; ++i) {
+            final ItemStack stack = expected[i];
+            final String slot = "Slot " + i;
+            assertEquals(stack == null, inventory.isEmpty(i), slot);
+            assertEquals(stack != null, inventory.hasItem(i), slot);
+            assertEquals(
+                    Optional.ofNullable(stack).map(ItemStack::getItem), inventory.getItem(i), slot);
+            assertEquals(stack == null ? 0 : stack.getCount(), inventory.getItemCount(i), slot);
         }
     }
 
-    /** Test adding to the inventory. */
+    /** Items added one at a time stack with the same item, or take an empty slot. */
     @Test
     void testAddItem() {
         Inventory inventory = new Inventory(2);
-        for (int i = 0; i < inventory.getSize(); ++i) {
-            Assertions.assertTrue(inventory.addItem(getUniqueItem()));
-        }
-        Assertions.assertFalse(inventory.addItem(getUniqueItem()));
+        Item first = getUniqueItem();
+        Item second = getUniqueItem();
+
+        assertTrue(inventory.addItem(first));
+        assertTrue(inventory.addItem(second));
+        assertTrue(inventory.addItem(second));
+        assertFalse(inventory.addItem(getUniqueItem()));
+
+        checkStacks(inventory, new ItemStack(first), new ItemStack(second, 2));
+    }
+
+    /** What doesn't fit in the first stack goes in the next slot, until both are full. */
+    @Test
+    void testAddItemOverOneStack() {
+        Item item = getUniqueItem();
+        ItemStack full = new ItemStack(item, ItemStack.MAX_STACK_SIZE);
+
+        Inventory inventory = new Inventory(2);
+        assertTrue(inventory.addItem(item, 1));
+        assertTrue(inventory.addItem(item, ItemStack.MAX_STACK_SIZE));
+        checkStacks(inventory, full, new ItemStack(item, 1));
 
         inventory = new Inventory(2);
+        assertTrue(inventory.addItem(item, ItemStack.MAX_STACK_SIZE + 1));
+        checkStacks(inventory, full, new ItemStack(item, 1));
+        assertTrue(inventory.addItem(item, ItemStack.MAX_STACK_SIZE - 1));
+        checkStacks(inventory, full, full);
+        assertFalse(inventory.addItem(item, 1));
+        checkStacks(inventory, full, full);
+    }
 
-        Item stackable = getUniqueItem();
-        Assertions.assertTrue(inventory.addItem(stackable, 1));
+    /** A count is spread over every stack with room before it takes an empty slot. */
+    @Test
+    void testAddItemOverSeveralStacks() {
+        Inventory inventory = new Inventory(5);
+        Item item = getUniqueItem();
+        Item other = getUniqueItem();
+        ItemStack full = new ItemStack(item, ItemStack.MAX_STACK_SIZE);
+        inventory.setItem(0, item, ItemStack.MAX_STACK_SIZE - 5);
+        inventory.setItem(2, other, 1);
+        inventory.setItem(3, item, ItemStack.MAX_STACK_SIZE - 3);
 
-        Assertions.assertTrue(inventory.addItem(stackable, ItemStack.MAX_STACK_SIZE));
+        assertTrue(inventory.addItem(item, 5 + 3 + ItemStack.MAX_STACK_SIZE + 7));
 
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
-        Assertions.assertEquals(1, inventory.getItemCount(1));
+        checkStacks(inventory, full, full, new ItemStack(other), full, new ItemStack(item, 7));
+    }
 
-        Assertions.assertFalse(inventory.addItem(stackable, ItemStack.MAX_STACK_SIZE));
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(1));
+    /** When only some of a count fits, that much is added. */
+    @Test
+    void testAddItemPartly() {
+        Inventory inventory = new Inventory(3);
+        Item item = getUniqueItem();
+        Item other = getUniqueItem();
+        ItemStack full = new ItemStack(item, ItemStack.MAX_STACK_SIZE);
+        inventory.setItem(0, item, ItemStack.MAX_STACK_SIZE - 5);
+        inventory.setItem(1, other, 1);
 
-        inventory = new Inventory(2);
+        assertFalse(inventory.addItem(item, 5 + ItemStack.MAX_STACK_SIZE + 1));
 
-        stackable = getUniqueItem();
+        checkStacks(inventory, full, new ItemStack(other), full);
+    }
 
-        Assertions.assertTrue(inventory.addItem(stackable, ItemStack.MAX_STACK_SIZE + 1));
+    /** Adding none, or fewer, does nothing. */
+    @Test
+    void testAddItemWithoutAny() {
+        Inventory inventory = new Inventory(2);
+        Item item = getUniqueItem();
 
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
-        Assertions.assertEquals(0, inventory.getItemCount(1));
+        assertFalse(inventory.addItem(item, -1));
+        assertFalse(inventory.addItem(item, 0));
 
-        Assertions.assertTrue(inventory.addItem(stackable, ItemStack.MAX_STACK_SIZE));
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(1));
-
-        inventory = new Inventory(2);
-
-        Assertions.assertFalse(inventory.addItem(stackable, -1));
-        Assertions.assertFalse(inventory.addItem(stackable, 0));
-
-        Assertions.assertTrue(inventory.isEmpty(0));
-        Assertions.assertTrue(inventory.isEmpty(1));
+        checkStacks(inventory, null, null);
     }
 
     /** Test the stack comparisons. */
@@ -119,7 +140,7 @@ class TestInventory {
     void testIsSameTypeEmpty(int first, int second, boolean expected) {
         Inventory inventory = new Inventory(5);
 
-        Assertions.assertEquals(expected, inventory.isSameType(first, second));
+        assertEquals(expected, inventory.isSameType(first, second));
     }
 
     /**
@@ -149,7 +170,7 @@ class TestInventory {
         inventory.setItem(2, item2, 3);
         inventory.setItem(3, getUniqueItem(), 3);
 
-        Assertions.assertEquals(expected, inventory.isSameType(first, second));
+        assertEquals(expected, inventory.isSameType(first, second));
     }
 
     /** Test whether we can fit items when checking if we can add a single one. */
@@ -160,24 +181,24 @@ class TestInventory {
         Item item2 = getUniqueItem();
         Item item3 = getUniqueItem();
 
-        Assertions.assertTrue(inventory.canFitItem(item1));
+        assertTrue(inventory.canFitItem(item1));
         inventory.addItem(item1);
-        Assertions.assertFalse(inventory.canFitItem(item2));
+        assertFalse(inventory.canFitItem(item2));
         inventory.clearSlot(0);
-        Assertions.assertTrue(inventory.canFitItem(item2));
+        assertTrue(inventory.canFitItem(item2));
 
         inventory = new Inventory(3);
         inventory.addItem(item1);
-        Assertions.assertTrue(inventory.canFitItem(item2));
+        assertTrue(inventory.canFitItem(item2));
         inventory.addItem(item2);
-        Assertions.assertTrue(inventory.canFitItem(item2));
+        assertTrue(inventory.canFitItem(item2));
         inventory.addItem(item3);
         inventory.addItem(item1);
-        Assertions.assertTrue(inventory.canFitItem(item2));
-        Assertions.assertTrue(inventory.canFitItem(item1));
+        assertTrue(inventory.canFitItem(item2));
+        assertTrue(inventory.canFitItem(item1));
         inventory.addItem(item2, ItemStack.MAX_STACK_SIZE - 1);
-        Assertions.assertFalse(inventory.canFitItem(item2));
-        Assertions.assertTrue(inventory.canFitItem(item3));
+        assertFalse(inventory.canFitItem(item2));
+        assertTrue(inventory.canFitItem(item3));
     }
 
     /** Test whether we can fit items when checking if we can add several. */
@@ -185,31 +206,31 @@ class TestInventory {
     void testCanFitItemStack() {
         Inventory inventory = new Inventory(1);
         Item item1 = getUniqueItem();
-        Assertions.assertFalse(inventory.canFitItem(item1, -1));
-        Assertions.assertFalse(inventory.canFitItem(item1, 0));
+        assertFalse(inventory.canFitItem(item1, -1));
+        assertFalse(inventory.canFitItem(item1, 0));
 
-        Assertions.assertTrue(inventory.canFitItem(item1, 1));
+        assertTrue(inventory.canFitItem(item1, 1));
         inventory.addItem(item1, ItemStack.MAX_STACK_SIZE);
-        Assertions.assertFalse(inventory.canFitItem(item1, 1));
+        assertFalse(inventory.canFitItem(item1, 1));
         inventory.clearSlot(0);
-        Assertions.assertTrue(inventory.canFitItem(item1, 1));
+        assertTrue(inventory.canFitItem(item1, 1));
 
         inventory = new Inventory(3);
         Item stackable = getUniqueItem();
-        Assertions.assertTrue(inventory.canFitItem(stackable, 1));
-        Assertions.assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE + 1));
-        Assertions.assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE));
+        assertTrue(inventory.canFitItem(stackable, 1));
+        assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE + 1));
+        assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE));
         // Fill stack
         inventory.addItem(stackable, ItemStack.MAX_STACK_SIZE);
 
         Item stackable2 = getUniqueItem();
         inventory.addItem(stackable2, ItemStack.MAX_STACK_SIZE);
         // Exact fit
-        Assertions.assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE));
+        assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE));
         inventory.addItem(stackable);
         // barely can't fit
-        Assertions.assertFalse(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE + 1));
-        Assertions.assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE - 1));
+        assertFalse(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE + 1));
+        assertTrue(inventory.canFitItem(stackable, ItemStack.MAX_STACK_SIZE - 1));
     }
 
     /** Test clearing out inventory slots. */
@@ -225,146 +246,115 @@ class TestInventory {
         inventory.clearSlot(2);
         inventory.clearSlot(99);
 
-        inventory.addItem(getUniqueItem());
-        inventory.addItem(getUniqueItem());
-        Assertions.assertFalse(inventory.isEmpty(0));
-        Assertions.assertFalse(inventory.isEmpty(1));
+        Item first = getUniqueItem();
+        Item second = getUniqueItem();
+        inventory.addItem(first);
+        inventory.addItem(second);
+        checkStacks(inventory, new ItemStack(first), new ItemStack(second));
 
         inventory.clearSlot(0);
-        Assertions.assertTrue(inventory.isEmpty(0));
-        Assertions.assertFalse(inventory.isEmpty(1));
+        checkStacks(inventory, null, new ItemStack(second));
 
         inventory.clearSlot(1);
-        Assertions.assertTrue(inventory.isEmpty(0));
-        Assertions.assertTrue(inventory.isEmpty(1));
+        checkStacks(inventory, null, null);
     }
 
-    /** Test combining slots. */
-    @Test
-    void testCombineSlots() {
+    /**
+     * Slots that don't exist, a slot with itself, and different items don't combine. Slots 0 to 2
+     * hold different items, the rest are empty.
+     */
+    @ParameterizedTest(name = "slot {0} into {1}")
+    @CsvSource({
+        // Out of range
+        "-1, 1",
+        "-1, 6",
+        "1, -1",
+        "1, 6",
+        "6, -1",
+        "6, 1",
+        // The same slot
+        "1, 1",
+        "2, 2",
+        // Different items
+        "1, 2",
+        "2, 1"
+    })
+    void testCombineSlotsRefused(int source, int destination) {
         Inventory inventory = new Inventory(6);
         Item first = getUniqueItem();
         Item second = getUniqueItem();
         Item third = getUniqueItem();
-
         inventory.setItem(0, first, 1);
         inventory.setItem(1, second, 5);
         inventory.setItem(2, third, 11);
-        inventory.setItem(5, second, 2);
 
-        // Easy boundary tests
-        Assertions.assertFalse(inventory.combineSlots(-1, 1));
-        Assertions.assertFalse(inventory.combineSlots(-1, 6));
-        Assertions.assertFalse(inventory.combineSlots(1, -1));
-        Assertions.assertFalse(inventory.combineSlots(1, 6));
-        Assertions.assertFalse(inventory.combineSlots(6, -1));
-        Assertions.assertFalse(inventory.combineSlots(6, 1));
+        assertFalse(inventory.combineSlots(source, destination));
 
-        // same slot
-        Assertions.assertFalse(inventory.combineSlots(1, 1));
-        Assertions.assertFalse(inventory.combineSlots(2, 2));
-
-        // Unstackable
-        Assertions.assertFalse(inventory.combineSlots(1, 2));
-        Assertions.assertFalse(inventory.combineSlots(2, 1));
-
-        // stackable
-        Assertions.assertTrue(inventory.splitStack(1, 3));
-        Assertions.assertTrue(inventory.splitStack(2, 9));
-
-        Assertions.assertEquals(2, inventory.getItemCount(1));
-        Assertions.assertEquals(2, inventory.getItemCount(2));
-        Assertions.assertEquals(3, inventory.getItemCount(3));
-        Assertions.assertEquals(9, inventory.getItemCount(4));
-        Assertions.assertEquals(2, inventory.getItemCount(5));
-
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertEquals(second, inventory.getItem(3).get());
-        Assertions.assertEquals(third, inventory.getItem(4).get());
-        Assertions.assertEquals(second, inventory.getItem(5).get());
-
-        Assertions.assertTrue(inventory.combineSlots(5, 3));
-        Assertions.assertEquals(2, inventory.getItemCount(1));
-        Assertions.assertEquals(2, inventory.getItemCount(2));
-        Assertions.assertEquals(5, inventory.getItemCount(3));
-        Assertions.assertEquals(9, inventory.getItemCount(4));
-        Assertions.assertEquals(0, inventory.getItemCount(5));
-        Assertions.assertTrue(inventory.isEmpty(5));
-
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertEquals(second, inventory.getItem(3).get());
-        Assertions.assertEquals(third, inventory.getItem(4).get());
-        Assertions.assertTrue(inventory.getItem(5).isEmpty());
-
-        Assertions.assertTrue(inventory.combineSlots(3, 1));
-        Assertions.assertEquals(7, inventory.getItemCount(1));
-        Assertions.assertEquals(2, inventory.getItemCount(2));
-        Assertions.assertEquals(0, inventory.getItemCount(3));
-        Assertions.assertEquals(9, inventory.getItemCount(4));
-        Assertions.assertEquals(0, inventory.getItemCount(5));
-        Assertions.assertTrue(inventory.isEmpty(3));
-        Assertions.assertTrue(inventory.isEmpty(5));
-
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertTrue(inventory.getItem(3).isEmpty());
-        Assertions.assertEquals(third, inventory.getItem(4).get());
-        Assertions.assertTrue(inventory.getItem(5).isEmpty());
-
-        Assertions.assertTrue(inventory.combineSlots(4, 2));
-        Assertions.assertEquals(7, inventory.getItemCount(1));
-        Assertions.assertEquals(11, inventory.getItemCount(2));
-        Assertions.assertEquals(0, inventory.getItemCount(3));
-        Assertions.assertEquals(0, inventory.getItemCount(4));
-        Assertions.assertEquals(0, inventory.getItemCount(5));
-        Assertions.assertTrue(inventory.isEmpty(3));
-        Assertions.assertTrue(inventory.isEmpty(4));
-        Assertions.assertTrue(inventory.isEmpty(5));
-
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertTrue(inventory.getItem(3).isEmpty());
-        Assertions.assertTrue(inventory.getItem(4).isEmpty());
-        Assertions.assertTrue(inventory.getItem(5).isEmpty());
-
-        Assertions.assertTrue(inventory.combineSlots(1, 4));
-        Assertions.assertTrue(inventory.combineSlots(2, 5));
-        Assertions.assertEquals(0, inventory.getItemCount(1));
-        Assertions.assertEquals(0, inventory.getItemCount(2));
-        Assertions.assertEquals(0, inventory.getItemCount(3));
-        Assertions.assertEquals(7, inventory.getItemCount(4));
-        Assertions.assertEquals(11, inventory.getItemCount(5));
-        Assertions.assertTrue(inventory.isEmpty(1));
-        Assertions.assertTrue(inventory.isEmpty(2));
-        Assertions.assertTrue(inventory.isEmpty(3));
-
-        Assertions.assertEquals(second, inventory.getItem(4).get());
-        Assertions.assertEquals(third, inventory.getItem(5).get());
-        Assertions.assertTrue(inventory.getItem(1).isEmpty());
-        Assertions.assertTrue(inventory.getItem(2).isEmpty());
-        Assertions.assertTrue(inventory.getItem(3).isEmpty());
+        checkStacks(
+                inventory,
+                new ItemStack(first),
+                new ItemStack(second, 5),
+                new ItemStack(third, 11),
+                null,
+                null,
+                null);
     }
 
-    /** Tests the constructor. */
+    /** Slots of the same item add up in the destination and leave the source empty. */
+    @Test
+    void testCombineSlots() {
+        Inventory inventory = new Inventory(5);
+        Item first = getUniqueItem();
+        Item second = getUniqueItem();
+        inventory.setItem(0, first, 2);
+        inventory.setItem(1, second, 2);
+        inventory.setItem(2, first, 3);
+        inventory.setItem(3, second, 9);
+        inventory.setItem(4, first, 2);
+
+        assertTrue(inventory.combineSlots(4, 2));
+        checkStacks(
+                inventory,
+                new ItemStack(first, 2),
+                new ItemStack(second, 2),
+                new ItemStack(first, 5),
+                new ItemStack(second, 9),
+                null);
+
+        assertTrue(inventory.combineSlots(2, 0));
+        checkStacks(
+                inventory,
+                new ItemStack(first, 7),
+                new ItemStack(second, 2),
+                null,
+                new ItemStack(second, 9),
+                null);
+
+        assertTrue(inventory.combineSlots(3, 1));
+        checkStacks(
+                inventory, new ItemStack(first, 7), new ItemStack(second, 11), null, null, null);
+    }
+
+    /** Combining into an empty slot moves the stack. */
+    @Test
+    void testCombineSlotsIntoEmpty() {
+        Inventory inventory = new Inventory(4);
+        Item first = getUniqueItem();
+        Item second = getUniqueItem();
+        inventory.setItem(0, first, 7);
+        inventory.setItem(1, second, 11);
+
+        assertTrue(inventory.combineSlots(0, 2));
+        assertTrue(inventory.combineSlots(1, 3));
+
+        checkStacks(inventory, null, null, new ItemStack(first, 7), new ItemStack(second, 11));
+    }
+
+    /** An inventory needs at least one slot. */
     @Test
     void testConstructor() {
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> {
-                    @SuppressWarnings("unused")
-                    Inventory ignored = new Inventory(-1);
-                });
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> {
-                    @SuppressWarnings("unused")
-                    Inventory ignored = new Inventory(0);
-                });
-
-        Inventory inventory = new Inventory(1);
-        Assertions.assertNotNull(inventory);
+        assertThrows(IllegalArgumentException.class, () -> new Inventory(-1));
+        assertThrows(IllegalArgumentException.class, () -> new Inventory(0));
     }
 
     /** Tests fetching items from the inventory. */
@@ -384,29 +374,17 @@ class TestInventory {
         inventory.setItem(2, third, 1);
         inventory.addItem(fifth);
 
-        Assertions.assertNotNull(inventory.getItem(0));
-        Assertions.assertNotNull(inventory.getItem(1));
-        Assertions.assertNotNull(inventory.getItem(2));
-        Assertions.assertNotNull(inventory.getItem(3));
-        Assertions.assertNotNull(inventory.getItem(4));
-
-        Assertions.assertTrue(inventory.getItem(0).isPresent());
-        Assertions.assertTrue(inventory.getItem(1).isPresent());
-        Assertions.assertTrue(inventory.getItem(2).isPresent());
-        Assertions.assertTrue(inventory.getItem(3).isPresent());
-        Assertions.assertTrue(inventory.getItem(4).isPresent());
-
-        Assertions.assertEquals(first, inventory.getItem(0).get());
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertEquals(fourth, inventory.getItem(3).get());
-        Assertions.assertEquals(fifth, inventory.getItem(4).get());
+        checkStacks(
+                inventory,
+                new ItemStack(first),
+                new ItemStack(second),
+                new ItemStack(third),
+                new ItemStack(fourth, 2),
+                new ItemStack(fifth));
 
         // Edge cases
-        Assertions.assertNotNull(inventory.getItem(-1));
-        Assertions.assertNotNull(inventory.getItem(5));
-        Assertions.assertTrue(inventory.getItem(-1).isEmpty());
-        Assertions.assertTrue(inventory.getItem(5).isEmpty());
+        assertEquals(Optional.empty(), inventory.getItem(-1));
+        assertEquals(Optional.empty(), inventory.getItem(5));
     }
 
     /** Check the item counts. */
@@ -415,38 +393,38 @@ class TestInventory {
         Inventory inventory = new Inventory(5);
 
         // Edge cases
-        Assertions.assertEquals(0, inventory.getItemCount(-1));
-        Assertions.assertEquals(0, inventory.getItemCount(5));
+        assertEquals(0, inventory.getItemCount(-1));
+        assertEquals(0, inventory.getItemCount(5));
 
         // Normal stacks
         Item stackable = getUniqueItem();
         inventory.setItem(0, stackable, ItemStack.MAX_STACK_SIZE);
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
+        assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
         inventory.setItem(1, stackable, 1);
-        Assertions.assertEquals(1, inventory.getItemCount(1));
+        assertEquals(1, inventory.getItemCount(1));
         inventory.setItem(2, stackable, 5);
-        Assertions.assertEquals(5, inventory.getItemCount(2));
+        assertEquals(5, inventory.getItemCount(2));
 
         Item unstackable = getUniqueItem();
         inventory.setItem(3, unstackable, 1);
-        Assertions.assertEquals(1, inventory.getItemCount(3));
+        assertEquals(1, inventory.getItemCount(3));
 
         // Try force overwriting
         inventory.setItem(1, unstackable, 1);
-        Assertions.assertEquals(1, inventory.getItemCount(1));
+        assertEquals(1, inventory.getItemCount(1));
 
         inventory.setItem(3, stackable, 4);
-        Assertions.assertEquals(4, inventory.getItemCount(3));
+        assertEquals(4, inventory.getItemCount(3));
     }
 
     /** Test the get size method. */
     @Test
     void testGetSize() {
         Inventory inventory = new Inventory(1);
-        Assertions.assertEquals(1, inventory.getSize());
+        assertEquals(1, inventory.getSize());
 
         inventory = new Inventory(999);
-        Assertions.assertEquals(999, inventory.getSize());
+        assertEquals(999, inventory.getSize());
     }
 
     /** Tests logic for checking empty slots. */
@@ -454,213 +432,147 @@ class TestInventory {
     void testHasEmptySlot() {
         Inventory inventory = new Inventory(2);
         // Add and remove some items and check it reports empty correctly
-        Assertions.assertTrue(inventory.hasEmptySlot());
+        assertTrue(inventory.hasEmptySlot());
         inventory.addItem(getUniqueItem());
-        Assertions.assertTrue(inventory.hasEmptySlot());
+        assertTrue(inventory.hasEmptySlot());
         inventory.addItem(getUniqueItem());
-        Assertions.assertFalse(inventory.hasEmptySlot());
+        assertFalse(inventory.hasEmptySlot());
         inventory.clearSlot(0);
-        Assertions.assertTrue(inventory.hasEmptySlot());
+        assertTrue(inventory.hasEmptySlot());
         inventory.addItem(getUniqueItem());
-        Assertions.assertFalse(inventory.hasEmptySlot());
+        assertFalse(inventory.hasEmptySlot());
         inventory.clearSlot(1);
-        Assertions.assertTrue(inventory.hasEmptySlot());
+        assertTrue(inventory.hasEmptySlot());
         // Fill it back up and delete invalid slots, leaving it still full
         inventory.addItem(getUniqueItem());
         inventory.clearSlot(-1);
         inventory.clearSlot(2);
-        Assertions.assertFalse(inventory.hasEmptySlot());
+        assertFalse(inventory.hasEmptySlot());
     }
 
     /** Check if slots report empty correctly, using both isEmpty and hasItem. */
     @Test
     void testIsEmpty() {
         Inventory inventory = new Inventory(2);
-        // Actually empty slots
-        Assertions.assertTrue(inventory.isEmpty(0));
-        Assertions.assertFalse(inventory.hasItem(0));
-        Assertions.assertTrue(inventory.isEmpty(1));
-        Assertions.assertFalse(inventory.hasItem(1));
+        Item first = getUniqueItem();
+        Item second = getUniqueItem();
+        checkStacks(inventory, null, null);
 
         // impossible slots
-        Assertions.assertTrue(inventory.isEmpty(-1));
-        Assertions.assertFalse(inventory.hasItem(-1));
-        Assertions.assertTrue(inventory.isEmpty(2));
-        Assertions.assertFalse(inventory.hasItem(2));
-        Assertions.assertTrue(inventory.isEmpty(99));
-        Assertions.assertFalse(inventory.hasItem(99));
+        for (int slot : new int[] {-1, 2, 99}) {
+            assertTrue(inventory.isEmpty(slot));
+            assertFalse(inventory.hasItem(slot));
+        }
 
-        inventory.addItem(getUniqueItem());
-        Assertions.assertFalse(inventory.isEmpty(0));
-        Assertions.assertTrue(inventory.hasItem(0));
-        Assertions.assertTrue(inventory.isEmpty(1));
-        Assertions.assertFalse(inventory.hasItem(1));
+        inventory.addItem(first);
+        checkStacks(inventory, new ItemStack(first), null);
 
-        inventory.addItem(getUniqueItem());
-        Assertions.assertFalse(inventory.isEmpty(0));
-        Assertions.assertTrue(inventory.hasItem(0));
-        Assertions.assertFalse(inventory.isEmpty(1));
-        Assertions.assertTrue(inventory.hasItem(1));
+        inventory.addItem(second);
+        checkStacks(inventory, new ItemStack(first), new ItemStack(second));
 
         inventory.clearSlot(0);
-        Assertions.assertTrue(inventory.isEmpty(0));
-        Assertions.assertFalse(inventory.hasItem(0));
-        Assertions.assertFalse(inventory.isEmpty(1));
-        Assertions.assertTrue(inventory.hasItem(1));
+        checkStacks(inventory, null, new ItemStack(second));
     }
 
     /** Test forcibly setting items. */
     @Test
     void testSetItem() {
-        Inventory inventory = new Inventory(5);
-
+        Inventory inventory = new Inventory(3);
         Item first = getUniqueItem();
+        Item second = getUniqueItem();
 
         // Check edge cases for exceptions
         inventory.setItem(-1, first, 1);
-        inventory.setItem(5, first, 1);
+        inventory.setItem(3, first, 1);
         inventory.setItem(0, first, -1);
-        Assertions.assertTrue(inventory.isEmpty(0));
+        checkStacks(inventory, null, null, null);
 
         // Will work but won't actually store above max stack size
         inventory.setItem(0, first, ItemStack.MAX_STACK_SIZE + 1);
-        Assertions.assertTrue(inventory.getItem(0).isPresent());
-        Assertions.assertEquals(first, inventory.getItem(0).get());
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, inventory.getItemCount(0));
-
-        Item second = getUniqueItem();
         inventory.setItem(1, second, 5);
-        Assertions.assertTrue(inventory.getItem(1).isPresent());
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(5, inventory.getItemCount(1));
+        checkStacks(
+                inventory,
+                new ItemStack(first, ItemStack.MAX_STACK_SIZE),
+                new ItemStack(second, 5),
+                null);
     }
 
     /** Test splitting stacks. */
     @Test
     void testSplitStack() {
         Inventory inventory = new Inventory(5);
-        Item first = getUniqueItem();
+        ItemStack first = new ItemStack(getUniqueItem(), 1);
         Item second = getUniqueItem();
         Item third = getUniqueItem();
-
-        inventory.setItem(0, first, 1);
+        inventory.setItem(0, first.getItem(), 1);
         inventory.setItem(1, second, 5);
         inventory.setItem(2, third, 11);
 
         // Easy boundary tests
-        Assertions.assertFalse(inventory.splitStack(-1, 1));
-        Assertions.assertFalse(inventory.splitStack(6, 1));
-        Assertions.assertFalse(inventory.splitStack(2, -1));
-        Assertions.assertFalse(inventory.splitStack(2, 0));
+        assertFalse(inventory.splitStack(-1, 1));
+        assertFalse(inventory.splitStack(6, 1));
+        assertFalse(inventory.splitStack(2, -1));
+        assertFalse(inventory.splitStack(2, 0));
 
-        Assertions.assertFalse(inventory.splitStack(0, 1));
-        Assertions.assertFalse(inventory.splitStack(0, 2));
+        // Not enough to split
+        assertFalse(inventory.splitStack(0, 1));
+        assertFalse(inventory.splitStack(0, 2));
 
-        Assertions.assertTrue(inventory.getItem(0).isPresent());
-        Assertions.assertTrue(inventory.getItem(1).isPresent());
-        Assertions.assertTrue(inventory.getItem(2).isPresent());
-        Assertions.assertTrue(inventory.getItem(3).isEmpty());
+        checkStacks(
+                inventory, first, new ItemStack(second, 5), new ItemStack(third, 11), null, null);
 
         // stackable
-        Assertions.assertTrue(inventory.splitStack(1, 3));
-        Assertions.assertTrue(inventory.getItem(3).isPresent());
-        Assertions.assertEquals(2, inventory.getItemCount(1));
-        Assertions.assertEquals(3, inventory.getItemCount(3));
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(second, inventory.getItem(3).get());
-
-        Assertions.assertTrue(inventory.splitStack(2, 9));
-        Assertions.assertTrue(inventory.getItem(4).isPresent());
-        Assertions.assertEquals(2, inventory.getItemCount(2));
-        Assertions.assertEquals(9, inventory.getItemCount(4));
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertEquals(third, inventory.getItem(4).get());
+        assertTrue(inventory.splitStack(1, 3));
+        assertTrue(inventory.splitStack(2, 9));
+        final ItemStack[] split = {
+            first,
+            new ItemStack(second, 2),
+            new ItemStack(third, 2),
+            new ItemStack(second, 3),
+            new ItemStack(third, 9)
+        };
+        checkStacks(inventory, split);
 
         // Full inventory
-        Assertions.assertFalse(inventory.splitStack(2, 1));
-        Assertions.assertFalse(inventory.splitStack(3, 1));
-        Assertions.assertFalse(inventory.splitStack(4, 1));
+        assertFalse(inventory.splitStack(2, 1));
+        assertFalse(inventory.splitStack(3, 1));
+        assertFalse(inventory.splitStack(4, 1));
+        checkStacks(inventory, split);
     }
 
     /** Test swapping items around. */
     @Test
     void testSwapSlots() {
         Inventory inventory = new Inventory(6);
-        Item first = getUniqueItem();
-        Item second = getUniqueItem();
-        Item third = getUniqueItem();
-        Item fourth = getUniqueItem();
+        ItemStack first = new ItemStack(getUniqueItem(), 1);
+        ItemStack second = new ItemStack(getUniqueItem(), 1);
+        ItemStack third = new ItemStack(getUniqueItem(), 5);
+        ItemStack fourth = new ItemStack(getUniqueItem(), 11);
+        inventory.setItem(0, first.getItem(), 1);
+        inventory.setItem(1, second.getItem(), 1);
+        inventory.setItem(2, third.getItem(), 5);
+        inventory.setItem(3, fourth.getItem(), 11);
+        checkStacks(inventory, first, second, third, fourth, null, null);
 
-        List<Item> expectedItems = new ArrayList<>(List.of(first, second, third, fourth));
-        expectedItems.add(null);
-        expectedItems.add(null);
-        List<Integer> expectedCounts = new ArrayList<>(List.of(1, 1, 5, 11, 0, 0));
-        inventory.setItem(0, first, 1);
-        inventory.setItem(1, second, 1);
-        inventory.setItem(2, third, 5);
-        inventory.setItem(3, fourth, 11);
-
-        // Sanity check our starting state, before the wild swaps start
-        Assertions.assertNotNull(inventory.getItem(0));
-        Assertions.assertNotNull(inventory.getItem(1));
-        Assertions.assertNotNull(inventory.getItem(2));
-        Assertions.assertNotNull(inventory.getItem(3));
-        Assertions.assertNotNull(inventory.getItem(4));
-        Assertions.assertNotNull(inventory.getItem(5));
-
-        Assertions.assertTrue(inventory.getItem(0).isPresent());
-        Assertions.assertTrue(inventory.getItem(1).isPresent());
-        Assertions.assertTrue(inventory.getItem(2).isPresent());
-        Assertions.assertTrue(inventory.getItem(3).isPresent());
-
-        Assertions.assertEquals(first, inventory.getItem(0).get());
-        Assertions.assertEquals(second, inventory.getItem(1).get());
-        Assertions.assertEquals(third, inventory.getItem(2).get());
-        Assertions.assertEquals(fourth, inventory.getItem(3).get());
-        Assertions.assertTrue(inventory.getItem(4).isEmpty());
-        Assertions.assertTrue(inventory.getItem(5).isEmpty());
-
-        // Swap two stackables
         inventory.swapSlots(0, 1);
-        // now 2s, 1s, 3u, 4u, _, _
-        Collections.swap(expectedItems, 0, 1);
-        Collections.swap(expectedCounts, 0, 1);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, second, first, third, fourth, null, null);
 
-        // Swap unstackables
         inventory.swapSlots(3, 2);
-        // now 2s, 1s, 4u, 3u, _, _
-        Collections.swap(expectedItems, 3, 2);
-        Collections.swap(expectedCounts, 3, 2);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, second, first, fourth, third, null, null);
 
-        // Swap stackable and empty slot
+        // With an empty slot
         inventory.swapSlots(1, 4);
-        // now 2s, _, 4u, 3u, 1s, _
-        Collections.swap(expectedItems, 1, 4);
-        Collections.swap(expectedCounts, 1, 4);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, second, null, fourth, third, first, null);
 
-        // Swap stackable and unstackable
         inventory.swapSlots(0, 2);
-        // now 4u, _, 2s, 3u, 1s, _
-        Collections.swap(expectedItems, 0, 2);
-        Collections.swap(expectedCounts, 0, 2);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, fourth, null, second, third, first, null);
 
-        // Swap empty slot and unstackable
         inventory.swapSlots(5, 3);
-        // now 4u, _, 2s, _, 1s, 3u
-        Collections.swap(expectedItems, 5, 3);
-        Collections.swap(expectedCounts, 5, 3);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, fourth, null, second, null, first, third);
 
-        // Swap empty slots
+        // Two empty slots
         inventory.swapSlots(1, 3);
-        // now 4u, _, 2s, _, 1s, 3u
-        Collections.swap(expectedItems, 1, 3);
-        Collections.swap(expectedCounts, 1, 3);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, fourth, null, second, null, first, third);
 
         // invalid swaps
         inventory.swapSlots(0, 0);
@@ -670,6 +582,6 @@ class TestInventory {
         inventory.swapSlots(98, -1);
         inventory.swapSlots(-1, 4);
         inventory.swapSlots(99, 5);
-        checkStacks(inventory, expectedItems, expectedCounts);
+        checkStacks(inventory, fourth, null, second, null, first, third);
     }
 }

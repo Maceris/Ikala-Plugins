@@ -2,183 +2,149 @@ package com.ikalagaming.factory.item;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.content.kvt.KVT;
 import com.ikalagaming.content.kvt.Node;
 import com.ikalagaming.factory.crafting.InputItem;
 import com.ikalagaming.factory.crafting.ItemMatchCondition;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
 class TestItemMatchCondition {
+    private static final String DAMAGE = "damage";
 
-    private Item expectedItem;
-    private ItemStack stack;
+    /** What the recipe asks for. */
+    private final Item wanted =
+            new Item("lotomation:sword", "steel", Set.of("weapon", "tool"), damage(100));
 
-    @BeforeEach
-    void setUp() {
-        var expectedName = "lotomation:sword";
-        var expectedMaterial = "steel";
-        var expectedTags = Set.of("weapon", "tool");
-        KVT expectedKVT = new Node();
-        expectedKVT.addInteger("damage", 100);
-        expectedItem =
-                Item.builder()
-                        .name(expectedName)
-                        .material(expectedMaterial)
-                        .tags(expectedTags)
-                        .kvt(expectedKVT)
-                        .build();
-        stack = new ItemStack(expectedItem);
+    /** An item that has nothing in common with the one wanted. */
+    private final Item other =
+            new Item("lotomation:gold_bar", "gold", Set.of("shiny", "metal"), damage(99));
+
+    private static Node damage(int damage) {
+        final Node kvt = new Node();
+        kvt.addInteger(DAMAGE, damage);
+        return kvt;
+    }
+
+    /**
+     * Whether an item matches an ingredient.
+     *
+     * @param condition The condition to check with.
+     * @param ingredient The item the recipe asks for.
+     * @param actual The item there is.
+     * @return Whether they match.
+     */
+    private static boolean matches(ItemMatchCondition condition, Item ingredient, Item actual) {
+        return condition.matches(new InputItem(new ItemStack(ingredient)), new ItemStack(actual));
+    }
+
+    /**
+     * Whether an item matches {@link #wanted}.
+     *
+     * @param condition The condition to check with.
+     * @param actual The item there is.
+     * @return Whether they match.
+     */
+    private boolean matches(ItemMatchCondition condition, Item actual) {
+        return matches(condition, wanted, actual);
     }
 
     @Test
     void testExactMatch() {
-        var recipeItem = new InputItem(stack);
-        KVT differentKVT = new Node();
-        differentKVT.addInteger("damage", 99);
+        var exact = ItemMatchCondition.EXACT;
 
-        var differentItem = expectedItem.toBuilder().kvt(differentKVT).build();
-        var differentStack = new ItemStack(differentItem);
+        assertTrue(matches(exact, wanted.toBuilder().build()));
+        assertFalse(matches(exact, wanted.toBuilder().name(other.getName()).build()));
+        assertFalse(matches(exact, wanted.toBuilder().material(other.getMaterial()).build()));
+        assertFalse(matches(exact, wanted.toBuilder().tags(other.getTags()).build()));
+        assertFalse(matches(exact, wanted.toBuilder().kvt(other.getKvt()).build()));
+    }
 
-        var matcher = ItemMatchCondition.EXACT;
+    /** What the ingredient has must match, and may have more tags and data. */
+    @Test
+    void testMatchDefault() {
+        var byDefault = ItemMatchCondition.DEFAULT;
+        var moreData = damage(100);
+        moreData.addInteger("age", 3);
 
-        assertTrue(matcher.matches(recipeItem, stack));
-        assertFalse(matcher.matches(recipeItem, differentStack));
+        assertTrue(matches(byDefault, wanted.toBuilder().build()));
+        assertTrue(
+                matches(
+                        byDefault,
+                        wanted.toBuilder()
+                                .tags(Set.of("weapon", "tool", "burning"))
+                                .kvt(moreData)
+                                .build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().name(other.getName()).build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().material(other.getMaterial()).build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().tags(Set.of("weapon")).build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().kvt(other.getKvt()).build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().kvt(new Node()).build()));
+        assertFalse(matches(byDefault, wanted.toBuilder().kvt(null).build()));
+    }
+
+    /** More data is fine inside a node too, but what the ingredient has there must match. */
+    @Test
+    void testMatchDefaultNestedData() {
+        var byDefault = ItemMatchCondition.DEFAULT;
+        var nested = wanted.toBuilder().kvt(nodeOf(damage(5))).build();
+        var moreData = damage(5);
+        moreData.addInteger("age", 3);
+
+        assertTrue(matches(byDefault, nested, nested.toBuilder().kvt(nodeOf(moreData)).build()));
+        assertFalse(matches(byDefault, nested, nested.toBuilder().kvt(nodeOf(damage(6))).build()));
+    }
+
+    private static Node nodeOf(Node child) {
+        var parent = new Node();
+        parent.addNode("stats", child);
+        return parent;
+    }
+
+    /** What the ingredient leaves out can be anything. */
+    @Test
+    void testMatchDefaultOnlyName() {
+        var onlyName = new Item(wanted.getName());
+
+        assertTrue(matches(ItemMatchCondition.DEFAULT, onlyName, wanted));
+        assertFalse(matches(ItemMatchCondition.DEFAULT, onlyName, other));
     }
 
     @Test
     void testMatchAllTags() {
-        var expectedName = "lotomation:sword";
-        var expectedMaterial = "steel";
-        var expectedTags = Set.of("weapon", "tool");
-        KVT expectedKVT = new Node();
-        expectedKVT.addInteger("damage", 100);
+        var allTags = ItemMatchCondition.MATCH_ALL_TAGS;
 
-        expectedItem =
-                Item.builder()
-                        .name(expectedName)
-                        .material(expectedMaterial)
-                        .tags(expectedTags)
-                        .kvt(expectedKVT)
-                        .build();
-        stack = new ItemStack(expectedItem);
-
-        var recipeItem = new InputItem(stack);
-
-        KVT differentKVT = new Node();
-        differentKVT.addInteger("damage", 99);
-        var differentItem =
-                expectedItem.toBuilder()
-                        .kvt(differentKVT)
-                        .tags(Set.of("burning", "weapon"))
-                        .name("lotomation:steel_bar")
-                        .material("gold")
-                        .build();
-        var differentStack = new ItemStack(differentItem);
-
-        var similarItem =
-                expectedItem.toBuilder()
-                        .kvt(differentKVT)
-                        .tags(Set.of("tool", "weapon"))
-                        .name("lotomation:steel_bar")
-                        .material("gold")
-                        .build();
-        var similarStack = new ItemStack(similarItem);
-
-        var matcher = ItemMatchCondition.MATCH_ALL_TAGS;
-
-        assertTrue(matcher.matches(recipeItem, stack));
-        assertTrue(matcher.matches(recipeItem, similarStack));
-        assertFalse(matcher.matches(recipeItem, differentStack));
+        assertTrue(matches(allTags, wanted));
+        assertTrue(matches(allTags, other.toBuilder().tags(wanted.getTags()).build()));
+        assertFalse(matches(allTags, wanted.toBuilder().tags(Set.of("burning", "weapon")).build()));
     }
 
     @Test
     void testMatchAnyTags() {
-        var expectedName = "lotomation:sword";
-        var expectedMaterial = "steel";
-        var expectedTags = Set.of("weapon", "tool");
-        KVT expectedKVT = new Node();
-        expectedKVT.addInteger("damage", 100);
+        var anyTags = ItemMatchCondition.MATCH_ANY_TAGS;
 
-        expectedItem =
-                Item.builder()
-                        .name(expectedName)
-                        .material(expectedMaterial)
-                        .tags(expectedTags)
-                        .kvt(expectedKVT)
-                        .build();
-        stack = new ItemStack(expectedItem);
-
-        var recipeItem = new InputItem(stack);
-
-        KVT differentKVT = new Node();
-        differentKVT.addInteger("damage", 99);
-        var differentItem =
-                expectedItem.toBuilder()
-                        .kvt(differentKVT)
-                        .tags(Set.of("burning", "weapon2"))
-                        .name("lotomation:steel_bar")
-                        .material("gold")
-                        .build();
-        var differentStack = new ItemStack(differentItem);
-
-        var similarItem =
-                expectedItem.toBuilder()
-                        .kvt(differentKVT)
-                        .tags(Set.of("burning", "weapon"))
-                        .name("lotomation:steel_bar")
-                        .material("gold")
-                        .build();
-        var similarStack = new ItemStack(similarItem);
-
-        var matcher = ItemMatchCondition.MATCH_ANY_TAGS;
-
-        assertTrue(matcher.matches(recipeItem, stack));
-        assertTrue(matcher.matches(recipeItem, similarStack));
-        assertFalse(matcher.matches(recipeItem, differentStack));
+        assertTrue(matches(anyTags, wanted));
+        assertTrue(matches(anyTags, other.toBuilder().tags(Set.of("burning", "weapon")).build()));
+        assertFalse(
+                matches(anyTags, wanted.toBuilder().tags(Set.of("burning", "weapon2")).build()));
     }
 
     @Test
     void testMatchMaterial() {
-        var recipeItem = new InputItem(stack);
-        KVT differentKVT = new Node();
-        differentKVT.addInteger("damage", 99);
+        var material = ItemMatchCondition.MATCH_MATERIAL;
 
-        var differentItem =
-                expectedItem.toBuilder()
-                        .kvt(differentKVT)
-                        .tags(Set.of("different"))
-                        .material("gold")
-                        .build();
-        var differentStack = new ItemStack(differentItem);
-
-        var similarItem =
-                expectedItem.toBuilder().kvt(differentKVT).name("lotomation:steel_bar").build();
-        var similarStack = new ItemStack(similarItem);
-
-        var matcher = ItemMatchCondition.MATCH_MATERIAL;
-
-        assertTrue(matcher.matches(recipeItem, stack));
-        assertTrue(matcher.matches(recipeItem, similarStack));
-        assertFalse(matcher.matches(recipeItem, differentStack));
+        assertTrue(matches(material, wanted));
+        assertTrue(matches(material, other.toBuilder().material(wanted.getMaterial()).build()));
+        assertFalse(matches(material, wanted.toBuilder().material(other.getMaterial()).build()));
     }
 
     @Test
     void testMatchName() {
-        var recipeItem = new InputItem(stack);
-        KVT differentKVT = new Node();
-        differentKVT.addInteger("damage", 99);
+        var name = ItemMatchCondition.MATCH_NAME;
 
-        var differentItem =
-                expectedItem.toBuilder().kvt(differentKVT).tags(Set.of("different")).build();
-        var differentStack = new ItemStack(differentItem);
-
-        var matcher = ItemMatchCondition.MATCH_NAME;
-
-        assertTrue(matcher.matches(recipeItem, stack));
-        assertTrue(matcher.matches(recipeItem, differentStack));
+        assertTrue(matches(name, wanted));
+        assertTrue(matches(name, other.toBuilder().name(wanted.getName()).build()));
+        assertFalse(matches(name, wanted.toBuilder().name(other.getName()).build()));
     }
 }

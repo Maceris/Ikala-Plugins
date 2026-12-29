@@ -1,312 +1,166 @@
 package com.ikalagaming.factory.inventory;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
 
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for Item Stacks.
+ * Tests for inventory slots.
  *
  * @author Ches Burks
  */
 class TestInventorySlot {
+    private static final Item DIRT = new Item("lotomation:dirt");
+
+    private static final Item GRASS = new Item("lotomation:grass");
+
     /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we can
-     * transfer a whole stack.
+     * Make a slot holding a stack.
+     *
+     * @param item The item.
+     * @param count How many of it.
+     * @return The slot.
      */
+    private static InventorySlot slot(Item item, int count) {
+        final InventorySlot slot = new InventorySlot();
+        assertTrue(slot.setItemStack(new ItemStack(item, count)));
+        return slot;
+    }
+
+    /**
+     * Check that a slot holds a stack.
+     *
+     * @param item The item expected.
+     * @param count How many of it are expected.
+     * @param slot The slot.
+     */
+    private static void checkHolds(Item item, int count, InventorySlot slot) {
+        assertFalse(slot.isEmpty());
+        assertEquals(count, slot.getCount());
+        assertEquals(item, slot.getItem());
+        assertEquals(new ItemStack(item, count), slot.getItemStack());
+    }
+
+    /**
+     * Check that a slot has nothing in it.
+     *
+     * @param slot The slot.
+     */
+    private static void checkEmpty(InventorySlot slot) {
+        assertTrue(slot.isEmpty());
+        assertEquals(0, slot.getCount());
+        assertNull(slot.getItem());
+        assertNull(slot.getItemStack());
+    }
+
     @Test
     void testCombineCompleteTransfer() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
-        ItemStack firstStack = new ItemStack(firstItem, 2);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        InventorySlot source = slot(DIRT, 4);
+        InventorySlot destination = slot(DIRT, 2);
 
-        ItemStack secondStack = new ItemStack(firstItem, ItemStack.MAX_STACK_SIZE);
-        InventorySlot secondSlot = new InventorySlot();
-        secondSlot.setItemStack(secondStack);
+        assertTrue(InventorySlot.combine(source, destination));
 
-        firstStack.setCount(4);
-        secondStack.setCount(2);
-        Assertions.assertTrue(InventorySlot.combine(firstSlot, secondSlot));
-        Assertions.assertEquals(0, firstSlot.getCount());
-        Assertions.assertTrue(firstSlot.isEmpty());
-        Assertions.assertNull(firstSlot.getItemStack());
-        Assertions.assertEquals(6, secondSlot.getCount());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), firstItem));
+        checkEmpty(source);
+        checkHolds(DIRT, 6, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we are
-     * trying to combine different types of items.
-     */
     @Test
     void testCombineDifferentTypes() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
-        ItemStack firstStack = new ItemStack(firstItem, 2);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        InventorySlot source = slot(DIRT, 2);
+        InventorySlot destination = slot(GRASS, 5);
 
-        var secondItem = Item.builder().name("lotomation:grass").build();
-        ItemStack secondStack = new ItemStack(secondItem, 5);
-        InventorySlot secondSlot = new InventorySlot();
-        secondSlot.setItemStack(secondStack);
-        Assertions.assertFalse(InventorySlot.combine(firstSlot, secondSlot));
-        Assertions.assertEquals(2, firstSlot.getCount());
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(firstSlot.getItem(), firstItem));
-        Assertions.assertEquals(5, secondSlot.getCount());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), secondItem));
+        assertFalse(InventorySlot.combine(source, destination));
+
+        checkHolds(DIRT, 2, source);
+        checkHolds(GRASS, 5, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we have
-     * an empty destination.
-     */
     @Test
     void testCombineEmptyDestination() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
-        ItemStack firstStack = new ItemStack(firstItem, 1);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        InventorySlot source = slot(DIRT, 1);
+        InventorySlot destination = new InventorySlot();
 
-        InventorySlot secondSlot = new InventorySlot();
+        assertTrue(InventorySlot.combine(source, destination));
 
-        Assertions.assertTrue(InventorySlot.combine(firstSlot, secondSlot));
-        Assertions.assertEquals(1, secondSlot.getCount());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), firstItem));
-        Assertions.assertTrue(firstSlot.isEmpty());
-        Assertions.assertEquals(0, firstSlot.getCount());
+        checkEmpty(source);
+        checkHolds(DIRT, 1, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we have
-     * an empty source slot.
-     */
     @Test
     void testCombineEmptySource() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
+        InventorySlot source = new InventorySlot();
+        InventorySlot destination = slot(DIRT, 1);
 
-        ItemStack firstStack = new ItemStack(firstItem, 1);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        assertTrue(InventorySlot.combine(source, destination));
 
-        InventorySlot secondSlot = new InventorySlot();
-        Assertions.assertTrue(InventorySlot.combine(secondSlot, firstSlot));
-        Assertions.assertEquals(1, firstStack.getCount());
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(firstSlot.getItem(), firstItem));
+        checkEmpty(source);
+        checkHolds(DIRT, 1, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we have
-     * a full destination.
-     */
     @Test
     void testCombineFullDestination() {
-        var item = Item.builder().name("lotomation:dirt").build();
+        InventorySlot source = slot(DIRT, 2);
+        InventorySlot destination = slot(DIRT, ItemStack.MAX_STACK_SIZE);
 
-        ItemStack firstStack = new ItemStack(item, 2);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        assertFalse(InventorySlot.combine(source, destination));
 
-        var secondItem = Item.builder().name("lotomation:grass").build();
-        ItemStack secondStack = new ItemStack(secondItem, ItemStack.MAX_STACK_SIZE);
-        InventorySlot secondSlot = new InventorySlot();
-        secondSlot.setItemStack(secondStack);
-
-        Assertions.assertFalse(InventorySlot.combine(firstSlot, secondSlot));
-        Assertions.assertEquals(2, firstSlot.getCount());
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(firstSlot.getItem(), item));
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, secondSlot.getCount());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(firstSlot.getItem(), item));
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), secondItem));
+        checkHolds(DIRT, 2, source);
+        checkHolds(DIRT, ItemStack.MAX_STACK_SIZE, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we can
-     * only partially transfer items.
-     */
     @Test
     void testCombinePartialTransfer() {
-        var item = Item.builder().name("lotomation:dirt").build();
-        ItemStack firstStack = new ItemStack(item, 2);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        InventorySlot source = slot(DIRT, 5);
+        InventorySlot destination = slot(DIRT, ItemStack.MAX_STACK_SIZE - 2);
 
-        ItemStack secondStack = new ItemStack(item, ItemStack.MAX_STACK_SIZE);
-        InventorySlot secondSlot = new InventorySlot();
-        secondSlot.setItemStack(secondStack);
+        assertFalse(InventorySlot.combine(source, destination));
 
-        firstStack.setCount(5);
-        secondStack.setCount(ItemStack.MAX_STACK_SIZE - 2);
-        Assertions.assertFalse(InventorySlot.combine(firstSlot, secondSlot));
-        Assertions.assertEquals(3, firstSlot.getCount());
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertEquals(firstSlot.getItemStack().getItem().getName(), item.getName());
-        Assertions.assertEquals(ItemStack.MAX_STACK_SIZE, secondSlot.getCount());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), item));
+        checkHolds(DIRT, 3, source);
+        checkHolds(DIRT, ItemStack.MAX_STACK_SIZE, destination);
     }
 
-    /**
-     * Test the {@link InventorySlot#combine(InventorySlot, InventorySlot)} method for when we try
-     * and transfer a stack to itself.
-     */
     @Test
     void testCombineSameObject() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
+        InventorySlot slot = slot(DIRT, 1);
 
-        ItemStack firstStack = new ItemStack(firstItem, 1);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        assertFalse(InventorySlot.combine(slot, slot));
 
-        Assertions.assertFalse(InventorySlot.combine(firstSlot, firstSlot));
-        Assertions.assertEquals(1, firstStack.getCount());
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertEquals(firstSlot.getItemStack().getItem().getName(), firstItem.getName());
+        checkHolds(DIRT, 1, slot);
     }
 
-    /** Test the {@link InventorySlot#getCount()} method. */
+    /** What a slot reports follows what is put in it and cleared from it. */
     @Test
-    void testGetCount() {
+    void testSetAndClear() {
         InventorySlot slot = new InventorySlot();
+        checkEmpty(slot);
 
-        Assertions.assertEquals(0, slot.getCount());
-
-        ItemStack stack = new ItemStack(Item.builder().name("lotomation:dirt").build(), 4);
-        slot.setItemStack(stack);
-        Assertions.assertEquals(stack.getCount(), slot.getCount());
-
-        slot.clear();
-        Assertions.assertEquals(0, slot.getCount());
-
-        slot.setItemStack(new ItemStack(Item.builder().name("lotomation:grass").build(), 1));
-        Assertions.assertEquals(1, slot.getCount());
+        ItemStack stack = new ItemStack(DIRT, 4);
+        assertTrue(slot.setItemStack(stack));
+        checkHolds(DIRT, 4, slot);
+        assertSame(stack, slot.getItemStack());
 
         slot.clear();
-        Assertions.assertEquals(0, slot.getCount());
+        checkEmpty(slot);
+
+        assertTrue(slot.setItemStack(new ItemStack(GRASS, 1)));
+        checkHolds(GRASS, 1, slot);
     }
 
-    /** Test the {@link InventorySlot#getItem()} method. */
-    @Test
-    void testGetItem() {
-        InventorySlot slot = new InventorySlot();
-
-        Item item;
-
-        item = slot.getItem();
-        Assertions.assertNull(item);
-
-        var firstItem = Item.builder().name("lotomation:dirt").build();
-        ItemStack stack = new ItemStack(firstItem, 4);
-        slot.setItemStack(stack);
-        item = slot.getItem();
-        Assertions.assertNotNull(item);
-        Assertions.assertEquals(firstItem.getName(), item.getName());
-
-        slot.clear();
-        item = slot.getItem();
-        Assertions.assertNull(item);
-
-        var secondItem = Item.builder().name("lotomation:grass").build();
-        slot.setItemStack(new ItemStack(secondItem, 1));
-        item = slot.getItem();
-        Assertions.assertNotNull(item);
-        Assertions.assertEquals(secondItem.getName(), item.getName());
-
-        slot.clear();
-        item = slot.getItem();
-        Assertions.assertNull(item);
-    }
-
-    /** Test the {@link InventorySlot#getItemStack()} method. */
-    @Test
-    void testGetItemStack() {
-        InventorySlot slot = new InventorySlot();
-
-        ItemStack itemStack;
-
-        itemStack = slot.getItemStack();
-        Assertions.assertNull(itemStack);
-
-        var firstItem = Item.builder().name("lotomation:dirt").build();
-        ItemStack stack = new ItemStack(firstItem, 4);
-        slot.setItemStack(stack);
-        itemStack = slot.getItemStack();
-        Assertions.assertNotNull(itemStack);
-        Assertions.assertTrue(ItemStack.isSameType(stack, itemStack));
-        Assertions.assertEquals(stack, itemStack);
-
-        slot.clear();
-        itemStack = slot.getItemStack();
-        Assertions.assertNull(itemStack);
-    }
-
-    /** Test the {@link InventorySlot#isEmpty()} method. */
-    @Test
-    void testIsEmpty() {
-        InventorySlot slot = new InventorySlot();
-
-        Assertions.assertTrue(slot.isEmpty());
-
-        slot.setItemStack(new ItemStack(Item.builder().name("lotomation:dirt").build(), 4));
-        Assertions.assertFalse(slot.isEmpty());
-
-        slot.clear();
-        Assertions.assertTrue(slot.isEmpty());
-
-        slot.setItemStack(new ItemStack(Item.builder().name("lotomation:grass").build(), 1));
-        Assertions.assertFalse(slot.isEmpty());
-    }
-
-    /** Test the {@link InventorySlot#swapContents(InventorySlot, InventorySlot)} method. */
     @Test
     void testSwapContents() {
-        var firstItem = Item.builder().name("lotomation:dirt").build();
+        InventorySlot first = slot(DIRT, 1);
+        InventorySlot second = slot(GRASS, 1);
 
-        ItemStack firstStack = new ItemStack(firstItem, 1);
-        InventorySlot firstSlot = new InventorySlot();
-        firstSlot.setItemStack(firstStack);
+        InventorySlot.swapContents(first, second);
+        checkHolds(GRASS, 1, first);
+        checkHolds(DIRT, 1, second);
 
-        var secondItem = Item.builder().name("lotomation:grass").build();
-        InventorySlot secondSlot = new InventorySlot();
-        secondSlot.setItemStack(new ItemStack(secondItem, 1));
-
-        InventorySlot.swapContents(firstSlot, secondSlot);
-        Assertions.assertFalse(firstSlot.isEmpty());
-        Assertions.assertFalse(secondSlot.isEmpty());
-        Assertions.assertTrue(Item.isSameType(firstSlot.getItem(), secondItem));
-        Assertions.assertTrue(Item.isSameType(secondSlot.getItem(), firstItem));
-        Assertions.assertNotNull(firstSlot.getItemStack());
-        Assertions.assertNotNull(secondSlot.getItemStack());
-
-        // swap back to be less confusing
-        InventorySlot.swapContents(firstSlot, secondSlot);
-
-        InventorySlot emptySlot = new InventorySlot();
-
-        InventorySlot.swapContents(firstSlot, emptySlot);
-        Assertions.assertTrue(firstSlot.isEmpty());
-        Assertions.assertFalse(emptySlot.isEmpty());
-        Assertions.assertTrue(Item.isSameType(emptySlot.getItem(), firstItem));
-        Assertions.assertNull(firstSlot.getItem());
-        Assertions.assertNotNull(emptySlot.getItemStack());
+        InventorySlot empty = new InventorySlot();
+        InventorySlot.swapContents(first, empty);
+        checkEmpty(first);
+        checkHolds(GRASS, 1, empty);
     }
 }

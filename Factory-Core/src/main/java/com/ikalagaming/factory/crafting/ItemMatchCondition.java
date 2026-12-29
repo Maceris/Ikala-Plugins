@@ -39,9 +39,11 @@ public interface ItemMatchCondition {
                     return false;
                 }
                 var kvt = item.getKvt();
-                return kvt == null
-                        || kvt.getKeys().isEmpty()
-                        || allKvtFound(kvt, actual.getItem().getKvt());
+                if (kvt == null || kvt.getKeys().isEmpty()) {
+                    return true;
+                }
+                var actualKvt = actual.getItem().getKvt();
+                return actualKvt != null && allKvtFound(kvt, actualKvt);
             };
 
     /** Only check the item name. */
@@ -84,11 +86,11 @@ public interface ItemMatchCondition {
             if (!tree.hasChild(key) || !Objects.equals(expectedType, tree.getType(key))) {
                 return false;
             }
-            if (expectedType.map(NodeType.NODE::equals).orElse(false)
-                    && !allKvtFound(criteria.getNode(key), tree.getNode(key))) {
-                return false;
-            }
-            if (!Objects.equals(criteria.get(key), tree.get(key))) {
+            if (expectedType.map(NodeType.NODE::equals).orElse(false)) {
+                if (!allKvtFound(criteria.getNode(key), tree.getNode(key))) {
+                    return false;
+                }
+            } else if (!Objects.equals(criteria.get(key), tree.get(key))) {
                 return false;
             }
         }

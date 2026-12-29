@@ -2,12 +2,7 @@ package com.ikalagaming.factory.item;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ikalagaming.content.kvt.KVT;
-import com.ikalagaming.content.kvt.Node;
-
 import org.junit.jupiter.api.Test;
-
-import java.util.Set;
 
 /**
  * Tests for Item Stacks.
@@ -45,24 +40,9 @@ class TestItemStack {
 
     @Test
     void testToString() {
-        KVT kvt = new Node();
-        kvt.addLong("charge", 1000);
-        var complexItem =
-                Item.builder()
-                        .name("lotomation:battery")
-                        .material("iron")
-                        .tags(Set.of("chargeable", "electronic"))
-                        .kvt(kvt)
-                        .build();
+        var stack = new ItemStack(new Item("lotomation:grass"), 2);
 
-        var simpleItem = Item.builder().name("lotomation:grass").build();
-
-        var complexStack = new ItemStack(complexItem, 25);
-        var simpleStack = new ItemStack(simpleItem, 2);
-        var singleStack = new ItemStack(simpleItem);
-
-        assertDoesNotThrow(complexStack::toString);
-        assertDoesNotThrow(simpleStack::toString);
-        assertDoesNotThrow(singleStack::toString);
+        assertEquals(
+                "ItemStack[item=Item[name=lotomation:grass, tags=[]], count=2]", stack.toString());
     }
 }

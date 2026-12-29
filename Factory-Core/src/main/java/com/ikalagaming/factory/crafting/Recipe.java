@@ -172,7 +172,8 @@ public record Recipe(
          */
         public RecipeBuilder withInputs(@NonNull List<Ingredient> inputs) {
             inputs.forEach(this::validateInput);
-            this.inputs = inputs;
+            this.inputs = new ArrayList<>(inputs);
+            this.lastList = LastList.INPUT;
             return this;
         }
 
@@ -206,7 +207,8 @@ public record Recipe(
          */
         public RecipeBuilder withOutputs(@NonNull List<Ingredient> outputs) {
             outputs.forEach(this::validateOutput);
-            this.outputs = outputs;
+            this.outputs = new ArrayList<>(outputs);
+            this.lastList = LastList.OUTPUT;
             return this;
         }
 

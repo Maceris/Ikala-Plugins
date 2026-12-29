@@ -99,24 +99,27 @@ public class Inventory {
     }
 
     /**
-     * Add a stack of items to the inventory. It will add to the existing stacks of the same item if
-     * possible, then the remainder will go into an empty slot.
+     * Add items to the inventory. They go into the existing stacks of the same item first, then the
+     * remainder goes into empty slots, a full stack in each.
      *
      * @param item The item to insert.
      * @param count How many of the items we want to add. If less than or equal to 0, nothing
-     *     happens, and will be reduced to the max stack size if larger.
-     * @return Whether we could add the items completely.
+     *     happens.
+     * @return Whether we could add the items completely. If not, as many as fit were added; check
+     *     {@link #canFitItem(Item, int)} first to add all or none.
      */
     public boolean addItem(@NonNull Item item, final int count) {
         if (count <= 0) {
             return false;
         }
-        ItemStack stack = new ItemStack(item, Math.min(count, ItemStack.MAX_STACK_SIZE));
-        if (!addToExistingStacks(stack)) {
-            // There is a remainder
-            return addToEmptySlot(stack);
+        int remaining = addToExistingStacks(item, count);
+        while (remaining > 0) {
+            final int added = Math.min(remaining, ItemStack.MAX_STACK_SIZE);
+            if (!addToEmptySlot(new ItemStack(item, added))) {
+                return false;
+            }
+            remaining -= added;
         }
-        // We added it without any leftovers
         return true;
     }
 
@@ -124,7 +127,7 @@ public class Inventory {
      * Place a stack into the first empty slot we can find.
      *
      * @param stack The stack to store.
-     * @return Whether if we found a spot.
+     * @return Whether we found a spot.
      */
     private boolean addToEmptySlot(@NonNull ItemStack stack) {
         for (int i = 0; i < size; ++i) {
@@ -137,36 +140,26 @@ public class Inventory {
     }
 
     /**
-     * Add the item stack to existing stacks of the same type. The stack will be reduced by the
-     * amount we can fit into other stacks already in the inventory, and will ideally end up empty
-     * if there is room.
+     * Add items to the stacks of the same type that are already there, as far as they have room.
+     * Doesn't use empty slots.
      *
-     * <p>This will NOT insert into empty slots, the intent is to use it to fill up existing stacks
-     * first, then place the remainder into an empty slot if possible.
-     *
-     * @param stack The stack to add to existing slots containing similar items.
-     * @return Whether we fully emptied the stack. If false, the input stack will still have items
-     *     in it.
+     * @param item The item to add.
+     * @param count How many to add.
+     * @return How many are left over.
      */
-    private boolean addToExistingStacks(@NonNull ItemStack stack) {
-        for (int i = 0; i < size; ++i) {
+    private int addToExistingStacks(@NonNull Item item, int count) {
+        int remaining = count;
+        for (int i = 0; i < size && remaining > 0; ++i) {
             InventorySlot slot = slots[i];
-            if (slot.isEmpty() || !ItemStack.isSameType(stack, slot.getItemStack())) {
+            if (slot.isEmpty() || !Item.isSameType(item, slot.getItem())) {
                 continue;
             }
-
-            ItemStack slotStack = slot.getItemStack();
-
-            final int itemsToTransfer =
-                    Math.min(stack.getCount(), ItemStack.MAX_STACK_SIZE - slotStack.getCount());
-
-            slotStack.setCount(slotStack.getCount() + itemsToTransfer);
-            stack.setCount(stack.getCount() - itemsToTransfer);
-            if (stack.getCount() <= 0) {
-                return true;
-            }
+            final ItemStack slotStack = slot.getItemStack();
+            final int added = Math.min(remaining, ItemStack.MAX_STACK_SIZE - slotStack.getCount());
+            slotStack.setCount(slotStack.getCount() + added);
+            remaining -= added;
         }
-        return false;
+        return remaining;
     }
 
     /**

@@ -69,17 +69,11 @@ class TestItem {
 
     @Test
     void testToString() {
-        var complex =
-                Item.builder()
-                        .name(expectedName)
-                        .material(expectedMaterial)
-                        .tags(expectedTags)
-                        .kvt(expectedKVT)
-                        .build();
+        var complex = new Item(expectedName, expectedMaterial, expectedTags, expectedKVT);
 
-        var simple = Item.builder().name(expectedName).build();
-
-        assertDoesNotThrow(complex::toString);
-        assertDoesNotThrow(simple::toString);
+        assertEquals(
+                "Item[name=lotomation:dirt, material=dirt, tags=[clownlike, dirty],"
+                        + " kvt={dirt_dirtiness:100}]",
+                complex.toString());
     }
 }

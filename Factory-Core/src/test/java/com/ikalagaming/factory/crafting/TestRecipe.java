@@ -6,159 +6,88 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ikalagaming.factory.item.Item;
 import com.ikalagaming.factory.item.ItemStack;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 class TestRecipe {
-    private ItemStack expectedInputItem;
-    private Ingredient ingredientInputItem;
-    private ItemStack expectedOutputItem;
-    private Ingredient ingredientOutputItem;
-    private long expectedTime;
-
-    @BeforeEach
-    void setup() {
-        expectedInputItem = new ItemStack(new Item("lotomation:sandwich"));
-        ingredientInputItem = new InputItem(expectedInputItem);
-        expectedOutputItem = new ItemStack(new Item("lotomation:sword"));
-        ingredientOutputItem = new OutputItem(expectedOutputItem);
-        expectedTime = 1;
-    }
+    private final Ingredient input = new InputItem(new ItemStack(new Item("lotomation:sandwich")));
+    private final Ingredient output = new OutputItem(new ItemStack(new Item("lotomation:sword")));
+    private final Ingredient fluid = new IngredientFluid("lotomation:water", 1000);
+    private final Ingredient power = new IngredientPower(KILOJOULE);
 
     @Test
     void testAndIngredientWithoutList() {
         var builder = Recipe.builder();
 
-        assertThrows(UnsupportedOperationException.class, () -> builder.and(ingredientInputItem));
+        assertThrows(UnsupportedOperationException.class, () -> builder.and(input));
     }
 
     @Test
     void testInputs() {
-        IngredientFluid fluid = new IngredientFluid("lotomation:water", 1000);
-        IngredientPower power = new IngredientPower(KILOJOULE);
+        var expected = List.of(input, fluid, power);
 
-        var result =
-                Recipe.builder()
-                        .withInputs(List.of(ingredientInputItem, fluid, power))
-                        .build()
-                        .inputs();
-
-        assertEquals(3, result.size());
-        assertTrue(result.contains(ingredientInputItem));
-        assertTrue(result.contains(fluid));
-        assertTrue(result.contains(power));
+        assertEquals(expected, Recipe.builder().withInputs(expected).build().inputs());
+        assertEquals(
+                expected, Recipe.builder().withInput(input).and(fluid).and(power).build().inputs());
+        assertEquals(
+                expected,
+                Recipe.builder().withInputs(List.of(input, fluid)).and(power).build().inputs());
     }
 
-    @Test
-    void testInputsAndWithOutputType() {
-        var builder = Recipe.builder().withInput(ingredientInputItem);
-
-        assertThrows(IllegalArgumentException.class, () -> builder.and(ingredientOutputItem));
-    }
-
-    @Test
-    void testInputsWithAnd() {
-        IngredientFluid fluid = new IngredientFluid("lotomation:water", 1000);
-        IngredientPower power = new IngredientPower(KILOJOULE);
-
-        var result =
-                Recipe.builder()
-                        .withInput(ingredientInputItem)
-                        .and(fluid)
-                        .and(power)
-                        .build()
-                        .inputs();
-
-        assertEquals(3, result.size());
-        assertTrue(result.contains(ingredientInputItem));
-        assertTrue(result.contains(fluid));
-        assertTrue(result.contains(power));
-    }
-
+    /** An output isn't accepted as an input, however it is added. */
     @Test
     void testInputsWithOutputType() {
         var builder = Recipe.builder();
+        var started = Recipe.builder().withInput(input);
+        var outputs = List.of(output);
 
-        var invalidInput = List.of(ingredientOutputItem);
-
-        assertThrows(IllegalArgumentException.class, () -> builder.withInputs(invalidInput));
-    }
-
-    @Test
-    void testInputWithOutputType() {
-        var builder = Recipe.builder();
-
-        assertThrows(IllegalArgumentException.class, () -> builder.withInput(ingredientOutputItem));
+        assertThrows(IllegalArgumentException.class, () -> builder.withInput(output));
+        assertThrows(IllegalArgumentException.class, () -> builder.withInputs(outputs));
+        assertThrows(IllegalArgumentException.class, () -> started.and(output));
     }
 
     @Test
     void testOutputs() {
-        IngredientFluid fluid = new IngredientFluid("lotomation:water", 1000);
-        IngredientPower power = new IngredientPower(KILOJOULE);
+        var expected = List.of(output, fluid, power);
 
-        var result =
+        assertEquals(
+                expected,
+                Recipe.builder().withInput(input).withOutputs(expected).build().outputs());
+        assertEquals(
+                expected,
                 Recipe.builder()
-                        .withInput(ingredientInputItem)
-                        .withOutputs(List.of(ingredientOutputItem, fluid, power))
+                        .withInput(input)
+                        .withOutputs(List.of(output, fluid))
+                        .and(power)
                         .build()
-                        .outputs();
-
-        assertEquals(3, result.size());
-        assertTrue(result.contains(ingredientOutputItem));
-        assertTrue(result.contains(fluid));
-        assertTrue(result.contains(power));
-    }
-
-    @Test
-    void testOutputsAndWithInputType() {
-        var builder = Recipe.builder().withOutput(ingredientOutputItem);
-
-        assertThrows(IllegalArgumentException.class, () -> builder.and(ingredientInputItem));
-    }
-
-    @Test
-    void testOutputsWithAnd() {
-        IngredientFluid fluid = new IngredientFluid("lotomation:water", 1000);
-        IngredientPower power = new IngredientPower(KILOJOULE);
-
-        var result =
+                        .outputs());
+        assertEquals(
+                expected,
                 Recipe.builder()
-                        .withInput(ingredientInputItem)
-                        .withOutput(ingredientOutputItem)
+                        .withInput(input)
+                        .withOutput(output)
                         .and(fluid)
                         .and(power)
                         .build()
-                        .outputs();
-
-        assertEquals(3, result.size());
-        assertTrue(result.contains(ingredientOutputItem));
-        assertTrue(result.contains(fluid));
-        assertTrue(result.contains(power));
+                        .outputs());
     }
 
+    /** An input isn't accepted as an output, however it is added. */
     @Test
     void testOutputsWithInputType() {
         var builder = Recipe.builder();
+        var started = Recipe.builder().withOutput(output);
+        var inputs = List.of(input);
 
-        var invalidOutput = List.of(ingredientInputItem);
-
-        assertThrows(IllegalArgumentException.class, () -> builder.withOutputs(invalidOutput));
-    }
-
-    @Test
-    void testOutputWithInputType() {
-        var builder = Recipe.builder();
-
-        assertThrows(IllegalArgumentException.class, () -> builder.withOutput(ingredientInputItem));
+        assertThrows(IllegalArgumentException.class, () -> builder.withOutput(input));
+        assertThrows(IllegalArgumentException.class, () -> builder.withOutputs(inputs));
+        assertThrows(IllegalArgumentException.class, () -> started.and(input));
     }
 
     @Test
     void testTime() {
-        var result = Recipe.builder().withTime(expectedTime).build().time();
-
-        assertEquals(expectedTime, result);
+        assertEquals(1, Recipe.builder().withTime(1).build().time());
     }
 
     @Test
