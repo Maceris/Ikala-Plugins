@@ -10,6 +10,8 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector2f;
 
+import java.util.Arrays;
+
 /** Table headers, angled headers, and the table context menu. */
 @Slf4j
 class IkGuiImplTableHeaders {
@@ -355,7 +357,15 @@ class IkGuiImplTableHeaders {
             return;
         }
         final TableTempData tempData = table.tempData;
-        tempData.angledHeadersRequests.clear();
+        if (tempData.angledHeadersRequests.length < table.columnsCount) {
+            final int had = tempData.angledHeadersRequests.length;
+            tempData.angledHeadersRequests =
+                    Arrays.copyOf(tempData.angledHeadersRequests, table.columnsCount);
+            for (int i = had; i < table.columnsCount; ++i) {
+                tempData.angledHeadersRequests[i] = new TableHeaderData();
+            }
+        }
+        int requests = 0;
 
         // Which column needs highlighting?
         final int rowID = IkGuiImplUtils.getID("##AngledHeaders");
@@ -388,14 +398,14 @@ class IkGuiImplTableHeaders {
             if ((column.flags & TableColumnFlags.ANGLED_HEADER) == 0) {
                 continue;
             }
-            tempData.angledHeadersRequests.add(
-                    new TableHeaderData(
-                            columnIndex,
-                            textColor,
-                            headerBackgroundColor,
-                            columnIndex == highlightColumn
-                                    ? IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.HEADER)
-                                    : 0));
+            final TableHeaderData request = tempData.angledHeadersRequests[requests++];
+            request.index = columnIndex;
+            request.textColor = textColor;
+            request.backgroundColor0 = headerBackgroundColor;
+            request.backgroundColor1 =
+                    columnIndex == highlightColumn
+                            ? IkGuiImplUtils.getColorWithGlobalAlpha(ColorType.HEADER)
+                            : 0;
         }
 
         // Render the row
@@ -403,7 +413,23 @@ class IkGuiImplTableHeaders {
                 rowID,
                 (float) Math.toRadians(context.style.variable.tableAngledHeadersAngle),
                 0.0f,
-                tempData.angledHeadersRequests.toArray(new TableHeaderData[0]));
+                tempData.angledHeadersRequests,
+                requests);
+    }
+
+    /**
+     * The lines of a column's angled header, kept with the column until its label changes.
+     *
+     * @param column The column.
+     * @param label The label, without its hidden part.
+     * @return The lines.
+     */
+    private static String[] angledLabelLines(@NonNull TableColumn column, @NonNull String label) {
+        if (!label.equals(column.angledLabel)) {
+            column.angledLabel = label;
+            column.angledLabelLines = label.split("\n", -1);
+        }
+        return column.angledLabelLines;
     }
 
     /**
@@ -413,9 +439,14 @@ class IkGuiImplTableHeaders {
      * @param angle The angle in radians, from -pi/2 to pi/2.
      * @param maxLabelWidth The maximum label width, or 0 to calculate it automatically.
      * @param data The headers to display.
+     * @param count How many of them to display, the first ones.
      */
     static void tableAngledHeadersRowEx(
-            int rowID, float angle, float maxLabelWidth, @NonNull TableHeaderData[] data) {
+            int rowID,
+            float angle,
+            float maxLabelWidth,
+            @NonNull TableHeaderData[] data,
+            int count) {
         final Table table = context.currentTable;
         final Window window = context.windowCurrent;
         final DrawList drawList = window.drawList;
@@ -508,11 +539,11 @@ class IkGuiImplTableHeaders {
 
         // Draw backgrounds and labels in the first pass, then all borders
         float maxX = -Float.MAX_VALUE;
-        final float[] shapeX = new float[4];
-        final float[] shapeY = new float[4];
+        final float[] shapeX = context.scratch.floats(0, 0, 0, 0);
+        final float[] shapeY = context.scratch.floats(0, 0, 0, 0);
         final Vector2f labelSize = context.scratch.vector();
         for (int pass = 0; pass < 2; ++pass) {
-            for (int order = 0; order < data.length; ++order) {
+            for (int order = 0; order < count; ++order) {
                 final TableHeaderData request = data[order];
                 final int columnIndex = request.index;
                 final TableColumn column = table.columns[columnIndex];
@@ -557,7 +588,7 @@ class IkGuiImplTableHeaders {
                     final String labelName =
                             Hash.getDisplayedText(
                                     IkGuiImplTables.tableGetColumnName(table, columnIndex));
-                    final String[] lines = labelName.split("\n", -1);
+                    final String[] lines = angledLabelLines(column, labelName);
                     final float lineOffsetStepX = fontSize / -sinA;
                     final int labelLines = lines.length;
 

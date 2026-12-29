@@ -3939,7 +3939,8 @@ public class IkGuiInternal {
      */
     public static void tableAngledHeadersRowEx(
             int rowID, float angle, float maxLabelWidth, @NonNull TableHeaderData[] data) {
-        IkGuiImplTableHeaders.tableAngledHeadersRowEx(rowID, angle, maxLabelWidth, data);
+        IkGuiImplTableHeaders.tableAngledHeadersRowEx(
+                rowID, angle, maxLabelWidth, data, data.length);
     }
 
     /**

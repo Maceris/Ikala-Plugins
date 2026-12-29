@@ -842,6 +842,12 @@ class IkGuiImplSliders {
      */
     private static String formatScalarUncached(
             @NonNull SliderDataType dataType, @NonNull Number value, @NonNull String format) {
+        if (value instanceof Long integer) {
+            final String text = formatPlainInteger(integer, format);
+            if (text != null) {
+                return text;
+            }
+        }
         final String sanitized = sanitizeFormatForJava(format);
         final int start = findFormatStart(sanitized);
         if (start >= sanitized.length()) {
@@ -875,6 +881,44 @@ class IkGuiImplSliders {
                     : Long.toString(toLong(value));
         }
     }
+
+    /**
+     * Format a whole number with a format that has just "%d", or "%3d" and the like, and text
+     * around it, as most do. Values that change every frame, as a dragged color's do, come through
+     * here each time, and String.format allocates a lot more than the text.
+     *
+     * @param value The value.
+     * @param format The format string.
+     * @return The formatted value, or null if the format needs more than this.
+     */
+    private static String formatPlainInteger(long value, @NonNull String format) {
+        final int start = format.indexOf('%');
+        if (start < 0 || format.indexOf('%', start + 1) >= 0) {
+            return null;
+        }
+        int width = 0;
+        int end = start + 1;
+        while (end < format.length() && format.charAt(end) >= '0' && format.charAt(end) <= '9') {
+            width = width * 10 + format.charAt(end) - '0';
+            // A leading 0 is a flag, and nothing is this wide
+            if (width == 0 || width > MAX_PLAIN_WIDTH) {
+                return null;
+            }
+            ++end;
+        }
+        if (end >= format.length() || format.charAt(end) != 'd') {
+            return null;
+        }
+        final StringBuilder text = new StringBuilder(format.length() + MAX_PLAIN_WIDTH);
+        text.append(format, 0, start).append(value);
+        while (text.length() - start < width) {
+            text.insert(start, ' ');
+        }
+        return text.append(format, end + 1, format.length()).toString();
+    }
+
+    /** The widest field {@link #formatPlainInteger} pads, more than the digits of a long. */
+    private static final int MAX_PLAIN_WIDTH = 20;
 
     /**
      * Strip C style length modifiers and flags Java doesn't support from a format string.

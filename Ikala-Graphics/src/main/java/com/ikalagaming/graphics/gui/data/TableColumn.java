@@ -83,6 +83,12 @@ public class TableColumn {
     /** The column name, or null if it doesn't have one. */
     public String name;
 
+    /** The label {@link #angledLabelLines} were split from, or null. */
+    public String angledLabel;
+
+    /** The lines of the column's angled header, split again only when its label changes. */
+    public String[] angledLabelLines;
+
     /** Index within the table's display order (columns may be reordered by users). */
     public int displayOrder;
 

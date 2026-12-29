@@ -65,14 +65,33 @@ class IkGuiImplColor {
         if (HEX_KEYS[slot] == key) {
             return HEX_TEXTS[slot];
         }
-        final String text =
-                alpha
-                        ? String.format(Locale.ROOT, "#%02X%02X%02X%02X", r, g, b, a)
-                        : String.format(Locale.ROOT, "#%02X%02X%02X", r, g, b);
+        // Without String.format, whose formatter and boxed values add up while a color is dragged
+        final StringBuilder builder = new StringBuilder(9).append('#');
+        appendHex(builder, r);
+        appendHex(builder, g);
+        appendHex(builder, b);
+        if (alpha) {
+            appendHex(builder, a);
+        }
+        final String text = builder.toString();
         HEX_KEYS[slot] = key;
         HEX_TEXTS[slot] = text;
         return text;
     }
+
+    /**
+     * Append a color component as two upper case hex digits.
+     *
+     * @param builder What to append to.
+     * @param component The component, 0 to 255.
+     */
+    private static void appendHex(@NonNull StringBuilder builder, int component) {
+        builder.append(HEX_DIGITS.charAt(component >> 4 & 0xF))
+                .append(HEX_DIGITS.charAt(component & 0xF));
+    }
+
+    /** The digits of hex text. */
+    private static final String HEX_DIGITS = "0123456789ABCDEF";
 
     /** Drag and drop payload type for colors without alpha, as a float[3]. */
     static final String PAYLOAD_TYPE_COLOR_3F = "_COL3F";

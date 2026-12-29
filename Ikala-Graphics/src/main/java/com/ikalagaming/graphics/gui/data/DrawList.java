@@ -175,27 +175,40 @@ public class DrawList {
     /**
      * A transform applied to text, see {@link #pushTextTransform}. While active, text is laid out
      * in "label space", then rotated and moved into place.
-     *
-     * @param pivotInX The label space pivot x.
-     * @param pivotInY The label space pivot y.
-     * @param cos The cosine of the rotation angle.
-     * @param sin The sine of the rotation angle.
-     * @param pivotOutX The screen space position the pivot ends up at, x.
-     * @param pivotOutY The screen space position the pivot ends up at, y.
-     * @param screenClip The screen clip rect when the transform was pushed, may be null.
-     * @param clipDepth The depth of the clip rect stack when the transform was pushed.
      */
-    private record TextTransform(
-            float pivotInX,
-            float pivotInY,
-            float cos,
-            float sin,
-            float pivotOutX,
-            float pivotOutY,
-            RectFloat screenClip,
-            int clipDepth) {}
+    private static final class TextTransform {
+        /** The label space pivot. */
+        private float pivotInX;
 
-    /** The current text transform, or null if text is drawn normally. */
+        private float pivotInY;
+
+        /** The cosine and sine of the rotation angle. */
+        private float cos;
+
+        private float sin;
+
+        /** The screen space position the pivot ends up at. */
+        private float pivotOutX;
+
+        private float pivotOutY;
+
+        /** The screen clip rect when the transform was pushed, if there was one. */
+        private final RectFloat screenClip = new RectFloat();
+
+        /** Whether there was a clip rect when the transform was pushed. */
+        private boolean clipped;
+
+        /** The depth of the clip rect stack when the transform was pushed. */
+        private int clipDepth;
+    }
+
+    /** The one text transform there can be at a time, filled in when one is pushed. */
+    private final TextTransform keptTransform = new TextTransform();
+
+    /** A transformed glyph's corners, x and y each, for {@link #addTransformedGlyph}. */
+    private final float[] glyphCorners = new float[8];
+
+    /** {@link #keptTransform} while it applies, or null if text is drawn normally. */
     private TextTransform textTransform;
 
     /**
@@ -581,7 +594,7 @@ public class DrawList {
 
         // While transforming text, clip rects are in label space, so they can't be intersected
         // with the screen space clip rect from before the transform started
-        if (textTransform != null && clipRects.size() <= textTransform.clipDepth()) {
+        if (textTransform != null && clipRects.size() <= textTransform.clipDepth) {
             intersectWithCurrentClipRect = false;
         }
 
@@ -721,16 +734,18 @@ public class DrawList {
             return;
         }
         final RectFloat screenClip = clipRects.peekFirst();
-        textTransform =
-                new TextTransform(
-                        pivotInX,
-                        pivotInY,
-                        cos,
-                        sin,
-                        pivotOutX,
-                        pivotOutY,
-                        screenClip == null ? null : new RectFloat(screenClip),
-                        clipRects.size());
+        keptTransform.pivotInX = pivotInX;
+        keptTransform.pivotInY = pivotInY;
+        keptTransform.cos = cos;
+        keptTransform.sin = sin;
+        keptTransform.pivotOutX = pivotOutX;
+        keptTransform.pivotOutY = pivotOutY;
+        keptTransform.clipped = screenClip != null;
+        if (screenClip != null) {
+            keptTransform.screenClip.set(screenClip);
+        }
+        keptTransform.clipDepth = clipRects.size();
+        textTransform = keptTransform;
     }
 
     /** Stop transforming text, see {@link #pushTextTransform}. */
@@ -739,7 +754,7 @@ public class DrawList {
             IkGuiInternal.reportError(log, "popTextTransform() without pushTextTransform()");
             return;
         }
-        if (clipRects.size() != textTransform.clipDepth()) {
+        if (clipRects.size() != textTransform.clipDepth) {
             IkGuiInternal.reportError(log, "Unbalanced clip rects while transforming text");
         }
         textTransform = null;
@@ -1960,7 +1975,7 @@ public class DrawList {
             int detailIndex) {
         final TextTransform transform = textTransform;
         RectFloat labelClip = null;
-        if (clipRects.size() > transform.clipDepth()) {
+        if (clipRects.size() > transform.clipDepth) {
             labelClip = clipRects.peekFirst();
             if (labelClip != null
                     && (maxX <= labelClip.getLeft()
@@ -1973,16 +1988,24 @@ public class DrawList {
         }
 
         // Rotate the corners to find the screen space bounding box
-        final float[] corners = {minX, minY, maxX, minY, maxX, maxY, minX, maxY};
+        final float[] corners = glyphCorners;
+        corners[0] = minX;
+        corners[1] = minY;
+        corners[2] = maxX;
+        corners[3] = minY;
+        corners[4] = maxX;
+        corners[5] = maxY;
+        corners[6] = minX;
+        corners[7] = maxY;
         float boxMinX = Float.MAX_VALUE;
         float boxMinY = Float.MAX_VALUE;
         float boxMaxX = -Float.MAX_VALUE;
         float boxMaxY = -Float.MAX_VALUE;
         for (int i = 0; i < corners.length; i += 2) {
-            final float dx = corners[i] - transform.pivotInX();
-            final float dy = corners[i + 1] - transform.pivotInY();
-            final float x = transform.pivotOutX() + dx * transform.cos() - dy * transform.sin();
-            final float y = transform.pivotOutY() + dx * transform.sin() + dy * transform.cos();
+            final float dx = corners[i] - transform.pivotInX;
+            final float dy = corners[i + 1] - transform.pivotInY;
+            final float x = transform.pivotOutX + dx * transform.cos - dy * transform.sin;
+            final float y = transform.pivotOutY + dx * transform.sin + dy * transform.cos;
             corners[i] = x;
             corners[i + 1] = y;
             boxMinX = Math.min(boxMinX, x);
@@ -1995,12 +2018,12 @@ public class DrawList {
                 boxMinY - ANTI_ALIAS_PADDING,
                 boxMaxX + ANTI_ALIAS_PADDING,
                 boxMaxY + ANTI_ALIAS_PADDING,
-                transform.screenClip())) {
+                transform.clipped ? transform.screenClip : null)) {
             return;
         }
 
         // The rotated top left corner, with the rotation in misc
-        final int pointIndex = addPoint(corners[0], corners[1], transform.cos(), transform.sin());
+        final int pointIndex = addPoint(corners[0], corners[1], transform.cos, transform.sin);
         addPoint(info.x, info.y, info.width, info.height);
         int pointCount = 2;
         if (labelClip != null) {

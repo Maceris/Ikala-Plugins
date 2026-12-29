@@ -19,6 +19,7 @@ import com.ikalagaming.graphics.gui.flags.DockNodeFlags;
 import com.ikalagaming.graphics.gui.flags.InputTextFlags;
 import com.ikalagaming.graphics.gui.flags.MultiSelectFlags;
 import com.ikalagaming.graphics.gui.flags.TabItemFlags;
+import com.ikalagaming.graphics.gui.flags.TableColumnFlags;
 import com.ikalagaming.graphics.gui.flags.TableFlags;
 import com.ikalagaming.graphics.gui.flags.TreeNodeFlags;
 import com.ikalagaming.graphics.gui.flags.WindowFlags;
@@ -32,15 +33,16 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * How much IkGui allocates per frame for each widget family, once warmed up, held to a budget so
  * allocations don't creep back. Each family draws a steady scene with fixed labels, so only IkGui
- * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing.
+ * allocates, with the mouse resting over it so hover paths run. Every family allocates nothing,
+ * save where the scene's own text changes each frame.
  *
  * @see Allocations
  */
 @Tag("slow")
 class IkGuiAllocationTest extends IkGuiHeadless {
     /**
-     * The widget families, with their budgets in bytes per frame: zero for every one, so a change
-     * that makes a family allocate fails.
+     * The widget families, with their budgets in bytes per frame: zero for every one that shows the
+     * same thing each frame, so a change that makes a family allocate fails.
      */
     enum Family {
         EMPTY_WINDOW(0),
@@ -77,7 +79,14 @@ class IkGuiAllocationTest extends IkGuiHeadless {
         FLOATING_DOCK_NODES(0),
         DOCK_PREVIEW(0),
         DIMMED_BY_MODAL(0),
-        WINDOW_LIST(0);
+        WINDOW_LIST(0),
+        ANGLED_HEADERS(0),
+        /** The edited text, as a new string, and how to undo the edit. */
+        TYPING(160),
+        MOVING_CURSOR(0),
+        /** The new color's hex text, and those of its numbers not shown lately. */
+        DRAGGED_COLOR(320),
+        DRAGGED_COLOR_FIELD(0);
 
         /** The most it may allocate per frame, in bytes. */
         final long budget;
@@ -115,6 +124,8 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     @BeforeEach
     void setUp() {
         context.io.configFlags |= ConfigFlags.DOCKING_ENABLE;
+        // A frame takes all of its input, so none piles up
+        context.io.configInputTrickleEventQueue = false;
         // Resting over the scene's first widgets
         moveMouse(140, 150);
     }
@@ -124,7 +135,12 @@ class IkGuiAllocationTest extends IkGuiHeadless {
     void eachFamilyStaysWithinItsBudget(Family family) {
         final Runnable ui = () -> scene(family);
         prepare(family, ui);
-        final long best = Allocations.perRun(() -> frame(ui));
+        final long best =
+                Allocations.perRun(
+                        () -> {
+                            input(family);
+                            frame(ui);
+                        });
         checkPrepared(family);
         System.out.printf(
                 "Allocation %s: %d bytes per frame (budget %d)%n", family, best, family.budget);
@@ -135,6 +151,35 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                         + best
                         + " bytes per frame, over its budget of "
                         + family.budget);
+    }
+
+    /**
+     * Send a frame's input, for the families that measure handling it.
+     *
+     * @param family The family.
+     */
+    private void input(Family family) {
+        ++step;
+        final boolean odd = (step & 1) == 1;
+        switch (family) {
+            case TYPING -> {
+                // A character and taking it back, so the text stays short
+                if (odd) {
+                    context.io.addInputCharacter('x');
+                }
+                context.io.addKeyEvent(Key.BACKSPACE, !odd);
+            }
+            case MOVING_CURSOR -> {
+                context.io.addKeyEvent(Key.ARROW_LEFT, odd);
+                context.io.addKeyEvent(Key.ARROW_RIGHT, !odd);
+            }
+                // Different places for many frames, so the colors' texts are ones not shown lately
+            case DRAGGED_COLOR -> moveMouse(itemX + (step * 7) % 97, itemY + (step * 13) % 101);
+            case DRAGGED_COLOR_FIELD -> moveMouse(itemX + (step * 7) % 97, itemY);
+            default -> {
+                // Drawn as it is
+            }
+        }
     }
 
     /**
@@ -153,7 +198,14 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                 // Hovering opens it after a while
                 frames(60, ui);
             }
-            case OPEN_ARRAY_COMBO, PASSWORD, ACTIVE_TEXT -> {
+            case DRAGGED_COLOR, DRAGGED_COLOR_FIELD -> {
+                frames(3, ui);
+                moveMouse(itemX, itemY);
+                frame(ui);
+                mouseDown();
+                frames(2, ui);
+            }
+            case OPEN_ARRAY_COMBO, PASSWORD, ACTIVE_TEXT, TYPING, MOVING_CURSOR -> {
                 frames(3, ui);
                 click(itemX, itemY, ui);
                 frames(3, ui);
@@ -200,7 +252,13 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                 switch (family) {
                     case OPEN_MENUS -> context.openPopupStack.size() == 2;
                     case OPEN_ARRAY_COMBO, DIMMED_BY_MODAL -> context.openPopupStack.size() == 1;
-                    case PASSWORD, ACTIVE_TEXT -> context.activeID != 0;
+                    case PASSWORD,
+                                    ACTIVE_TEXT,
+                                    TYPING,
+                                    MOVING_CURSOR,
+                                    DRAGGED_COLOR,
+                                    DRAGGED_COLOR_FIELD ->
+                            context.activeID != 0;
                     case HELD_KEY -> repeats > 0;
                     case FLOATING_DOCK_NODES -> splitNodeID != 0;
                     case DOCK_PREVIEW -> context.dragDropActive;
@@ -379,6 +437,28 @@ class IkGuiAllocationTest extends IkGuiHeadless {
                 IkGui.combo("Combo", listItem, ITEMS);
                 markItem();
             }
+            case TYPING, MOVING_CURSOR -> {
+                IkGui.inputText("Line", text);
+                markItem();
+            }
+            case DRAGGED_COLOR -> {
+                IkGui.colorPicker4("Picker", color);
+                markItem();
+            }
+            case DRAGGED_COLOR_FIELD -> {
+                IkGui.colorEdit4("Color", color);
+                markItem();
+            }
+            case ANGLED_HEADERS -> {
+                if (IkGui.beginTable("Table", 3, TableFlags.BORDERS, 500, 300)) {
+                    for (int i = 0; i < 3; ++i) {
+                        IkGui.tableSetupColumn(ANGLED_LABELS[i], TableColumnFlags.ANGLED_HEADER);
+                    }
+                    IkGui.tableAngledHeadersRow();
+                    IkGui.tableHeadersRow();
+                    IkGui.endTable();
+                }
+            }
             case PASSWORD -> {
                 IkGui.inputText("Password", text, InputTextFlags.PASSWORD);
                 markItem();
@@ -497,6 +577,12 @@ class IkGuiAllocationTest extends IkGuiHeadless {
 
     /** See {@link #subMenuX}. */
     private float subMenuY;
+
+    /** How many frames' input were sent, see {@link #input}. */
+    private int step;
+
+    /** Labels for angled headers: plain, on two lines, and with a hidden ID. */
+    private static final String[] ANGLED_LABELS = {"Plain", "Two\nlines", "Shown##hidden"};
 
     /** How often the held key counted as pressed. */
     private int repeats;

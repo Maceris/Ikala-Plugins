@@ -18,6 +18,9 @@ import org.joml.Vector2f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Locale;
 
 /** Tests for drags, sliders, and their data type helpers. These run headless. */
 class IkGuiSliderTest extends IkGuiHeadless {
@@ -567,5 +570,20 @@ class IkGuiSliderTest extends IkGuiHeadless {
         final float plusX = itemMax.x - IkGui.getFrameHeight() * 0.5f;
         click(plusX, itemMin.y + 5, ui);
         assertEquals(Long.MAX_VALUE, value.get());
+    }
+
+    /** Whole numbers are written without String.format where they can be, and come out the same. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "%d", "%3d", "R:%3d", "%5d px", "%03d", "%-4d|", "%+d", "%d%%", "%%%d", "%20d",
+                "%25d", "none"
+            })
+    void testWholeNumbersMatchStringFormat(String format) {
+        for (long value : new long[] {0, 7, 42, 255, 123_456, -5, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            assertEquals(
+                    String.format(Locale.ROOT, format, value),
+                    IkGuiImplSliders.formatScalar(SliderDataType.LONG, value, format));
+        }
     }
 }

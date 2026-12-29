@@ -31,8 +31,11 @@ public class TableTempData {
      */
     public final RectFloat borderOuterSizes = new RectFloat();
 
-    /** Used in tableAngledHeadersRow(). */
-    public final List<TableHeaderData> angledHeadersRequests;
+    /**
+     * Used in tableAngledHeadersRow(), which fills in the first of them each frame. Kept from frame
+     * to frame, and replaced by a longer array when there are more columns.
+     */
+    public TableHeaderData[] angledHeadersRequests;
 
     /** Used in tableSetupColumn(), tableUpdateLayout(). Cleared every frame. */
     public final List<TableReconcileColumnData> reconcileColumnsRequests;
@@ -77,7 +80,7 @@ public class TableTempData {
         tableIndex = 0;
         lastTimeActive = -1;
         angledHeadersExtraWidth = 0;
-        angledHeadersRequests = new ArrayList<>();
+        angledHeadersRequests = new TableHeaderData[0];
         reconcileColumnsRequests = new ArrayList<>();
         oldColumnsData = null;
         userOuterSize = new Vector2f();

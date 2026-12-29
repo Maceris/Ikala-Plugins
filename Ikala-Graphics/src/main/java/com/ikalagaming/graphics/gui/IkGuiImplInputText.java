@@ -952,25 +952,25 @@ class IkGuiImplInputText {
             final boolean ignoreCharInputs = (io.keyCtrl && !io.keyAlt) || (isOSX && io.keyCtrl);
             if (!io.inputQueueCharacters.isEmpty()) {
                 if (!ignoreCharInputs && !isReadOnly && !inputRequestedByNav) {
-                    io.inputQueueCharacters
-                            .codePoints()
-                            .forEach(
-                                    codePoint -> {
-                                        // Skip tab, see above
-                                        if (codePoint == '\t') {
-                                            return;
-                                        }
-                                        final int c =
-                                                filterCharacter(
-                                                        context.inputTextState,
-                                                        codePoint,
-                                                        callback,
-                                                        buf.inputData.allowedChars,
-                                                        false);
-                                        if (c >= 0) {
-                                            context.inputTextState.onCharPressed(c);
-                                        }
-                                    });
+                    int index = 0;
+                    while (index < io.inputQueueCharacters.length()) {
+                        final int codePoint = io.inputQueueCharacters.codePointAt(index);
+                        index += Character.charCount(codePoint);
+                        // Skip tab, see above
+                        if (codePoint == '\t') {
+                            continue;
+                        }
+                        final int c =
+                                filterCharacter(
+                                        state,
+                                        codePoint,
+                                        callback,
+                                        buf.inputData.allowedChars,
+                                        false);
+                        if (c >= 0) {
+                            state.onCharPressed(c);
+                        }
+                    }
                 }
                 // Consume characters
                 io.inputQueueCharacters.setLength(0);
