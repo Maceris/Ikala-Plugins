@@ -1,9 +1,11 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.registry.ContentSource;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -53,12 +55,11 @@ class TestContentPanel {
      * A folder's namespace is the one its definitions use, whatever the folder is called.
      *
      * @param temp An empty folder.
-     * @throws Exception If the test content can't be found.
      */
     @Test
-    void testNamespaceUsed(@org.junit.jupiter.api.io.TempDir Path temp) throws Exception {
-        Path content = Path.of(TestContentPanel.class.getResource("/content/ikala").toURI());
-        Assertions.assertEquals("ikala", ContentPanel.namespaceUsed(content));
+    void testNamespaceUsed(@TempDir Path temp) {
+        Assertions.assertEquals(
+                "ikala", ContentPanel.namespaceUsed(TestContent.ikalaSource().root()));
         Assertions.assertNull(ContentPanel.namespaceUsed(temp));
     }
 }

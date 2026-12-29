@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.registry;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.AnimStyle;
@@ -41,7 +42,7 @@ class TestCharacterLoader {
      * @throws URISyntaxException If the resource URL is broken.
      */
     private static Path content() throws URISyntaxException {
-        return Path.of(TestCharacterLoader.class.getResource("/content/ikala").toURI());
+        return TestContent.ikalaSource().root();
     }
 
     /**

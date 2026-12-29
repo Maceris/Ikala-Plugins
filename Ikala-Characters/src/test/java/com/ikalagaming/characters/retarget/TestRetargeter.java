@@ -82,47 +82,48 @@ class TestRetargeter {
         return new Skeleton.Rest(translation, rotation);
     }
 
-    /** A chain whose bones point and twist differently from the source's follows its motion. */
-    @Test
-    void testDifferentAxes() {
-        // The source: a root and an arm straight out along x, with the arm's axis along x
-        Rig sourceRig =
+    /**
+     * A character of a base, an arm at 1 m and a tip half a meter along it, whose one clip, {@code
+     * swing}, turns the arm from its rest over a second.
+     *
+     * @param rest The arm's rest rotation.
+     * @param turned The rotation the clip ends at.
+     * @return The character.
+     */
+    private static ImportedCharacter swinging(Quaternionf rest, Quaternionf turned) {
+        Rig rig =
                 new Rig(
                         Id.parse("test:rig/source"),
                         List.of(
                                 new Rig.Bone("base", null, Rig.BoneKind.DEFORM),
                                 new Rig.Bone("arm", "base", Rig.BoneKind.DEFORM),
                                 new Rig.Bone("tip", "arm", Rig.BoneKind.DEFORM)));
-        Quaternionf alongX = new Quaternionf().rotateZ((float) -Math.PI / 2);
-        Map<String, Skeleton.Rest> sourceRest = new HashMap<>();
-        sourceRest.put("base", rest(new Vector3f(), new Quaternionf()));
-        sourceRest.put("arm", rest(new Vector3f(0, 1, 0), alongX));
-        sourceRest.put("tip", rest(new Vector3f(0, 0.5f, 0), new Quaternionf()));
-        // A clip swinging the arm up, by turning it about its local z
-        Quaternionf up = new Quaternionf(alongX).rotateZ((float) Math.PI / 2);
+        Map<String, Skeleton.Rest> rests =
+                Map.of(
+                        "base", rest(new Vector3f(), new Quaternionf()),
+                        "arm", rest(new Vector3f(0, 1, 0), rest),
+                        "tip", rest(new Vector3f(0, 0.5f, 0), new Quaternionf()));
+        Clip.RotationTrack track =
+                new Clip.RotationTrack(
+                        "arm",
+                        new float[] {0, 1},
+                        new float[] {
+                            rest.x, rest.y, rest.z, rest.w, turned.x, turned.y, turned.z, turned.w
+                        });
         ImportedCharacter.ClipData swing =
-                new ImportedCharacter.ClipData(
-                        "swing",
-                        1,
-                        true,
-                        List.of(
-                                new Clip.RotationTrack(
-                                        "arm",
-                                        new float[] {0, 1},
-                                        new float[] {
-                                            alongX.x, alongX.y, alongX.z, alongX.w, up.x, up.y,
-                                            up.z, up.w
-                                        })),
-                        List.of());
+                new ImportedCharacter.ClipData("swing", 1, true, List.of(track), List.of());
+        return new ImportedCharacter(
+                "source", rig, rests, List.of(), List.of(swing), List.of(), List.of());
+    }
+
+    /** A chain whose bones point and twist differently from the source's follows its motion. */
+    @Test
+    void testDifferentAxes() {
+        // The source: a root and an arm straight out along x, with the arm's axis along x
+        Quaternionf alongX = new Quaternionf().rotateZ((float) -Math.PI / 2);
+        // A clip swinging the arm up, by turning it about its local z
         ImportedCharacter source =
-                new ImportedCharacter(
-                        "source",
-                        sourceRig,
-                        sourceRest,
-                        List.of(),
-                        List.of(swing),
-                        List.of(),
-                        List.of());
+                swinging(alongX, new Quaternionf(alongX).rotateZ((float) Math.PI / 2));
 
         // The target: an unmapped root, a mapped shoulder whose reference points up the y axis
         // with a twist, and an unmapped end
@@ -153,7 +154,7 @@ class TestRetargeter {
         ImportedCharacter moved = Retargeter.retarget(source, map, targetRig, reference);
         Skeleton sourceSkeleton = source.skeleton();
         Skeleton targetSkeleton = moved.skeleton();
-        Clip sourceClip = swing.bind(sourceSkeleton);
+        Clip sourceClip = source.clip("swing").bind(sourceSkeleton);
         Clip targetClip = moved.clip("swing").bind(targetSkeleton);
         for (float time : new float[] {0, 0.3f, 0.7f, 1}) {
             Vector3f[] from = positions(sourceSkeleton, sourceClip, time);
@@ -173,43 +174,9 @@ class TestRetargeter {
     @Test
     void testKeepRest() {
         // The source: an arm pointing up and back, which the target points straight up
-        Rig sourceRig =
-                new Rig(
-                        Id.parse("test:rig/source"),
-                        List.of(
-                                new Rig.Bone("base", null, Rig.BoneKind.DEFORM),
-                                new Rig.Bone("arm", "base", Rig.BoneKind.DEFORM),
-                                new Rig.Bone("tip", "arm", Rig.BoneKind.DEFORM)));
         Quaternionf leaning = new Quaternionf().rotateX(0.5f);
-        Map<String, Skeleton.Rest> sourceRest = new HashMap<>();
-        sourceRest.put("base", rest(new Vector3f(), new Quaternionf()));
-        sourceRest.put("arm", rest(new Vector3f(0, 1, 0), leaning));
-        sourceRest.put("tip", rest(new Vector3f(0, 0.5f, 0), new Quaternionf()));
         // A clip turning the arm a further 0.4 radians about its local z
-        Quaternionf turned = new Quaternionf(leaning).rotateZ(0.4f);
-        ImportedCharacter.ClipData swing =
-                new ImportedCharacter.ClipData(
-                        "swing",
-                        1,
-                        true,
-                        List.of(
-                                new Clip.RotationTrack(
-                                        "arm",
-                                        new float[] {0, 1},
-                                        new float[] {
-                                            leaning.x, leaning.y, leaning.z, leaning.w, turned.x,
-                                            turned.y, turned.z, turned.w
-                                        })),
-                        List.of());
-        ImportedCharacter source =
-                new ImportedCharacter(
-                        "source",
-                        sourceRig,
-                        sourceRest,
-                        List.of(),
-                        List.of(swing),
-                        List.of(),
-                        List.of());
+        ImportedCharacter source = swinging(leaning, new Quaternionf(leaning).rotateZ(0.4f));
 
         Rig targetRig =
                 new Rig(
@@ -251,7 +218,8 @@ class TestRetargeter {
         Quaternionf shoulder =
                 solver.model(skeleton.index("shoulder")).getNormalizedRotation(new Quaternionf());
         Assertions.assertTrue(shoulder.equals(change, 1e-4f), shoulder + " vs " + change);
-        Vector3f tip = positions(source.skeleton(), swing.bind(source.skeleton()), 0.5f)[2];
+        Skeleton original = source.skeleton();
+        Vector3f tip = positions(original, source.clip("swing").bind(original), 0.5f)[2];
         Vector3f hand = solver.model(skeleton.index("hand")).getTranslation(new Vector3f());
         Assertions.assertTrue(hand.equals(tip, EPSILON), hand + " vs " + tip);
     }
@@ -268,7 +236,15 @@ class TestRetargeter {
         Rig biped = registry.get(Rig.class, Id.parse("ikala:rig/biped"));
         RigMap map = registry.get(RigMap.class, Id.parse("ikala:rig_map/modular_rpg_human"));
         Path rpg = folder.resolve(ArtFixtures.CLIPS);
-        ArtFixtures.clips(map).write(rpg);
+        ArtFixtures.Model clips = ArtFixtures.clips(map);
+        // Something on the source's bones, whose joints have to become the biped's
+        clips.primitive("head", clips.material("skin", null))
+                .box(
+                        clips.position("head"),
+                        clips.position("head").add(0, 0.2f, 0),
+                        0.1f,
+                        clips.index("head"));
+        clips.write(rpg);
         Path mannequin = folder.resolve(ArtFixtures.MALE);
         ArtFixtures.mannequin(biped, registry.get(BodyPlan.class, Id.parse("ikala:biped")), 1)
                 .write(mannequin);
@@ -278,11 +254,13 @@ class TestRetargeter {
 
         Assertions.assertEquals(biped, moved.rig());
         Assertions.assertEquals(source.clips().size(), moved.clips().size());
-        for (ImportedCharacter.Part part : moved.parts()) {
-            for (int joint : part.joints()) {
-                Assertions.assertTrue(joint >= 0 && joint < biped.bones().size());
-            }
+        Assertions.assertEquals(1, moved.parts().size());
+        ImportedCharacter.Part part = moved.parts().getFirst();
+        int head = moved.skeleton().index("head");
+        for (int joint : part.joints()) {
+            Assertions.assertTrue(joint >= 0 && joint < biped.bones().size());
         }
+        Assertions.assertEquals(head, part.joints()[0]);
 
         // At rest the new skeleton's palette is identity, so the meshes draw where they were
         Skeleton skeleton = moved.skeleton();

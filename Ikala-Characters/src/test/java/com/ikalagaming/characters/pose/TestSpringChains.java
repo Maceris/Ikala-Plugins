@@ -1,13 +1,10 @@
 package com.ikalagaming.characters.pose;
 
-import com.ikalagaming.characters.data.DataFormat;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Rig;
 
-import lombok.NonNull;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
@@ -27,20 +24,6 @@ import java.util.Map;
 class TestSpringChains {
     /** How long each chain bone is, in meters. */
     private static final float BONE = 0.2f;
-
-    /** Fails on any problem. */
-    private static final Report FAIL =
-            new Report() {
-                @Override
-                public void error(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-
-                @Override
-                public void warning(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-            };
 
     /** The test skeleton, and a way to run chains on it. */
     static final class Setup {
@@ -106,15 +89,12 @@ class TestSpringChains {
         private static BodyPlan plan(String spring) {
             String text =
                             """
-                { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
-                  "extensions": [ { "id": "tail", "root": "hips",
-                    "bones": ["c1", "c2", "c3", "c4"], "spring": %s } ] }
-                """
+                            { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
+                              "extensions": [ { "id": "tail", "root": "hips",
+                                "bones": ["c1", "c2", "c3", "c4"], "spring": %s } ] }
+                            """
                             .formatted(spring);
-            return DataFormat.readDefinition(
-                    JsonText.parse(text, error -> Assertions.fail(error.toString())),
-                    BodyPlan.class,
-                    FAIL);
+            return TestDefinitions.read(text, BodyPlan.class);
         }
 
         /**
@@ -251,21 +231,18 @@ class TestSpringChains {
         // Wider than the 0.1 m the hanging joints sit from the bar at rest
         float radius = 0.15f;
         BodyPlan plan =
-                DataFormat.readDefinition(
-                        JsonText.parse(
-                                """
-                                { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
-                                  "extensions": [
-                                    { "id": "tail", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
-                                      "spring": { "stiffness": 0, "damping": 4, "gravity": 1,
-                                        "colliders": [ { "from": "barLeft", "to": "barRight",
-                                                         "radius": 0.15 } ] } },
-                                    { "id": "bar", "root": "root", "bones": ["barLeft", "barRight"] }
-                                  ] }
-                                """,
-                                error -> Assertions.fail(error.toString())),
-                        BodyPlan.class,
-                        FAIL);
+                TestDefinitions.read(
+                        """
+                        { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
+                          "extensions": [
+                            { "id": "tail", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
+                              "spring": { "stiffness": 0, "damping": 4, "gravity": 1,
+                                "colliders": [ { "from": "barLeft", "to": "barRight",
+                                                 "radius": 0.15 } ] } },
+                            { "id": "bar", "root": "root", "bones": ["barLeft", "barRight"] }
+                          ] }
+                        """,
+                        BodyPlan.class);
         float[] nearest = new float[2];
         List<List<String>> worn = List.of(List.of("tail"), List.of("bar", "tail"));
         for (int w = 0; w < worn.size(); ++w) {
@@ -312,15 +289,27 @@ class TestSpringChains {
             springs.update(1 / 60f, solver, 0);
         }
         float[] points = springs.points(0);
+        int beside = 0;
         for (int i = 0; i < 4; ++i) {
             Vector3f p = point(points, i);
             float across = Math.abs(p.y - 0.5f);
             if (across < 0.15f) {
+                ++beside;
                 // Behind the bar, at least as far as its surface reaches level with the joint
                 float reach = (float) Math.sqrt(0.15f * 0.15f - across * across);
                 Assertions.assertTrue(
                         p.z <= -0.15f - reach + 0.01f, "Joint " + i + " at " + p + " isn't behind");
             }
+        }
+        Assertions.assertTrue(beside > 0, "No joint is beside the bar");
+
+        // Going round it leaves the chain at rest
+        solver.solve(pose, neutral);
+        springs.update(1 / 60f, solver, 0);
+        float[] later = springs.points(0);
+        for (int i = 0; i < 4; ++i) {
+            Assertions.assertEquals(
+                    0, point(points, i).distance(point(later, i)), 0.001f, "Joint " + i + " moves");
         }
     }
 
@@ -404,16 +393,13 @@ class TestSpringChains {
     void testOnlySprungChains() {
         Setup rig = new Setup();
         BodyPlan still =
-                DataFormat.readDefinition(
-                        JsonText.parse(
-                                """
-                                { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
-                                  "extensions": [ { "id": "tail", "root": "hips",
-                                    "bones": ["c1", "c2", "c3", "c4"] } ] }
-                                """,
-                                error -> Assertions.fail(error.toString())),
-                        BodyPlan.class,
-                        FAIL);
+                TestDefinitions.read(
+                        """
+                        { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
+                          "extensions": [ { "id": "tail", "root": "hips",
+                            "bones": ["c1", "c2", "c3", "c4"] } ] }
+                        """,
+                        BodyPlan.class);
         Assertions.assertTrue(new SpringChains(rig.skeleton, still, List.of("tail")).isEmpty());
         Assertions.assertTrue(
                 new SpringChains(rig.skeleton, Setup.plan("{}"), List.of("cape")).isEmpty());

@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.anim;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.AnimationSet;
 import com.ikalagaming.characters.definition.BodyPlan;
@@ -8,9 +9,7 @@ import com.ikalagaming.characters.pose.Clip;
 import com.ikalagaming.characters.pose.Pose;
 import com.ikalagaming.characters.pose.Skeleton;
 import com.ikalagaming.characters.pose.WingMotion;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.joml.AxisAngle4f;
 import org.joml.Quaternionf;
@@ -21,8 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.management.ManagementFactory;
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -70,17 +67,10 @@ class TestAnimator {
     /** Events heard. */
     private final List<String> events = new ArrayList<>();
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestAnimator.class.getResource("/content/ikala").toURI());
-        registry =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")))
-                        .registry();
+    static void load() {
+        registry = TestContent.ikala();
         plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
         Rig rig = registry.get(Rig.class, plan.rig());
         Map<String, Skeleton.Rest> rest = new HashMap<>();

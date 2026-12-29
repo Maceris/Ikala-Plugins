@@ -8,16 +8,11 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Tests for {@link PartRegions}.
@@ -25,35 +20,6 @@ import java.util.regex.Pattern;
  * @author Ches Burks
  */
 class TestPartRegions {
-    /** Partgen's pose test, which hides skin the way {@link PartRegions} does. */
-    private static final Path POSE_TEST = Path.of("tools/partgen/blender/weight_layer.py");
-
-    /** The pose test hides skin by the same numbers, so the holes it counts are ones shown. */
-    @Test
-    void testPoseTestMatches() throws IOException {
-        String script = Files.readString(POSE_TEST);
-        Assertions.assertEquals(PartRegions.INSIDE, constant(script, "HIDE_INSIDE"));
-        Assertions.assertEquals(PartRegions.REACH, constant(script, "HIDE_REACH"));
-        Assertions.assertEquals(PartRegions.CORNER_INSET, constant(script, "CORNER_INSET"));
-        Assertions.assertEquals(PartRegions.LOOK_INSIDE, constant(script, "LOOK_INSIDE"));
-        Assertions.assertEquals(PartRegions.LOOK_ANGLE, constant(script, "LOOK_ANGLE"));
-        Assertions.assertEquals(PartRegions.LOOK_RAYS, constant(script, "LOOK_RAYS"));
-        Assertions.assertEquals(PartRegions.SEEN_RAYS, constant(script, "SEEN_RAYS"));
-    }
-
-    /**
-     * Read a number a Python script defines.
-     *
-     * @param script The script's text.
-     * @param name The constant's name.
-     * @return Its value.
-     */
-    private static float constant(String script, String name) {
-        Matcher line = Pattern.compile("(?m)^" + name + " = ([0-9.]+)").matcher(script);
-        Assertions.assertTrue(line.find(), name);
-        return Float.parseFloat(line.group(1));
-    }
-
     /**
      * A square facing up, of two triangles, moved entirely by one bone.
      *

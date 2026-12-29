@@ -1,5 +1,7 @@
 package com.ikalagaming.characters;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -15,6 +17,7 @@ import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
 import com.ikalagaming.plugins.PluginInfo;
 import com.ikalagaming.plugins.PluginManager;
+import com.ikalagaming.plugins.PluginThreads;
 import com.ikalagaming.plugins.config.ConfigManager;
 
 import org.junit.jupiter.api.AfterAll;
@@ -26,6 +29,8 @@ import org.mockito.MockedStatic;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -37,6 +42,9 @@ import java.util.function.Consumer;
 class TestCharacterPlugin {
     /** A content folder entry whose folder isn't a valid path. */
     private static final String BAD_FOLDER = "goblinmod=mods/\0goblin";
+
+    /** How long a bake may take, in seconds. */
+    private static final int BAKE_SECONDS = 60;
 
     /** The plugin outside the plugin manager, which can be made to fail when asked its name. */
     private static class NamedPlugin extends CharacterPlugin {
@@ -79,16 +87,43 @@ class TestCharacterPlugin {
         Assertions.assertNull(CharacterPlugin.parseSource(BAD_FOLDER));
     }
 
+    /**
+     * Run something that starts bakes, and wait for those to end, so none is left running while
+     * later tests change what it reads.
+     *
+     * @param action What to run.
+     * @throws InterruptedException If the test is stopped.
+     */
+    private static void withBakes(Runnable action) throws InterruptedException {
+        final List<Thread> bakes = new ArrayList<>();
+        try (MockedStatic<PluginThreads> threads =
+                mockStatic(PluginThreads.class, CALLS_REAL_METHODS)) {
+            threads.when(() -> PluginThreads.thread(any(), any(), any()))
+                    .thenAnswer(
+                            call -> {
+                                final Thread bake = new Thread(call.<Runnable>getArgument(2));
+                                bakes.add(bake);
+                                return bake;
+                            });
+            action.run();
+        }
+        Assertions.assertFalse(bakes.isEmpty(), "Nothing was baked");
+        for (Thread bake : bakes) {
+            Assertions.assertTrue(
+                    bake.join(Duration.ofSeconds(BAKE_SECONDS)), "The bake didn't end");
+        }
+    }
+
     /** A content folder that isn't a valid path is skipped, and the rest still load and bake. */
     @Test
-    void testBadContentFolder() {
+    void testBadContentFolder() throws InterruptedException {
         NamedPlugin plugin = new NamedPlugin();
         ConfigManager.loadConfig(CharacterPlugin.PLUGIN_NAME)
                 .set(CharacterPlugin.CONTENT_FOLDERS, List.of(BAD_FOLDER));
         try {
             plugin.reload();
             Assertions.assertTrue(plugin.getRegistry().size() > 0);
-            Assertions.assertTrue(plugin.bake(false));
+            withBakes(() -> Assertions.assertTrue(plugin.bake(false)));
         } finally {
             ConfigManager.clearCache(CharacterPlugin.PLUGIN_NAME);
         }
@@ -96,15 +131,20 @@ class TestCharacterPlugin {
 
     /** A bake that fails before its thread starts, wherever that is, doesn't block later ones. */
     @Test
-    void testFailedBakeDoesNotBlock() {
+    void testFailedBakeDoesNotBlock() throws InterruptedException {
         // Its name is asked for to read the content folders, then to start the thread
-        for (int before = 0; before < 2; ++before) {
-            NamedPlugin plugin = new NamedPlugin();
-            plugin.namesLeft = before;
-            Assertions.assertThrows(IllegalStateException.class, () -> plugin.bake(false));
-            plugin.namesLeft = Integer.MAX_VALUE;
-            Assertions.assertTrue(plugin.bake(false), "Blocked by a failure after " + before);
-        }
+        withBakes(
+                () -> {
+                    for (int before = 0; before < 2; ++before) {
+                        NamedPlugin plugin = new NamedPlugin();
+                        plugin.namesLeft = before;
+                        Assertions.assertThrows(
+                                IllegalStateException.class, () -> plugin.bake(false));
+                        plugin.namesLeft = Integer.MAX_VALUE;
+                        Assertions.assertTrue(
+                                plugin.bake(false), "Blocked by a failure after " + before);
+                    }
+                });
     }
 
     /**

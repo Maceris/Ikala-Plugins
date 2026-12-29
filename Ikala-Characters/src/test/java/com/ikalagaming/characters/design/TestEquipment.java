@@ -1,22 +1,18 @@
 package com.ikalagaming.characters.design;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.ColorCode;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.Item;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -41,20 +37,10 @@ class TestEquipment {
     /** The test content's definitions. */
     private static CharacterRegistry registry;
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestEquipment.class.getResource("/content/ikala").toURI());
-        CharacterLoader.Result result =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")));
-        Assertions.assertTrue(
-                result.problems().isEmpty(),
-                result.problems().stream().map(Problem::toString).collect(Collectors.joining()));
-        registry = result.registry();
+    static void load() {
+        registry = TestContent.ikala();
     }
 
     /**

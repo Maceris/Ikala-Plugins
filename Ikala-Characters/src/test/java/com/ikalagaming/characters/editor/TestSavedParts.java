@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Vec3;
 import com.ikalagaming.characters.definition.Part;
@@ -36,14 +37,10 @@ class TestSavedParts {
      * Load the test content, whose plan the accessory is for, and the written content.
      *
      * @return The definitions.
-     * @throws URISyntaxException If the test content can't be found.
      */
-    private CharacterRegistry load() throws URISyntaxException {
-        final Path plans = Path.of(TestSavedParts.class.getResource("/content/ikala").toURI());
+    private CharacterRegistry load() {
         return CharacterLoader.load(
-                        List.of(
-                                new ContentSource("ikala", plans, "test"),
-                                new ContentSource("mod", folder, "mod")))
+                        List.of(TestContent.ikalaSource(), new ContentSource("mod", folder, "mod")))
                 .registry();
     }
 

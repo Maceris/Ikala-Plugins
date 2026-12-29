@@ -32,13 +32,16 @@ public final class TestContent {
     /** The test resources folder of the definitions that go with the generated art. */
     public static final String FIXTURES = "/fixtures/characters";
 
+    /** The test resources folder of the small hand-written biped, with its parts and items. */
+    private static final String IKALA = "/content/ikala";
+
     /** Static methods only. */
     private TestContent() {}
 
     /**
      * A folder of the test resources.
      *
-     * @param name Its name on the class path, like {@code /content/ikala}.
+     * @param name Its name on the class path, like {@value #IKALA}.
      * @return The folder.
      * @throws IllegalStateException If it isn't there.
      */
@@ -52,6 +55,25 @@ public final class TestContent {
         } catch (URISyntaxException e) {
             throw new IllegalStateException("Bad test resource URL " + url, e);
         }
+    }
+
+    /**
+     * The small biped as a source of definitions, in place of the built-in ones it shares its
+     * namespace with.
+     *
+     * @return The source.
+     */
+    public static ContentSource ikalaSource() {
+        return new ContentSource("ikala", resource(IKALA), NAMESPACE);
+    }
+
+    /**
+     * Load the small biped on its own, checking that it loads with no problems.
+     *
+     * @return The registry.
+     */
+    public static CharacterRegistry ikala() {
+        return clean(CharacterLoader.load(List.of(ikalaSource())));
     }
 
     /**
@@ -111,7 +133,16 @@ public final class TestContent {
      * @throws IOException If the built-in definitions can't be read.
      */
     public static CharacterRegistry loadClean(List<ContentSource> sources) throws IOException {
-        CharacterLoader.Result result = BuiltInContent.loadWith(sources);
+        return clean(BuiltInContent.loadWith(sources));
+    }
+
+    /**
+     * Check that definitions loaded with no problems.
+     *
+     * @param result What loading them gave.
+     * @return The registry.
+     */
+    private static CharacterRegistry clean(CharacterLoader.Result result) {
         String problems =
                 result.problems().stream().map(Problem::toString).collect(Collectors.joining("\n"));
         Assertions.assertEquals("", problems);

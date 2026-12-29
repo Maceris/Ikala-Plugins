@@ -1,15 +1,12 @@
 package com.ikalagaming.characters.view;
 
-import com.ikalagaming.characters.data.DataFormat;
-import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,48 +21,13 @@ class TestPartSeams {
     /** An arm and the torso it hangs from, joined at seams. */
     private static final String PLAN =
             """
-            { "id": "t:plan", "rig": "t:rig", "variants": [{ "id": "male" }],
-              "slots": [
-                { "id": "torso", "bones": ["chest"], "seams": ["shoulder.L"] },
-                { "id": "upperArm.L", "bones": ["upperarm.L"], "seams": ["shoulder.L", "elbow.L"] },
-                { "id": "lowerArm.L", "bones": ["forearm.L"], "seams": ["elbow.L", "wrist.L"] },
-                { "id": "hand.L", "bones": ["hand.L"], "seams": ["wrist.L"] } ] }
-            """;
-
-    /** Collects the problems reading reports. */
-    private static final class Collect implements Report {
-        /** The problems reported. */
-        final List<String> problems = new ArrayList<>();
-
-        @Override
-        public void error(String path, String message) {
-            problems.add(path + ": " + message);
-        }
-
-        @Override
-        public void warning(String path, String message) {
-            problems.add(path + ": " + message);
-        }
-    }
-
-    /**
-     * Read a definition that must be valid.
-     *
-     * @param text Its JSON.
-     * @param type Its record class.
-     * @param <T> Its type.
-     * @return It.
-     */
-    private static <T extends Record> T read(String text, Class<T> type) {
-        Collect report = new Collect();
-        T read =
-                DataFormat.readDefinition(
-                        JsonText.parse(text, error -> Assertions.fail(error.toString())),
-                        type,
-                        report);
-        Assertions.assertTrue(report.problems.isEmpty(), report.problems.toString());
-        return read;
-    }
+{ "id": "t:plan", "rig": "t:rig", "variants": [{ "id": "male" }],
+  "slots": [
+    { "id": "torso", "bones": ["chest"], "seams": ["shoulder.L"] },
+    { "id": "upperArm.L", "bones": ["upperarm.L"], "seams": ["shoulder.L", "elbow.L"] },
+    { "id": "lowerArm.L", "bones": ["forearm.L"], "seams": ["elbow.L", "wrist.L"] },
+    { "id": "hand.L", "bones": ["hand.L"], "seams": ["wrist.L"] } ] }
+""";
 
     /**
      * A body part filling some slots, meeting its neighbors at some seams in some modes.
@@ -76,11 +38,11 @@ class TestPartSeams {
      * @return It.
      */
     private static Part part(String name, String fills, String seams) {
-        return read(
+        return TestDefinitions.read(
                         """
-                { "id": "t:part/%s", "plan": "t:plan", "kind": "body", "fills": %s,
-                  "meshes": { "*": "a.glb#%s" }, "seams": %s }
-                """
+                        { "id": "t:part/%s", "plan": "t:plan", "kind": "body", "fills": %s,
+                          "meshes": { "*": "a.glb#%s" }, "seams": %s }
+                        """
                         .formatted(name, fills, name, seams),
                 Part.class);
     }
@@ -88,7 +50,7 @@ class TestPartSeams {
     /** A part's outer seams are those of its slots that no other slot it fills shares. */
     @Test
     void testOuterSeams() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part arm = part("arm", "[\"upperArm.L\", \"lowerArm.L\", \"hand.L\"]", "{}");
         Part forearm = part("forearm", "[\"lowerArm.L\"]", "{}");
         Assertions.assertEquals(Set.of("shoulder.L"), arm.outerSeams(plan));
@@ -99,7 +61,7 @@ class TestPartSeams {
     /** A skeleton arm, open at the shoulder, leaves the torso showing its shoulder cap. */
     @Test
     void testOpenArmCapsTorso() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part torso = part("torso", "[\"torso\"]", "{}");
         Part arm =
                 part(
@@ -114,7 +76,7 @@ class TestPartSeams {
     /** A skeleton forearm caps the upper arm above it and the hand below it. */
     @Test
     void testOpenForearmCapsBothNeighbors() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part upper = part("upper", "[\"upperArm.L\"]", "{}");
         Part forearm =
                 part(
@@ -130,7 +92,7 @@ class TestPartSeams {
     /** Welded neighbors, and open ones meeting open ones, show no caps. */
     @Test
     void testNoCaps() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part upper = part("upper", "[\"upperArm.L\"]", "{}");
         Part forearm = part("forearm", "[\"lowerArm.L\"]", "{}");
         Assertions.assertTrue(PartAssembler.cappedSeams(List.of(upper, forearm), plan).isEmpty());

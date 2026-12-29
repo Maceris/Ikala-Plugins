@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.design;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.BodyPlan;
@@ -7,19 +8,17 @@ import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
+import com.ikalagaming.characters.view.PartAssembler;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -56,21 +55,10 @@ class TestWearRules {
     /** The test plan. */
     private static BodyPlan plan;
 
-    /** Problems loading the test content. */
-    private static List<Problem> loadProblems;
-
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestWearRules.class.getResource("/content/ikala").toURI());
-        CharacterLoader.Result result =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")));
-        registry = result.registry();
-        loadProblems = result.problems();
+    static void load() {
+        registry = TestContent.ikala();
         plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
     }
 
@@ -86,15 +74,9 @@ class TestWearRules {
         return found;
     }
 
-    /** The rule parts load without problems, their pairs included. */
+    /** The rule parts load with their pairs. */
     @Test
     void ruleParts() {
-        String messages =
-                loadProblems.stream()
-                        .filter(p -> p.severity() == Problem.Severity.ERROR)
-                        .map(Problem::message)
-                        .collect(Collectors.joining("\n"));
-        Assertions.assertEquals("", messages);
         Assertions.assertEquals(
                 Id.parse("ikala:part/biped/claw_r"),
                 part(Id.parse("ikala:part/biped/claw_l")).pair());
@@ -131,7 +113,7 @@ class TestWearRules {
     @Test
     void fullHelm() {
         Part helm = part(FULL_HELM);
-        Assertions.assertEquals(java.util.Set.of("hair"), WearRules.hiddenLayers(List.of(helm)));
+        Assertions.assertEquals(Set.of("hair"), WearRules.hiddenLayers(List.of(helm)));
         Assertions.assertTrue(
                 WearRules.hides(plan.socket("face"), WearRules.hiddenSockets(List.of(helm))));
         Assertions.assertFalse(
@@ -140,6 +122,16 @@ class TestWearRules {
         Slider height = registry.get(Slider.class, Id.parse("ikala:slider/biped/height"));
         Assertions.assertTrue(WearRules.locks(helm, nose));
         Assertions.assertFalse(WearRules.locks(helm, height));
+    }
+
+    /**
+     * A design wearing some layers, with nothing else set.
+     *
+     * @param layers The layers by place, the later winning.
+     * @return The design.
+     */
+    private static Design wearing(Map<String, Id> layers) {
+        return new DesignBuilder().layers(layers).build();
     }
 
     /** The shown look drops the earlier cloth piece and effects on covered sockets. */
@@ -158,23 +150,15 @@ class TestWearRules {
                         FxUse.ALWAYS,
                         null,
                         false);
-        Design design =
-                new Design(
-                        Id.parse("ikala:design/test"),
-                        Id.parse("ikala:biped"),
-                        "male",
-                        null,
-                        Map.of(),
-                        Map.of(),
-                        new LinkedHashMap<>(
-                                Map.of("jacket", COAT, "cape", CAPE, "helmet", FULL_HELM)),
-                        null,
-                        Map.of(),
-                        List.of(onFace));
+        // In the order they are worn
+        Map<String, Id> layers = new LinkedHashMap<>();
+        layers.put("jacket", COAT);
+        layers.put("cape", CAPE);
+        layers.put("helmet", FULL_HELM);
+        Design design = new DesignBuilder().layers(layers).fx(List.of(onFace)).build();
         LookStack.Shown shown = LookStack.resolve(design, new Equipment(Map.of()), registry);
-        Assertions.assertFalse(
-                shown.worn().containsValue(COAT) && shown.worn().containsValue(CAPE),
-                "Only one cloth piece is worn");
+        Assertions.assertFalse(shown.worn().containsValue(COAT), "The cape takes its place");
+        Assertions.assertTrue(shown.worn().containsValue(CAPE));
         Assertions.assertTrue(shown.worn().containsValue(FULL_HELM));
         Assertions.assertTrue(shown.fx().isEmpty(), "The face socket's effect is covered");
     }
@@ -187,52 +171,19 @@ class TestWearRules {
         Assertions.assertTrue(
                 WearRules.hides(plan.socket("horns"), WearRules.hiddenSockets(List.of(part(hat)))));
         Map<String, Id> both = new LinkedHashMap<>(Map.of("horns", horns, "head_top", hat));
-        LookStack.Shown shown = LookStack.resolve(design(both), new Equipment(Map.of()), registry);
+        LookStack.Shown shown = LookStack.resolve(wearing(both), new Equipment(Map.of()), registry);
         Assertions.assertFalse(shown.worn().containsValue(horns), "The hat covers the horns");
         Assertions.assertTrue(shown.worn().containsValue(hat));
         shown =
                 LookStack.resolve(
-                        design(new LinkedHashMap<>(Map.of("horns", horns))),
-                        new Equipment(Map.of()),
-                        registry);
+                        wearing(Map.of("horns", horns)), new Equipment(Map.of()), registry);
         Assertions.assertTrue(shown.worn().containsValue(horns));
-    }
-
-    /**
-     * A design wearing some parts, with nothing else set.
-     *
-     * @param worn The parts by place.
-     * @return The design.
-     */
-    private static Design design(Map<String, Id> worn) {
-        return new Design(
-                Id.parse("ikala:design/test"),
-                Id.parse("ikala:biped"),
-                "male",
-                null,
-                Map.of(),
-                Map.of(),
-                worn,
-                null,
-                Map.of(),
-                List.of());
     }
 
     /** Designs wearing two cloth pieces are reported. */
     @Test
     void designChecks() {
-        Design design =
-                new Design(
-                        Id.parse("ikala:design/test"),
-                        Id.parse("ikala:biped"),
-                        "male",
-                        null,
-                        Map.of(),
-                        Map.of(),
-                        Map.of("jacket", COAT, "cape", CAPE),
-                        null,
-                        Map.of(),
-                        List.of());
+        Design design = wearing(Map.of("jacket", COAT, "cape", CAPE));
         String problems =
                 design.validate(registry, Slider.CONTEXT_PLAYER).stream()
                         .map(Problem::message)
@@ -255,32 +206,18 @@ class TestWearRules {
 
         // No bulky mesh, so the padded one; no form, or the reference body's, the plain one
         Assertions.assertEquals(
-                "wraps.glb#padded",
-                com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        wraps, "male", "bulky", plan));
+                "wraps.glb#padded", PartAssembler.meshFor(wraps, "male", "bulky", plan));
         Assertions.assertEquals(
-                "wraps.glb#plain",
-                com.ikalagaming.characters.view.PartAssembler.meshFor(wraps, "male", null, plan));
+                "wraps.glb#plain", PartAssembler.meshFor(wraps, "male", null, plan));
         Assertions.assertEquals(
-                "wraps.glb#plain",
-                com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        wraps, "male", "tight", plan));
-        Assertions.assertEquals(
-                List.of("padded"),
-                com.ikalagaming.characters.view.PartAssembler.formsOf(wraps, "male", plan));
+                "wraps.glb#plain", PartAssembler.meshFor(wraps, "male", "tight", plan));
+        Assertions.assertEquals(List.of("padded"), PartAssembler.formsOf(wraps, "male", plan));
 
         Design design =
-                new Design(
-                        Id.parse("ikala:design/test"),
-                        Id.parse("ikala:biped"),
-                        "male",
-                        null,
-                        Map.of(),
-                        Map.of("hand.L", Id.parse("ikala:part/biped/claw_l")),
-                        Map.of("wraps", wraps.id()),
-                        null,
-                        Map.of(),
-                        List.of());
+                new DesignBuilder()
+                        .parts(Map.of("hand.L", Id.parse("ikala:part/biped/claw_l")))
+                        .layers(Map.of("wraps", wraps.id()))
+                        .build();
         LookStack.Shown shown = LookStack.resolve(design, new Equipment(Map.of()), registry);
         Assertions.assertEquals(Map.of("wraps", "bulky"), shown.forms());
         Assertions.assertEquals(Map.of("hand.L", "bulky"), shown.slotForms());
@@ -298,7 +235,7 @@ class TestWearRules {
         Part bulky = part(Id.parse("ikala:part/biped/forearm_bulky_l"));
         Assertions.assertTrue(glove.covering());
         Assertions.assertFalse(human.covering());
-        Assertions.assertEquals(java.util.Set.of("lowerArm.L"), glove.coveredSlots(plan));
+        Assertions.assertEquals(Set.of("lowerArm.L"), glove.coveredSlots(plan));
         Assertions.assertEquals(25, glove.coveringOrder(plan));
         Assertions.assertEquals(Integer.MIN_VALUE, human.coveringOrder(plan));
         Assertions.assertTrue(glove.canReplace(human));
@@ -309,9 +246,7 @@ class TestWearRules {
         // Over a bulky forearm the glove's cuff takes the bulky form, as a layer would
         Assertions.assertEquals("bulky", WearRules.formFor(plan, glove, List.of(bulky)));
         Assertions.assertEquals(
-                "gloves.glb#glove_l_bulky",
-                com.ikalagaming.characters.view.PartAssembler.meshFor(
-                        glove, "male", "bulky", plan));
+                "gloves.glb#glove_l_bulky", PartAssembler.meshFor(glove, "male", "bulky", plan));
         // Its standoff over the covered forearm is clothing's, not body that layers push out over
         Assertions.assertFalse(
                 WearRules.slotStandoffs(plan, List.of(glove)).containsKey("lowerArm.L"));
@@ -345,9 +280,9 @@ class TestWearRules {
         Part paw = part(Id.parse("ikala:part/biped/paw_arm_l"));
         Part wraps = part(Id.parse("ikala:part/biped/hand_wraps"));
         Part wrapLeft = part(Id.parse("ikala:part/biped/wrap_left"));
-        Assertions.assertEquals(java.util.Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw)));
+        Assertions.assertEquals(Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw)));
         Assertions.assertEquals(
-                java.util.Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw, part(COAT))));
+                Set.of("hand.L"), WearRules.unclothedSlots(List.of(paw, part(COAT))));
 
         Assertions.assertTrue(WearRules.lockedOut(plan, paw, wrapLeft));
         Assertions.assertFalse(WearRules.lockedOut(plan, paw, wraps));

@@ -1,11 +1,8 @@
 package com.ikalagaming.characters.pose;
 
-import com.ikalagaming.characters.data.DataFormat;
-import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.definition.BodyPlan;
 
-import lombok.NonNull;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -22,39 +19,22 @@ class TestWingMotion {
     /** How close positions must be, in meters. */
     private static final float CLOSE = 1e-3f;
 
-    /** Fails on any problem. */
-    private static final Report FAIL =
-            new Report() {
-                @Override
-                public void error(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-
-                @Override
-                public void warning(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-            };
-
     /** The rig. */
     private final TestSpringChains.Setup rig = new TestSpringChains.Setup();
 
     /** The plan: the chain as both wings, folding its first bone 30 degrees about z. */
     private final BodyPlan plan =
-            DataFormat.readDefinition(
-                    JsonText.parse(
-                            """
-                            { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
-                              "extensions": [
-                                { "id": "wing.L", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
-                                  "wing": { "fold": [[0, 0, 30]], "flap": [20], "flapRate": 2 } },
-                                { "id": "wing.R", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
-                                  "wing": { "fold": [[0, 0, 30]], "flap": [20], "flapRate": 2 } }
-                              ] }
-                            """,
-                            error -> Assertions.fail(error.toString())),
-                    BodyPlan.class,
-                    FAIL);
+            TestDefinitions.read(
+                    """
+                    { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
+                      "extensions": [
+                        { "id": "wing.L", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
+                          "wing": { "fold": [[0, 0, 30]], "flap": [20], "flapRate": 2 } },
+                        { "id": "wing.R", "root": "hips", "bones": ["c1", "c2", "c3", "c4"],
+                          "wing": { "fold": [[0, 0, 30]], "flap": [20], "flapRate": 2 } }
+                      ] }
+                    """,
+                    BodyPlan.class);
 
     /**
      * Where the chain's tip joint ends up after the wings move on.

@@ -2,15 +2,16 @@ package com.ikalagaming.characters.view;
 
 import com.ikalagaming.characters.ArtFixtures;
 import com.ikalagaming.characters.TestContent;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.data.DataFormat;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.MaterialTemplate;
 import com.ikalagaming.characters.definition.Palette;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
+import com.ikalagaming.characters.design.DesignBuilder;
 import com.ikalagaming.characters.design.DesignCodec;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.registry.CharacterRegistry;
@@ -105,21 +106,7 @@ class TestTestArt {
         JsonObject seams = new JsonObject();
         seams.addProperty("shoulder.L", "open");
         json.add(Part.FIELD_SEAMS, seams);
-        List<String> problems = new ArrayList<>();
-        Report report =
-                new Report() {
-                    @Override
-                    public void error(String path, String message) {
-                        problems.add(path + ": " + message);
-                    }
-
-                    @Override
-                    public void warning(String path, String message) {
-                        problems.add(path + ": " + message);
-                    }
-                };
-        Part openArm = DataFormat.readDefinition(json, Part.class, report);
-        Assertions.assertEquals(List.of(), problems);
+        Part openArm = TestDefinitions.read(json, Part.class);
         parts.replaceAll(part -> part.id().equals(armId) ? openArm : part);
         PartAssembler.Assembled capped =
                 PartAssembler.assemble(parts, biped, man.variant(), registry);
@@ -162,19 +149,9 @@ class TestTestArt {
 
         // Wings and a cape both take the back
         Design both =
-                new Design(
-                        winged.id(),
-                        winged.plan(),
-                        winged.variant(),
-                        null,
-                        Map.of(),
-                        winged.parts(),
-                        Map.of("cape", Id.parse("test:part/extension/cape")),
-                        null,
-                        Map.of(),
-                        List.of(),
-                        null,
-                        winged.extensions());
+                DesignBuilder.from(winged)
+                        .layers(Map.of("cape", Id.parse("test:part/extension/cape")))
+                        .build();
         Assertions.assertFalse(both.validate(registry, Slider.CONTEXT_PLAYER).isEmpty());
 
         Part tail = registry.get(Part.class, Id.parse("test:part/extension/tail"));

@@ -1,20 +1,17 @@
 package com.ikalagaming.characters.design;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,17 +34,10 @@ class TestLookStack {
     /** The test knight. */
     private static Design knight;
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestLookStack.class.getResource("/content/ikala").toURI());
-        registry =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")))
-                        .registry();
+    static void load() {
+        registry = TestContent.ikala();
         knight = registry.get(Design.class, Id.parse("ikala:design/knight"));
     }
 
@@ -97,17 +87,10 @@ class TestLookStack {
         FxUse embers = knight.fx().getFirst();
         FxUse onFace = embers.onSocket("face", embers.offsetOrZero(), embers.to());
         Design design =
-                new Design(
-                        Id.parse("ikala:design/covered"),
-                        knight.plan(),
-                        "male",
-                        null,
-                        Map.of(),
-                        Map.of(),
-                        Map.of("helmet", Id.parse("ikala:part/biped/full_helm")),
-                        null,
-                        Map.of(),
-                        List.of(onFace, embers));
+                new DesignBuilder()
+                        .layers(Map.of("helmet", Id.parse("ikala:part/biped/full_helm")))
+                        .fx(List.of(onFace, embers))
+                        .build();
         Equipment sword =
                 new Equipment(
                         Map.of(
@@ -151,17 +134,7 @@ class TestLookStack {
      * @return The design.
      */
     private static Design bodyDesign(Map<String, Id> parts) {
-        return new Design(
-                Id.parse("ikala:design/hands"),
-                Id.parse("ikala:biped"),
-                "male",
-                null,
-                Map.of(),
-                parts,
-                Map.of(),
-                null,
-                Map.of(),
-                List.of());
+        return new DesignBuilder().parts(parts).build();
     }
 
     /** Gloves wearing the gloves item, worn over a design. */

@@ -1,17 +1,14 @@
 package com.ikalagaming.characters.view;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
-import com.ikalagaming.characters.registry.CharacterLoader;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,18 +199,10 @@ class TestPartForms {
         Assertions.assertSame(targeted, PartForms.displace(targeted, Map.of("hand.L", 1f)));
     }
 
-    /**
-     * Amounts are each form's share of the bulkiest form's offset, none for the first.
-     *
-     * @throws URISyntaxException If the test content can't be found.
-     */
+    /** Amounts are each form's share of the bulkiest form's offset, none for the first. */
     @Test
-    void amounts() throws URISyntaxException {
-        Path content = Path.of(TestPartForms.class.getResource("/content/ikala").toURI());
-        BodyPlan plan =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")))
-                        .registry()
-                        .get(BodyPlan.class, Id.parse("ikala:biped"));
+    void amounts() {
+        BodyPlan plan = TestContent.ikala().get(BodyPlan.class, Id.parse("ikala:biped"));
         Map<String, Float> amounts =
                 PartForms.amounts(plan, Map.of("lowerLeg.L", "padded", "hand.L", "tight"));
         Assertions.assertEquals(1, amounts.size());

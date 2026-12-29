@@ -1,20 +1,13 @@
 package com.ikalagaming.characters.design;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.Problem;
 import com.ikalagaming.characters.definition.Design;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import java.net.URISyntaxException;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * Tests for {@link PlayerDesigns}.
@@ -28,20 +21,10 @@ class TestPlayerDesigns {
     /** The test content's definitions. */
     private static CharacterRegistry registry;
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestPlayerDesigns.class.getResource("/content/ikala").toURI());
-        CharacterLoader.Result result =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")));
-        Assertions.assertTrue(
-                result.problems().isEmpty(),
-                result.problems().stream().map(Problem::toString).collect(Collectors.joining()));
-        registry = result.registry();
+    static void load() {
+        registry = TestContent.ikala();
     }
 
     /** A design written and read back is the same design, under the player design ID. */
@@ -67,17 +50,27 @@ class TestPlayerDesigns {
     void testRefused() {
         Design knight = registry.get(Design.class, KNIGHT);
         String text = PlayerDesigns.write(knight);
-        Assertions.assertThrows(
-                IllegalArgumentException.class, () -> PlayerDesigns.read("{", registry));
-        Assertions.assertThrows(
-                IllegalArgumentException.class, () -> PlayerDesigns.read("[]", registry));
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> PlayerDesigns.read(" ".repeat(PlayerDesigns.MAX_CHARS + 1), registry));
+        assertRefused("{", "isn't JSON");
+        assertRefused("[]", "A broken design");
+        assertRefused(" ".repeat(PlayerDesigns.MAX_CHARS + 1), "over " + PlayerDesigns.MAX_CHARS);
         // A part that isn't loaded
         String missing = text.replaceFirst("\"ikala:part/[a-z0-9_/]+\"", "\"ikala:part/gone\"");
         Assertions.assertNotEquals(text, missing);
-        Assertions.assertThrows(
-                IllegalArgumentException.class, () -> PlayerDesigns.read(missing, registry));
+        assertRefused(missing, "ikala:part/gone");
+    }
+
+    /**
+     * Check that text isn't read as a design.
+     *
+     * @param text The text.
+     * @param reason Part of why.
+     */
+    private static void assertRefused(String text, String reason) {
+        String message =
+                Assertions.assertThrows(
+                                IllegalArgumentException.class,
+                                () -> PlayerDesigns.read(text, registry))
+                        .getMessage();
+        Assertions.assertTrue(message.contains(reason), message);
     }
 }

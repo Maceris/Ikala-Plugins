@@ -1,14 +1,11 @@
 package com.ikalagaming.characters.pose;
 
-import com.ikalagaming.characters.data.DataFormat;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Rig;
 import com.ikalagaming.characters.definition.Slider;
 
-import lombok.NonNull;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -40,33 +37,6 @@ class TestPose {
     /** The test plan, whose leg is thigh.L, shin.L, foot.L. */
     private BodyPlan plan;
 
-    /** Fails on any problem. */
-    private static final Report FAIL =
-            new Report() {
-                @Override
-                public void error(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-
-                @Override
-                public void warning(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-            };
-
-    /**
-     * Read a definition from JSON that must be valid.
-     *
-     * @param <T> The definition type.
-     * @param text The JSON.
-     * @param type The definition type.
-     * @return The definition.
-     */
-    private static <T extends Record> T read(String text, Class<T> type) {
-        return DataFormat.readDefinition(
-                JsonText.parse(text, error -> Assertions.fail(error.toString())), type, FAIL);
-    }
-
     /** Build the test rig, skeleton and plan. */
     @BeforeEach
     void setUp() {
@@ -97,7 +67,7 @@ class TestPose {
         rest.put("hand", rest(0.25f, 0, 0));
         skeleton = new Skeleton(rig, rest);
         plan =
-                read(
+                TestDefinitions.read(
                         """
                         { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
                           "ik": { "feet": [ { "chain": ["thigh.L", "shin.L", "foot.L"] } ] } }
@@ -191,7 +161,7 @@ class TestPose {
     @Test
     void testLengthAndShape() {
         Slider sliders =
-                read(
+                TestDefinitions.read(
                         """
                         { "id": "test:slider/arm", "ops": [
                           { "bones": ["hand"], "type": "length", "min": 0.5, "max": 2 },
@@ -226,7 +196,7 @@ class TestPose {
     @Test
     void testSocketFollowsShape() {
         Slider girth =
-                read(
+                TestDefinitions.read(
                         """
                         { "id": "test:slider/girth", "ops": [
                           { "bones": ["girth.forearm"], "type": "shape", "min": 0.5, "max": 2,
@@ -234,7 +204,7 @@ class TestPose {
                         """,
                         Slider.class);
         BodyPlan following =
-                read(
+                TestDefinitions.read(
                         """
                         { "id": "test:plan", "rig": "test:rig", "variants": [ { "id": "a" } ],
                           "sockets": [ { "id": "wrist", "bone": "socket.wrist",
@@ -278,11 +248,11 @@ class TestPose {
     @Test
     void testLegScale() {
         Slider legs =
-                read(
+                TestDefinitions.read(
                         """
-                        { "id": "test:slider/legs", "ops": [
-                          { "bones": ["shin.L", "foot.L"], "type": "length", "min": 0.8, "max": 1.2 } ] }
-                        """,
+{ "id": "test:slider/legs", "ops": [
+  { "bones": ["shin.L", "foot.L"], "type": "length", "min": 0.8, "max": 1.2 } ] }
+""",
                         Slider.class);
         Proportions proportions =
                 Proportions.fromSliders(
@@ -314,7 +284,7 @@ class TestPose {
     @Test
     void testVectorSlider() {
         Slider nose =
-                read(
+                TestDefinitions.read(
                         """
                         { "id": "test:slider/girth", "vector": true, "ops": [
                           { "bones": ["girth.forearm"], "type": "shape", "min": 0.5, "max": 2 } ] }

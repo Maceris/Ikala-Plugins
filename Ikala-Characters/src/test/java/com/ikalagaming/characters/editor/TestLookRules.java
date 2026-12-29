@@ -1,22 +1,19 @@
 package com.ikalagaming.characters.editor;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.DecalUse;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
 import com.ikalagaming.characters.design.WearRules;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 import com.ikalagaming.characters.view.PartSlots;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -77,17 +74,10 @@ class TestLookRules {
     /** The test plan. */
     private static BodyPlan plan;
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestLookRules.class.getResource("/content/ikala").toURI());
-        registry =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")))
-                        .registry();
+    static void load() {
+        registry = TestContent.ikala();
         plan = registry.get(BodyPlan.class, Id.parse("ikala:biped"));
     }
 

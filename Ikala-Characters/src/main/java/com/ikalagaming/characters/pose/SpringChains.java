@@ -352,7 +352,7 @@ public final class SpringChains {
                 } else {
                     get(posed, i + 1, a).sub(get(posed, i, c));
                 }
-                keepOut(chain, solver, a.add(b));
+                keepOut(chain, solver, i, a.add(b));
                 put(a, points, i);
             }
         }
@@ -404,10 +404,10 @@ public final class SpringChains {
      * @param by The vector added.
      * @param scale How much of it.
      */
-    private static void add(float[] to, int index, Vector3f by, float scale) {
-        to[index * 3] += by.x * scale;
-        to[index * 3 + 1] += by.y * scale;
-        to[index * 3 + 2] += by.z * scale;
+    private static void add(float[] to, int index, Vector3fc by, float scale) {
+        to[index * 3] += by.x() * scale;
+        to[index * 3 + 1] += by.y() * scale;
+        to[index * 3 + 2] += by.z() * scale;
     }
 
     /**
@@ -415,9 +415,10 @@ public final class SpringChains {
      *
      * @param chain The chain, whose capsules count.
      * @param solver The solver, for the capsules' bones.
-     * @param point The point, moved.
+     * @param index Which of the chain's points it is.
+     * @param point Where the point is, moved.
      */
-    private void keepOut(Chain chain, PoseSolver solver, Vector3f point) {
+    private void keepOut(Chain chain, PoseSolver solver, int index, Vector3f point) {
         for (Capsule capsule : chain.capsules) {
             solver.model(capsule.from()).getTranslation(start);
             solver.model(capsule.to()).getTranslation(along).sub(start);
@@ -426,8 +427,20 @@ public final class SpringChains {
                     lengthSquared < TINY ? 0 : point.sub(start, away).dot(along) / lengthSquared;
             if (capsule.out() != null) {
                 // Beside the capsule's length only: past its ends a point is free
-                if (raw >= 0 && raw <= 1) {
-                    behind(point, start.fma(raw, along), along, capsule.radius(), capsule.out());
+                if (raw >= 0
+                        && raw <= 1
+                        && behind(
+                                point,
+                                start.fma(raw, along),
+                                along,
+                                capsule.radius(),
+                                capsule.out())) {
+                    // It can come a long way round, which must not fling it on in later steps
+                    float speed =
+                            point.sub(get(chain.previous, index, away), away).dot(capsule.out());
+                    if (speed > 0) {
+                        add(chain.previous, index, capsule.out(), speed);
+                    }
                 }
                 continue;
             }
@@ -451,8 +464,9 @@ public final class SpringChains {
      * @param line The line's direction, any length.
      * @param radius The capsule's radius.
      * @param out The way out, of length 1.
+     * @return Whether it moved.
      */
-    private void behind(
+    private boolean behind(
             Vector3f point, Vector3fc onLine, Vector3fc line, float radius, Vector3fc out) {
         // Across the line: the way out o, and the point's offset w, split along o and beside it
         float lineSquared = line.lengthSquared();
@@ -464,19 +478,21 @@ public final class SpringChains {
         }
         float oLength = o.length();
         if (oLength < TINY) {
-            return;
+            return false;
         }
         o.div(oLength);
         float ahead = w.dot(o);
         float besideSquared = w.lengthSquared() - ahead * ahead;
         if (besideSquared >= radius * radius) {
-            return;
+            return false;
         }
         float reach = (float) Math.sqrt(radius * radius - besideSquared);
-        if (ahead < reach) {
-            // Moving along out moves across the line oLength as far
-            point.fma((reach - ahead) / oLength, out);
+        if (ahead >= reach) {
+            return false;
         }
+        // Moving along out moves across the line oLength as far
+        point.fma((reach - ahead) / oLength, out);
+        return true;
     }
 
     /**

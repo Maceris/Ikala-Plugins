@@ -14,3 +14,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clips with a repeated key time in the middle of a track keep the keys after it
 - In the editor, an effect of the design's on a covered socket no longer hides an equipped item's effect or fails
 - A ComfyUI server that partgen started is stopped if it doesn't answer in time, instead of holding the GPU
+- A cape worn with a tail hangs behind it, instead of whipping around

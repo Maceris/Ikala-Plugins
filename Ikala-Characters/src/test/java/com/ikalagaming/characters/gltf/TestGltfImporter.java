@@ -16,6 +16,7 @@ import com.ikalagaming.characters.view.PartAssembler;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -50,31 +51,13 @@ class TestGltfImporter {
     @TempDir Path temp;
 
     /**
-     * A node.
+     * Read JSON.
      *
-     * @param name Its name.
-     * @param translation Its translation, or null.
-     * @param children Its children's indices.
-     * @return The node's JSON.
+     * @param text The JSON.
+     * @return The object.
      */
-    private static JsonObject node(String name, float[] translation, int... children) {
-        JsonObject node = new JsonObject();
-        node.addProperty("name", name);
-        if (translation != null) {
-            JsonArray t = new JsonArray();
-            for (float value : translation) {
-                t.add(value);
-            }
-            node.add("translation", t);
-        }
-        if (children.length > 0) {
-            JsonArray list = new JsonArray();
-            for (int child : children) {
-                list.add(child);
-            }
-            node.add("children", list);
-        }
-        return node;
+    private static JsonObject json(String text) {
+        return JsonParser.parseString(text).getAsJsonObject();
     }
 
     /**
@@ -86,19 +69,7 @@ class TestGltfImporter {
      * @throws IOException If it can't be written.
      */
     private Path smallCharacter(float boneScale) throws IOException {
-        return smallCharacter(boneScale, json -> {});
-    }
-
-    /**
-     * Write a small character, with more added to its JSON, see {@link #smallCharacter(float)}.
-     *
-     * @param boneScale The child bone's scale.
-     * @param extra Adds to the file's JSON before it is written.
-     * @return The file.
-     * @throws IOException If it can't be written.
-     */
-    private Path smallCharacter(float boneScale, Consumer<JsonObject> extra) throws IOException {
-        return smallCharacterBuilt(boneScale, glb -> extra.accept(glb.json));
+        return smallCharacterBuilt(boneScale, glb -> {});
     }
 
     /**
@@ -112,22 +83,18 @@ class TestGltfImporter {
     private Path smallCharacterBuilt(float boneScale, Consumer<GlbBuilder> extra)
             throws IOException {
         GlbBuilder glb = new GlbBuilder();
-        JsonArray nodes = glb.json.getAsJsonArray("nodes");
-        nodes.add(node("armature", new float[] {0, 0, 5}, 1, 3));
-        nodes.add(node("root", null, 2));
-        JsonObject child = node("child", new float[] {0, 1, 0});
-        if (boneScale != 1) {
-            JsonArray scale = new JsonArray();
-            scale.add(boneScale);
-            scale.add(boneScale);
-            scale.add(boneScale);
-            child.add("scale", scale);
-        }
-        nodes.add(child);
-        JsonObject meshNode = node("body", null);
-        meshNode.addProperty("mesh", 0);
-        meshNode.addProperty("skin", 0);
-        nodes.add(meshNode);
+        JsonObject content =
+                json(
+                                """
+{ "nodes": [
+    { "name": "armature", "translation": [0, 0, 5], "children": [1, 3] },
+    { "name": "root", "children": [2] },
+    { "name": "child", "translation": [0, 1, 0],
+      "scale": [SCALE, SCALE, SCALE] },
+    { "name": "body", "mesh": 0, "skin": 0 } ] }
+"""
+                                .replace("SCALE", Float.toString(boneScale)));
+        glb.json.add(GlbBuilder.NODES, content.get(GlbBuilder.NODES));
 
         // The triangle in bind space, one unit up from the child, which sits at (0, 1, 5)
         int positions = glb.floats("VEC3", 0, 1, 0, 1, 1, 0, 0, 1, 1);
@@ -136,20 +103,15 @@ class TestGltfImporter {
         int joints = glb.shorts("VEC4", 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
         int weights = glb.floats("VEC4", 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
         int indices = glb.shorts("SCALAR", 0, 1, 2);
-        JsonObject attributes = new JsonObject();
-        attributes.addProperty("POSITION", positions);
-        attributes.addProperty("NORMAL", normals);
-        attributes.addProperty("JOINTS_0", joints);
-        attributes.addProperty("WEIGHTS_0", weights);
-        JsonObject primitive = new JsonObject();
-        primitive.add("attributes", attributes);
-        primitive.addProperty("indices", indices);
-        JsonArray primitives = new JsonArray();
-        primitives.add(primitive);
-        JsonObject mesh = new JsonObject();
-        mesh.addProperty("name", "body");
-        mesh.add("primitives", primitives);
-        glb.json.getAsJsonArray("meshes").add(mesh);
+        glb.array(GlbBuilder.MESHES)
+                .add(
+                        json(
+                                        """
+{ "name": "body", "primitives": [ { "indices": %d, "attributes": {
+    "POSITION": %d, "NORMAL": %d, "JOINTS_0": %d, "WEIGHTS_0": %d
+} } ] }
+"""
+                                        .formatted(indices, positions, normals, joints, weights)));
 
         // Bind pose: the child at (0, 2, 5), a meter higher than its rest, so baking must move
         // the triangle down a meter
@@ -158,40 +120,30 @@ class TestGltfImporter {
         new Matrix4f().translation(0, -2, -5).get(inverseBinds, 0);
         new Matrix4f().translation(0, 0, -5).get(inverseBinds, 16);
         int bindMatrices = glb.floats("MAT4", inverseBinds);
-        JsonObject skin = new JsonObject();
-        JsonArray skinJoints = new JsonArray();
-        skinJoints.add(2);
-        skinJoints.add(1);
-        skin.add("joints", skinJoints);
-        skin.addProperty("inverseBindMatrices", bindMatrices);
-        glb.json.getAsJsonArray("skins").add(skin);
+        glb.array(GlbBuilder.SKINS)
+                .add(
+                        json(
+                                "{ \"joints\": [2, 1], \"inverseBindMatrices\": %d }"
+                                        .formatted(bindMatrices)));
 
         Quaternionf turn = new Quaternionf().rotateY((float) Math.PI / 2);
         int times = glb.floats("SCALAR", 1, 2);
         int moves = glb.floats("VEC3", 0, 0, 0, 0, 0, 3);
         int turns = glb.floats("VEC4", 0, 0, 0, 1, turn.x, turn.y, turn.z, turn.w);
-        JsonObject animation = new JsonObject();
-        animation.addProperty("name", "walk");
-        JsonArray samplers = new JsonArray();
-        JsonArray channels = new JsonArray();
-        int[][] parts = {{moves, 1}, {turns, 1}};
-        String[] paths = {"translation", "rotation"};
-        for (int i = 0; i < 2; ++i) {
-            JsonObject sampler = new JsonObject();
-            sampler.addProperty("input", times);
-            sampler.addProperty("output", parts[i][0]);
-            samplers.add(sampler);
-            JsonObject channel = new JsonObject();
-            channel.addProperty("sampler", i);
-            JsonObject target = new JsonObject();
-            target.addProperty("node", parts[i][1]);
-            target.addProperty("path", paths[i]);
-            channel.add("target", target);
-            channels.add(channel);
-        }
-        animation.add("samplers", samplers);
-        animation.add("channels", channels);
-        glb.json.getAsJsonArray("animations").add(animation);
+        glb.array(GlbBuilder.ANIMATIONS)
+                .add(
+                        json(
+                                        """
+{ "name": "walk",
+  "samplers": [
+    { "input": %1$d, "output": %2$d },
+    { "input": %1$d, "output": %3$d } ],
+  "channels": [
+    { "sampler": 0, "target": { "node": 1, "path": "translation" } },
+    { "sampler": 1, "target": { "node": 1, "path": "rotation" } }
+  ] }
+"""
+                                        .formatted(times, moves, turns)));
         extra.accept(glb);
 
         Path path = temp.resolve("small.glb");
@@ -245,29 +197,24 @@ class TestGltfImporter {
                 smallCharacterBuilt(
                         1,
                         glb -> {
-                            JsonArray targets = new JsonArray();
+                            int form = glb.floats("VEC3", 0, 0, 1, 0, 0, 1, 0, 0, 0);
+                            int smile = glb.floats("VEC3", 0, 0, 2, 0, 0, 2, 0, 0, 0);
+                            JsonObject mesh = element(glb, GlbBuilder.MESHES, 0);
+                            primitiveOf(glb)
+                                    .add(
+                                            "targets",
+                                            JsonParser.parseString(
+                                                    "[{ \"POSITION\": %d }, { \"POSITION\": %d }]"
+                                                            .formatted(form, smile)));
                             JsonArray names = new JsonArray();
-                            String[] slots = {"form:upperLeg.L", "smile"};
-                            for (int i = 0; i < slots.length; ++i) {
-                                JsonObject target = new JsonObject();
-                                target.addProperty(
-                                        "POSITION",
-                                        glb.floats("VEC3", 0, 0, i + 1, 0, 0, i + 1, 0, 0, 0));
-                                targets.add(target);
-                                names.add(slots[i]);
-                            }
-                            JsonObject mesh =
-                                    glb.json.getAsJsonArray("meshes").get(0).getAsJsonObject();
-                            mesh.getAsJsonArray("primitives")
-                                    .get(0)
-                                    .getAsJsonObject()
-                                    .add("targets", targets);
+                            names.add("form:upperLeg.L");
+                            names.add("smile");
                             JsonObject extras = new JsonObject();
                             extras.add(GltfImporter.TARGET_NAMES, names);
                             mesh.add(GltfImporter.EXTRAS, extras);
                         });
         ImportedCharacter.Part part = GltfImporter.read(file).parts().getFirst();
-        Assertions.assertEquals(java.util.Set.of("upperLeg.L"), part.formTargets().keySet());
+        Assertions.assertEquals(Set.of("upperLeg.L"), part.formTargets().keySet());
         float[] deltas = part.formTargets().get("upperLeg.L");
         Assertions.assertArrayEquals(new float[] {0, 0, 1, 0, 0, 1, 0, 0, 0}, deltas, EPSILON);
         // Without targets, none
@@ -281,53 +228,28 @@ class TestGltfImporter {
      */
     @Test
     void testMaterialMaps() throws IOException {
-        Path file =
-                smallCharacter(
-                        1,
-                        json -> {
-                            JsonArray images = new JsonArray();
-                            JsonArray textures = new JsonArray();
-                            for (int i = 0; i < 4; ++i) {
-                                JsonObject image = new JsonObject();
-                                image.addProperty("uri", "missing_" + i + ".png");
-                                images.add(image);
-                                JsonObject texture = new JsonObject();
-                                texture.addProperty("source", i);
-                                textures.add(texture);
-                            }
-                            json.add("images", images);
-                            json.add("textures", textures);
-
-                            JsonObject packed = new JsonObject();
-                            JsonObject pbr = new JsonObject();
-                            pbr.add("baseColorTexture", textureRef(0));
-                            pbr.add("metallicRoughnessTexture", textureRef(2));
-                            packed.add("pbrMetallicRoughness", pbr);
-                            packed.add("normalTexture", textureRef(1));
-                            packed.add("occlusionTexture", textureRef(2));
-                            packed.add("emissiveTexture", textureRef(3));
-                            JsonArray emissive = new JsonArray();
-                            emissive.add(1);
-                            emissive.add(0.5f);
-                            emissive.add(0);
-                            packed.add("emissiveFactor", emissive);
-                            JsonObject strength = new JsonObject();
-                            strength.addProperty("emissiveStrength", 4);
-                            JsonObject extensions = new JsonObject();
-                            extensions.add(GltfImporter.EMISSIVE_STRENGTH, strength);
-                            packed.add("extensions", extensions);
-
-                            JsonObject separate = new JsonObject();
-                            JsonObject separatePbr = new JsonObject();
-                            separatePbr.add("metallicRoughnessTexture", textureRef(2));
-                            separate.add("pbrMetallicRoughness", separatePbr);
-                            separate.add("occlusionTexture", textureRef(3));
-
-                            JsonArray materials = new JsonArray();
-                            materials.add(packed);
-                            materials.add(separate);
-                            json.add("materials", materials);
-                        });
+        JsonObject added =
+                json(
+                                """
+{ "images": [ { "uri": "missing_0.png" }, { "uri": "missing_1.png" },
+              { "uri": "missing_2.png" }, { "uri": "missing_3.png" } ],
+  "textures": [ { "source": 0 }, { "source": 1 },
+                { "source": 2 }, { "source": 3 } ],
+  "materials": [
+    { "pbrMetallicRoughness": {
+        "baseColorTexture": { "index": 0 },
+        "metallicRoughnessTexture": { "index": 2 } },
+      "normalTexture": { "index": 1 },
+      "occlusionTexture": { "index": 2 },
+      "emissiveTexture": { "index": 3 },
+      "emissiveFactor": [1, 0.5, 0],
+      "extensions": { "%s": { "emissiveStrength": 4 } } },
+    { "pbrMetallicRoughness": {
+        "metallicRoughnessTexture": { "index": 2 } },
+      "occlusionTexture": { "index": 3 } } ] }
+"""
+                                .formatted(GltfImporter.EMISSIVE_STRENGTH));
+        Path file = smallCharacterBuilt(1, glb -> added.asMap().forEach(glb.json::add));
         List<ImportedCharacter.MaterialData> materials = GltfImporter.read(file).materials();
 
         ImportedCharacter.MaterialData packed = materials.getFirst();
@@ -355,18 +277,6 @@ class TestGltfImporter {
         Assertions.assertEquals(-1, separate.remapped(i -> i + 10).normalImage());
     }
 
-    /**
-     * A texture reference, as materials hold them.
-     *
-     * @param texture The texture's index.
-     * @return The reference.
-     */
-    private static JsonObject textureRef(int texture) {
-        JsonObject reference = new JsonObject();
-        reference.addProperty("index", texture);
-        return reference;
-    }
-
     /** At rest the palette is identity, so baked vertices draw where they were exported. */
     @Test
     void testRestPaletteMatchesBake() throws IOException {
@@ -390,21 +300,25 @@ class TestGltfImporter {
         IllegalArgumentException thrown =
                 Assertions.assertThrows(
                         IllegalArgumentException.class, () -> GltfImporter.read(path));
-        Assertions.assertTrue(thrown.getMessage().contains("child"), thrown.getMessage());
+        Assertions.assertTrue(
+                thrown.getMessage().contains("The bone child is scaled by"), thrown.getMessage());
     }
 
     /**
      * Read a small character changed by a test, expecting it to be refused cleanly: with an
      * exception, never a stack overflow, out of memory or index error.
      *
+     * @param reason Part of why it is refused.
      * @param change Changes the file before it is written.
-     * @return The exception.
      * @throws IOException If the file can't be written.
      */
-    private IllegalArgumentException refused(Consumer<GlbBuilder> change) throws IOException {
+    private void refused(String reason, Consumer<GlbBuilder> change) throws IOException {
         Path path = smallCharacterBuilt(1, change);
-        return Assertions.assertThrows(
-                IllegalArgumentException.class, () -> GltfImporter.read(path));
+        String message =
+                Assertions.assertThrows(
+                                IllegalArgumentException.class, () -> GltfImporter.read(path))
+                        .getMessage();
+        Assertions.assertTrue(message.contains(reason), message);
     }
 
     /**
@@ -415,19 +329,32 @@ class TestGltfImporter {
      * @return The node's JSON.
      */
     private static JsonObject nodeOf(GlbBuilder glb, int index) {
-        return glb.json.getAsJsonArray("nodes").get(index).getAsJsonObject();
+        return element(glb, GlbBuilder.NODES, index);
     }
 
     /**
-     * One of the file's accessors or buffer views.
+     * One of the objects in the file's arrays.
      *
      * @param glb The file.
-     * @param array The array, like "accessors".
+     * @param array The array, like {@link GlbBuilder#ACCESSORS}.
      * @param index The element's index.
      * @return The element's JSON.
      */
     private static JsonObject element(GlbBuilder glb, String array, int index) {
-        return glb.json.getAsJsonArray(array).get(index).getAsJsonObject();
+        return glb.array(array).get(index).getAsJsonObject();
+    }
+
+    /**
+     * The file's one mesh's primitive.
+     *
+     * @param glb The file.
+     * @return The primitive's JSON.
+     */
+    private static JsonObject primitiveOf(GlbBuilder glb) {
+        return element(glb, GlbBuilder.MESHES, 0)
+                .getAsJsonArray("primitives")
+                .get(0)
+                .getAsJsonObject();
     }
 
     /**
@@ -451,15 +378,20 @@ class TestGltfImporter {
      */
     @Test
     void testNodeLoops() throws IOException {
-        refused(glb -> nodeOf(glb, 2).add("children", childList(2)));
-        // The root's parent is the armature already
-        refused(glb -> nodeOf(glb, 2).add("children", childList(1)));
         refused(
+                "has more than one parent or is its own child",
+                glb -> nodeOf(glb, 2).add("children", childList(2)));
+        // The root's parent is the armature already
+        refused(
+                "has more than one parent or is its own child",
+                glb -> nodeOf(glb, 2).add("children", childList(1)));
+        refused(
+                "is in a loop of parents",
                 glb -> {
-                    JsonArray nodes = glb.json.getAsJsonArray("nodes");
-                    nodes.add(node("a", null, 5));
-                    nodes.add(node("b", null, 6));
-                    nodes.add(node("c", null, 4));
+                    for (int child : new int[] {5, 6, 4}) {
+                        glb.array(GlbBuilder.NODES)
+                                .add(json("{ \"children\": [%d] }".formatted(child)));
+                    }
                 });
     }
 
@@ -470,8 +402,8 @@ class TestGltfImporter {
      */
     @Test
     void testChildOutOfRange() throws IOException {
-        refused(glb -> nodeOf(glb, 2).add("children", childList(99)));
-        refused(glb -> nodeOf(glb, 2).add("children", childList(-1)));
+        refused("names the missing child", glb -> nodeOf(glb, 2).add("children", childList(99)));
+        refused("names the missing child", glb -> nodeOf(glb, 2).add("children", childList(-1)));
     }
 
     /**
@@ -482,7 +414,9 @@ class TestGltfImporter {
     @Test
     void testTransformLengths() throws IOException {
         for (String field : new String[] {"translation", "rotation", "scale", "matrix"}) {
-            refused(glb -> nodeOf(glb, 2).add(field, childList(1, 1)));
+            refused(
+                    "A node's " + field + " has",
+                    glb -> nodeOf(glb, 2).add(field, childList(1, 1)));
         }
     }
 
@@ -498,7 +432,7 @@ class TestGltfImporter {
                 smallCharacterBuilt(
                         1,
                         glb -> {
-                            JsonArray nodes = glb.json.getAsJsonArray("nodes");
+                            JsonArray nodes = glb.array(GlbBuilder.NODES);
                             int first = nodes.size();
                             // Each parent after its child, so the first link is the deepest
                             for (int i = 0; i < depth; ++i) {
@@ -541,7 +475,7 @@ class TestGltfImporter {
         }
         int input = glb.floats("SCALAR", times);
         int[] outputs = {glb.floats("VEC3", moves), glb.floats("VEC4", turns)};
-        JsonArray samplers = element(glb, "animations", 0).getAsJsonArray("samplers");
+        JsonArray samplers = element(glb, GlbBuilder.ANIMATIONS, 0).getAsJsonArray("samplers");
         for (int i = 0; i < outputs.length; ++i) {
             JsonObject sampler = samplers.get(i).getAsJsonObject();
             sampler.addProperty("input", input);
@@ -606,13 +540,22 @@ class TestGltfImporter {
      */
     @Test
     void testAccessorCounts() throws IOException {
-        refused(glb -> element(glb, "accessors", 0).addProperty("count", Integer.MAX_VALUE));
-        refused(glb -> element(glb, "accessors", 0).addProperty("count", Long.MAX_VALUE));
-        refused(glb -> element(glb, "accessors", 0).addProperty("count", -3));
+        refused(
+                "has a bad element count",
+                glb ->
+                        element(glb, GlbBuilder.ACCESSORS, 0)
+                                .addProperty("count", Integer.MAX_VALUE));
+        refused(
+                "has a bad element count",
+                glb -> element(glb, GlbBuilder.ACCESSORS, 0).addProperty("count", Long.MAX_VALUE));
+        refused(
+                "has a bad element count",
+                glb -> element(glb, GlbBuilder.ACCESSORS, 0).addProperty("count", -3));
         // With no data behind it, it would be all zeroes, but still too many to allocate
         refused(
+                "has a bad element count",
                 glb -> {
-                    JsonObject accessor = element(glb, "accessors", 0);
+                    JsonObject accessor = element(glb, GlbBuilder.ACCESSORS, 0);
                     accessor.remove("bufferView");
                     accessor.addProperty("count", Integer.MAX_VALUE);
                 });
@@ -625,15 +568,31 @@ class TestGltfImporter {
      */
     @Test
     void testViewsAndOffsets() throws IOException {
-        refused(glb -> element(glb, "bufferViews", 0).addProperty("byteLength", 1 << 30));
-        refused(glb -> element(glb, "bufferViews", 0).addProperty("byteOffset", -4));
-        refused(glb -> element(glb, "bufferViews", 0).addProperty("byteOffset", Long.MAX_VALUE));
-        refused(glb -> element(glb, "bufferViews", 0).addProperty("buffer", 5));
+        refused(
+                "runs past its buffer",
+                glb -> element(glb, GlbBuilder.BUFFER_VIEWS, 0).addProperty("byteLength", 1 << 30));
+        refused(
+                "runs past its buffer",
+                glb -> element(glb, GlbBuilder.BUFFER_VIEWS, 0).addProperty("byteOffset", -4));
+        refused(
+                "runs past its buffer",
+                glb ->
+                        element(glb, GlbBuilder.BUFFER_VIEWS, 0)
+                                .addProperty("byteOffset", Long.MAX_VALUE));
+        refused(
+                "names the missing buffer",
+                glb -> element(glb, GlbBuilder.BUFFER_VIEWS, 0).addProperty("buffer", 5));
         // Still inside the buffer, which holds more after the first view, but past the view
-        refused(glb -> element(glb, "accessors", 0).addProperty("byteOffset", 12));
-        refused(glb -> element(glb, "accessors", 0).addProperty("byteOffset", -12));
+        refused(
+                "runs past its view",
+                glb -> element(glb, GlbBuilder.ACCESSORS, 0).addProperty("byteOffset", 12));
+        refused(
+                "has a bad offset",
+                glb -> element(glb, GlbBuilder.ACCESSORS, 0).addProperty("byteOffset", -12));
         // A stride shorter than an element
-        refused(glb -> element(glb, "bufferViews", 0).addProperty("byteStride", 4));
+        refused(
+                "a stride under its elements",
+                glb -> element(glb, GlbBuilder.BUFFER_VIEWS, 0).addProperty("byteStride", 4));
     }
 
     /**
@@ -643,22 +602,20 @@ class TestGltfImporter {
      */
     @Test
     void testTriangleIndices() throws IOException {
-        for (int[] indices : new int[][] {{0, 1, 7}, {0, 1, 0xFFFF}, {0, 1}}) {
-            IllegalArgumentException thrown =
-                    refused(
-                            glb -> {
-                                int accessor = glb.shorts("SCALAR", indices);
-                                glb.json
-                                        .getAsJsonArray("meshes")
-                                        .get(0)
-                                        .getAsJsonObject()
-                                        .getAsJsonArray("primitives")
-                                        .get(0)
-                                        .getAsJsonObject()
-                                        .addProperty("indices", accessor);
-                            });
-            Assertions.assertTrue(thrown.getMessage().contains("body"), thrown.getMessage());
-        }
+        String past = "The mesh body names the vertex";
+        refused(past, glb -> setIndices(glb, 0, 1, 7));
+        refused(past, glb -> setIndices(glb, 0, 1, 0xFFFF));
+        refused("body has 2 indices, not whole triangles", glb -> setIndices(glb, 0, 1));
+    }
+
+    /**
+     * Give the file's one mesh other triangles.
+     *
+     * @param glb The file.
+     * @param indices The triangles' indices.
+     */
+    private static void setIndices(GlbBuilder glb, int... indices) {
+        primitiveOf(glb).addProperty("indices", glb.shorts("SCALAR", indices));
     }
 
     /**
@@ -669,30 +626,38 @@ class TestGltfImporter {
      */
     @Test
     void testBrokenChunks() throws IOException {
-        byte[] json = "{}".getBytes(StandardCharsets.UTF_8);
-        int[] lengths = {-1, Integer.MIN_VALUE, 1000, Integer.MAX_VALUE};
-        for (int length : lengths) {
-            ByteBuffer out = ByteBuffer.allocate(12 + 8 + 4).order(ByteOrder.LITTLE_ENDIAN);
-            out.putInt(0x46546C67).putInt(2).putInt(out.capacity());
-            out.putInt(length).putInt(0x4E4F534A).put(json).put((byte) ' ').put((byte) ' ');
-            Path path = temp.resolve("chunk.glb");
-            Files.write(path, out.array());
-            Assertions.assertThrows(IOException.class, () -> GltfFile.read(path), "" + length);
-        }
+        String negative = "A chunk has a negative length";
+        String past = "A chunk runs past the end of the file";
+        assertBroken(-1, "{}", negative);
+        assertBroken(Integer.MIN_VALUE, "{}", negative);
+        assertBroken(1000, "{}", past);
+        assertBroken(Integer.MAX_VALUE, "{}", past);
         // A JSON chunk holding an array instead of an object, or not JSON at all
-        for (String text : new String[] {"[1]", "{{"}) {
-            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            int padded = (bytes.length + 3) & ~3;
-            ByteBuffer out = ByteBuffer.allocate(12 + 8 + padded).order(ByteOrder.LITTLE_ENDIAN);
-            out.putInt(0x46546C67).putInt(2).putInt(out.capacity());
-            out.putInt(padded).putInt(0x4E4F534A).put(bytes);
-            while (out.hasRemaining()) {
-                out.put((byte) ' ');
-            }
-            Path path = temp.resolve("text.glb");
-            Files.write(path, out.array());
-            Assertions.assertThrows(IOException.class, () -> GltfFile.read(path), text);
+        assertBroken(4, "[1]", "The glTF JSON isn't an object");
+        assertBroken(4, "{{", "can't be parsed");
+    }
+
+    /**
+     * Check that a file of one JSON chunk is refused with an IO exception.
+     *
+     * @param length The length the chunk says it has.
+     * @param text What it holds, padded with spaces to 4 bytes.
+     * @param reason Part of why it is refused.
+     * @throws IOException If the file can't be written.
+     */
+    private void assertBroken(int length, String text, String reason) throws IOException {
+        ByteBuffer out = ByteBuffer.allocate(12 + 8 + 4).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(GlbBuilder.MAGIC).putInt(2).putInt(out.capacity());
+        out.putInt(length).putInt(GlbBuilder.JSON_CHUNK);
+        out.put(text.getBytes(StandardCharsets.UTF_8));
+        while (out.hasRemaining()) {
+            out.put((byte) ' ');
         }
+        Path path = temp.resolve("chunk.glb");
+        Files.write(path, out.array());
+        String message =
+                Assertions.assertThrows(IOException.class, () -> GltfFile.read(path)).getMessage();
+        Assertions.assertTrue(message.contains(reason), message);
     }
 
     /**
@@ -786,6 +751,7 @@ class TestGltfImporter {
         Skeleton skeleton = character.skeleton();
         for (ImportedCharacter.ClipData clip : character.clips()) {
             clip.bind(skeleton);
+            Assertions.assertFalse(clip.rotations().isEmpty(), clip.name());
             clip.rotations()
                     .forEach(
                             track ->

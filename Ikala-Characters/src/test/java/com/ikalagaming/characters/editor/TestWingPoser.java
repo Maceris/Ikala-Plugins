@@ -1,10 +1,10 @@
 package com.ikalagaming.characters.editor;
 
 import com.ikalagaming.characters.TestContent;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.data.DataFormat;
 import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.data.Vec3;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
@@ -12,7 +12,6 @@ import com.ikalagaming.characters.pose.WingMotion;
 import com.ikalagaming.characters.registry.CharacterRegistry;
 
 import com.google.gson.JsonObject;
-import lombok.NonNull;
 import org.joml.Quaternionf;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -33,20 +32,6 @@ import java.util.List;
 class TestWingPoser {
     /** How close quaternion dot products must be to 1. */
     private static final float CLOSE = 1e-5f;
-
-    /** Fails on any problem. */
-    private static final Report FAIL =
-            new Report() {
-                @Override
-                public void error(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-
-                @Override
-                public void warning(@NonNull String path, @NonNull String message) {
-                    Assertions.fail(path + ": " + message);
-                }
-            };
 
     /** A folder for the files written. */
     @TempDir Path temp;
@@ -127,8 +112,7 @@ class TestWingPoser {
         JsonObject definition = DefinitionFiles.definitionIn(JsonText.parse(text, e -> {}), id);
         Assertions.assertNotNull(definition);
         BodyPlan.WingPoses back =
-                DataFormat.readDefinition(
-                        definition.get(Part.FIELD_WING), BodyPlan.WingPoses.class, FAIL);
+                TestDefinitions.read(definition.get(Part.FIELD_WING), BodyPlan.WingPoses.class);
         Assertions.assertEquals(poses, back);
     }
 

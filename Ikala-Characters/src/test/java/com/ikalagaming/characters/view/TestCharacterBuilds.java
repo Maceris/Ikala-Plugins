@@ -7,6 +7,7 @@ import com.ikalagaming.characters.data.Id;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.Part;
+import com.ikalagaming.characters.design.DesignBuilder;
 import com.ikalagaming.characters.design.Equipment;
 import com.ikalagaming.characters.gltf.ImportedCharacter;
 import com.ikalagaming.characters.pose.Pose;
@@ -74,19 +75,11 @@ class TestCharacterBuilds {
         parts.remove("lowerArm.L");
         parts.remove("hand.L");
         parts.put("upperArm.L", GOLEM_ARM);
-        return new Design(
-                Id.parse("test:design/golem_in_shirt"),
-                mannequin.plan(),
-                mannequin.variant(),
-                null,
-                Map.of(),
-                parts,
-                Map.of("shirt", SHIRT),
-                null,
-                Map.of(),
-                List.of(),
-                null,
-                Map.of());
+        return new DesignBuilder()
+                .id(Id.parse("test:design/golem_in_shirt"))
+                .parts(parts)
+                .layers(Map.of("shirt", SHIRT))
+                .build();
     }
 
     /**
@@ -144,27 +137,13 @@ class TestCharacterBuilds {
     @Test
     void testGauntletReplacesTheHand() {
         Design mannequin = registry.get(Design.class, Id.parse("test:design/mannequin_male"));
-        Id gauntlet = GAUNTLET;
         Map<String, Id> parts = new LinkedHashMap<>(mannequin.parts());
-        parts.put("hand.L", gauntlet);
-        Design gloved =
-                new Design(
-                        Id.parse("test:design/gloved"),
-                        mannequin.plan(),
-                        mannequin.variant(),
-                        null,
-                        Map.of(),
-                        parts,
-                        Map.of(),
-                        null,
-                        Map.of(),
-                        List.of(),
-                        null,
-                        Map.of());
+        parts.put("hand.L", GAUNTLET);
+        Design gloved = new DesignBuilder().id(Id.parse("test:design/gloved")).parts(parts).build();
         CharacterBuilds.Built built =
                 CharacterBuilds.build(
                         gloved, Equipment.NONE, registry, new HashMap<>(), new HeldItems());
-        Assertions.assertFalse(meshesOf(built, gauntlet).isEmpty());
+        Assertions.assertFalse(meshesOf(built, GAUNTLET).isEmpty());
         Assertions.assertTrue(meshesOf(built, Id.parse("test:part/mannequin/hand.l")).isEmpty());
         Assertions.assertNotEquals(0, built.hiddenRegions(), "The cuff hides the forearm under it");
         // The left forearm keeps the part near the elbow, which the cuff doesn't reach, and loses
@@ -202,6 +181,7 @@ class TestCharacterBuilds {
      */
     private static void assertNothingHidden(CharacterBuilds.Built built) {
         long hidden = built.hiddenRegions();
+        int checked = 0;
         for (int p = 0; p < built.character().parts().size(); ++p) {
             ImportedCharacter.Part part = built.character().parts().get(p);
             Assertions.assertTrue(part.indices().length > 0, part.name() + " is empty");
@@ -213,8 +193,10 @@ class TestCharacterBuilds {
                 Assertions.assertFalse(
                         PartRegions.isHidden(region, hidden),
                         part.name() + " keeps a vertex in hidden region " + region);
+                ++checked;
             }
         }
+        Assertions.assertTrue(checked > 0, "No part has regions");
         Assertions.assertEquals(built.character().parts().size(), built.partDefinitions().size());
         Assertions.assertEquals(built.character().parts().size(), built.regions().size());
         Assertions.assertEquals(built.character().parts().size(), built.channels().size());
@@ -253,6 +235,8 @@ class TestCharacterBuilds {
         Assertions.assertEquals(CharacterLevels.SHARES.length, built.levels().reduced().size());
         List<ImportedCharacter.Part> full = built.character().parts();
         List<ImportedCharacter.Part> finer = full;
+        int tooSmall = 0;
+        int withRegions = 0;
         for (CharacterLevels.Level level : built.levels().reduced()) {
             Assertions.assertEquals(finer.size(), level.parts().size());
             for (int p = 0; p < finer.size(); ++p) {
@@ -260,14 +244,18 @@ class TestCharacterBuilds {
                 Assertions.assertTrue(part.indices().length <= finer.get(p).indices().length);
                 if (full.get(p).indices().length / 3 < CharacterLevels.MIN_TRIANGLES) {
                     Assertions.assertSame(full.get(p), part);
+                    ++tooSmall;
                 }
                 int[] regions = level.regions().get(p);
                 if (regions != null) {
-                    Assertions.assertEquals(part.vertices().length / 14, regions.length);
+                    Assertions.assertEquals(part.vertices().length / STRIDE, regions.length);
+                    ++withRegions;
                 }
             }
             finer = level.parts();
         }
+        Assertions.assertTrue(tooSmall > 0, "No part is too small to reduce");
+        Assertions.assertTrue(withRegions > 0, "No part has regions");
         // The far level: one mesh, each part's vertices at the middle of its palette texel
         CharacterLevels.Far far = built.levels().far();
         Assertions.assertNotNull(far);
@@ -275,11 +263,12 @@ class TestCharacterBuilds {
         Assertions.assertEquals(full.size(), far.looks().width());
         Assertions.assertEquals(1, far.colors().height());
         float[] vertices = far.mesh().vertices();
-        java.util.Set<Float> palette = new java.util.HashSet<>();
-        for (int v = 0; v < vertices.length; v += 14) {
+        Set<Float> palette = new HashSet<>();
+        for (int v = 0; v < vertices.length; v += STRIDE) {
             palette.add(vertices[v + 12]);
             Assertions.assertEquals(0.5f, vertices[v + 13]);
         }
+        Assertions.assertFalse(palette.isEmpty());
         Assertions.assertTrue(palette.size() <= full.size());
         for (float u : palette) {
             float texel = u * full.size() - 0.5f;
@@ -304,6 +293,7 @@ class TestCharacterBuilds {
                 usedMaterials.add(part.material());
             }
         }
+        Assertions.assertFalse(usedMaterials.isEmpty());
         Assertions.assertEquals(character.materials().size(), usedMaterials.size());
         Set<Integer> usedImages = new HashSet<>();
         for (ImportedCharacter.MaterialData material : character.materials()) {
@@ -321,6 +311,7 @@ class TestCharacterBuilds {
                 }
             }
         }
+        Assertions.assertFalse(usedImages.isEmpty());
         Assertions.assertEquals(character.images().size(), usedImages.size());
         Assertions.assertEquals(character.images().size(), built.images().size());
     }

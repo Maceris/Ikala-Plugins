@@ -1,9 +1,7 @@
 package com.ikalagaming.characters.view;
 
-import com.ikalagaming.characters.data.DataFormat;
+import com.ikalagaming.characters.TestDefinitions;
 import com.ikalagaming.characters.data.Id;
-import com.ikalagaming.characters.data.JsonText;
-import com.ikalagaming.characters.data.Report;
 import com.ikalagaming.characters.definition.BodyPlan;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Rig;
@@ -16,7 +14,6 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,41 +60,6 @@ class TestAccessoryRests {
                   "rests": { "slot": "head", "out": [0, 1, 0] } } ] }
             """;
 
-    /** Collects the problems reading reports. */
-    private static final class Collect implements Report {
-        /** The problems reported. */
-        final List<String> problems = new ArrayList<>();
-
-        @Override
-        public void error(String path, String message) {
-            problems.add(path + ": " + message);
-        }
-
-        @Override
-        public void warning(String path, String message) {
-            problems.add(path + ": " + message);
-        }
-    }
-
-    /**
-     * Read a definition that must be valid.
-     *
-     * @param text Its JSON.
-     * @param type Its record class.
-     * @param <T> Its type.
-     * @return It.
-     */
-    private static <T extends Record> T read(String text, Class<T> type) {
-        Collect report = new Collect();
-        T read =
-                DataFormat.readDefinition(
-                        JsonText.parse(text, error -> Assertions.fail(error.toString())),
-                        type,
-                        report);
-        Assertions.assertTrue(report.problems.isEmpty(), report.problems.toString());
-        return read;
-    }
-
     /**
      * A part.
      *
@@ -106,10 +68,10 @@ class TestAccessoryRests {
      * @return It.
      */
     private static Part part(String name, String fields) {
-        return read(
+        return TestDefinitions.read(
                         """
-                { "id": "t:part/%s", "plan": "t:plan", "meshes": { "*": "a.glb#%s" }, %s }
-                """
+                        { "id": "t:part/%s", "plan": "t:plan", "meshes": { "*": "a.glb#%s" }, %s }
+                        """
                         .formatted(name, name, fields),
                 Part.class);
     }
@@ -136,7 +98,7 @@ class TestAccessoryRests {
     /** On the reference body, nothing moves. */
     @Test
     void bare() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Vector3f push = AccessoryRests.push(plan, back(plan), List.of(TORSO, PACK), "male");
         Assertions.assertEquals(0, push.length(), EPSILON);
     }
@@ -147,7 +109,7 @@ class TestAccessoryRests {
      */
     @Test
     void bulkyBody() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Vector3f push = AccessoryRests.push(plan, back(plan), List.of(ROBOT, PACK), "male");
         Assertions.assertEquals(-0.045f, push.z, EPSILON);
         Assertions.assertEquals(0, push.x, EPSILON);
@@ -158,7 +120,7 @@ class TestAccessoryRests {
     /** A body part's own standoff takes the place of its form's offset. */
     @Test
     void ownStandoff() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part slim =
                 part(
                         "slim",
@@ -177,7 +139,7 @@ class TestAccessoryRests {
      */
     @Test
     void clothingShares() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part slim =
                 part(
                         "slim",
@@ -199,7 +161,7 @@ class TestAccessoryRests {
      */
     @Test
     void clothingSides() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part lumpy =
                 part(
                         "lumpy",
@@ -235,7 +197,7 @@ class TestAccessoryRests {
      */
     @Test
     void overhang() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part arm =
                 part(
                         "arm",
@@ -261,7 +223,7 @@ class TestAccessoryRests {
     /** Clothing sits over the body part, so the two add, the thickest layer winning. */
     @Test
     void clothingOverForm() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part cape = part("cape", "\"kind\": \"layer\", \"fills\": [\"cape\"]");
         Assertions.assertEquals(
                 0.2f, AccessoryRests.standoff(plan, "torso", List.of(TORSO, JACKET)), EPSILON);
@@ -285,7 +247,7 @@ class TestAccessoryRests {
      */
     @Test
     void sizeLocks() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part bulky =
                 part(
                         "bulky",
@@ -317,7 +279,7 @@ class TestAccessoryRests {
     /** Clothing on other slots, or hidden by another part, doesn't count. */
     @Test
     void otherAndHiddenClothing() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part hood = part("hood", "\"kind\": \"layer\", \"fills\": [\"hood\"]");
         Assertions.assertEquals(
                 0, AccessoryRests.standoff(plan, "torso", List.of(TORSO, hood)), EPSILON);
@@ -333,7 +295,7 @@ class TestAccessoryRests {
     /** A socket with no resting place, or none at all, leaves it where it is. */
     @Test
     void noRest() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Assertions.assertEquals(
                 0,
                 AccessoryRests.push(plan, plan.socket("grip.R"), List.of(ROBOT), "male").length(),
@@ -349,7 +311,7 @@ class TestAccessoryRests {
      */
     @Test
     void headRests() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Part wolf =
                 part(
                         "wolf",
@@ -432,7 +394,7 @@ class TestAccessoryRests {
     /** An accessory goes on the first socket it fits, by name or type. */
     @Test
     void socketOf() {
-        BodyPlan plan = read(PLAN, BodyPlan.class);
+        BodyPlan plan = TestDefinitions.read(PLAN, BodyPlan.class);
         Assertions.assertEquals("back", AccessoryRests.socketOf(plan, PACK).id());
         Part sword = part("sword", "\"kind\": \"accessory\", \"fits\": [\"grip.1h\"]");
         Assertions.assertEquals("grip.R", AccessoryRests.socketOf(plan, sword).id());

@@ -1,5 +1,6 @@
 package com.ikalagaming.characters.design;
 
+import com.ikalagaming.characters.TestContent;
 import com.ikalagaming.characters.data.Color;
 import com.ikalagaming.characters.data.ColorCode;
 import com.ikalagaming.characters.data.Id;
@@ -12,16 +13,13 @@ import com.ikalagaming.characters.definition.Design;
 import com.ikalagaming.characters.definition.FxUse;
 import com.ikalagaming.characters.definition.Part;
 import com.ikalagaming.characters.definition.Slider;
-import com.ikalagaming.characters.registry.CharacterLoader;
 import com.ikalagaming.characters.registry.CharacterRegistry;
-import com.ikalagaming.characters.registry.ContentSource;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.net.URISyntaxException;
-import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,20 +43,10 @@ class TestDesign {
     /** The test content's definitions. */
     private static CharacterRegistry registry;
 
-    /**
-     * Load the test content.
-     *
-     * @throws URISyntaxException If the content can't be found.
-     */
+    /** Load the test content. */
     @BeforeAll
-    static void load() throws URISyntaxException {
-        Path content = Path.of(TestDesign.class.getResource("/content/ikala").toURI());
-        CharacterLoader.Result result =
-                CharacterLoader.load(List.of(new ContentSource("ikala", content, "test")));
-        Assertions.assertTrue(
-                result.problems().isEmpty(),
-                result.problems().stream().map(Problem::toString).collect(Collectors.joining()));
-        registry = result.registry();
+    static void load() {
+        registry = TestContent.ikala();
     }
 
     /**
@@ -75,17 +63,12 @@ class TestDesign {
             Map<String, Id> parts,
             Map<String, Id> layers,
             Map<String, Color> colors) {
-        return new Design(
-                Id.parse("ikala:design/test"),
-                Id.parse("ikala:biped"),
-                "male",
-                null,
-                sliders,
-                parts,
-                layers,
-                null,
-                colors,
-                List.of());
+        return new DesignBuilder()
+                .sliders(sliders)
+                .parts(parts)
+                .layers(layers)
+                .colors(colors)
+                .build();
     }
 
     /**
@@ -95,17 +78,7 @@ class TestDesign {
      * @return The design.
      */
     private static Design wearing(FxUse... fx) {
-        return new Design(
-                Id.parse("ikala:design/test"),
-                Id.parse("ikala:biped"),
-                "male",
-                null,
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                null,
-                Map.of(),
-                List.of(fx));
+        return new DesignBuilder().fx(List.of(fx)).build();
     }
 
     /**
@@ -193,18 +166,7 @@ class TestDesign {
     @Test
     void testStyleProblems() {
         Design knight = registry.get(Design.class, KNIGHT);
-        Design missing =
-                new Design(
-                        knight.id(),
-                        knight.plan(),
-                        knight.variant(),
-                        Id.parse("ikala:style/missing"),
-                        knight.sliders(),
-                        knight.parts(),
-                        knight.layers(),
-                        knight.palette(),
-                        knight.colors(),
-                        knight.fx());
+        Design missing = DesignBuilder.from(knight).style(Id.parse("ikala:style/missing")).build();
         Assertions.assertTrue(problems(missing).contains("ikala:style/missing"));
     }
 
@@ -270,7 +232,7 @@ class TestDesign {
         Assertions.assertEquals(
                 "", problems(wearing(sparks("hand.L", null, null, 1, 1).withWhen("wings.flap"))));
         FxUse[] many = new FxUse[Design.MAX_FX + 1];
-        java.util.Arrays.fill(many, sparks("hand.L", null, null, 1, 1));
+        Arrays.fill(many, sparks("hand.L", null, null, 1, 1));
         Assertions.assertTrue(problems(wearing(many)).contains("up to " + Design.MAX_FX));
     }
 
@@ -310,19 +272,7 @@ class TestDesign {
                         Id.parse("ikala:decal/emblem"),
                         "chest",
                         Map.of(Decal.FIRST, "accent", Decal.SECOND, "primary"));
-        Design worn =
-                new Design(
-                        knight.id(),
-                        knight.plan(),
-                        knight.variant(),
-                        knight.style(),
-                        knight.sliders(),
-                        knight.parts(),
-                        knight.layers(),
-                        knight.palette(),
-                        knight.colors(),
-                        knight.fx(),
-                        emblem);
+        Design worn = DesignBuilder.from(knight).decal(emblem).build();
         Assertions.assertEquals("", problems(worn));
         Design back = DesignCodec.decode(DesignCodec.encode(worn, registry), KNIGHT, registry);
         Assertions.assertEquals(emblem.decal(), back.decal().decal());
@@ -335,26 +285,18 @@ class TestDesign {
         untagged[0] = (byte) DesignCodec.FORMAT_NO_REGISTRY;
         Assertions.assertEquals(
                 knight.parts(), DesignCodec.decode(untagged, KNIGHT, registry).parts());
-        byte[] old = java.util.Arrays.copyOf(untagged, untagged.length - 1);
+        byte[] old = Arrays.copyOf(untagged, untagged.length - 1);
         old[0] = (byte) DesignCodec.FORMAT_NO_DECAL;
         Assertions.assertNull(DesignCodec.decode(old, KNIGHT, registry).decal());
 
         Design misplaced =
-                new Design(
-                        knight.id(),
-                        knight.plan(),
-                        knight.variant(),
-                        knight.style(),
-                        knight.sliders(),
-                        knight.parts(),
-                        knight.layers(),
-                        knight.palette(),
-                        knight.colors(),
-                        knight.fx(),
-                        new DecalUse(
-                                Id.parse("ikala:decal/emblem"),
-                                "back",
-                                Map.of(Decal.FIRST, "fur")));
+                DesignBuilder.from(knight)
+                        .decal(
+                                new DecalUse(
+                                        Id.parse("ikala:decal/emblem"),
+                                        "back",
+                                        Map.of(Decal.FIRST, "fur")))
+                        .build();
         String found = problems(misplaced);
         Assertions.assertTrue(found.contains("decal place 'back'"), found);
         Assertions.assertTrue(found.contains("palette channel 'fur'"), found);
@@ -364,25 +306,30 @@ class TestDesign {
     @Test
     void testBrokenBytes() {
         byte[] bytes = DesignCodec.encode(registry.get(Design.class, KNIGHT), registry);
-        byte[] shorter = java.util.Arrays.copyOf(bytes, bytes.length - 1);
-        Assertions.assertThrows(
-                IllegalArgumentException.class,
-                () -> DesignCodec.decode(shorter, KNIGHT, registry));
-        byte[] longer = java.util.Arrays.copyOf(bytes, bytes.length + 1);
-        Assertions.assertThrows(
-                IllegalArgumentException.class, () -> DesignCodec.decode(longer, KNIGHT, registry));
+        assertRefused(Arrays.copyOf(bytes, bytes.length - 1), "cut short");
+        assertRefused(Arrays.copyOf(bytes, bytes.length + 1), "Extra bytes");
         byte[] newer = bytes.clone();
         newer[0] = (byte) (DesignCodec.FORMAT + 1);
-        Assertions.assertThrows(
-                IllegalArgumentException.class, () -> DesignCodec.decode(newer, KNIGHT, registry));
+        assertRefused(newer, "Unknown design format");
         // Written against other definitions, it would name the wrong parts
         byte[] elsewhere = bytes.clone();
         elsewhere[1] ^= 1;
-        IllegalArgumentException other =
+        assertRefused(elsewhere, "other definitions");
+    }
+
+    /**
+     * Check that bytes aren't read as a design.
+     *
+     * @param bytes The bytes.
+     * @param reason Part of why.
+     */
+    private static void assertRefused(byte[] bytes, String reason) {
+        String message =
                 Assertions.assertThrows(
-                        IllegalArgumentException.class,
-                        () -> DesignCodec.decode(elsewhere, KNIGHT, registry));
-        Assertions.assertTrue(other.getMessage().contains("other definitions"), other.getMessage());
+                                IllegalArgumentException.class,
+                                () -> DesignCodec.decode(bytes, KNIGHT, registry))
+                        .getMessage();
+        Assertions.assertTrue(message.contains(reason), message);
     }
 
     /**
