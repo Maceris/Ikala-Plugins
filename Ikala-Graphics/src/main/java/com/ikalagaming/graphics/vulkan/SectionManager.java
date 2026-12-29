@@ -239,7 +239,7 @@ public class SectionManager {
      * @param surfaces The soft surface layer it was baked with, or null for none, which goes to
      *     {@link #surfaces} as the bake swaps in, so the column table matches what is drawn.
      */
-    private record Version(
+    record Version(
             long generation,
             @NonNull Vector3dc origin,
             @NonNull Model model,
@@ -255,7 +255,7 @@ public class SectionManager {
             @Nullable SurfaceColumns surfaces) {}
 
     /** A section's state. Guarded by {@link #lock}. */
-    private static final class Section {
+    static final class Section {
         /** Its id. */
         final long id;
 
@@ -351,13 +351,13 @@ public class SectionManager {
     private static final int AXES = 3;
 
     /** Guards the sections. */
-    private final ReentrantLock lock = new ReentrantLock();
+    final ReentrantLock lock = new ReentrantLock();
 
     /** The sections' soft surface layers, by world column, for the deformation field. */
     public final SurfaceRegistry surfaces = new SurfaceRegistry();
 
     /** Every live section, by id. */
-    private final Map<Long, Section> sections = new HashMap<>();
+    final Map<Long, Section> sections = new HashMap<>();
 
     /** Where changed sections are reported, for cached shadow maps. */
     private final ShadowInvalidation shadows;
@@ -2574,7 +2574,7 @@ public class SectionManager {
      * @param section The section.
      * @param kinds The buckets to put back.
      */
-    private void restoreLater(
+    void restoreLater(
             long id, @NonNull Section section, @NonNull Set<Material.Transparency> kinds) {
         final Version current = section.current;
         final Request request = section.request;
@@ -2597,7 +2597,7 @@ public class SectionManager {
      * How many times a bake is done again to put its meshes back if doing it fails: a section
      * waiting for them is checked every frame, so one that always fails has to stop.
      */
-    private static final int MAX_RESTORE_TRIES = 3;
+    static final int MAX_RESTORE_TRIES = 3;
 
     /**
      * Bake some of a section's buckets again on a worker thread, for the render thread to put back.

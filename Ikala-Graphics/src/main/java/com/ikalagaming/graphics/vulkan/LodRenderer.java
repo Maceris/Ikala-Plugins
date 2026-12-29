@@ -776,7 +776,7 @@ public class LodRenderer {
     private static final byte MATERIAL_SOLID = 2;
 
     /** One world. */
-    private static final class World {
+    static final class World {
         /** Its id. */
         final long id;
 
@@ -1229,7 +1229,7 @@ public class LodRenderer {
             double @NonNull [] position, @NonNull Quaterniond rotation, double scale) {}
 
     /** One instance of a model. */
-    private static final class Instance {
+    static final class Instance {
         /** Its id. */
         final long id;
 
@@ -1438,7 +1438,7 @@ public class LodRenderer {
      *
      * @return The instances.
      */
-    private List<Instance> snapshotInstances() {
+    List<Instance> snapshotInstances() {
         lock.lock();
         try {
             // Copied again only after the instances change, as this is asked every frame
@@ -3031,7 +3031,7 @@ public class LodRenderer {
      *
      * @return The worlds.
      */
-    private List<World> snapshotWorlds() {
+    List<World> snapshotWorlds() {
         lock.lock();
         try {
             // Made again only after the worlds change, as this is asked every frame

@@ -1,0 +1,18 @@
+// Mockito for a plugin's tests, for code whose collaborators need a GPU, a window or a server. A
+// plugin's build.gradle applies this after plugin.gradle.
+
+configurations {
+	mockitoAgent { transitive = false }
+}
+
+dependencies {
+	testImplementation "org.mockito:mockito-core:${mockitoVersion}"
+	mockitoAgent "org.mockito:mockito-core:${mockitoVersion}"
+}
+
+tasks.withType(Test).configureEach {
+	// Given to the JVM at the start, as attaching to it later is going away
+	def agent = configurations.mockitoAgent
+	inputs.files(agent)
+	jvmArgumentProviders.add({ ["-javaagent:${agent.asPath}".toString()] } as CommandLineArgumentProvider)
+}

@@ -1594,7 +1594,7 @@ public class WaterRender implements RenderStage {
      * @param bytes The size needed.
      * @return The buffer.
      */
-    private static SharedBuffer ensureDeviceLocal(
+    static SharedBuffer ensureDeviceLocal(
             @NonNull VulkanState state, SharedBuffer buffer, long bytes) {
         if (buffer == null) {
             return SharedBuffer.allocateDeviceLocal(

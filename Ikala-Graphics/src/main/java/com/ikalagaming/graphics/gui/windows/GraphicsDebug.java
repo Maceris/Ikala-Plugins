@@ -1596,7 +1596,7 @@ public class GraphicsDebug extends GuiWindow {
     }
 
     /** Run the gate benchmark and show what it found. */
-    private void drawBenchmark() {
+    void drawBenchmark() {
         IkGui.textWrapped(
                 "Builds a made-up world out to a view distance, bakes it, then turns the camera"
                         + " once around measuring each frame. The gate passes if the GPU's 95th"

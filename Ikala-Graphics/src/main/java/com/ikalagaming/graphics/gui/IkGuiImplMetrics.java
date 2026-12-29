@@ -762,7 +762,7 @@ class IkGuiImplMetrics {
     }
 
     /** The tools section of the metrics window. */
-    private static void showToolsSection() {
+    static void showToolsSection() {
         final MetricsConfig cfg = context.debugMetricsConfig;
         if (!IkGui.treeNode("Tools")) {
             return;
