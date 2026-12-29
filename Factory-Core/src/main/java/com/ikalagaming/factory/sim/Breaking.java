@@ -185,6 +185,31 @@ public final class Breaking {
     }
 
     /**
+     * Break what a player clicked, if one frame is enough to break it, for a click whose own frame
+     * has already run. No time passes, so it can't break faster than holding use would.
+     *
+     * @param before Their breaking now.
+     * @param input The input with the click.
+     * @param movement Their movement now, looking the way they clicked.
+     * @param blocks The blocks they see.
+     * @param times How long blocks take them.
+     * @param gameMode Their game mode.
+     * @return Their breaking with the block broken, or as it was if the click breaks nothing.
+     */
+    public static State click(
+            @NonNull State before,
+            @NonNull PlayerInput input,
+            @NonNull Movement movement,
+            @NonNull BlockView blocks,
+            @NonNull Times times,
+            @NonNull GameMode gameMode) {
+        final State ready =
+                new State(0, 0, 0, false, 0, 0, before.waitMicros() + FRAME_MICROS, false);
+        final State after = step(ready, input, movement, blocks, times, gameMode);
+        return after.broke() ? after : before;
+    }
+
+    /**
      * Not breaking anything.
      *
      * @param wait The time until the next break is allowed.

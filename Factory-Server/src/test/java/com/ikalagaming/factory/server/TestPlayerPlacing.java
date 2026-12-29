@@ -9,6 +9,8 @@ import com.ikalagaming.factory.networking.request.clientbound.ItemUpdates;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.BlockShape;
+import com.ikalagaming.factory.sim.Breaking;
+import com.ikalagaming.factory.sim.Frames;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.ItemEntities;
 import com.ikalagaming.factory.sim.PlayerInput;
@@ -486,7 +488,39 @@ class TestPlayerPlacing {
             world.frame();
             use(world, player);
             assertEquals(World.AIR, block(world, 0, 65, -4));
+
+            // A click whose frame ran before it arrived breaks too, but no sooner after the last
+            world.post(() -> world.setBlock(0, 65, -3, new Block(STONE, null)));
+            world.frame();
+            lateUse(world, player);
+            assertEquals(new Block(STONE, null), block(world, 0, 65, -3));
+            for (int i = 0; i < Breaking.CREATIVE_GAP_MILLIS / Frames.FRAME_MILLIS + 1; ++i) {
+                world.frame();
+            }
+            final long clicked = lateUse(world, player);
+            assertEquals(World.AIR, block(world, 0, 65, -3));
+            assertEquals(clicked, lastChanges(client).getFrame());
+            assertEquals(clicked, lastAnswer(client));
         }
+    }
+
+    /**
+     * Click use straight ahead, in an input that arrives a frame late, with use let go by then.
+     *
+     * @param world The world.
+     * @param player The player.
+     * @return The frame run once it arrived.
+     */
+    private static long lateUse(ServerWorld world, ServerPlayer player) {
+        final long next = world.getFrames();
+        player.inputs.offer(next, next, new PlayerInput(0, 0, 0, 0));
+        world.frame();
+        world.frame();
+        final long frame = world.getFrames();
+        player.inputs.offer(frame, frame - 1, new PlayerInput(PlayerInput.USE, 0, 0, 0));
+        player.inputs.offer(frame, frame, new PlayerInput(0, 0, 0, 0));
+        world.frame();
+        return frame;
     }
 
     /**

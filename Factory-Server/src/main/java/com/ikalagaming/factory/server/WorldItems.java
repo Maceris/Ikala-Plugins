@@ -108,7 +108,8 @@ final class WorldItems {
      * @param player The player.
      * @param input Their input for the frame.
      */
-    void throwFrom(@NonNull ServerPlayer player, @NonNull PlayerInput input) {
+    void throwFrom(
+            @NonNull ServerPlayer player, @NonNull PlayerInput input, @NonNull Movement movement) {
         final GameMode mode = world.gameMode(player);
         final String item = player.hotbars.get(input.slot());
         if (mode == GameMode.SPECTATOR || item == null || !world.items().contains(item)) {
@@ -123,8 +124,7 @@ final class WorldItems {
             }
             count = 1;
         }
-        final long[] start =
-                ItemEntities.thrown(sim.get(PlayerSimulation.MOVEMENT, player.getEntity()));
+        final long[] start = ItemEntities.thrown(movement);
         ItemEntities.spawn(
                 sim,
                 new ItemEntities.Item(item, count),

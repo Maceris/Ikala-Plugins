@@ -46,7 +46,7 @@ class TestNetcode {
     private static final BlockView FLOOR = BlockView.where((x, y, z) -> y < 64);
 
     /** How far ahead the server keeps inputs. */
-    private static final int MAX_AHEAD = 32;
+    private static final int MAX_AHEAD = PlayerInputs.MAX_FRAMES;
 
     /**
      * A bad network, the same both ways.

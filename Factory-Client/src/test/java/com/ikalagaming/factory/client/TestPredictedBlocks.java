@@ -188,19 +188,4 @@ class TestPredictedBlocks {
         assertEquals(STONE, session.getWorld().blockName(8, 2, 5));
         assertEquals(0, session.waitingBlockChanges());
     }
-
-    /** Holding place places at once, then every repeat; a quick second press waits. */
-    @Test
-    void testPresses() {
-        final PlacePresses presses = new PlacePresses();
-        assertTrue(presses.press(true, 50));
-        int count = 1;
-        for (long frame = 51; frame < 50 + 3 * Placing.REPEAT_FRAMES; ++frame) {
-            count += presses.press(true, frame) ? 1 : 0;
-        }
-        assertEquals(3, count);
-        assertFalse(presses.press(false, 200));
-        assertTrue(presses.press(true, 201));
-        assertFalse(presses.press(true, 202), "Too soon");
-    }
 }

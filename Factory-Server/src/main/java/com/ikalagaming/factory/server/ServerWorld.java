@@ -1908,14 +1908,18 @@ public final class ServerWorld implements AutoCloseable {
         schedule.run(sim);
         blockStamp = frame;
         for (ServerPlayer player : players.values()) {
+            for (InputBuffer.Press press : player.inputs.duePresses(frame)) {
+                click(player, press);
+            }
             final PlayerInput input = sim.get(PlayerSimulation.INPUT, player.getEntity());
+            final Movement movement = sim.get(PlayerSimulation.MOVEMENT, player.getEntity());
             if (input.held(PlayerInput.PLACE)) {
-                place(player, input, frame);
+                place(player, input, movement, frame);
                 player.blockActions = !player.isBot();
             }
             breakBlock(player, input, frame);
             if (input.held(PlayerInput.DROP)) {
-                itemEntities.throwFrom(player, input);
+                itemEntities.throwFrom(player, input, movement);
             }
         }
         runWorld();
@@ -1958,6 +1962,55 @@ public final class ServerWorld implements AutoCloseable {
     }
 
     /**
+     * Do what a player clicked in a frame that ran without it, since their client has already shown
+     * it: from where they are now, looking the way they did. A break is left for {@link
+     * #breakBlock} to finish. Tick thread only.
+     *
+     * @param player The player.
+     * @param press The click.
+     */
+    private void click(@NonNull ServerPlayer player, @NonNull InputBuffer.Press press) {
+        final long entity = player.getEntity();
+        final PlayerInput input = press.input();
+        final Movement movement =
+                sim.get(PlayerSimulation.MOVEMENT, entity).looking(input.yaw(), input.pitch());
+        if (input.held(PlayerInput.PLACE)) {
+            place(player, input, movement, press.frame());
+            player.blockActions = true;
+        }
+        if (input.held(PlayerInput.USE)
+                && sim.has(Breaking.STATE, entity)
+                && sim.has(Breaking.TIMES, entity)) {
+            sim.set(
+                    Breaking.STATE,
+                    entity,
+                    Breaking.click(
+                            sim.get(Breaking.STATE, entity),
+                            input,
+                            movement,
+                            blocksOf(entity),
+                            sim.get(Breaking.TIMES, entity),
+                            gameMode(player)));
+            player.blockActions = true;
+        }
+        if (input.held(PlayerInput.DROP)) {
+            itemEntities.throwFrom(player, input, movement);
+        }
+    }
+
+    /**
+     * The blocks an entity moves through and aims at. Tick thread only.
+     *
+     * @param entity The entity.
+     * @return The blocks, all solid if it has none.
+     */
+    private BlockView blocksOf(long entity) {
+        return sim.has(PlayerSimulation.BLOCKS, entity)
+                ? sim.get(PlayerSimulation.BLOCKS, entity)
+                : BlockView.SOLID;
+    }
+
+    /**
      * Use what a player aims at, or place a block for them from the hotbar slot their input
      * selects, at what they aim at after this frame's movement, as their client predicted it. The
      * place button opens and closes a door aimed at, unless the player sneaks, which places against
@@ -1969,21 +2022,21 @@ public final class ServerWorld implements AutoCloseable {
      * own item is used up; such an item isn't. Tick thread only.
      *
      * @param player The player.
-     * @param input Their input for the frame.
-     * @param frame The frame.
+     * @param input The input that places.
+     * @param movement Their movement after this frame, looking the way they place.
+     * @param frame The frame the input was for.
      */
-    private void place(@NonNull ServerPlayer player, @NonNull PlayerInput input, long frame) {
+    private void place(
+            @NonNull ServerPlayer player,
+            @NonNull PlayerInput input,
+            @NonNull Movement movement,
+            long frame) {
         final GameMode mode = gameMode(player);
         if (mode == GameMode.SPECTATOR || frame - player.lastPlaceFrame < Placing.REPEAT_FRAMES) {
             return;
         }
         player.lastPlaceFrame = frame;
-        final long entity = player.getEntity();
-        final BlockView view =
-                sim.has(PlayerSimulation.BLOCKS, entity)
-                        ? sim.get(PlayerSimulation.BLOCKS, entity)
-                        : BlockView.SOLID;
-        final Aim.Hit hit = Aim.from(view, sim.get(PlayerSimulation.MOVEMENT, entity), mode);
+        final Aim.Hit hit = Aim.from(blocksOf(player.getEntity()), movement, mode);
         if (hit == null) {
             return;
         }
@@ -2008,7 +2061,7 @@ public final class ServerWorld implements AutoCloseable {
                         placed,
                         hit,
                         target,
-                        sim.get(PlayerSimulation.MOVEMENT, entity).yaw(),
+                        movement.yaw(),
                         (x, y, z) -> sentBlock(player, x, y, z));
         if (block == null) {
             return;

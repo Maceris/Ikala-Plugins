@@ -8,6 +8,8 @@ import com.ikalagaming.factory.sim.PlayerInput;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 /** Tests for a player's input buffer. */
 class TestInputBuffer {
 
@@ -56,6 +58,92 @@ class TestInputBuffer {
         assertEquals(input(2), buffer.take(10));
         assertEquals(input(2), buffer.take(10 + 64));
         assertEquals(1, buffer.misses());
+    }
+
+    /** A click that comes after its frame ran waits for the next, once however often it is sent. */
+    @Test
+    void testLateClick() {
+        final InputBuffer buffer = new InputBuffer();
+        buffer.offer(0, 0, input(PlayerInput.FORWARD));
+        buffer.take(0);
+        buffer.take(1);
+        final PlayerInput click =
+                new PlayerInput(
+                        PlayerInput.FORWARD | PlayerInput.PLACE | PlayerInput.DOWN, 100, -200, 3);
+        for (int i = 0; i < 3; ++i) {
+            assertFalse(buffer.offer(2, 1, click));
+        }
+        assertEquals(input(PlayerInput.FORWARD), buffer.take(2));
+        // Where the player looked, what they had selected and sneaking, but not walking
+        assertEquals(
+                List.of(
+                        new InputBuffer.Press(
+                                1,
+                                new PlayerInput(
+                                        PlayerInput.PLACE | PlayerInput.DOWN, 100, -200, 3))),
+                buffer.duePresses(2));
+        assertFalse(buffer.offer(3, 1, click));
+        assertEquals(List.of(), buffer.duePresses(3));
+    }
+
+    /** A click used on its frame isn't used again when the client sends it once more. */
+    @Test
+    void testUsedClickIsntRepeated() {
+        final InputBuffer buffer = new InputBuffer();
+        buffer.offer(0, 0, input(PlayerInput.PLACE));
+        buffer.take(0);
+        assertFalse(buffer.offer(1, 0, input(PlayerInput.PLACE)));
+        assertEquals(List.of(), buffer.duePresses(1));
+    }
+
+    /** Late holding of use counts only where the frame didn't hold it already. */
+    @Test
+    void testLateUse() {
+        final InputBuffer buffer = new InputBuffer();
+        buffer.offer(0, 0, input(PlayerInput.USE));
+        buffer.take(0);
+        // Repeats use
+        buffer.take(1);
+        buffer.offer(2, 1, input(PlayerInput.USE));
+        buffer.offer(2, 2, input(0));
+        buffer.take(2);
+        buffer.take(3);
+        assertEquals(List.of(), buffer.duePresses(3));
+        buffer.offer(4, 3, input(PlayerInput.USE));
+        assertEquals(
+                List.of(new InputBuffer.Press(3, input(PlayerInput.USE))), buffer.duePresses(4));
+    }
+
+    /** A click in an input that is replaced before its frame still happens on it, and only once. */
+    @Test
+    void testReplacedClick() {
+        final InputBuffer buffer = new InputBuffer();
+        assertTrue(buffer.offer(0, 5, input(PlayerInput.DROP)));
+        assertTrue(buffer.offer(0, 5, input(PlayerInput.LEFT)));
+        // The first again, as when messages arrive out of order
+        assertTrue(buffer.offer(0, 5, input(PlayerInput.DROP)));
+        assertTrue(buffer.offer(0, 5, input(PlayerInput.LEFT)));
+        assertEquals(List.of(), buffer.duePresses(4));
+        assertEquals(input(PlayerInput.LEFT), buffer.take(5));
+        assertEquals(
+                List.of(new InputBuffer.Press(5, input(PlayerInput.DROP))), buffer.duePresses(5));
+        assertEquals(List.of(), buffer.duePresses(6));
+    }
+
+    /** Late clicks come oldest first, and one too old to matter doesn't come at all. */
+    @Test
+    void testLateClickOrder() {
+        final InputBuffer buffer = new InputBuffer();
+        final int now = InputBuffer.MAX_LATE + 10;
+        for (int frame = 0; frame < now; ++frame) {
+            buffer.take(frame);
+        }
+        for (int frame : new int[] {now - 1, 9, 10, now - 20}) {
+            buffer.offer(now, frame, input(PlayerInput.PLACE));
+        }
+        assertEquals(
+                List.of(10L, now - 20L, now - 1L),
+                buffer.duePresses(now).stream().map(InputBuffer.Press::frame).toList());
     }
 
     /** The same input offered twice, as the sliding window does, is used once. */

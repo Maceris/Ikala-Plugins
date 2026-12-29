@@ -610,6 +610,7 @@ public final class SinglePlayerGame {
             played.updateBlockEffects(now);
             return 0;
         }
+        sampler.watch(inMenu);
         final int due = clock.due(now, MAX_FRAMES_PER_UPDATE);
         for (int i = 0; i < due; ++i) {
             final PlayerInput input = inMenu ? sampler.still() : sampler.sample();

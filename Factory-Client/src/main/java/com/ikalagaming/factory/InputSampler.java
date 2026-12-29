@@ -49,8 +49,56 @@ final class InputSampler {
     /** Whether a throw key was down when input was last sampled, so holding throws once. */
     private boolean dropWasDown;
 
-    /** When holding the place button places. */
+    /** The throw buttons of a press no frame has been sampled for yet. */
+    private int dropButtons;
+
+    /** Whether the use button went down and no frame has been sampled for it yet. */
+    private boolean useClicked;
+
+    /** When the place button places. */
     private final PlacePresses placePresses = new PlacePresses();
+
+    /**
+     * Note the clicks since the last main loop update, so one that is over before the next command
+     * frame isn't missed. Once an update, before its frames are sampled.
+     *
+     * @param inMenu Whether a menu has the keys, which forgets any clicks not used yet.
+     */
+    void watch(boolean inMenu) {
+        if (inMenu) {
+            placePresses.forget();
+            useClicked = false;
+            dropButtons = 0;
+            return;
+        }
+        if (GraphicsManager.getSceneWindow() == null || IkGui.getIO().wantCaptureKeyboard) {
+            return;
+        }
+        final Controls controls = GraphicsManager.getControls();
+        if (isAiming(controls)) {
+            if (controls.wasPressed(GameControls.PLACE)) {
+                placePresses.click();
+            }
+            useClicked |= controls.wasPressed(GameControls.USE);
+        }
+        // Ctrl+Q holds only the throw-all binding, which outranks plain Q
+        final boolean dropAll = controls.isDown(GameControls.DROP_ALL);
+        final boolean drop = dropAll || controls.isDown(GameControls.DROP);
+        if (drop && !dropWasDown) {
+            dropButtons = PlayerInput.DROP | (dropAll ? PlayerInput.DROP_ALL : 0);
+        }
+        dropWasDown = drop;
+    }
+
+    /**
+     * Whether the mouse buttons act on the world, instead of on the interface.
+     *
+     * @param controls The controls.
+     * @return True if they do.
+     */
+    private static boolean isAiming(Controls controls) {
+        return !controls.isDown(GameControls.FREE_MOUSE) && !IkGui.getIO().wantCaptureMouse;
+    }
 
     /**
      * No buttons, looking where the camera looks, for frames while a menu has the keys.
@@ -81,18 +129,14 @@ final class InputSampler {
             buttons |= controls.isDown(GameControls.SNEAK) ? PlayerInput.DOWN : 0;
             buttons |= controls.isDown(GameControls.SPRINT) ? PlayerInput.SPRINT : 0;
             updateFlight(controls.isDown(GameControls.JUMP));
-            final boolean aiming =
-                    !controls.isDown(GameControls.FREE_MOUSE) && !IkGui.getIO().wantCaptureMouse;
+            final boolean aiming = isAiming(controls);
             final boolean place = controls.isDown(GameControls.PLACE) && aiming;
-            buttons |= placePresses.press(place, nextFrame()) ? PlayerInput.PLACE : 0;
-            buttons |= controls.isDown(GameControls.USE) && aiming ? PlayerInput.USE : 0;
-            // Ctrl+Q holds only the throw-all binding, which outranks plain Q
-            final boolean dropAll = controls.isDown(GameControls.DROP_ALL);
-            final boolean drop = dropAll || controls.isDown(GameControls.DROP);
-            if (drop && !dropWasDown) {
-                buttons |= PlayerInput.DROP | (dropAll ? PlayerInput.DROP_ALL : 0);
-            }
-            dropWasDown = drop;
+            buttons |= placePresses.press(place, System.nanoTime()) ? PlayerInput.PLACE : 0;
+            final boolean use = useClicked || (controls.isDown(GameControls.USE) && aiming);
+            buttons |= use ? PlayerInput.USE : 0;
+            useClicked = false;
+            buttons |= dropButtons;
+            dropButtons = 0;
         }
         buttons |= flying ? PlayerInput.FLY : 0;
         return sampleLook(buttons);
@@ -124,16 +168,6 @@ final class InputSampler {
         if (!creative || (flying && now.mode() == MoveMode.FLYING && now.onGround())) {
             flying = false;
         }
-    }
-
-    /**
-     * The frame the input being sampled is for.
-     *
-     * @return The frame, or 0 before joining.
-     */
-    private long nextFrame() {
-        final Prediction prediction = session.getPrediction();
-        return prediction == null ? 0 : prediction.getFrame() + 1;
     }
 
     /**

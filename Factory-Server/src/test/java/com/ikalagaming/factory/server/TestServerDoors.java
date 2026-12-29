@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ikalagaming.factory.networking.request.clientbound.BlockActionsAnswered;
 import com.ikalagaming.factory.networking.request.clientbound.BlockChanges;
 import com.ikalagaming.factory.save.Accounts;
 import com.ikalagaming.factory.server.ServerFixtures.Recorder;
@@ -258,6 +259,30 @@ class TestServerDoors {
             assertEquals(2, heard.toggled.size());
             world.post(() -> assertFalse(world.setDoorOpen(0, 65, -2, false), "already shut"));
             world.post(() -> assertFalse(world.toggleDoor(0, 64, -2), "stone isn't a door"));
+            world.frame();
+            heard.clear();
+
+            // A click whose frame ran before it arrived opens it, once, though the client looks
+            // away by then, and is answered
+            skip(world, Placing.REPEAT_FRAMES);
+            final long late = world.getFrames() - 1;
+            final PlayerInput away = new PlayerInput(0, Angle.QUARTER, 0, 1);
+            for (int i = 0; i < 3; ++i) {
+                final long next = world.getFrames();
+                player.inputs.offer(next, late, new PlayerInput(PlayerInput.PLACE, 0, 0, 1));
+                player.inputs.offer(next, next, away);
+                world.frame();
+                assertTrue(world.doorOpen(0, 65, -2));
+            }
+            assertEquals(late + 1, lastChanges(client).getFrame());
+            assertEquals(2, heard.toggled.size(), "clicked once");
+            assertTrue(
+                    client.sent.stream()
+                            .anyMatch(
+                                    sent ->
+                                            sent instanceof BlockActionsAnswered answer
+                                                    && answer.getFrame() == late + 1));
+            world.post(() -> world.setDoorOpen(0, 65, -2, false));
             world.frame();
             heard.clear();
 

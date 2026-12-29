@@ -40,4 +40,15 @@ public record Movement(
     public static Movement at(@NonNull MoveMode mode, long x, long y, long z) {
         return new Movement(mode, x, y, z, 0, 0, 0, 0, 0, false);
     }
+
+    /**
+     * This movement, looking another way.
+     *
+     * @param newYaw The yaw, a 16-bit angle.
+     * @param newPitch The pitch, a 16-bit angle.
+     * @return The movement.
+     */
+    public Movement looking(int newYaw, int newPitch) {
+        return new Movement(mode, x, y, z, vx, vy, vz, newYaw, newPitch, onGround);
+    }
 }
