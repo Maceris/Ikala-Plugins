@@ -174,6 +174,8 @@ public class FactoryClientPlugin extends Plugin {
             labTool = null;
         }
         ScriptManager.unregisterGlobal(GameScripts.GLOBAL);
+        // It goes back to the menus as it closes, so it can't outlast them
+        CharacterCreator.close();
         // Their surfaces are removed with the plugin's graphics
         menus = null;
         SinglePlayerGame.stop();

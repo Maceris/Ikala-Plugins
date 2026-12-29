@@ -37,9 +37,8 @@ public final class CharacterCreator {
      * @return False if it couldn't open, with the reason shown on the main menu.
      */
     public static boolean open(@NonNull GameMenus menus) {
-        final Plugin plugin =
-                PluginManager.getInstance().getLoadedPlugins().get(CharacterPlugin.PLUGIN_NAME);
-        if (!(plugin instanceof CharacterPlugin characters)) {
+        final CharacterPlugin characters = characters();
+        if (characters == null) {
             menus.showMainMenu("Characters aren't loaded, so there is nothing to make one with");
             return false;
         }
@@ -57,6 +56,28 @@ public final class CharacterCreator {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Close the creator if it is open, as the game is disabled: closing later, it would go back to
+     * menus that are gone. Can be called from any thread.
+     */
+    public static void close() {
+        final CharacterPlugin characters = characters();
+        if (characters != null) {
+            characters.closeCreator();
+        }
+    }
+
+    /**
+     * The plugin with the creator.
+     *
+     * @return The plugin, or null if it isn't loaded.
+     */
+    private static CharacterPlugin characters() {
+        final Plugin plugin =
+                PluginManager.getInstance().getLoadedPlugins().get(CharacterPlugin.PLUGIN_NAME);
+        return plugin instanceof CharacterPlugin characters ? characters : null;
     }
 
     /**

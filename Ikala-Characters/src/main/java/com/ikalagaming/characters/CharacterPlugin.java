@@ -89,6 +89,9 @@ public class CharacterPlugin extends Plugin {
     /** How long disabling waits for the editor to close on the render thread. */
     private static final long CLOSE_WAIT_SECONDS = 5;
 
+    /** What is logged when the editor throws as it closes. */
+    private static final String CLOSE_FAILED = "Closing the character editor failed";
+
     /** The skinned tube demo, which {@code character demo} turns on and off. */
     private final SkinnedDemo demo = new SkinnedDemo(PLUGIN_NAME);
 
@@ -209,7 +212,8 @@ public class CharacterPlugin extends Plugin {
     /**
      * Close the editor on the render thread, and wait for it when disabling from another thread:
      * the plugin's classes go when it finishes unloading, and a close left queued until then failed
-     * to load the classes it needed, which stopped the main loop.
+     * to load the classes it needed, which stopped the main loop. A close that fails is logged, so
+     * the rest of the disabling still happens.
      *
      * @param graphics The plugin's graphics.
      * @param closing The editor.
@@ -217,7 +221,11 @@ public class CharacterPlugin extends Plugin {
     private static void closeOnRenderThread(
             @NonNull GraphicsContext graphics, @NonNull CharacterEditor closing) {
         if (GraphicsManager.isRenderThread()) {
-            closing.close();
+            try {
+                closing.close();
+            } catch (RuntimeException e) {
+                log.warn(CLOSE_FAILED, e);
+            }
             return;
         }
         final CompletableFuture<Void> closed = new CompletableFuture<>();
@@ -236,7 +244,7 @@ public class CharacterPlugin extends Plugin {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException e) {
-            log.warn("Closing the character editor failed", e.getCause());
+            log.warn(CLOSE_FAILED, e.getCause());
         } catch (TimeoutException e) {
             log.warn("The character editor didn't close within {} s", CLOSE_WAIT_SECONDS);
         }
@@ -520,6 +528,22 @@ public class CharacterPlugin extends Plugin {
         }
         shownEditor.openCreator(start, save, goBack);
         return true;
+    }
+
+    /**
+     * Close the character creator, if a game opened it, and run what it goes back to. A game calls
+     * this as it is disabled, since the creator holds what it gave to {@link #openCreator}, which
+     * can't run once the game is unloaded. Can be called from any thread, and waits for the close.
+     */
+    public void closeCreator() {
+        final CharacterEditor shownEditor = editor;
+        if (shownEditor == null || !shownEditor.isCreator()) {
+            return;
+        }
+        var graphics = GraphicsManager.forPlugin(getName());
+        if (!graphics.isClosed()) {
+            closeOnRenderThread(graphics, shownEditor);
+        }
     }
 
     /** Have the editor, if it is open, show the files just baked. */

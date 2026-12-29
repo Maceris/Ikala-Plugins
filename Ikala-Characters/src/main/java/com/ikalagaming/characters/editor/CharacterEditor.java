@@ -304,7 +304,7 @@ public final class CharacterEditor {
      * Takes the design saved while the editor is a game's character creator, or null while it is
      * the authoring editor.
      */
-    private Consumer<Design> creatorSave;
+    private volatile Consumer<Design> creatorSave;
 
     /** What the last save did, shown under the name. */
     private String saveStatus = "";
@@ -492,7 +492,7 @@ public final class CharacterEditor {
      *
      * @return True in the creator.
      */
-    boolean isCreator() {
+    public boolean isCreator() {
         return creatorSave != null;
     }
 
