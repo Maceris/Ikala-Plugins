@@ -361,8 +361,9 @@ class NarrationTest {
         assertEquals(
                 Optional.of("The handle is getting warm."),
                 narration.text(MUG, "smell", known, List.of()));
-        assertEquals(Optional.of("Not for soup."), narration.text(MUG, "joke", known, List.of()));
-        assertEquals(Optional.empty(), narration.text(TABLE, "joke", known, List.of()));
+        assertEquals(
+                Optional.of("Not for soup."), narration.text(MUG, "flavor_text", known, List.of()));
+        assertEquals(Optional.empty(), narration.text(TABLE, "flavor_text", known, List.of()));
     }
 
     /** A card has the facts and the texts, and tells each state once. */
@@ -379,7 +380,7 @@ class NarrationTest {
                         new ItemCard.Text(
                                 "description", Info.Style.PLAIN, "A wooden mug. It has burnt out."),
                         new ItemCard.Text("smell", Info.Style.PLAIN, "It has been dropped before."),
-                        new ItemCard.Text("joke", Info.Style.JOKE, "Not for soup.")),
+                        new ItemCard.Text("flavor_text", Info.Style.FLAVOR, "Not for soup.")),
                 card.texts());
         final ItemCard.Entry grit = card.at(Info.Place.FOOTER).getFirst();
         assertEquals("Grit", grit.name());

@@ -21,7 +21,7 @@ import java.util.Set;
  */
 public final class Lines {
 
-    /** In a pool, what is going on and what the joke does. */
+    /** In a pool, what is going on and what the line is meant to do, such as a joke. */
     public static final String KEY_NOTE = "note";
 
     /** In a pool, the lines. */

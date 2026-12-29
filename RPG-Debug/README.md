@@ -33,7 +33,7 @@ In the RPG's repository, `bin/sentences [map] [text] [thing] [kind of thing]` st
 | `rpg.debug.sentences` | The map to show, such as `test_world:fire`. Without it, nothing happens |
 | `rpg.debug.text` | What is typed to start with |
 | `rpg.debug.thing` | A thing on the map to show in the other window, such as `torch` |
-| `rpg.debug.compare` | A kind of thing to show next to it, such as `base_rules:oil_lantern` |
+| `rpg.debug.compare` | A kind of thing to show next to it, such as `base:oil_lantern` |
 | `rpg.debug.pictures` | A folder to save pictures to, going through the window like someone with a mouse. The game stops afterwards |
 
 With `-Dikala.headless=1920x1080`, pictures need no window.

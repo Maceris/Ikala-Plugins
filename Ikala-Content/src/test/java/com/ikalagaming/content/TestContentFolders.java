@@ -90,10 +90,10 @@ class TestContentFolders {
      */
     @Test
     void testSourcesNameTheirNamespace(@TempDir Path base) throws IOException {
-        final Path rules = base.resolve("packs/base_rules");
+        final Path rules = base.resolve("packs/base");
         final Path road = base.resolve("packs/dusty_road");
         final Path own = rules.resolve("maps/cellar.yml");
-        final Path replaced = road.resolve("overrides/base_rules/maps/cellar.yml");
+        final Path replaced = road.resolve("overrides/base/maps/cellar.yml");
         final Path saloon = road.resolve("maps/saloon.yml");
         for (Path file : List.of(own, replaced, saloon)) {
             Files.createDirectories(file.getParent());
@@ -101,17 +101,17 @@ class TestContentFolders {
         }
         final List<ContentFolders.Source> sources =
                 List.of(
-                        new ContentFolders.Source("base_rules", rules),
+                        new ContentFolders.Source("base", rules),
                         new ContentFolders.Source("dusty_road", road));
         assertEquals(
-                Map.of("base_rules:cellar", replaced, "dusty_road:saloon", saloon),
+                Map.of("base:cellar", replaced, "dusty_road:saloon", saloon),
                 ContentFolders.filesOf(sources, "maps", ".yml").files());
         assertEquals(
                 Optional.of(replaced),
-                ContentFolders.findIn(sources, "maps", "base_rules:cellar", ".yml"));
+                ContentFolders.findIn(sources, "maps", "base:cellar", ".yml"));
         assertEquals(
                 Optional.of(own),
-                ContentFolders.findIn(sources.subList(0, 1), "maps", "base_rules:cellar", ".yml"));
+                ContentFolders.findIn(sources.subList(0, 1), "maps", "base:cellar", ".yml"));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new ContentFolders.Source("Dusty Road", road));

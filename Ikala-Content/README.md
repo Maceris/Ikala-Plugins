@@ -15,8 +15,8 @@ List<Path> folders = ContentFolders.installed("My-Game");
 SortedMap<String, Path> blocks = ContentFolders.files(folders, "blocks", ".kvt").files();
 
 // Folders that aren't plugins' say their own namespace
-var sources = List.of(new ContentFolders.Source("base_rules", path));
-Optional<Path> map = ContentFolders.findIn(sources, "maps", "base_rules:cellar", ".yml");
+var sources = List.of(new ContentFolders.Source("base", path));
+Optional<Path> map = ContentFolders.findIn(sources, "maps", "base:cellar", ".yml");
 ```
 
 A plugin's namespace is its name in lower case. The format of files is up to the caller.

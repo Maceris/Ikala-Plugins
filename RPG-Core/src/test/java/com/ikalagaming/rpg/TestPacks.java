@@ -230,7 +230,7 @@ public final class TestPacks {
             texts:
               description: { needed: true, remarks: true }
               smell: { remarks: true }
-              joke: { style: joke }
+              flavor_text: { style: flavor }
             facts:
               sort: { place: subtitle, tag: sort, otherwise: plain }
               grit: { place: footer, numbers: { grit: { number: grit, units: { dozen: 12, bit: 1 } } } }
@@ -257,7 +257,7 @@ public final class TestPacks {
                 smell:
                   - It has been dropped before.
                   - { when: [fire!burning], text: The handle is getting warm. }
-                joke: Not for soup.
+                flavor_text: Not for soup.
             """;
 
     /** The file with what the game itself says. */

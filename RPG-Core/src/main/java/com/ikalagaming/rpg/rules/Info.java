@@ -57,8 +57,8 @@ public record Info(
     public enum Style {
         /** It says what the thing is. */
         PLAIN,
-        /** It is there for fun. */
-        JOKE
+        /** It sets a mood, such as a joke or something ominous. */
+        FLAVOR
     }
 
     /**

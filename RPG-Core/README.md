@@ -41,7 +41,7 @@ Narration narration = new Narration(packs, List.of(english));         // one for
 Known known = Known.of(seen, party);
 narration.tell(told, known);                                          // what the server says happened
 narration.look(thing, known, List.of());                              // "The goose is wet. ..."
-narration.text(thing, "joke", known, List.of());                      // one kind of text, ready to print
+narration.text(thing, "flavor_text", known, List.of());               // one kind of text, ready to print
 ItemCard card = narration.card(thing, known, List.of());              // all of it, for a UI to arrange
 packs.rules().facts(blueprint);                                       // the numbers alone, to compare and search
 ```

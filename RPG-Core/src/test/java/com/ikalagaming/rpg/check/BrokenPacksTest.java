@@ -532,9 +532,9 @@ class BrokenPacksTest {
                 broken(ProblemKind.MESSAGE_UNUSED, "look.plane")
                         .change(TestPacks.GAME_FILE, "look.plain", "look.plane"),
                 broken(ProblemKind.TEXT_UNKNOWN, "things.mug.taste")
-                        .change(TestPacks.TEXTS_FILE, "joke:", "taste:"),
+                        .change(TestPacks.TEXTS_FILE, "flavor_text:", "taste:"),
                 broken(ProblemKind.TEXT_UNKNOWN, "things.mug.initial")
-                        .change(TestPacks.TEXTS_FILE, "joke:", "initial:"),
+                        .change(TestPacks.TEXTS_FILE, "flavor_text:", "initial:"),
                 broken(ProblemKind.TEXT_MISSING, "things.mug.description")
                         .remove(TestPacks.TEXTS_FILE),
                 broken(ProblemKind.INFO_MISSING, "")

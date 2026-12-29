@@ -42,7 +42,7 @@ final class ThingWindow extends GuiWindow {
     private static final int TITLE = Color.rgba(255, 255, 255, 255);
     private static final int MAIN = Color.rgba(240, 200, 120, 255);
     private static final int NAME = Color.rgba(150, 200, 240, 255);
-    private static final int JOKE = Color.rgba(175, 170, 155, 255);
+    private static final int FLAVOR = Color.rgba(175, 170, 155, 255);
 
     /** What everything is about. */
     private final Sentences sentences;
@@ -190,7 +190,7 @@ final class ThingWindow extends GuiWindow {
             drawEntries(card, Info.Place.TRAITS, TITLE);
             for (ItemCard.Text text : card.texts()) {
                 IkGui.spacing();
-                write(text.text(), text.style() == Info.Style.PLAIN ? TITLE : JOKE);
+                write(text.text(), text.style() == Info.Style.PLAIN ? TITLE : FLAVOR);
             }
             IkGui.separator();
             drawEntries(card, Info.Place.TYPE, Segment.REST);
