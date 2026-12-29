@@ -10,12 +10,15 @@ import com.ikalagaming.factory.server.ServerFixtures.Recorder;
 import com.ikalagaming.factory.sim.Fixed;
 import com.ikalagaming.factory.sim.GameMode;
 import com.ikalagaming.factory.sim.Movement;
+import com.ikalagaming.factory.sim.PlayerInput;
+import com.ikalagaming.factory.sim.WorldClock;
 import com.ikalagaming.factory.world.CreatureKind;
 import com.ikalagaming.factory.world.Meters;
 import com.ikalagaming.factory.world.MovementProfile;
 import com.ikalagaming.factory.world.SizeClass;
 import com.ikalagaming.factory.world.gen.SpawnFinder;
 
+import lombok.NonNull;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -97,6 +101,102 @@ class TestServerCreatures {
                 .filter(CreatureUpdates.class::isInstance)
                 .map(CreatureUpdates.class::cast)
                 .toList();
+    }
+
+    /** A creature that teleports 2 blocks at a time, every 0.4 s. */
+    private static final CreatureKind IMP =
+            new CreatureKind(
+                    "test:imp",
+                    new MovementProfile("test:imp", SizeClass.SMALL, 2, 3, 0.5, 1, 2, 4, 500)
+                            .withSpecials(new MovementProfile.Specials(0, 0, 0, 0, 2, 0.1, 0.4)),
+                    Meters.body(0.4, 0.3, 0.2),
+                    0x804060);
+
+    /** Wants to teleport a block back and forth along x in every frame it is asked. */
+    private static final class Blinking implements BotBehavior {
+        /** Where it was when last asked for its input. */
+        private Movement self;
+
+        @Override
+        public PlayerInput input(
+                long frame, @NonNull Movement self, @NonNull Function<String, Movement> players) {
+            this.self = self;
+            return PlayerInput.NONE;
+        }
+
+        @Override
+        public TeleportRequest teleport() {
+            final long step = self.x() < Fixed.ONE ? Fixed.ONE : -Fixed.ONE;
+            return new TeleportRequest(self.x() + step, self.y(), self.z());
+        }
+    }
+
+    /**
+     * The time between teleports is the world's, like everything else a creature does: at a slower
+     * rate it takes as many world frames, so more command frames.
+     */
+    @Test
+    void testTeleportCooldownFollowsTheWorld() throws Exception {
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, true);
+        try (ServerWorld world =
+                new ServerWorld(saveFolder, "world", TestServerWorld.emptyWorld(), spawn, 1, 0)) {
+            world.creatures().setKinds(List.of(IMP));
+            final Accounts.Account account =
+                    world.getAccess()
+                            .accounts()
+                            .register(
+                                    "Owner",
+                                    new byte[] {1},
+                                    Accounts.Role.OWNER,
+                                    false,
+                                    Clock.systemUTC());
+            final Recorder client = new Recorder();
+            final ServerPlayer[] players = new ServerPlayer[1];
+            world.post(
+                    () -> {
+                        players[0] = world.join(account, client);
+                        world.setGameMode(players[0], GameMode.SPECTATOR);
+                    });
+            world.frame();
+            TestServerWorld.awaitSpawnChunks(world, players[0]);
+            say(world, players[0], "/creature add imp 0 64 0", client);
+            final long imp = world.creatures().entities().getFirst();
+            frames(world, 10);
+            for (int rate : new int[] {WorldClock.NORMAL_RATE, WorldClock.NORMAL_RATE / 2}) {
+                say(world, players[0], "/tick rate " + rate, client);
+                world.creatures().steer(imp, new Blinking());
+                awaitTeleport(world, imp);
+                final long worldFrames = world.clock().worldFrames();
+                final long commandFrames = world.getFrames();
+                awaitTeleport(world, imp);
+                assertEquals(
+                        IMP.movement().teleportFrames(),
+                        world.clock().worldFrames() - worldFrames,
+                        "at a rate of " + rate);
+                assertEquals(
+                        (double) IMP.movement().teleportFrames() * WorldClock.NORMAL_RATE / rate,
+                        world.getFrames() - commandFrames,
+                        1,
+                        "command frames at a rate of " + rate);
+            }
+        }
+    }
+
+    /**
+     * Run frames until a creature teleports.
+     *
+     * @param world The world.
+     * @param creature The creature.
+     */
+    private static void awaitTeleport(ServerWorld world, long creature) {
+        final long before = world.creatures().movement(creature).x();
+        for (int i = 0; i < 1000; ++i) {
+            world.frame();
+            if (world.creatures().movement(creature).x() != before) {
+                return;
+            }
+        }
+        throw new AssertionError("It never teleported");
     }
 
     /**

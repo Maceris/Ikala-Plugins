@@ -7,14 +7,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ikalagaming.factory.world.Chunk;
 import com.ikalagaming.factory.world.ChunkPos;
 import com.ikalagaming.factory.world.World;
+import com.ikalagaming.factory.world.gen.density.Box;
+import com.ikalagaming.factory.world.gen.density.DensityNode;
+import com.ikalagaming.factory.world.gen.density.EvalCache;
+import com.ikalagaming.factory.world.gen.density.Interval;
 
+import lombok.NonNull;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 
 /** Tests for finding the nearest biome or structure, as {@code /locate} does. */
 class TestLocator {
-
     /** The fixture's desert. */
     private static final String DESERT = "test:desert";
 
@@ -143,6 +151,89 @@ class TestLocator {
                 }
             }
             assertEquals(nearest, found.distance(), 1e-9, id);
+        }
+    }
+
+    /**
+     * Terrain that notes the thread pools it is worked out on.
+     *
+     * @param terrain The terrain.
+     * @param pools The pools so far.
+     */
+    private record Watched(@NonNull DensityNode terrain, @NonNull Set<ForkJoinPool> pools)
+            implements DensityNode {
+        /** Note the pool this thread belongs to, if any. */
+        private void note() {
+            final ForkJoinPool pool = ForkJoinTask.getPool();
+            if (pool != null) {
+                pools.add(pool);
+            }
+        }
+
+        @Override
+        public double value(double x, double y, double z, EvalCache cache) {
+            note();
+            return terrain.value(x, y, z, cache);
+        }
+
+        @Override
+        public Interval bounds(@NonNull Box box) {
+            note();
+            return terrain.bounds(box);
+        }
+
+        @Override
+        public int axes() {
+            return terrain.axes();
+        }
+
+        @Override
+        public String type() {
+            return terrain.type();
+        }
+
+        @Override
+        public List<DensityNode> children() {
+            return List.of(terrain);
+        }
+    }
+
+    /**
+     * A search for a structure works on threads that end with it, not the shared pool's, which
+     * would keep what generating leaves with each thread.
+     */
+    @Test
+    void testSearchUsesItsOwnThreads() {
+        final WorldType type = TestStructures.generator("hamlets").getWorldType();
+        final Set<ForkJoinPool> pools = ConcurrentHashMap.newKeySet();
+        final WorldGenerator generator =
+                new WorldGenerator(
+                        new WorldType(
+                                type.id(),
+                                new Watched(type.density(), pools),
+                                type.interpolation(),
+                                type.border(),
+                                type.killDistance(),
+                                type.defaultBlock(),
+                                type.parameters(),
+                                type.biomes(),
+                                type.fallbackBiome(),
+                                type.fluids(),
+                                type.climates(),
+                                type.spawn(),
+                                type.features(),
+                                type.structureSets(),
+                                type.roads(),
+                                type.styles()),
+                        WorldgenFixtures.SEED);
+        assertTrue(
+                new Locator(generator)
+                        .structure(Set.of(HAMLET), 0, 0, STRUCTURE_RADIUS, Locator.DEFAULT_MAX_FITS)
+                        .found()
+                        .isPresent());
+        assertFalse(pools.isEmpty());
+        for (ForkJoinPool pool : pools) {
+            assertTrue(pool.isTerminated(), "still running: " + pool);
         }
     }
 

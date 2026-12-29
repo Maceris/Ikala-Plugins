@@ -30,7 +30,12 @@ import com.ikalagaming.factory.world.gen.WorldType;
 import com.ikalagaming.factory.world.gen.data.Kind;
 import com.ikalagaming.factory.world.gen.data.WorldgenCompiler;
 import com.ikalagaming.factory.world.gen.data.WorldgenData;
+import com.ikalagaming.factory.world.gen.density.Box;
+import com.ikalagaming.factory.world.gen.density.DensityNode;
+import com.ikalagaming.factory.world.gen.density.EvalCache;
+import com.ikalagaming.factory.world.gen.density.Interval;
 
+import lombok.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -43,6 +48,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Tests for a world open on the server. */
 class TestServerWorld {
@@ -278,6 +284,106 @@ class TestServerWorld {
             world.frame();
             assertEquals(1, world.getTicks());
             assertEquals(time + 1, world.getTime());
+        }
+    }
+
+    /**
+     * Terrain that can't be worked out.
+     *
+     * @param tries Counts how often it was tried.
+     */
+    private record Broken(@NonNull AtomicInteger tries) implements DensityNode {
+        /** Count a try, and fail. */
+        private IllegalStateException fail() {
+            tries.incrementAndGet();
+            return new IllegalStateException("This terrain is broken on purpose");
+        }
+
+        @Override
+        public double value(double x, double y, double z, EvalCache cache) {
+            throw fail();
+        }
+
+        @Override
+        public Interval bounds(@NonNull Box box) {
+            throw fail();
+        }
+
+        @Override
+        public int axes() {
+            return ALL;
+        }
+
+        @Override
+        public String type() {
+            return "broken";
+        }
+
+        @Override
+        public List<DensityNode> children() {
+            return List.of();
+        }
+    }
+
+    /**
+     * A chunk that can't be made isn't asked for again until it is time to retry, rather than for
+     * every player near it on every tick.
+     */
+    @Test
+    void testFailedChunksWaitForTheirRetry() throws Exception {
+        final AtomicInteger tries = new AtomicInteger();
+        final WorldType type = emptyWorld().getWorldType();
+        final WorldGenerator generator =
+                new WorldGenerator(
+                        new WorldType(
+                                type.id(),
+                                new Broken(tries),
+                                type.interpolation(),
+                                type.border(),
+                                type.killDistance(),
+                                type.defaultBlock(),
+                                type.parameters(),
+                                type.biomes(),
+                                type.fallbackBiome(),
+                                type.fluids(),
+                                type.climates(),
+                                type.spawn(),
+                                type.features(),
+                                type.structureSets(),
+                                type.roads(),
+                                type.styles()),
+                        1);
+        final SpawnFinder.Spawn spawn = new SpawnFinder.Spawn(0, 64, 0, false);
+        try (ServerWorld world = new ServerWorld(saveFolder, "world", generator, spawn, 4, 0)) {
+            // Few enough to be asked for all at once
+            world.setViewRadius(1, 1);
+            final ServerPlayer[] players = new ServerPlayer[1];
+            world.post(
+                    () -> {
+                        players[0] = world.join("Tester", new Recorder());
+                        world.setGameMode(players[0], GameMode.SPECTATOR);
+                    });
+            world.frame();
+            final ServerPlayer player = players[0];
+            final long[] asked = {world.upkeeps()};
+            tickUntil(
+                    world,
+                    () -> {
+                        if (!player.pending.isEmpty()) {
+                            asked[0] = world.upkeeps();
+                        }
+                        return tries.get() > 0 && world.upkeeps() > asked[0] + 2;
+                    });
+            final int first = tries.get();
+            final long failed = world.upkeeps();
+            while (world.upkeeps() < failed + 5) {
+                world.frame();
+                assertTrue(player.pending.isEmpty(), "asked again for " + player.pending);
+            }
+            assertEquals(first, tries.get());
+            tickUntil(world, () -> tries.get() > first);
+            assertTrue(world.upkeeps() > failed + 5);
+            assertTrue(player.sent.isEmpty());
         }
     }
 
