@@ -50,7 +50,7 @@ class ConsoleTest {
 
     @Test
     void joiningLeavesTheRestToTheHost() {
-        assertEquals(Console.USAGE, run("--join", "::", "--name", "Ann", "tavern"));
+        assertEquals(Console.USAGE, run("--join", "::", "--name", "Ann", "test_world"));
         assertEquals(Console.USAGE, run("--join", "::", "--name", "Ann", "--load", "one"));
         assertEquals(Console.USAGE, run("--join", "::", "--name", "Ann", "--with", "more"));
         assertEquals(Console.USAGE, run("--join", "::", "--name", "Ann", "--host"));

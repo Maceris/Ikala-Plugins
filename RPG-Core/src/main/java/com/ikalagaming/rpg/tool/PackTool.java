@@ -45,11 +45,11 @@ import javax.imageio.ImageIO;
  * <pre>
  * packs list                       shows the packs there are
  * packs check                      checks them all
- * packs check tavern               checks one, and what it needs
+ * packs check test_world           checks one, and what it needs
  * packs card fantasy:dagger        shows what there is to tell about a thing
- * packs look tavern:taproom        shows what someone who comes to a map reads
- * packs draw tavern:taproom        draws a map to taproom.png
- * packs explain tavern:taproom "take the mug"    tells how that is understood
+ * packs look test_world:hub        shows what someone who comes to a map reads
+ * packs draw test_world:hub        draws a map to hub.png
+ * packs explain test_world:hub "take the mug"    tells how that is understood
  * </pre>
  */
 public final class PackTool {

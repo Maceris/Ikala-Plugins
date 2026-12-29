@@ -10,7 +10,7 @@ import java.nio.file.Path;
  * @param pack The ID of the pack it is in.
  * @param path Where it is.
  * @param name What to call it in messages: the pack and the path within it, like {@code
- *     tavern/maps/taproom.yml}.
+ *     test_world/maps/hub.yml}.
  */
 public record PackFile(@NonNull String pack, @NonNull Path path, @NonNull String name) {
 

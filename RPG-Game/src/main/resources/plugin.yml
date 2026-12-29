@@ -1,0 +1,7 @@
+---
+name: RPG-Game
+version: 0.0.1-alpha
+description: Plays the RPG in a window
+authors: [maceris]
+main-class: com.ikalagaming.rpg.game.RpgGamePlugin
+dependencies: [RPG-Client, RPG-Server, RPG-Core, Ikala-Graphics, Text-Command, Ikala-Content, Ikala-Networking, EntityComponentSystem]

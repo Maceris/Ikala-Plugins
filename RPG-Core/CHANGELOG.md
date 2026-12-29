@@ -33,3 +33,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Messages for joining a game over a network, how they travel, and the name in players' keys
 - Comparing packs with those of a game elsewhere
 - Passwords for joining, which are proven instead of sent
+- Looks: which models, drawings, paints and lights things have in each state, from a pack's `looks` and `art`

@@ -1,9 +1,9 @@
 # RPG-Client
 
-A player's side of the RPG: what they know, what they type, and what they read. It decides nothing, and never uses RPG-Server.
+A player's side of the RPG: what they know, what they see, what they type, and what they read. It decides nothing, and never uses RPG-Server.
 
-How typing and answering work, and why, is described in the [RPG repository](https://github.com/Maceris/RPG)'s
-`docs/design` (`Language.md` and `Time and control.md`).
+How typing, answering and drawing work, and why, is described in the [RPG repository](https://github.com/Maceris/RPG)'s
+`docs/design` (`Language.md`, `Look.md` and `Time and control.md`).
 
 ## Playing by text
 
@@ -35,7 +35,19 @@ remote.enter(null, player::hear);
 
 What is typed before `player.isReady()` is ignored, so wait for that.
 
+## Showing it
+
+```java
+GameView view = new GameView(graphics, packs, languages);
+view.hear(message);    // whatever comes from the server, on any thread
+view.frame();          // each frame, on the render thread
+```
+
+What to draw is worked out in `scene`, which needs no graphics, so tests can cover it. `view` draws it.
+
 ## Rules for changes
+
+- **Only `view` uses Ikala-Graphics.** `bin/play` has no graphics at all, so nothing `TextPlayer` needs may touch them.
 
 - **All it knows comes in messages.** Whatever is missing has to be told by the server, never looked up in the game.
 - **No text in Java.** What the player reads comes from the packs' `lang` folders, through `Narration`.

@@ -11,10 +11,10 @@ The formats, and why they are as they are, are described in the [RPG repository]
 ```java
 PackLibrary library = PackLibrary.find(List.of(shippedPacks, ownPacks));
 // The campaign and any expansions; what they need comes along
-LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, List.of("tavern")));
+LoadedPacks packs = LoadedPacks.load(PackSet.resolve(library, List.of("test_world")));
 
 GameState state = new GameState(packs);
-long lantern = state.find(new ThingId("tavern:taproom", "lantern")).orElseThrow();
+long lantern = state.find(new ThingId("test_world:hub", "lantern")).orElseThrow();
 state.set(lantern, new State("fire", "burnt_out"));
 
 SaveFile.save(state, file);

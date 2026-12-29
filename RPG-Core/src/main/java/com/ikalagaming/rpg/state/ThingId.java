@@ -19,7 +19,7 @@ public record ThingId(@NonNull String map, @NonNull String id) {
     /**
      * Read an ID.
      *
-     * @param text The map's ID, a slash and the thing's, like {@code tavern:taproom/table}.
+     * @param text The map's ID, a slash and the thing's, like {@code test_world:hub/table}.
      * @return The ID.
      * @throws IllegalArgumentException If it isn't one.
      */

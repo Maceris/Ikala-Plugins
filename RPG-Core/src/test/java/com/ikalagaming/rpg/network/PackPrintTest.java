@@ -68,12 +68,17 @@ class PackPrintTest {
                 ids(PackPrint.find(theirs, library(here))));
     }
 
-    /** Words, hidden files and line ends don't make a pack another one. */
+    /** Words, looks, hidden files and line ends don't make a pack another one. */
     @Test
     void whatDoesntMatterDoesntCount() throws Exception {
         change("rules/lang/en/messages.yml", "No.", "Nein.");
         Files.writeString(here.resolve("inn/.DS_Store"), "junk");
         change("rules/tags.yml", "\n", "\r\n");
+        change(TestPacks.LOOK_FILE, "candela: 60", "candela: 90");
+        Files.writeString(here.resolve("rules/art/models/table.ika"), "another model");
+        final Path override = here.resolve("inn/overrides/rules/looks/terrain/boards.yml");
+        Files.createDirectories(override.getParent());
+        Files.writeString(override, "paint: rules:flame");
         PackPrint.find(theirs, library(here));
     }
 

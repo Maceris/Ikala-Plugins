@@ -11,3 +11,7 @@ include ':EntityComponentSystem'
 project(':EntityComponentSystem').projectDir = new File('../EntityComponentSystem')
 include ':RPG-Core'
 project(':RPG-Core').projectDir = new File('../RPG-Core')
+include ':Random'
+project(':Random').projectDir = new File('../Random')
+include ':Ikala-Graphics'
+project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')

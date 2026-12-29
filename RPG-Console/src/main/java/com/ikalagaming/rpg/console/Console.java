@@ -73,7 +73,7 @@ final class Console {
     static final int USAGE = 2;
 
     /** The campaign to play unless told otherwise. */
-    private static final String USUAL_CAMPAIGN = "tavern";
+    private static final String USUAL_CAMPAIGN = "test_world";
 
     /** Whose game it is if they play alone. There is nobody else to tell them from. */
     private static final String PLAYER = "you";

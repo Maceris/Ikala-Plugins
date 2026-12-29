@@ -13,7 +13,7 @@ import java.util.function.Function;
 /**
  * Which things a rule is about. All of it has to fit.
  *
- * @param thing The one thing it is about, like {@code tavern:taproom/table}, or null.
+ * @param thing The one thing it is about, like {@code test_world:hub/table}, or null.
  * @param is The blueprint it has to be or build on, or null.
  * @param tags The tags it needs.
  * @param states The states it has to be in.

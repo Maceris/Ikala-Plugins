@@ -183,6 +183,17 @@ public final class TestPacks {
                 start: { map: inn:room, area: corner }
                 """);
         write(ROOM_FILE, ROOM_MAP);
+        write("rules/art/models/table.ika", "a model");
+        write("rules/art/textures/boards.ika", "a texture");
+        write("inn/art/drawings/cook.png", "a drawing");
+        write("rules/looks/paints/boards.yml", "{ texture: rules:boards, size: 1 }");
+        write("rules/looks/paints/flame.yml", "{ color: \"#ffcc88\", glow: 400 }");
+        write("rules/looks/terrain/boards.yml", "paint: rules:boards");
+        write("rules/looks/materials/wood.yml", "paint: rules:boards");
+        write("rules/looks/walls/planks.yml", "{ paint: rules:boards, trim: rules:flame }");
+        write("rules/looks/ceilings/beams.yml", "{ paint: rules:boards, beams: rules:boards }");
+        write(LOOK_FILE, LOOK);
+        write("inn/looks/things/cook.yml", "drawing: inn:cook");
         write("inn/people/cook.yml", "{ tags: [creature], round: 0.3, height: 1.7 }");
         write(
                 "inn/lang/en/names.yml",
@@ -223,6 +234,20 @@ public final class TestPacks {
 
     /** The file with what there is to tell. */
     public static final String INFO_FILE = "rules/info.yml";
+
+    /** How a table looks. */
+    public static final String LOOK_FILE = "rules/looks/things/table.yml";
+
+    /** What is in {@link #LOOK_FILE}. */
+    private static final String LOOK =
+            """
+            model: rules:table
+            paints: { flame: none }
+            states:
+              fire!burning:
+                paints: { flame: rules:flame }
+                light: { at: [0.1, 0.2, 0.8], candela: 60, reach: 14 }
+            """;
 
     private static final String INFO =
             """

@@ -19,10 +19,11 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Ikala-Music` - Composes music as it plays, from genres kept as data.
 * `Ikala-Networking` - Carries a game's messages between players and servers, and proves who each one is.
 * `Ikala-Permissions` - Provides role-based permissions to provide fine-grained control over what can and can't be done in a game.
-* `RPG-Client` - A player's side of a text-driven role-playing game: understanding what they type, and telling them what happens.
+* `RPG-Client` - A player's side of a text-driven role-playing game: showing the world, understanding what they type, and telling them what happens.
 * `RPG-Console` - Plays that game in a plain console.
 * `RPG-Core` - Packs, maps, state and saves of a text-driven role-playing game.
 * `RPG-Debug` - Windows for looking into how that game works, such as how a typed sentence is understood.
+* `RPG-Game` - Plays that game in a window.
 * `RPG-Server` - Runs that game: players, time, turns, and what each player is told.
 * `Random` - Provides random generation utilities.
 * `TestPlugins` - An assortment of plugins for unit testing the Plugin Management system.

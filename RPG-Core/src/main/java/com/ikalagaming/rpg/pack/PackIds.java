@@ -2,7 +2,7 @@ package com.ikalagaming.rpg.pack;
 
 import lombok.NonNull;
 
-/** Takes the IDs of what is in packs apart, such as {@code tavern:taproom}. */
+/** Takes the IDs of what is in packs apart, such as {@code test_world:hub}. */
 public final class PackIds {
 
     /** What is between the pack and what is in it. */

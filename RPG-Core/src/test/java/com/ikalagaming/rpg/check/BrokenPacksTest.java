@@ -122,7 +122,34 @@ class BrokenPacksTest {
                         .write("inn/maps/room.yml", "rooms: { room: [1, 2 }"),
                 broken(ProblemKind.FILE_BAD_YAML, "").write("rules/tags.yml", "solid:\nsolid:\n"),
                 broken(ProblemKind.FILE_NOT_FIELDS, "").write("rules/states.yml", "- fire\n"),
-                broken(ProblemKind.FILE_NOT_YML, "")
+                broken(ProblemKind.LOOK_UNUSED, "")
+                        .write("rules/looks/things/tabel.yml", "model: rules:table"),
+                broken(ProblemKind.LOOK_UNUSED, "")
+                        .write("rules/looks/materials/gold.yml", "paint: rules:boards"),
+                broken(ProblemKind.LOOK_ONE_OF, "").write(TestPacks.LOOK_FILE, ""),
+                broken(ProblemKind.LOOK_ONE_OF, "")
+                        .change(TestPacks.LOOK_FILE, "model:", "drawing: inn:cook\nmodel:"),
+                broken(ProblemKind.ID_UNKNOWN, "model").remove("rules/art/models/table.ika"),
+                broken(ProblemKind.ID_UNKNOWN, "drawing").remove("inn/art/drawings/cook.png"),
+                broken(ProblemKind.ID_UNKNOWN, "texture").remove("rules/art/textures/boards.ika"),
+                broken(ProblemKind.ID_UNKNOWN, "states.fire!burning.paints.flame")
+                        .change(TestPacks.LOOK_FILE, "flame: rules:flame", "flame: rules:flam"),
+                broken(ProblemKind.ID_UNKNOWN, "beams")
+                        .change(
+                                "rules/looks/ceilings/beams.yml",
+                                "beams: rules:b",
+                                "beams: rules:x"),
+                broken(ProblemKind.STATE_UNKNOWN, "states.fire!hot")
+                        .change(TestPacks.LOOK_FILE, "fire!burning", "fire!hot"),
+                broken(ProblemKind.STATE_NOT_WRITTEN, "states.burning")
+                        .change(TestPacks.LOOK_FILE, "fire!burning", "burning"),
+                broken(ProblemKind.STATE_NOT_FOR, "states.mood!angry")
+                        .change(TestPacks.LOOK_FILE, "fire!burning", "mood!angry"),
+                broken(ProblemKind.FIELD_UNKNOWN, "states.fire!burning.lihgt")
+                        .change(TestPacks.LOOK_FILE, "light:", "lihgt:"),
+                broken(ProblemKind.FILE_WRONG_KIND, "")
+                        .write("rules/art/models/table.obj", "not built"),
+                broken(ProblemKind.FILE_WRONG_KIND, "")
                         .write("rules/blueprints/notes.txt", "Remember the milk"),
                 broken(ProblemKind.FILE_BAD_NAME, "")
                         .write("rules/blueprints/Big Table.yml", "{ round: 1, height: 1 }"),

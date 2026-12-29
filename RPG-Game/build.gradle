@@ -1,0 +1,33 @@
+plugins {
+    id 'java'
+    id 'eclipse'
+    id 'idea'
+    id 'io.franzbecker.gradle-lombok' version '5.0.0'
+    id 'com.diffplug.spotless' version '8.0.0'
+}
+
+apply from: '../gradle/plugin.gradle'
+
+dependencies {
+	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Content')
+	compileOnly project(':Ikala-Graphics')
+	compileOnly project(':Ikala-Networking')
+	compileOnly project(':EntityComponentSystem')
+	compileOnly project(':RPG-Core')
+	compileOnly project(':Text-Command')
+	compileOnly project(':RPG-Client')
+	compileOnly project(':RPG-Server')
+	compileOnly "org.joml:joml:${jomlVersion}"
+
+	// Testing
+	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Content')
+	testImplementation project(':Ikala-Graphics')
+	testImplementation project(':Ikala-Networking')
+	testImplementation project(':EntityComponentSystem')
+	testImplementation project(':RPG-Core')
+	testImplementation project(':Text-Command')
+	testImplementation project(':RPG-Client')
+	testImplementation project(':RPG-Server')
+}

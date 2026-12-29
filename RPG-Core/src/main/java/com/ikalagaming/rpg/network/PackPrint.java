@@ -1,6 +1,8 @@
 package com.ikalagaming.rpg.network;
 
+import com.ikalagaming.content.ContentFolders;
 import com.ikalagaming.rpg.language.PackLanguage;
+import com.ikalagaming.rpg.look.Looks;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackManifest;
@@ -23,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.stream.Stream;
@@ -32,13 +35,17 @@ import java.util.stream.Stream;
  *
  * @param id The pack's ID.
  * @param version Its version, as text.
- * @param contents A hash of its files. Those with words don't count, since everyone reads a game in
- *     their own language, and neither do hidden files or how lines end.
+ * @param contents A hash of its files. Those with words or looks don't count, since everyone can
+ *     read and see a game in their own way, and neither do hidden files or how lines end.
  */
 public record PackPrint(@NonNull String id, @NonNull String version, @NonNull String contents) {
 
     /** The hash. */
     private static final String ALGORITHM = "SHA-256";
+
+    /** The folders that may differ, since they change nothing about what happens. */
+    private static final Set<String> OWN_WAY =
+            Set.of(PackLanguage.FOLDER, Looks.FOLDER, Looks.ART_FOLDER);
 
     /**
      * The print of a pack.
@@ -125,7 +132,9 @@ public record PackPrint(@NonNull String id, @NonNull String version, @NonNull St
     }
 
     private static boolean counts(@NonNull Path path) {
-        if (PackLanguage.FOLDER.equals(path.getName(0).toString())) {
+        // What replaces another pack's files is laid out like a pack, two folders down
+        final int root = ContentFolders.OVERRIDES_FOLDER.equals(path.getName(0).toString()) ? 2 : 0;
+        if (path.getNameCount() > root && OWN_WAY.contains(path.getName(root).toString())) {
             return false;
         }
         for (Path part : path) {

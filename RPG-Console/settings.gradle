@@ -15,3 +15,7 @@ include ':RPG-Client'
 project(':RPG-Client').projectDir = new File('../RPG-Client')
 include ':RPG-Server'
 project(':RPG-Server').projectDir = new File('../RPG-Server')
+include ':Random'
+project(':Random').projectDir = new File('../Random')
+include ':Ikala-Graphics'
+project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')

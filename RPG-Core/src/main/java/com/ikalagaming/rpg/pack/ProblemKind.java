@@ -14,7 +14,7 @@ public enum ProblemKind {
     /** A file holds a list or a single value. */
     FILE_NOT_FIELDS(true),
     /** A file in a folder of definitions isn't one. */
-    FILE_NOT_YML(false),
+    FILE_WRONG_KIND(false),
     /** A file's name can't be part of an ID. */
     FILE_BAD_NAME(true),
     /** A field's value can't be used. */
@@ -270,6 +270,10 @@ public enum ProblemKind {
     POOL_UNUSED(false),
     /** A pool without a note for translators. */
     POOL_NO_NOTE(false),
+    /** A look for something that doesn't exist. */
+    LOOK_UNUSED(false),
+    /** A look with a model and a drawing, or neither. */
+    LOOK_ONE_OF(true),
     /** A line that isn't text or fields. */
     LINE_BAD(true),
     /** A state without a remark. */

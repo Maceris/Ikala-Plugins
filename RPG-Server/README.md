@@ -10,7 +10,7 @@ How it behaves, and why, is described in the [RPG repository](https://github.com
 
 ```java
 Game game = Game.start(packs, "ann");                // or Game.load(file, library)
-ThingId mira = game.enter("tavern:hero", "ann");
+ThingId mira = game.enter("test_world:mira", "ann");
 game.join("ann", bytes -> connection.send(bytes));   // each a ToClient
 
 // From any thread

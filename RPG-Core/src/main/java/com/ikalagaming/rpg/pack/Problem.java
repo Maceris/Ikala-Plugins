@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * Something wrong in a pack.
  *
- * @param file The file it is in, like {@code tavern/maps/taproom.yml}.
+ * @param file The file it is in, like {@code test_world/maps/hub.yml}.
  * @param field The field, like {@code things.mug_1.on}, or empty if it is about the whole file.
  * @param kind What is wrong.
  * @param args The values for the kind's message.

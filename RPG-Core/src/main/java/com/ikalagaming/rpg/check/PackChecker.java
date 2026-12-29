@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.check;
 
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.DefinitionReader;
+import com.ikalagaming.rpg.look.Looks;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.MapLink;
 import com.ikalagaming.rpg.map.MapReader;
@@ -96,6 +97,8 @@ public final class PackChecker {
         }
         new RuleChecker(loaded, found).check();
         new WordChecker(loaded, found).check();
+        // Whoever checks packs isn't playing, so what is found here is all there is to do with them
+        Looks.read(loaded, found);
         packs.campaign()
                 .ifPresent(
                         campaign -> {
