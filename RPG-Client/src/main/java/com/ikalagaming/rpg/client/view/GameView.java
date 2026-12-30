@@ -11,7 +11,9 @@ import com.ikalagaming.rpg.client.Moment;
 import com.ikalagaming.rpg.client.Rolled;
 import com.ikalagaming.rpg.client.Surface;
 import com.ikalagaming.rpg.client.TextPlayer;
+import com.ikalagaming.rpg.client.play.Hotbar;
 import com.ikalagaming.rpg.client.play.Journal;
+import com.ikalagaming.rpg.client.play.Rolls;
 import com.ikalagaming.rpg.client.scene.KnownScene;
 import com.ikalagaming.rpg.client.scene.MapCamera;
 import com.ikalagaming.rpg.language.Known;
@@ -71,6 +73,12 @@ public final class GameView {
     /** What is over the map while someone plays, or null. */
     private GameWindow window;
 
+    /** What is around the game while someone plays, or null. */
+    private Outside outside;
+
+    /** Whether there is something else over the map. */
+    private boolean isCovered;
+
     private long last = System.nanoTime();
 
     /**
@@ -94,12 +102,80 @@ public final class GameView {
         pictures = new Pictures(graphics, packs, looks);
         // Whatever is wrong with looks is for the pack check to say, and gets drawn plainly here
         scene = new SceneView(graphics, shown, packs, looks, known, view -> name(narration, view));
-        CameraKeys.register(graphics);
         graphics.addInputTask(input);
+    }
+
+    /**
+     * Get ready for games, once and before the first: the keys, which players can change even while
+     * there is none, and how things are drawn.
+     *
+     * @param graphics The graphics of the plugin that shows them.
+     */
+    public static void prepare(@NonNull GraphicsContext graphics) {
+        CameraKeys.register(graphics);
+        GameKeys.register(graphics);
         // The right button is for menus, and the keys move over the map
         GraphicsManager.getCameraManager().setMoving(false);
         GraphicsManager.getCameraManager().setTurning(false);
         GraphicsManager.swapPipeline(RenderConfig.WORLD.withDebug(true));
+    }
+
+    /** Stop showing the game for good, so that another can be. */
+    public void close() {
+        graphics.removeInputTask(input);
+        if (window != null) {
+            GraphicsManager.getWindowManager().removeWindow(GameWindow.WINDOW_NAME);
+        }
+        scene.close();
+        pictures.close();
+    }
+
+    /**
+     * Leave the map alone while there is something else over it, or go on.
+     *
+     * @param isCovered Whether there is.
+     */
+    public void setCovered(boolean isCovered) {
+        this.isCovered = isCovered;
+        if (window != null) {
+            window.setVisible(!isCovered);
+        }
+    }
+
+    /**
+     * Have everything easier to read, or as usual.
+     *
+     * @param reading How.
+     */
+    public void setReading(@NonNull Reading reading) {
+        window.setReading(reading);
+    }
+
+    /**
+     * What every character has at hand.
+     *
+     * @return The bar.
+     */
+    public Hotbar hotbar() {
+        return window.getHotbar();
+    }
+
+    /**
+     * The dice that are asked for.
+     *
+     * @return The rolls.
+     */
+    public Rolls rolls() {
+        return window.getRolls();
+    }
+
+    /**
+     * Write something in the log. This can be called from any thread.
+     *
+     * @param text What.
+     */
+    public void tell(@NonNull String text) {
+        waiting.add(() -> journal.add(new Line(text, Line.Kind.ANSWER, List.of(), null)));
     }
 
     private String name(@NonNull Narration narration, @NonNull ThingView view) {
@@ -112,13 +188,10 @@ public final class GameView {
      * Let someone play, before anything is {@link #hear heard}. Until then the map is only looked
      * at.
      *
-     * @param send Sends something to the server, from any thread.
-     * @param save Saves the game.
-     * @param quit Stops playing.
+     * @param outside What is around the game.
      * @return Whoever plays, to tell whether the game was saved.
      */
-    public TextPlayer play(
-            @NonNull Consumer<ToServer> send, @NonNull Runnable save, @NonNull Runnable quit) {
+    public TextPlayer play(@NonNull Outside outside) {
         final TextPlayer now =
                 new TextPlayer(
                         packs,
@@ -126,7 +199,7 @@ public final class GameView {
                         new Surface() {
                             @Override
                             public void send(@NonNull ToServer message) {
-                                send.accept(message);
+                                outside.send(message);
                             }
 
                             @Override
@@ -166,16 +239,18 @@ public final class GameView {
 
                             @Override
                             public void save() {
-                                save.run();
+                                outside.save();
                             }
 
                             @Override
                             public void quit() {
-                                quit.run();
+                                outside.leave();
                             }
                         });
-        window = new GameWindow(packs, now, journal, scene, camera, pictures, this::lookAt);
-        GameKeys.register(graphics);
+        window =
+                new GameWindow(
+                        packs, now, journal, scene, camera, pictures, this::lookAt, outside::menu);
+        this.outside = outside;
         GraphicsManager.getWindowManager().addWindow(graphics, GameWindow.WINDOW_NAME, window);
         player = now;
         return now;
@@ -197,9 +272,12 @@ public final class GameView {
     }
 
     private void input() {
+        if (isCovered) {
+            return;
+        }
         CameraKeys.poll(camera, window == null ? null : window.wheel());
         if (player != null) {
-            GameKeys.poll(window, player);
+            GameKeys.poll(window, player, outside);
         }
     }
 
@@ -253,7 +331,9 @@ public final class GameView {
         follow();
         journal.update(seconds);
         final boolean isOther = scene.refresh();
-        CameraKeys.apply(camera, seconds);
+        if (!isCovered) {
+            CameraKeys.apply(camera, seconds);
+        }
         if (isOther) {
             camera.follow();
         }

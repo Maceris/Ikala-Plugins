@@ -27,6 +27,9 @@ public final class GameLoop implements AutoCloseable {
             Executors.newSingleThreadScheduledExecutor(
                     Thread.ofPlatform().name("rpg-server").daemon().factory());
 
+    /** Whether time stands still, without anyone in the game noticing. */
+    private volatile boolean isHeld;
+
     /**
      * Take care of a game. Nothing happens in it before {@link #start}.
      *
@@ -52,7 +55,20 @@ public final class GameLoop implements AutoCloseable {
         thread.scheduleAtFixedRate(this::tick, step, step, TimeUnit.NANOSECONDS);
     }
 
+    /**
+     * Have time stand still or go on, as while whoever plays alone looks at a menu. Unlike a pause,
+     * nothing in the game knows about it, and what players ask for waits.
+     *
+     * @param isHeld Whether it should stand still.
+     */
+    public void hold(boolean isHeld) {
+        this.isHeld = isHeld;
+    }
+
     private void tick() {
+        if (isHeld) {
+            return;
+        }
         try {
             game.tick();
         } catch (RuntimeException | Error e) {

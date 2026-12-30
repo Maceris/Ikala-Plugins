@@ -31,9 +31,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import javax.imageio.ImageIO;
@@ -71,6 +73,11 @@ final class Art {
     private final Looks looks;
     private final Map<String, Material> paints = new HashMap<>();
     private final Map<String, Model> models = new HashMap<>();
+
+    /** Every model there is, with those for {@link #shapes}. */
+    private final Set<Model> all = new HashSet<>();
+
+    private final List<TextureHandle> textures = new ArrayList<>();
     private int made;
 
     Art(@NonNull GraphicsContext graphics, @NonNull Scene scene, @NonNull Looks looks) {
@@ -140,15 +147,16 @@ final class Art {
             final byte[] pixels = stored.map(TextureSection.Kind.COLOR).orElseThrow().pixels();
             buffer = MemoryUtil.memAlloc(pixels.length);
             buffer.put(pixels).flip();
-            return graphics.textures()
-                    .load(
-                            buffer,
-                            Format.R8G8B8A8_SRGB,
-                            stored.width(),
-                            stored.height(),
-                            stored.levelOffsets(),
-                            TextureWrap.REPEAT,
-                            TextureFilter.SMOOTH);
+            return keep(
+                    graphics.textures()
+                            .load(
+                                    buffer,
+                                    Format.R8G8B8A8_SRGB,
+                                    stored.width(),
+                                    stored.height(),
+                                    stored.levelOffsets(),
+                                    TextureWrap.REPEAT,
+                                    TextureFilter.SMOOTH));
         } catch (RuntimeException e) {
             log.warn("Can't load the texture {}", file.name(), e);
             return null;
@@ -269,6 +277,7 @@ final class Art {
         model.getMeshDataList().addAll(parts);
         graphics.meshes().register(model);
         scene.addModel(model);
+        all.add(model);
         return model;
     }
 
@@ -282,6 +291,21 @@ final class Art {
             graphics.meshes().release(mesh.getMesh());
         }
         scene.removeModel(model.getId());
+        all.remove(model);
+    }
+
+    /** Let go of everything. Nothing may show any of it anymore. */
+    void close() {
+        List.copyOf(all).forEach(this::release);
+        textures.forEach(graphics.textures()::release);
+        textures.clear();
+        models.clear();
+        paints.clear();
+    }
+
+    private TextureHandle keep(@NonNull TextureHandle texture) {
+        textures.add(texture);
+        return texture;
     }
 
     /**
@@ -306,11 +330,12 @@ final class Art {
                             width = (float) height * image.getWidth() / image.getHeight();
                             material.getBaseColor().set(1, 1, 1, 1);
                             material.setTexture(
-                                    graphics.textures()
-                                            .load(
-                                                    drawing.path().toString(),
-                                                    ColorSpace.SRGB,
-                                                    TextureWrap.CLAMP));
+                                    keep(
+                                            graphics.textures()
+                                                    .load(
+                                                            drawing.path().toString(),
+                                                            ColorSpace.SRGB,
+                                                            TextureWrap.CLAMP)));
                             material.setTransparency(Material.Transparency.CUTOUT);
                         } catch (IOException | RuntimeException e) {
                             log.warn("Can't load the drawing {}", drawing.name(), e);

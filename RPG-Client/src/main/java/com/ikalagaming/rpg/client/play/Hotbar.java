@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What each of the player's characters has at hand all the time: what they can do, and what they
@@ -36,6 +37,12 @@ public final class Hotbar {
 
     /** The most rows there can be. */
     public static final int MOST_ROWS = 4;
+
+    /** What goes before an action when an arrangement is written. */
+    private static final String ACTION = "do ";
+
+    /** And before an item. */
+    private static final String ITEM = "use ";
 
     /** What of it is shown. */
     public enum Part {
@@ -82,6 +89,74 @@ public final class Hotbar {
      */
     public void addRows(int more) {
         rows = Math.clamp((long) rows + more, 1, MOST_ROWS);
+    }
+
+    /**
+     * How the player has arranged it all, to keep it for the next time.
+     *
+     * @return For each character, what is in its bar and then what was taken out, as text.
+     */
+    public Map<String, List<List<String>>> arrangement() {
+        final Map<String, List<List<String>>> out = new TreeMap<>();
+        bars.forEach(
+                (who, bar) ->
+                        out.put(
+                                who.toString(),
+                                List.of(
+                                        bar.stream().map(Hotbar::write).toList(),
+                                        removed.getOrDefault(who, Set.of()).stream()
+                                                .map(Hotbar::write)
+                                                .sorted()
+                                                .toList())));
+        return out;
+    }
+
+    /**
+     * Arrange it as it was the last time, before anything is in it. Whatever makes no sense is left
+     * out.
+     *
+     * @param arrangement What {@link #arrangement} gave.
+     */
+    public void arrange(@NonNull Map<String, List<List<String>>> arrangement) {
+        arrangement.forEach(
+                (name, both) -> {
+                    if (both.size() != 2) {
+                        return;
+                    }
+                    final ThingId who;
+                    try {
+                        who = ThingId.parse(name);
+                    } catch (IllegalArgumentException e) {
+                        return;
+                    }
+                    final List<Slot> bar = new ArrayList<>();
+                    both.getFirst().forEach(text -> bar.add(read(text)));
+                    bars.put(who, bar);
+                    final Set<Slot> out = new HashSet<>();
+                    both.getLast().forEach(text -> out.add(read(text)));
+                    out.remove(null);
+                    removed.put(who, out);
+                });
+    }
+
+    private static String write(Slot slot) {
+        if (slot == null) {
+            return "";
+        }
+        return slot.action() != null ? ACTION + slot.action() : ITEM + slot.item();
+    }
+
+    private static Slot read(@NonNull String text) {
+        try {
+            if (text.startsWith(ACTION)) {
+                return new Slot(text.substring(ACTION.length()), null);
+            }
+            return text.startsWith(ITEM)
+                    ? new Slot(null, ThingId.parse(text.substring(ITEM.length())))
+                    : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**

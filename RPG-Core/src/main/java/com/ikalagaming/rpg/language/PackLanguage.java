@@ -146,6 +146,24 @@ public final class PackLanguage {
     }
 
     /**
+     * What players call a pack, without loading it.
+     *
+     * @param pack The pack.
+     * @param code The language to use if the pack has it.
+     * @return The name, or the pack's ID if it has none.
+     */
+    public static String nameOf(@NonNull PackManifest pack, @NonNull String code) {
+        return pack.find(path(code, NAMES_FILE))
+                .or(() -> pack.find(path(SOURCE, NAMES_FILE)))
+                .flatMap(file -> PackYaml.read(file, new Problems()))
+                .map(names -> names.get(KEY_PACK))
+                .filter(Map.class::isInstance)
+                .map(names -> ((Map<?, ?>) names).get("name"))
+                .map(String::valueOf)
+                .orElse(pack.id());
+    }
+
+    /**
      * Read a language.
      *
      * @param packs The packs.

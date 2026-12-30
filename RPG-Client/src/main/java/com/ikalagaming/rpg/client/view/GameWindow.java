@@ -41,6 +41,7 @@ import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.state.ThingId;
 
+import lombok.Getter;
 import lombok.NonNull;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
@@ -118,6 +119,9 @@ final class GameWindow extends GuiWindow {
     /** Moves the camera to a thing. */
     private final Consumer<ThingId> show;
 
+    /** Opens the menu. */
+    private final Runnable menu;
+
     private final Lens lens = new Lens();
     private final MapMarks marks;
     private final Companions together;
@@ -126,11 +130,13 @@ final class GameWindow extends GuiWindow {
     private final Carrying carrying;
     private final Panels panels;
     private final Portraits portraits;
-    private final Hotbar hotbar;
+    @Getter private final Hotbar hotbar;
     private final BarView bar;
     private final TurnRow turns;
-    private final Rolls rolls;
+    @Getter private final Rolls rolls;
     private final DiceWindow dice;
+
+    private Reading reading = Reading.USUAL;
 
     /** When the last frame was drawn, in milliseconds. */
     private long drawn;
@@ -219,6 +225,7 @@ final class GameWindow extends GuiWindow {
      * @param camera Where it is seen from.
      * @param pictures The pictures of items and characters.
      * @param show Moves the camera to a thing.
+     * @param menu Opens the menu.
      */
     GameWindow(
             @NonNull LoadedPacks packs,
@@ -227,7 +234,8 @@ final class GameWindow extends GuiWindow {
             @NonNull Shown shown,
             @NonNull MapCamera camera,
             @NonNull Pictures pictures,
-            @NonNull Consumer<ThingId> show) {
+            @NonNull Consumer<ThingId> show,
+            @NonNull Runnable menu) {
         super(WINDOW_NAME, FIXED);
         this.packs = packs;
         this.player = player;
@@ -235,6 +243,7 @@ final class GameWindow extends GuiWindow {
         this.shown = shown;
         this.camera = camera;
         this.show = show;
+        this.menu = menu;
         pointing = new Pointing(packs, player);
         marks = new MapMarks(packs, shown, lens, player::title);
         together = new Companions(player);
@@ -328,19 +337,37 @@ final class GameWindow extends GuiWindow {
         isLogShown = !isLogShown;
     }
 
-    /** Give up on whatever is open, waits for a target or was asked. */
-    void cancel() {
+    /**
+     * Give up on whatever is open, waits for a target or was asked.
+     *
+     * @return Whether there was anything.
+     */
+    boolean cancel() {
+        final boolean isCarrying = isPressed && isDragging || carrying.isDragging();
         isPressed = false;
         carrying.stop();
-        if (pointing.cancel()) {
-            return;
+        if (pointing.cancel() || isCarrying) {
+            return true;
         }
         final Moment now = pointing.getNow();
         if (now != null && now.question() != null) {
             player.dropQuestion();
-        } else if (!rolls.giveUp()) {
-            panels.close();
+            return true;
         }
+        return rolls.giveUp() || panels.close();
+    }
+
+    /**
+     * Have it easier to read, or as usual.
+     *
+     * @param reading How.
+     */
+    void setReading(@NonNull Reading reading) {
+        this.reading = reading;
+    }
+
+    private float logWidth() {
+        return LOG_WIDTH * reading.scale();
     }
 
     /** Open the windows of the whole party, or close them. */
@@ -404,6 +431,12 @@ final class GameWindow extends GuiWindow {
         if (now == null) {
             return;
         }
+        reading.pushColors();
+        draw(now);
+        reading.popColors();
+    }
+
+    private void draw(@NonNull Moment now) {
         final Viewport screen = IkGui.getMainViewport();
         final long time = IkGui.getTime();
         final float seconds = drawn == 0 ? 0 : (time - drawn) / 1000f;
@@ -420,20 +453,27 @@ final class GameWindow extends GuiWindow {
         grid.begin();
         if (isHidden) {
             dice.draw(now, screen, screen.size.y, seconds);
+            reading.pushSize();
             drawMenu(now);
             drawPicking();
             drawText(screen, screen.size.y);
+            reading.popSize();
             return;
         }
         TurnRow.drawFrame(now, screen);
-        drawSign(now, screen, turns.draw(now, screen));
+        final float above = turns.draw(now, screen);
+        reading.pushSize();
+        drawSign(now, screen, above);
         drawClock(now, screen);
         drawNotes(screen);
+        reading.popSize();
+        drawMenuButton(screen);
         portraits.draw(now, screen);
-        final float room = screen.size.x - (isLogShown ? LOG_WIDTH + EDGE : 0);
+        final float room = screen.size.x - (isLogShown ? logWidth() + EDGE : 0);
         final float bottom = bar.draw(now, screen, room);
         dice.draw(now, screen, bottom, seconds);
         panels.draw(now, screen);
+        reading.pushSize();
         if (carrying.isDragging() || isPressed && isDragging) {
             carrying.draw(now, fromMap(), grid);
         } else if (pointing.getMenu() == null) {
@@ -443,6 +483,7 @@ final class GameWindow extends GuiWindow {
         drawPicking();
         drawLog(now, screen);
         drawText(screen, bottom);
+        reading.popSize();
     }
 
     /** Find what the mouse is over, and do what is clicked. */
@@ -510,6 +551,22 @@ final class GameWindow extends GuiWindow {
     /** What is dragged as far as the map is concerned, or null. */
     private ThingId fromMap() {
         return pointing.getAim() == null ? null : pointing.getAim().instrument();
+    }
+
+    private void drawMenuButton(@NonNull Viewport screen) {
+        IkGui.setNextWindowPos(
+                screen.position.x + screen.size.x - EDGE,
+                screen.position.y + EDGE,
+                Condition.ALWAYS,
+                1,
+                0);
+        if (IkGui.begin("##menu button", null, FIXED | WindowFlags.ALWAYS_AUTO_RESIZE)) {
+            carrying.cover();
+            if (IkGui.button(ClientStrings.format("MENU"))) {
+                menu.run();
+            }
+        }
+        IkGui.end();
     }
 
     private void drawSign(@NonNull Moment now, @NonNull Viewport screen, float above) {
@@ -816,10 +873,10 @@ final class GameWindow extends GuiWindow {
         }
         final float high = screen.size.y * LOG_HEIGHT;
         IkGui.setNextWindowPos(
-                screen.position.x + screen.size.x - LOG_WIDTH - EDGE,
+                screen.position.x + screen.size.x - logWidth() - EDGE,
                 screen.position.y + screen.size.y - high - EDGE,
                 Condition.ALWAYS);
-        IkGui.setNextWindowSize(LOG_WIDTH, high, Condition.ALWAYS);
+        IkGui.setNextWindowSize(logWidth(), high, Condition.ALWAYS);
         if (IkGui.begin(ClientStrings.format("TITLE_LOG") + "##log", null, FIXED)) {
             carrying.cover();
             for (int i = 0; i < journal.lines().size(); ++i) {
@@ -878,7 +935,7 @@ final class GameWindow extends GuiWindow {
             return;
         }
         // In the middle, or as close to it as the log leaves room for
-        final float room = screen.size.x - 2 * EDGE - (isLogShown ? LOG_WIDTH + EDGE : 0);
+        final float room = screen.size.x - 2 * EDGE - (isLogShown ? logWidth() + EDGE : 0);
         final float width = Math.min(TEXT_WIDTH, room);
         final float middle = Math.min(screen.size.x / 2, EDGE + room - width / 2);
         IkGui.setNextWindowPos(

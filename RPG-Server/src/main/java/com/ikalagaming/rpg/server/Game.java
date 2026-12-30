@@ -36,6 +36,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Collectors;
 
@@ -97,6 +98,9 @@ public final class Game {
     /** What players asked for since the last step. */
     private final Queue<Request> requests = new ConcurrentLinkedQueue<>();
 
+    /** The ID that all saves of this playthrough share. */
+    @Getter private final String playthrough;
+
     /**
      * Something a player asked for.
      *
@@ -109,9 +113,11 @@ public final class Game {
      * Set up a game, without what is kept in the state.
      *
      * @param state The state of the maps.
+     * @param playthrough The ID that all its saves share.
      */
-    private Game(@NonNull GameState state) {
+    private Game(@NonNull GameState state, @NonNull String playthrough) {
         this.state = state;
+        this.playthrough = playthrough;
         final int stepsPerRound =
                 Math.max(1, state.getPacks().definitions().turns().round() / STEP);
         surroundings = new Surroundings(state);
@@ -158,7 +164,7 @@ public final class Game {
         state.share(Parts.ENCOUNTERS, new Encounters(List.of(), 0));
         state.share(Parts.ROLLS, new Rolls(seed));
         state.share(Parts.ACCOUNTS, Accounts.NONE);
-        return new Game(state);
+        return new Game(state, UUID.randomUUID().toString());
     }
 
     /**
@@ -184,7 +190,9 @@ public final class Game {
             out.initCause(e);
             throw out;
         }
-        return new Game(loaded.state());
+        final String playthrough = loaded.root().get(SaveFile.KEY_PLAYTHROUGH);
+        return new Game(
+                loaded.state(), playthrough == null ? UUID.randomUUID().toString() : playthrough);
     }
 
     /**
@@ -197,6 +205,7 @@ public final class Game {
         final Node root = SaveFile.write(state);
         root.add(
                 KEY_SERVER, RecordTrees.toNode(SavedGame.class, SavedGame.of(state, surroundings)));
+        root.add(SaveFile.KEY_PLAYTHROUGH, playthrough);
         SaveFile.save(root, file);
     }
 
@@ -283,6 +292,19 @@ public final class Game {
         return state.shared(Parts.ACCOUNTS).all().stream()
                 .filter(account -> account.key().equals(key))
                 .map(Accounts.Account::player)
+                .findFirst();
+    }
+
+    /**
+     * The key of a player who joined over a network.
+     *
+     * @param player The player's ID.
+     * @return Their public key as Base64 text, or empty if they never did.
+     */
+    Optional<String> keyOf(@NonNull String player) {
+        return state.shared(Parts.ACCOUNTS).all().stream()
+                .filter(account -> account.player().equals(player))
+                .map(Accounts.Account::key)
                 .findFirst();
     }
 

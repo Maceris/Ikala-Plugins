@@ -1,5 +1,7 @@
 package com.ikalagaming.rpg.pack;
 
+import com.ikalagaming.launcher.AppPaths;
+
 import lombok.NonNull;
 
 import java.io.IOException;
@@ -24,6 +26,15 @@ public record PackLibrary(
 
     /** The folder packs are in, both in the install folder and in the player's Home. */
     public static final String FOLDER = "packs";
+
+    /**
+     * Look for packs where the game has them: the shipped ones, and the player's in their Home.
+     *
+     * @return The packs found.
+     */
+    public static PackLibrary ofGame() {
+        return find(List.of(AppPaths.install().resolve(FOLDER), AppPaths.home().resolve(FOLDER)));
+    }
 
     /** Makes the packs unchangeable. */
     public PackLibrary {

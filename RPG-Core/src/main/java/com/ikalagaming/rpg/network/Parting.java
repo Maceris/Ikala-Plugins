@@ -29,5 +29,7 @@ public enum Parting {
     /** The same player joined again, from here or elsewhere. */
     JOINED_AGAIN,
     /** Something went wrong on the host's side. */
-    HOST_FAILED
+    HOST_FAILED,
+    /** The host doesn't want the player in the game. */
+    SENT_AWAY
 }

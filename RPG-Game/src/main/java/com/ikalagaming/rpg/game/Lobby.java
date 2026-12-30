@@ -1,0 +1,704 @@
+package com.ikalagaming.rpg.game;
+
+import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.client.PartingException;
+import com.ikalagaming.rpg.language.PackLanguage;
+import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.network.Parting;
+import com.ikalagaming.rpg.network.RpgNetwork;
+import com.ikalagaming.rpg.pack.PackException;
+import com.ikalagaming.rpg.pack.PackKind;
+import com.ikalagaming.rpg.pack.PackLibrary;
+import com.ikalagaming.rpg.pack.PackManifest;
+import com.ikalagaming.rpg.pack.PackSet;
+import com.ikalagaming.rpg.pack.Problem;
+import com.ikalagaming.rpg.state.SaveFile;
+import com.ikalagaming.rpg.state.SaveFolder;
+
+import lombok.Getter;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+import java.io.IOException;
+import java.net.UnknownHostException;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/**
+ * Everything around the games: starting, loading, joining, saving and leaving them, and which page
+ * of the menus is open. It draws nothing. Whatever takes long happens on a thread of its own, and
+ * everything here is called from one other thread, which has to {@link #update} it.
+ */
+@Slf4j
+@RequiredArgsConstructor
+final class Lobby implements AutoCloseable {
+
+    /** How long it is between two saves the game makes by itself. */
+    private static final Duration SAVING = Duration.ofMinutes(5);
+
+    /** How long to wait for the last things to be done when everything ends, in seconds. */
+    private static final int PATIENCE = 10;
+
+    private static final DateTimeFormatter TIME =
+            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT);
+
+    /** The pages of the menus. */
+    enum Page {
+        START,
+        NEW_GAME,
+        SAVES,
+        MULTIPLAYER,
+        JOIN,
+        HOST,
+        OPTIONS,
+        CREDITS,
+        /** The menu of a game. */
+        GAME,
+        SAVE,
+        /** Who else plays, and letting others join. */
+        OTHERS
+    }
+
+    /** Where games are shown. */
+    interface Stage {
+        /**
+         * Show a game from now on.
+         *
+         * @param game The game, which nobody has entered yet.
+         * @return Told what the server says, on any thread.
+         */
+        Consumer<ToClient> show(@NonNull OpenGame game);
+
+        /** Show no game. */
+        void clear();
+
+        /**
+         * Tell the player something in the game.
+         *
+         * @param text What.
+         */
+        void tell(@NonNull String text);
+
+        /**
+         * Tell the player whether the game was saved. This is called from any thread.
+         *
+         * @param isDone Whether it was.
+         */
+        void saved(boolean isDone);
+
+        /** End the program. */
+        void quit();
+    }
+
+    /**
+     * A campaign.
+     *
+     * @param id Its ID.
+     * @param name What players call it.
+     */
+    record Campaign(@NonNull String id, @NonNull String name) {}
+
+    /**
+     * A save in the list.
+     *
+     * @param save The save.
+     * @param title What it is called.
+     * @param campaign What it is of.
+     * @param time When it was made.
+     */
+    record Row(
+            @NonNull SaveFolder.Save save,
+            @NonNull String title,
+            @NonNull String campaign,
+            @NonNull String time) {}
+
+    /** Gets a game ready. */
+    private interface Opening {
+        OpenGame open() throws IOException, PackException, PartingException, InterruptedException;
+    }
+
+    /** Something that takes a moment. */
+    private interface Task {
+        void run() throws IOException, InterruptedException;
+    }
+
+    private final Stage stage;
+
+    /** Finds the packs, which can change while the program runs. */
+    private final Supplier<PackLibrary> packs;
+
+    private final SaveFolder folder;
+
+    /** The thread for what takes long. */
+    private final ExecutorService worker =
+            Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().name("rpg-lobby").daemon().factory());
+
+    /** What it wants done here. */
+    private final Queue<Runnable> waiting = new ConcurrentLinkedQueue<>();
+
+    /** The pages that are open, the one that is seen last. There are none while playing. */
+    private final Deque<Page> pages = new ArrayDeque<>(List.of(Page.START));
+
+    /** The game that is played, or null. */
+    @Getter private OpenGame game;
+
+    /** How the next game lets others join, or null if it won't. */
+    @Getter private Hosting hosting;
+
+    /** What the player has to know, like what went wrong. */
+    @Getter private List<String> notes = List.of();
+
+    /** What is being done, or null while nothing is. */
+    @Getter private String busy;
+
+    /** What can be given up of that, or null. */
+    private Future<?> opening;
+
+    /** Counts what was begun, so that what was given up doesn't count anymore. */
+    private int begun;
+
+    @Getter private List<Campaign> campaigns = List.of();
+    @Getter private List<Row> saves = List.of();
+
+    /** When the game was last saved by itself. */
+    private long saved;
+
+    /**
+     * Which page is open.
+     *
+     * @return The page, or null while playing.
+     */
+    Page page() {
+        return pages.peekLast();
+    }
+
+    /** Take in what is done by now, and save the game now and then. */
+    void update() {
+        Runnable next = waiting.poll();
+        while (next != null) {
+            next.run();
+            next = waiting.poll();
+        }
+        if (!(game instanceof LocalGame local)) {
+            return;
+        }
+        // Others don't wait because someone looks at a menu
+        final boolean isHeld = !pages.isEmpty() && local.guests().isEmpty();
+        local.hold(isHeld);
+        final long now = System.nanoTime();
+        if (!isHeld && now - saved > SAVING.toNanos()) {
+            saved = now;
+            local.saveByItself();
+        }
+    }
+
+    /**
+     * Go to another page.
+     *
+     * @param page The page.
+     */
+    void go(@NonNull Page page) {
+        if (busy != null) {
+            return;
+        }
+        notes = List.of();
+        if (page == Page.START || page == Page.MULTIPLAYER || page == Page.GAME) {
+            hosting = null;
+        }
+        if (page == Page.START || page == Page.GAME) {
+            pages.clear();
+        }
+        pages.add(page);
+        refresh();
+    }
+
+    /** Go back to the page before, or to the game, or give up on what is being done. */
+    void back() {
+        if (busy != null) {
+            if (opening != null) {
+                ++begun;
+                opening.cancel(true);
+                opening = null;
+                busy = null;
+            }
+            return;
+        }
+        notes = List.of();
+        if (page() != Page.START && !pages.isEmpty()) {
+            pages.removeLast();
+        }
+        if (page() == Page.HOST || page() == Page.START) {
+            hosting = null;
+        }
+    }
+
+    /**
+     * Whether what is being done can be given up with {@link #back}.
+     *
+     * @return True if so.
+     */
+    boolean canGiveUp() {
+        return opening != null;
+    }
+
+    /** Close every page and go on playing. */
+    void resume() {
+        if (busy == null && game != null) {
+            notes = List.of();
+            pages.clear();
+        }
+    }
+
+    /** Look for campaigns and saves again. */
+    void refresh() {
+        worker.submit(
+                () -> {
+                    try {
+                        final PackLibrary library = packs.get();
+                        final List<Campaign> found =
+                                library.packs().values().stream()
+                                        .filter(pack -> pack.kind() == PackKind.CAMPAIGN)
+                                        .map(pack -> new Campaign(pack.id(), name(pack)))
+                                        .toList();
+                        final List<Row> rows = new ArrayList<>();
+                        folder.list().forEach(save -> rows.add(row(save, library)));
+                        waiting.add(
+                                () -> {
+                                    campaigns = found;
+                                    saves = List.copyOf(rows);
+                                });
+                    } catch (IOException | RuntimeException e) {
+                        log.error("Can't read the saves in {}", folder.folder(), e);
+                    }
+                });
+    }
+
+    private static String name(@NonNull PackManifest pack) {
+        return PackLanguage.nameOf(pack, PackLanguage.SOURCE);
+    }
+
+    private static Row row(@NonNull SaveFolder.Save save, @NonNull PackLibrary library) {
+        String campaign;
+        try {
+            final List<String> ids = SaveFile.summary(save.file()).packs();
+            campaign =
+                    ids.stream()
+                            .flatMap(id -> library.pack(id).stream())
+                            .filter(pack -> pack.kind() == PackKind.CAMPAIGN)
+                            .findFirst()
+                            .map(Lobby::name)
+                            .orElseGet(() -> GameStrings.format("SAVE_PACKS_GONE"));
+        } catch (IOException e) {
+            log.warn("Can't read {}", save.file(), e);
+            campaign = GameStrings.format("SAVE_BROKEN");
+        }
+        final String title =
+                switch (save.kind()) {
+                    case NAMED -> save.name();
+                    case QUICK -> GameStrings.format("SAVE_QUICK");
+                    case AUTO -> GameStrings.format("SAVE_AUTO");
+                };
+        return new Row(
+                save, title, campaign, TIME.format(save.time().atZone(ZoneId.systemDefault())));
+    }
+
+    /**
+     * Start a new game.
+     *
+     * @param campaign The ID of the campaign.
+     * @param isKept Whether it saves itself.
+     */
+    void start(@NonNull String campaign, boolean isKept) {
+        open(
+                GameStrings.format("LOADING"),
+                () ->
+                        LocalGame.start(
+                                LoadedPacks.load(PackSet.resolve(packs.get(), List.of(campaign))),
+                                isKept ? folder : null));
+    }
+
+    /** Go on with the newest save. */
+    void goOn() {
+        if (!saves.isEmpty()) {
+            load(saves.getFirst().save());
+        }
+    }
+
+    /**
+     * Go on with a saved game. The one that is played now is saved by itself before.
+     *
+     * @param save The save.
+     */
+    void load(@NonNull SaveFolder.Save save) {
+        open(GameStrings.format("LOADING"), () -> LocalGame.load(save.file(), packs.get(), folder));
+    }
+
+    /** Go back to the last quick save of the game that is played. */
+    void loadQuick() {
+        if (!(game instanceof LocalGame local)) {
+            stage.tell(GameStrings.format("HOST_LOADS"));
+            return;
+        }
+        open(
+                GameStrings.format("LOADING"),
+                () -> {
+                    // It may have been saved just now
+                    local.settle();
+                    final SaveFolder.Save save =
+                            folder.newest(SaveFolder.Kind.QUICK, local.id())
+                                    .orElseThrow(
+                                            () ->
+                                                    new IllegalStateException(
+                                                            GameStrings.format("NO_QUICK_SAVE")));
+                    return LocalGame.load(save.file(), packs.get(), folder);
+                });
+    }
+
+    /**
+     * Join a game on another computer.
+     *
+     * @param address Where it is.
+     * @param name What the others call the player.
+     * @param password What the host asks for, or nothing without one.
+     */
+    void join(@NonNull String address, @NonNull String name, @NonNull String password) {
+        if (address.isBlank()) {
+            notes = List.of(GameStrings.format("NEEDS_ADDRESS"));
+            return;
+        }
+        final String called = RpgNetwork.name(name).orElse(null);
+        if (called == null) {
+            notes = List.of(GameStrings.format(Parting.NAME_BAD.name()));
+            return;
+        }
+        open(
+                GameStrings.format("JOINING", address.strip()),
+                () -> {
+                    try {
+                        return GuestGame.connect(
+                                address.strip(),
+                                called,
+                                password.isBlank() ? null : password,
+                                packs.get());
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalStateException(GameStrings.format("ADDRESS_BAD"), e);
+                    }
+                });
+    }
+
+    /**
+     * How others can join, if that makes sense. Otherwise, the notes say what doesn't.
+     *
+     * @param name What they call the player.
+     * @param password What they have to know, or nothing to let anyone in.
+     * @param port The port as typed.
+     * @return It, or null.
+     */
+    private Hosting hosting(@NonNull String name, @NonNull String password, @NonNull String port) {
+        final String called = RpgNetwork.name(name).orElse(null);
+        if (called == null) {
+            notes = List.of(GameStrings.format(Parting.NAME_BAD.name()));
+            return null;
+        }
+        final int number;
+        try {
+            number = RpgNetwork.port(port.strip());
+        } catch (IllegalArgumentException e) {
+            log.debug("Not a port", e);
+            notes = List.of(GameStrings.format("PORT_BAD"));
+            return null;
+        }
+        notes = List.of();
+        return new Hosting(called, password.isBlank() ? null : password, number);
+    }
+
+    /**
+     * Pick a game that others can join.
+     *
+     * @param name What they call the player.
+     * @param password What they have to know, or nothing to let anyone in.
+     * @param port The port as typed.
+     * @param page Where to pick it.
+     */
+    void host(
+            @NonNull String name,
+            @NonNull String password,
+            @NonNull String port,
+            @NonNull Page page) {
+        final Hosting how = hosting(name, password, port);
+        if (how != null) {
+            hosting = how;
+            go(page);
+        }
+    }
+
+    /**
+     * Let others join the game that is played.
+     *
+     * @param name What they call the player.
+     * @param password What they have to know, or nothing to let anyone in.
+     * @param port The port as typed.
+     */
+    void letJoin(@NonNull String name, @NonNull String password, @NonNull String port) {
+        final Hosting how = hosting(name, password, port);
+        if (how != null && game instanceof LocalGame local) {
+            work(GameStrings.format("OPENING"), () -> local.open(how), () -> {});
+        }
+    }
+
+    /** Let nobody else into the game that is played, and send the guests away. */
+    void shut() {
+        if (game instanceof LocalGame local) {
+            work(GameStrings.format("CLOSING"), local::shut, () -> {});
+        }
+    }
+
+    /**
+     * Get a game ready, and then play it instead of the one that is played now.
+     *
+     * @param what What to say meanwhile.
+     * @param how Gets it ready.
+     */
+    private void open(@NonNull String what, @NonNull Opening how) {
+        if (busy != null) {
+            return;
+        }
+        busy = what;
+        notes = List.of();
+        final int number = ++begun;
+        opening =
+                worker.submit(
+                        () -> {
+                            try {
+                                final OpenGame next = how.open();
+                                waiting.add(() -> take(number, next));
+                            } catch (InterruptedException e) {
+                                log.debug("Given up", e);
+                            } catch (IOException
+                                    | PackException
+                                    | PartingException
+                                    | RuntimeException e) {
+                                log.info("Can't open the game", e);
+                                final List<String> why = reasons(e);
+                                waiting.add(() -> fail(number, why));
+                            }
+                        });
+    }
+
+    private void fail(int number, @NonNull List<String> why) {
+        if (number != begun) {
+            return;
+        }
+        busy = null;
+        opening = null;
+        notes = why;
+        if (pages.isEmpty()) {
+            // As when a key loads a save that is broken
+            why.forEach(stage::tell);
+        }
+    }
+
+    /** What went wrong, for the player. */
+    private static List<String> reasons(@NonNull Exception e) {
+        return switch (e) {
+            case PackException bad -> bad.getProblems().stream().map(Problem::toString).toList();
+            case PartingException why -> List.of(GameStrings.format(why.getWhy().name()));
+            case UnknownHostException host ->
+                    List.of(GameStrings.format("NO_COMPUTER", host.getMessage()));
+            case IllegalStateException said when said.getMessage() != null ->
+                    List.of(said.getMessage());
+            default -> List.of(GameStrings.format("WENT_WRONG", String.valueOf(e.getMessage())));
+        };
+    }
+
+    /** Play a game that is ready, unless the player gave up on it. */
+    private void take(int number, @NonNull OpenGame next) {
+        if (number != begun) {
+            worker.submit(next::close);
+            return;
+        }
+        opening = null;
+        final OpenGame before = game;
+        // Whoever goes on with a save of a game that others were in still wants them there
+        final Hosting how =
+                hosting == null && before instanceof LocalGame local ? local.getHosting() : hosting;
+        final List<String> wrong = new ArrayList<>();
+        clear();
+        work(
+                GameStrings.format("LOADING"),
+                () -> {
+                    if (before != null) {
+                        before.close();
+                    }
+                    if (how != null && next instanceof LocalGame local) {
+                        try {
+                            local.open(how);
+                        } catch (IOException | IllegalStateException e) {
+                            log.info("Others can't join", e);
+                            wrong.addAll(reasons(e));
+                        }
+                    }
+                },
+                () -> {
+                    play(next);
+                    wrong.forEach(stage::tell);
+                });
+    }
+
+    private void clear() {
+        if (game != null) {
+            game = null;
+            stage.clear();
+        }
+    }
+
+    private void play(@NonNull OpenGame next) {
+        game = next;
+        hosting = null;
+        pages.clear();
+        saved = System.nanoTime();
+        next.enter(stage.show(next));
+        if (next instanceof GuestGame guest) {
+            guest.onEnd(why -> waiting.add(() -> ended(guest, why)));
+        }
+    }
+
+    /** The host is gone, or sent the player away. */
+    private void ended(@NonNull GuestGame guest, @NonNull Parting why) {
+        if (game == guest) {
+            clear();
+            busy = null;
+            go(Page.START);
+            notes = List.of(GameStrings.format(why.name()));
+        }
+    }
+
+    /**
+     * Do something that can't be given up.
+     *
+     * @param what What to say meanwhile.
+     * @param task What to do.
+     * @param then What to do here afterwards.
+     */
+    private void work(@NonNull String what, @NonNull Task task, @NonNull Runnable then) {
+        busy = what;
+        worker.submit(
+                () -> {
+                    List<String> why = List.of();
+                    try {
+                        task.run();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (IOException | RuntimeException e) {
+                        log.warn("That didn't work", e);
+                        why = reasons(e);
+                    }
+                    final List<String> wrong = why;
+                    waiting.add(
+                            () -> {
+                                busy = null;
+                                notes = wrong;
+                                then.run();
+                            });
+                });
+    }
+
+    /**
+     * Save the game.
+     *
+     * @param name What to call the save, which replaces one that is called that, or null for a
+     *     quick one.
+     */
+    void save(String name) {
+        if (!(game instanceof LocalGame local)) {
+            stage.tell(GameStrings.format("HOST_SAVES"));
+            return;
+        }
+        if (name != null && !SaveFolder.isName(name)) {
+            notes = List.of(GameStrings.format("SAVE_NAME_BAD"));
+            return;
+        }
+        local.save(
+                name == null ? SaveFolder.Kind.QUICK : SaveFolder.Kind.NAMED, name, stage::saved);
+        if (name != null) {
+            resume();
+        }
+    }
+
+    /**
+     * Delete a save for good.
+     *
+     * @param save The save.
+     */
+    void delete(@NonNull SaveFolder.Save save) {
+        work(
+                GameStrings.format("DELETING"),
+                () -> Files.deleteIfExists(save.file()),
+                this::refresh);
+    }
+
+    /** Save the game and go back to the start. */
+    void leave() {
+        final OpenGame before = game;
+        if (before == null || busy != null) {
+            return;
+        }
+        clear();
+        pages.clear();
+        pages.add(Page.START);
+        work(GameStrings.format("LEAVING"), before::close, this::refresh);
+    }
+
+    /** Save the game and end the program. */
+    void quit() {
+        stage.quit();
+    }
+
+    /**
+     * Have something done with the next {@link #update}. This can be called from any thread.
+     *
+     * @param what What.
+     */
+    void later(@NonNull Runnable what) {
+        waiting.add(what);
+    }
+
+    /** Save the game, and stop everything. */
+    @Override
+    public void close() {
+        if (opening != null) {
+            opening.cancel(true);
+        }
+        final OpenGame last = game;
+        game = null;
+        if (last != null) {
+            worker.submit(last::close);
+        }
+        worker.shutdown();
+        try {
+            if (!worker.awaitTermination(PATIENCE, TimeUnit.SECONDS)) {
+                log.warn("Not everything was done after {} seconds", PATIENCE);
+                worker.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

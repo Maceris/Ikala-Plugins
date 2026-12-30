@@ -6,5 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- A start screen and a menu: continuing, new and saved games, hosting and joining, options, and credits with licenses
+- Quick saves, and saves the game makes by itself
+- Remembering how the hotbars are arranged
 - Showing a campaign in the window, with the server in the same process
 - Looking at a map as its file has it, and saving pictures of maps

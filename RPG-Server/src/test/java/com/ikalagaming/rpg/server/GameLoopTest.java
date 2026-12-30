@@ -16,6 +16,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Lets a game run by itself. */
 class GameLoopTest {
@@ -56,6 +57,30 @@ class GameLoopTest {
         }
         assertTrue(last.isDone(), "Closing waits for what was submitted");
         assertEquals("done", last.get());
+    }
+
+    /** Nothing happens while time is held, and everything afterwards. */
+    @Test
+    void timeCanBeHeld() throws Exception {
+        final Game game = Game.start(new TestPacks(folder.resolve("packs")).load(), "ann");
+        game.enter("rules:person", "ann");
+        final CompletableFuture<Integer> checked = new CompletableFuture<>();
+        game.join(
+                "ann",
+                bytes -> {
+                    if (RecordTrees.fromBytes(ToClient.class, bytes)
+                            instanceof ToClient.Checked(int number)) {
+                        checked.complete(number);
+                    }
+                });
+        try (GameLoop loop = new GameLoop(game)) {
+            loop.hold(true);
+            loop.start();
+            game.receive("ann", RecordTrees.toBytes(ToServer.class, new ToServer.Check(3)));
+            assertThrows(TimeoutException.class, () -> checked.get(300, TimeUnit.MILLISECONDS));
+            loop.hold(false);
+            assertEquals(3, checked.get(10, TimeUnit.SECONDS));
+        }
     }
 
     /** One step that goes badly wrong doesn't stop time. */

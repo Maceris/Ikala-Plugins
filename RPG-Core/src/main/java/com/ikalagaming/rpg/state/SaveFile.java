@@ -51,12 +51,16 @@ import java.util.TreeMap;
  *       offset} and {@code turned} if it is on something; {@code moved} if it is back in its place;
  *       the {@code states} that changed; and what is {@code lost} from its pools
  *   <li>{@code ground}: the cells that differ
+ *   <li>{@code playthrough}: the ID all saves of one playthrough share, if whoever saved it has one
  * </ul>
  */
 public final class SaveFile {
 
     /** The version of the format. A game loads saves up to its own. */
     public static final int FORMAT = 1;
+
+    /** The ID of the playthrough. */
+    public static final String KEY_PLAYTHROUGH = "playthrough";
 
     private static final String KEY_FORMAT = "format";
     private static final String KEY_PACKS = "packs";
@@ -97,6 +101,38 @@ public final class SaveFile {
         /** Makes the notes unchangeable. */
         public Loaded {
             notes = List.copyOf(notes);
+        }
+    }
+
+    /**
+     * What can be told about a save without loading it.
+     *
+     * @param packs The IDs of its packs, in the order they loaded.
+     */
+    public record Summary(@NonNull List<String> packs) {
+        /** Makes the list unchangeable. */
+        public Summary {
+            packs = List.copyOf(packs);
+        }
+    }
+
+    /**
+     * Read what a save is of, even if it can't be loaded.
+     *
+     * @param file The save.
+     * @return What there is to tell.
+     * @throws IOException If the file can't be read, or isn't a save.
+     */
+    public static Summary summary(@NonNull Path file) throws IOException {
+        final Node root =
+                KvtFiles.read(file).orElseThrow(() -> new NoSuchFileException(file.toString()));
+        try {
+            return new Summary(
+                    root.<List<Node>>get(KEY_PACKS).stream()
+                            .map(pack -> pack.<String>get(KEY_ID))
+                            .toList());
+        } catch (IllegalArgumentException | ClassCastException | NullPointerException e) {
+            throw new IOException(file + " isn't a save", e);
         }
     }
 

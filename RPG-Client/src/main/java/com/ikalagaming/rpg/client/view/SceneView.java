@@ -143,6 +143,17 @@ final class SceneView implements Shown {
         scene.setPreExposure(PRE_EXPOSURE);
     }
 
+    /** Stop drawing it for good, and let go of everything it is made of. */
+    void close() {
+        imagine(null);
+        things.values().forEach(ThingNode::remove);
+        things.clear();
+        parts.forEach(part -> graphics.instances().remove(part.instance));
+        parts.clear();
+        graphics.lights().remove(fill);
+        art.close();
+    }
+
     /**
      * Take over what is known now.
      *

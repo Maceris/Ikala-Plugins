@@ -1,12 +1,5 @@
 package com.ikalagaming.rpg.console;
 
-import com.ikalagaming.launcher.AppPaths;
-import com.ikalagaming.networking.auth.ClientSignIn;
-import com.ikalagaming.networking.auth.HostIdentity;
-import com.ikalagaming.networking.auth.Identity;
-import com.ikalagaming.networking.auth.KnownHosts;
-import com.ikalagaming.networking.udp.PacketEndpoint;
-import com.ikalagaming.networking.udp.UdpServer;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.client.PartingException;
 import com.ikalagaming.rpg.client.RemoteGame;
@@ -27,6 +20,7 @@ import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.server.Game;
 import com.ikalagaming.rpg.server.GameHost;
 import com.ikalagaming.rpg.server.GameLoop;
+import com.ikalagaming.rpg.state.SaveFolder;
 import com.ikalagaming.rpg.tool.PackOptions;
 
 import lombok.NonNull;
@@ -37,8 +31,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.Reader;
-import java.net.InetSocketAddress;
-import java.nio.file.Files;
+import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +43,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Plays the game in a plain console, from the game's {@code bin/play}: one line for each thing
@@ -84,18 +76,6 @@ final class Console {
     /** Lets others join. */
     private static final String HOST = "--host";
 
-    /** The folder with saves, in the game's Home. */
-    static final String SAVES_FOLDER = "saves";
-
-    /** What saves end in. */
-    static final String SAVE = ".save";
-
-    /** The folder with the player's secret, in the game's Home. */
-    private static final String IDENTITY_FOLDER = "identity";
-
-    /** The file with the player's secret, which their key for every host comes from. */
-    private static final String IDENTITY_FILE = "identity.key";
-
     /** How often to see whether everything is done, in thousandths of a second. */
     private static final int GLANCE = 10;
 
@@ -126,8 +106,8 @@ final class Console {
     /** The port to host on, or null for the usual one. */
     private Integer port;
 
-    /** Where the game is saved. */
-    private Path file;
+    /** What the game is saved as. */
+    private String saveName;
 
     /** Whether the player wants to stop, or can't go on. */
     private volatile boolean isOver;
@@ -175,6 +155,8 @@ final class Console {
         } catch (PartingException e) {
             log.info("Can't join", e);
             err.println(ConsoleStrings.format(e.getWhy().name()));
+        } catch (UnknownHostException e) {
+            err.println(ConsoleStrings.format("NO_COMPUTER", e.getMessage()));
         } catch (IOException | IllegalArgumentException e) {
             err.println(ConsoleStrings.format("CANT_PLAY", e.getMessage()));
         } catch (InterruptedException e) {
@@ -239,17 +221,34 @@ final class Console {
             err.println(ConsoleStrings.format("NEEDS_NAME"));
             return null;
         }
-        final Path saves = AppPaths.home().resolve(SAVES_FOLDER);
+        final SaveFolder saves = SaveFolder.ofHome();
         final PackLibrary library = PackLibrary.find(options.getFolders());
         if (load != null) {
             // Only a name, so that nothing outside the folder is meant
-            final List<String> names = names(saves);
-            if (!names.contains(load)) {
-                err.println(ConsoleStrings.format("NO_SAVE", load, String.join(", ", names)));
+            final SaveFolder.Save save = saves.find(load).orElse(null);
+            if (save == null) {
+                err.println(
+                        ConsoleStrings.format(
+                                "NO_SAVE",
+                                load,
+                                saves.list().stream()
+                                        .map(SaveFolder.Save::name)
+                                        .sorted()
+                                        .collect(Collectors.joining(", "))));
                 return null;
             }
-            file = saves.resolve(load + SAVE);
-            final Game loaded = Game.load(file, library);
+            final Game loaded = Game.load(save.file(), library);
+            // Those the player didn't name aren't kept for good
+            saveName =
+                    save.kind() == SaveFolder.Kind.NAMED
+                            ? load
+                            : saves.unused(
+                                    loaded.getState()
+                                            .getPacks()
+                                            .packs()
+                                            .campaign()
+                                            .orElseThrow()
+                                            .id());
             if (name != null) {
                 loaded.callHost(called());
             } else if (options.has(HOST) && PLAYER.equals(loaded.getHost())) {
@@ -270,7 +269,7 @@ final class Console {
             err.println(ConsoleStrings.format("NO_CAMPAIGN", id, String.join(", ", campaigns)));
             return null;
         }
-        file = unused(saves, id);
+        saveName = saves.unused(id);
         final List<String> ids = new ArrayList<>(List.of(id));
         ids.addAll(options.getWith());
         final String player = name == null ? PLAYER : called();
@@ -286,34 +285,6 @@ final class Console {
 
     private String called() {
         return RpgNetwork.name(name).orElseThrow();
-    }
-
-    private static List<String> names(@NonNull Path saves) throws IOException {
-        if (!Files.isDirectory(saves)) {
-            return List.of();
-        }
-        try (Stream<Path> list = Files.list(saves)) {
-            return list.map(save -> save.getFileName().toString())
-                    .filter(name -> name.endsWith(SAVE))
-                    .map(name -> name.substring(0, name.length() - SAVE.length()))
-                    .sorted()
-                    .collect(Collectors.toList());
-        }
-    }
-
-    /**
-     * Where a new game can be saved without replacing another.
-     *
-     * @param saves The folder.
-     * @param name What to call it, if that isn't taken.
-     * @return The file.
-     */
-    private static Path unused(@NonNull Path saves, @NonNull String name) {
-        Path out = saves.resolve(name + SAVE);
-        for (int i = 2; Files.exists(out); ++i) {
-            out = saves.resolve(name + "-" + i + SAVE);
-        }
-        return out;
     }
 
     /**
@@ -366,17 +337,8 @@ final class Console {
 
     private GameHost host(@NonNull Game game, @NonNull GameLoop loop) throws IOException {
         final int at = port == null ? RpgNetwork.DEFAULT_PORT : port;
-        // One for all games hosted here, so that saves stay single files
-        final HostIdentity identity = HostIdentity.loadOrCreate(RpgNetwork.GAME, AppPaths.home());
         try {
-            return new GameHost(
-                    game,
-                    loop,
-                    identity,
-                    password,
-                    new InetSocketAddress(at),
-                    PacketEndpoint.Settings.DEFAULT,
-                    UdpServer.packetLossFromProperties());
+            return GameHost.open(game, loop, password, at);
         } catch (IllegalStateException e) {
             throw new IOException(ConsoleStrings.format("CANT_HOST", String.valueOf(at)), e);
         }
@@ -399,28 +361,8 @@ final class Console {
             err.println(ConsoleStrings.format("NEEDS_NAME"));
             return BAD;
         }
-        final InetSocketAddress address = RpgNetwork.address(join);
-        if (address.isUnresolved()) {
-            err.println(ConsoleStrings.format("NO_COMPUTER", address.getHostString()));
-            return BAD;
-        }
-        final Path home = AppPaths.home();
-        final ClientSignIn signIn =
-                new ClientSignIn(
-                        RpgNetwork.GAME,
-                        Identity.loadOrCreate(
-                                RpgNetwork.GAME,
-                                home.resolve(IDENTITY_FOLDER).resolve(IDENTITY_FILE)),
-                        new KnownHosts(home.resolve(KnownHosts.FILE)),
-                        called());
         out.println(ConsoleStrings.format("JOINING", join));
-        try (RemoteGame remote =
-                RemoteGame.connect(
-                        address,
-                        signIn,
-                        password,
-                        PacketEndpoint.Settings.DEFAULT,
-                        UdpServer.packetLossFromProperties())) {
+        try (RemoteGame remote = RemoteGame.connect(join, called(), password)) {
             final LoadedPacks packs =
                     LoadedPacks.load(
                             PackPrint.find(
@@ -605,8 +547,8 @@ final class Console {
             loop.submit(
                     () -> {
                         boolean isSaved = false;
+                        final Path file = SaveFolder.ofHome().file(saveName);
                         try {
-                            Files.createDirectories(file.getParent());
                             game.save(file);
                             isSaved = true;
                         } catch (IOException | RuntimeException e) {
@@ -615,15 +557,10 @@ final class Console {
                         }
                         player.saved(isSaved);
                         if (isSaved) {
-                            out.println(ConsoleStrings.format("SAVED_AS", file, name(file)));
+                            out.println(ConsoleStrings.format("SAVED_AS", file, saveName));
                         }
                         return null;
                     });
         }
-    }
-
-    private static String name(@NonNull Path file) {
-        final String name = file.getFileName().toString();
-        return name.substring(0, name.length() - SAVE.length());
     }
 }

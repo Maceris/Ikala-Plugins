@@ -1,12 +1,16 @@
 package com.ikalagaming.rpg.client;
 
+import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.networking.auth.ClientSignIn;
 import com.ikalagaming.networking.auth.HostProof;
+import com.ikalagaming.networking.auth.Identity;
+import com.ikalagaming.networking.auth.KnownHosts;
 import com.ikalagaming.networking.auth.PlayerProof;
 import com.ikalagaming.networking.auth.SignInException;
 import com.ikalagaming.networking.udp.PacketEndpoint;
 import com.ikalagaming.networking.udp.UdpClient;
 import com.ikalagaming.networking.udp.UdpConnection;
+import com.ikalagaming.networking.udp.UdpServer;
 import com.ikalagaming.rpg.message.RecordTrees;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
@@ -20,7 +24,10 @@ import com.ikalagaming.rpg.network.RpgNetwork;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -35,6 +42,12 @@ import java.util.function.Consumer;
  */
 @Slf4j
 public final class RemoteGame implements AutoCloseable {
+
+    /** The folder with the player's secret, in the game's Home. */
+    private static final String IDENTITY_FOLDER = "identity";
+
+    /** The file with the player's secret, which their key for every host comes from. */
+    private static final String IDENTITY_FILE = "identity.key";
 
     /** Completes with who the host is, or with a {@link PartingException}. */
     private final CompletableFuture<NetMessage.Host> host = new CompletableFuture<>();
@@ -119,6 +132,40 @@ public final class RemoteGame implements AutoCloseable {
             out.close();
             throw e;
         }
+    }
+
+    /**
+     * Find a game on another computer and sign in with the key in this computer's Home.
+     *
+     * @param address Where it is, with a port or without one.
+     * @param name What the others call the player, which has to be {@link RpgNetwork#name good}.
+     * @param password What the host asks of everyone who joins, or null without one.
+     * @return The game.
+     * @throws IllegalArgumentException If the address makes no sense.
+     * @throws UnknownHostException If there is no such computer, with its name as the message.
+     * @throws IOException If the player's key can't be read.
+     * @throws PartingException If it can't be joined.
+     * @throws InterruptedException If something wants this to stop.
+     */
+    public static RemoteGame connect(@NonNull String address, @NonNull String name, String password)
+            throws IOException, PartingException, InterruptedException {
+        final InetSocketAddress found = RpgNetwork.address(address);
+        if (found.isUnresolved()) {
+            throw new UnknownHostException(found.getHostString());
+        }
+        final Path home = AppPaths.home();
+        return connect(
+                found,
+                new ClientSignIn(
+                        RpgNetwork.GAME,
+                        Identity.loadOrCreate(
+                                RpgNetwork.GAME,
+                                home.resolve(IDENTITY_FOLDER).resolve(IDENTITY_FILE)),
+                        new KnownHosts(home.resolve(KnownHosts.FILE)),
+                        name),
+                password,
+                PacketEndpoint.Settings.DEFAULT,
+                UdpServer.packetLossFromProperties());
     }
 
     /**

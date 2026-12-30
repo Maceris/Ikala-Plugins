@@ -47,6 +47,9 @@ final class GameKeys {
     private static final String THROW = "rpg:game_throw";
     private static final String HIDE = "rpg:game_hide";
 
+    private static final String QUICK_SAVE = "rpg:game_quick_save";
+    private static final String QUICK_LOAD = "rpg:game_quick_load";
+
     /** Uses a place of the bar, with a number from 1 after it. */
     private static final String SLOT = "rpg:game_slot_";
 
@@ -125,6 +128,8 @@ final class GameKeys {
         register(graphics, END_TURN, "backspace");
         register(graphics, THROW, "x");
         register(graphics, HIDE, "f10");
+        register(graphics, QUICK_SAVE, "f5");
+        register(graphics, QUICK_LOAD, "f8");
         for (int i = 0; i < Hotbar.COLUMNS; ++i) {
             graphics.registerAction(
                     new InputAction(
@@ -160,8 +165,10 @@ final class GameKeys {
      *
      * @param window What shows the game.
      * @param player Whose game it is.
+     * @param outside What is around the game.
      */
-    static void poll(@NonNull GameWindow window, @NonNull TextPlayer player) {
+    static void poll(
+            @NonNull GameWindow window, @NonNull TextPlayer player, @NonNull Outside outside) {
         final Controls keys = GraphicsManager.getControls();
         final Moment now = player.now();
         if (now == null || IkGui.getIO().wantTextInput) {
@@ -170,8 +177,14 @@ final class GameKeys {
         if (keys.wasPressed(TEXT)) {
             window.openText();
         }
-        if (keys.wasPressed(CANCEL)) {
-            window.cancel();
+        if (keys.wasPressed(CANCEL) && !window.cancel()) {
+            outside.menu();
+        }
+        if (keys.wasPressed(QUICK_SAVE)) {
+            outside.save();
+        }
+        if (keys.wasPressed(QUICK_LOAD)) {
+            outside.load();
         }
         if (keys.wasPressed(LOG)) {
             window.foldLog();

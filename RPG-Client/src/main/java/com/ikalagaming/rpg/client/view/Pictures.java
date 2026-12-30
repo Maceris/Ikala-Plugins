@@ -56,6 +56,12 @@ final class Pictures {
         return loaded.get(file);
     }
 
+    /** Let go of all of them. */
+    void close() {
+        loaded.values().forEach(graphics.textures()::release);
+        loaded.clear();
+    }
+
     /**
      * The drawing something is shown as on the map.
      *

@@ -304,6 +304,30 @@ class GameHostTest extends GameFixture {
         await(() -> ann.told.contains(MessageIds.PLAYER_LEFT));
     }
 
+    /**
+     * Whoever is sent away can't come back while the game is open, whatever they call themselves.
+     */
+    @Test
+    void sendingAwayLasts() throws Exception {
+        open(0);
+        try (TestGuest ben = guest(BEN, "ben")) {
+            ben.join(PERSON);
+            await(() -> host.getPlayers().equals(List.of("ben")));
+            host.sendAway("ben");
+            assertEquals(Parting.SENT_AWAY, ben.next(NetMessage.Goodbye.class).why());
+            ben.ended.get(20, TimeUnit.SECONDS);
+        }
+        await(() -> host.getPlayers().isEmpty());
+        try (TestGuest ben = guest(BEN, "someone else")) {
+            ben.send(new NetMessage.SignIn(ben.greet(), null));
+            ben.send(new NetMessage.Enter(PERSON));
+            assertEquals(Parting.SENT_AWAY, ben.next(NetMessage.Goodbye.class).why());
+        }
+        try (TestGuest cat = guest(CAT, "cat")) {
+            assertEquals("cat", cat.join(PERSON).you());
+        }
+    }
+
     /** Closing the game ends every connection. */
     @Test
     void closingSendsEveryoneAway() throws Exception {

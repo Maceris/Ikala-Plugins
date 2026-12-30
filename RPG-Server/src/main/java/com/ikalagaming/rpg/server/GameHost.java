@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.server;
 
+import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.networking.MessageHandler;
 import com.ikalagaming.networking.auth.HostIdentity;
 import com.ikalagaming.networking.auth.HostProof;
@@ -16,6 +17,7 @@ import com.ikalagaming.rpg.network.PackPrint;
 import com.ikalagaming.rpg.network.Parting;
 import com.ikalagaming.rpg.network.RpgNetwork;
 
+import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,8 +26,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
@@ -55,6 +59,12 @@ public final class GameHost implements AutoCloseable {
 
     /** The socket. */
     private final UdpServer<NetMessage> server;
+
+    /** Who was sent away, by key. Only for the game's thread. */
+    private final Set<String> barred = new HashSet<>();
+
+    /** Who is in the game, for any thread. */
+    @Getter private volatile List<String> players = List.of();
 
     /** The guests who are in the game, by player. Only for the game's thread. */
     private final Map<String, Guest> guests = new HashMap<>();
@@ -97,6 +107,61 @@ public final class GameHost implements AutoCloseable {
     }
 
     /**
+     * Open a game to everyone who can reach this computer.
+     *
+     * @param game The game.
+     * @param loop What runs it. It has to be closed after this.
+     * @param password What everyone has to know to join, or null to let anyone in.
+     * @param port The UDP port to listen on.
+     * @return The open game.
+     * @throws IOException If the packs can't be read.
+     * @throws IllegalStateException If it can't listen there, as when something else does.
+     */
+    public static GameHost open(
+            @NonNull Game game, @NonNull GameLoop loop, String password, int port)
+            throws IOException {
+        return new GameHost(
+                game,
+                loop,
+                // One for all games hosted here, so that saves stay single files
+                HostIdentity.loadOrCreate(RpgNetwork.GAME, AppPaths.home()),
+                password,
+                new InetSocketAddress(port),
+                PacketEndpoint.Settings.DEFAULT,
+                UdpServer.packetLossFromProperties());
+    }
+
+    /**
+     * Send a guest away, who can't come back as long as this is open. Their characters stay. This
+     * can be called from any thread.
+     *
+     * @param player The player's ID.
+     */
+    public void sendAway(@NonNull String player) {
+        inGame(
+                () -> {
+                    final Guest guest = guests.get(player);
+                    if (guest != null) {
+                        game.keyOf(player).ifPresent(barred::add);
+                        guest.leave();
+                        guest.refuse(Parting.SENT_AWAY);
+                    }
+                });
+    }
+
+    private void inGame(@NonNull Runnable task) {
+        try {
+            loop.submit(
+                    () -> {
+                        task.run();
+                        return null;
+                    });
+        } catch (RejectedExecutionException e) {
+            log.debug("The game is over already", e);
+        }
+    }
+
+    /**
      * The port it listens on.
      *
      * @return The port.
@@ -119,7 +184,7 @@ public final class GameHost implements AutoCloseable {
     private static void left(@NonNull UdpConnection<NetMessage> connection) {
         // Its handler is whoever is at the other end
         if (connection.getLocal() instanceof GameHost.Guest guest) {
-            guest.leave();
+            guest.host().inGame(guest::leave);
         }
     }
 
@@ -244,6 +309,10 @@ public final class GameHost implements AutoCloseable {
             if (connection.isClosed()) {
                 return;
             }
+            if (barred.contains(key)) {
+                refuse(Parting.SENT_AWAY);
+                return;
+            }
             final String known = game.playerWith(key).orElse(null);
             final String name = known == null ? RpgNetwork.name(wanted).orElse(null) : known;
             if (name == null) {
@@ -278,6 +347,7 @@ public final class GameHost implements AutoCloseable {
                 before.refuse(Parting.JOINED_AGAIN);
             }
             player = name;
+            players = guests.keySet().stream().sorted().toList();
             game.join(name, bytes -> connection.send(new NetMessage.Play(bytes)));
         }
 
@@ -286,27 +356,17 @@ public final class GameHost implements AutoCloseable {
             connection.send(new NetMessage.Goodbye(why));
         }
 
-        /** They are gone. */
-        private void leave() {
-            inGame(
-                    () -> {
-                        final String name = player;
-                        if (name != null && guests.remove(name, this)) {
-                            player = null;
-                            game.leave(name);
-                        }
-                    });
+        private GameHost host() {
+            return GameHost.this;
         }
 
-        private void inGame(@NonNull Runnable task) {
-            try {
-                loop.submit(
-                        () -> {
-                            task.run();
-                            return null;
-                        });
-            } catch (RejectedExecutionException e) {
-                log.debug("The game is over already", e);
+        /** They are gone. Only for the game's thread. */
+        private void leave() {
+            final String name = player;
+            if (name != null && guests.remove(name, this)) {
+                player = null;
+                players = guests.keySet().stream().sorted().toList();
+                game.leave(name);
             }
         }
     }

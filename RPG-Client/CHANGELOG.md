@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Keys for quick saves and the menu, bigger letters, darker backgrounds, and closing a game to show another
 - A hotbar, a row of who takes turns, a window for dice, and keys for them
 - Looking straight down, hiding the interface, and turning what is dragged with the wheel
 - Playing by text: orders, looking, places, the party, turns, pausing, questions and suggestions

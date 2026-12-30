@@ -2,11 +2,8 @@ package com.ikalagaming.rpg.game;
 
 import com.ikalagaming.graphics.GraphicsContext;
 import com.ikalagaming.graphics.GraphicsManager;
-import com.ikalagaming.launcher.AppPaths;
-import com.ikalagaming.launcher.events.Shutdown;
 import com.ikalagaming.plugins.Plugin;
 import com.ikalagaming.rpg.LoadedPacks;
-import com.ikalagaming.rpg.client.TextPlayer;
 import com.ikalagaming.rpg.client.view.GameView;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.pack.PackException;
@@ -18,13 +15,12 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.joml.Vector3d;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Plays the game in the window: {@code -Drpg.play=<campaign>} starts one, and {@code
+ * Plays the game in the window, from a start screen. {@code -Drpg.play=<campaign>} starts a new
+ * game at once, and {@code -Drpg.menu=false} leaves the window to other plugins. {@code
  * -Drpg.look=<map>} only shows a map, or every map for pictures if it is {@code all}. {@code
  * -Drpg.pictures=<folder>} saves pictures there, then stops. With {@code -Drpg.look.at=<x>,<y>}
  * they are close ones of that place.
@@ -38,6 +34,9 @@ public class RpgGamePlugin extends Plugin {
     /** The campaign to play, see the class. */
     private static final String PLAY_PROPERTY = "rpg.play";
 
+    /** Whether there is a start screen, see the class. */
+    private static final String MENU_PROPERTY = "rpg.menu";
+
     /** The map to look at, see the class. */
     private static final String LOOK_PROPERTY = "rpg.look";
 
@@ -50,16 +49,17 @@ public class RpgGamePlugin extends Plugin {
     /** Instead of a map, for all of them. */
     private static final String ALL = "all";
 
-    /** The folder with saves, in the game's Home. */
-    private static final String SAVES_FOLDER = "saves";
-
-    /** What saves end in. */
-    private static final String SAVE = ".save";
-
     private GraphicsContext graphics;
+
+    /** The packs of the map that is looked at, or null. */
     private LoadedPacks packs;
+
+    /** What shows that map. */
     private GameView view;
-    private LocalGame game;
+
+    /** Everything that can be played, or null while a map is looked at. */
+    private Table table;
+
     private final Runnable frame = this::frame;
 
     @Override
@@ -75,8 +75,15 @@ public class RpgGamePlugin extends Plugin {
                 isMap
                         ? look.substring(0, Math.max(0, look.indexOf(':')))
                         : System.getProperty(PLAY_PROPERTY);
-        if (campaign == null) {
+        if (look == null) {
+            if (campaign != null || !"false".equals(System.getProperty(MENU_PROPERTY))) {
+                begin();
+            }
             return true;
+        }
+        if (campaign == null) {
+            log.error("Which campaign has all those maps? Say so with -D{}", PLAY_PROPERTY);
+            return false;
         }
         try {
             packs =
@@ -92,9 +99,13 @@ public class RpgGamePlugin extends Plugin {
             log.error("There is no map {}, only {}", look, packs.maps().keySet());
             return false;
         }
+        begin();
+        return true;
+    }
+
+    private void begin() {
         graphics = GraphicsManager.forPlugin(PLUGIN_NAME);
         graphics.addFrameTask(frame);
-        return true;
     }
 
     @Override
@@ -103,23 +114,32 @@ public class RpgGamePlugin extends Plugin {
             graphics.removeFrameTask(frame);
             graphics = null;
         }
-        if (game != null) {
-            game.close();
-            game = null;
+        if (table != null) {
+            table.close();
+            table = null;
         }
         view = null;
         return true;
     }
 
-    /** Show the game. The first time, there is something to show it with. */
+    /** Show whatever there is to show. The first time, there is something to show it with. */
     private void frame() {
-        if (view == null) {
-            start();
+        if (table == null && view == null) {
+            GameView.prepare(graphics);
+            if (packs == null) {
+                play();
+            } else {
+                look();
+            }
         }
-        view.frame();
+        if (table != null) {
+            table.frame();
+        } else {
+            view.frame();
+        }
     }
 
-    private void start() {
+    private void look() {
         view =
                 new GameView(
                         graphics,
@@ -128,16 +148,24 @@ public class RpgGamePlugin extends Plugin {
                                 .map(List::of)
                                 .orElseThrow());
         final String look = System.getProperty(LOOK_PROPERTY);
-        final String pictures = System.getProperty(PICTURES_PROPERTY);
         final List<String> maps =
-                look == null
-                        ? List.of()
-                        : ALL.equals(look) ? List.copyOf(packs.maps().keySet()) : List.of(look);
-        if (maps.isEmpty()) {
-            play();
-        } else {
-            WholeMap.tell(packs, maps.getFirst(), view::hear);
+                ALL.equals(look) ? List.copyOf(packs.maps().keySet()) : List.of(look);
+        WholeMap.tell(packs, maps.getFirst(), view::hear);
+        takePictures(maps);
+    }
+
+    private void play() {
+        table = new Table(graphics);
+        final String campaign = System.getProperty(PLAY_PROPERTY);
+        if (campaign != null) {
+            // Nobody wants to go on with a game that is only for pictures
+            table.start(campaign, System.getProperty(PICTURES_PROPERTY) == null);
         }
+        takePictures(List.of());
+    }
+
+    private void takePictures(@NonNull List<String> maps) {
+        final String pictures = System.getProperty(PICTURES_PROPERTY);
         if (pictures != null) {
             new Pictures(graphics, view, packs, Path.of(pictures), place()).take(maps);
         }
@@ -150,30 +178,5 @@ public class RpgGamePlugin extends Plugin {
         }
         final String[] parts = place.split(",");
         return new Vector3d(Double.parseDouble(parts[0]), 0, Double.parseDouble(parts[1]));
-    }
-
-    /** Where a new game can be saved without replacing another. */
-    private static Path file(@NonNull String campaign) {
-        final Path saves = AppPaths.home().resolve(SAVES_FOLDER);
-        Path out = saves.resolve(campaign + SAVE);
-        for (int i = 2; Files.exists(out); ++i) {
-            out = saves.resolve(campaign + "-" + i + SAVE);
-        }
-        return out;
-    }
-
-    private void play() {
-        try {
-            final Path file = file(System.getProperty(PLAY_PROPERTY));
-            final AtomicReference<TextPlayer> player = new AtomicReference<>();
-            player.set(
-                    view.play(
-                            message -> game.send(message),
-                            () -> game.save(file, isSaved -> player.get().saved(isSaved)),
-                            () -> new Shutdown().fire()));
-            game = new LocalGame(packs, view::hear);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

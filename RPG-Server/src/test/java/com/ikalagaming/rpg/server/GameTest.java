@@ -593,6 +593,9 @@ class GameTest extends GameFixture {
         final Path save = folder.resolve("one.save");
         game.save(save);
         final Game loaded = Game.load(save, packs.library());
+        // It is the same playthrough, and a new game is another
+        assertEquals(game.getPlaythrough(), loaded.getPlaythrough());
+        assertNotEquals(game.getPlaythrough(), Game.start(packs.load(), "ann").getPlaythrough());
         assertThrows(IllegalArgumentException.class, () -> loaded.callHost("Ben"));
         loaded.callHost("Nan");
         assertEquals("Nan", loaded.getHost());
