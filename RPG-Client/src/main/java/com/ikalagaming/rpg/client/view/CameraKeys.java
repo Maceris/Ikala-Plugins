@@ -32,32 +32,39 @@ final class CameraKeys {
     /** How far it turns with keys, in degrees a second. */
     private static final double KEY_TURN = 110;
 
+    /** How many steps it zooms with keys in a second. The wheel does one with each notch. */
+    private static final double KEY_ZOOM = 8;
+
     /**
      * Let players use and change the keys.
      *
      * @param graphics The plugin's graphics.
      */
     static void register(@NonNull GraphicsContext graphics) {
-        register(graphics, FORWARD, "w");
-        register(graphics, BACK, "s");
-        register(graphics, LEFT, "a");
-        register(graphics, RIGHT, "d");
-        register(graphics, TURN_LEFT, "q");
-        register(graphics, TURN_RIGHT, "e");
-        register(graphics, DRAG, "mouse_middle");
-        register(graphics, CLOSER, KeyBinding.WHEEL_UP_TEXT);
-        register(graphics, FURTHER, KeyBinding.WHEEL_DOWN_TEXT);
-        register(graphics, FOLLOW, "home");
+        register(graphics, FORWARD, "w", "arrow_up");
+        register(graphics, BACK, "s", "arrow_down");
+        register(graphics, LEFT, "a", "arrow_left");
+        register(graphics, RIGHT, "d", "arrow_right");
+        register(graphics, TURN_LEFT, "q", "end");
+        register(graphics, TURN_RIGHT, "e", "delete");
+        register(graphics, DRAG, "mouse_middle", KeyBinding.NONE_TEXT);
+        register(graphics, CLOSER, KeyBinding.WHEEL_UP_TEXT, "page_up");
+        register(graphics, FURTHER, KeyBinding.WHEEL_DOWN_TEXT, "page_down");
+        register(graphics, FOLLOW, "home", KeyBinding.NONE_TEXT);
     }
 
     private static void register(
-            @NonNull GraphicsContext graphics, @NonNull String id, @NonNull String key) {
+            @NonNull GraphicsContext graphics,
+            @NonNull String id,
+            @NonNull String key,
+            @NonNull String second) {
         graphics.registerAction(
                 new InputAction(
                         id,
                         ClientStrings.format("KEYS_CAMERA"),
                         ClientStrings.format(id.substring(id.indexOf(':') + 1)),
-                        KeyBinding.parse(key)));
+                        KeyBinding.parse(key),
+                        KeyBinding.parse(second)));
     }
 
     /**
@@ -72,6 +79,7 @@ final class CameraKeys {
         if (!io.wantCaptureKeyboard) {
             camera.move(way(keys, RIGHT, LEFT), way(keys, FORWARD, BACK), seconds);
             camera.turn(way(keys, TURN_RIGHT, TURN_LEFT) * KEY_TURN * seconds, 0);
+            camera.zoom((zooming(keys, CLOSER) - zooming(keys, FURTHER)) * KEY_ZOOM * seconds);
         }
         if (!io.wantCaptureMouse) {
             if (keys.isDown(DRAG)) {
@@ -93,8 +101,18 @@ final class CameraKeys {
             camera.follow();
         }
         if (!io.wantCaptureMouse) {
-            camera.zoom((keys.wasPressed(CLOSER) ? 1 : 0) - (keys.wasPressed(FURTHER) ? 1 : 0));
+            camera.zoom(notches(keys, CLOSER) - notches(keys, FURTHER));
         }
+    }
+
+    /** Whether a key is held for it, rather than the wheel turned. */
+    private static int zooming(@NonNull Controls keys, @NonNull String id) {
+        return keys.isDown(id) && keys.heldBinding(id).wheel() == 0 ? 1 : 0;
+    }
+
+    /** Whether the wheel was turned for it. */
+    private static int notches(@NonNull Controls keys, @NonNull String id) {
+        return keys.wasPressed(id) && keys.heldBinding(id).wheel() != 0 ? 1 : 0;
     }
 
     private static double way(@NonNull Controls keys, @NonNull String one, @NonNull String other) {

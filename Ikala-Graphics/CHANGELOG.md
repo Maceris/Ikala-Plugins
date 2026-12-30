@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `OrbitCamera`, a camera that turns, pans and zooms around a point
 - `StagedScene`, which lights a scene plainly to show one thing and puts it back after
 - `postIfOpen` on `GraphicsContext` and `UI`, which runs something on the render thread unless the plugin unloads first
+- A second key for each action (`BindingSlot`), and `Controls.heldBinding` for which of them is held
+- `moveDefaultKey` on `GraphicsContext`, for a game that needs the key of another plugin's action
 - `SlotHandle`, what the effect, emitter, medium, water and light handles have in common
 
 ### Changed

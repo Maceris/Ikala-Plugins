@@ -41,6 +41,9 @@ final class GameKeys {
     /** Selects a character of the player's, with a number from 1 after it. */
     private static final String CHARACTER = "rpg:game_character_";
 
+    /** Where the debug overlay goes, as its own key selects a character. */
+    private static final String DEBUG_KEY = "ctrl+f3";
+
     /** How many characters have a key. */
     private static final int CHARACTERS = 4;
 
@@ -67,6 +70,7 @@ final class GameKeys {
         register(graphics, NEARBY, "b");
         register(graphics, PREVIOUS, "left_bracket");
         register(graphics, NEXT, "right_bracket");
+        graphics.moveDefaultKey(GraphicsManager.DEBUG_OVERLAY_ACTION, KeyBinding.parse(DEBUG_KEY));
         for (int i = 1; i <= CHARACTERS; ++i) {
             graphics.registerAction(
                     new InputAction(

@@ -22,10 +22,10 @@ import java.util.ResourceBundle;
 
 /**
  * The Controls screen, where players rebind every registered {@link InputAction}. Any plugin's menu
- * can open it; it is owned by that plugin's graphics. Clicking a binding waits for the next key or
- * mouse button, with the Ctrl, Shift and Alt held at the time; pressing a modifier and letting go
- * binds the modifier itself, and Escape cancels. While it is open every action reads as up. Main
- * thread only.
+ * can open it; it is owned by that plugin's graphics. Each has two bindings, and pressing the key a
+ * binding already has removes it. Clicking a binding waits for the next key or mouse button, with
+ * the Ctrl, Shift and Alt held at the time; pressing a modifier and letting go binds the modifier
+ * itself, and Escape cancels. While it is open every action reads as up. Main thread only.
  */
 public final class ControlsScreen {
 
@@ -43,7 +43,8 @@ public final class ControlsScreen {
      * @param action Whether this is an action.
      * @param id The action's ID, or blank for a heading.
      * @param label The category or the action's name.
-     * @param binding The binding as shown.
+     * @param binding The first binding as shown.
+     * @param second The second as shown.
      * @param changed Whether it isn't on its default.
      * @param conflict Whether another action has the same binding.
      */
@@ -54,6 +55,7 @@ public final class ControlsScreen {
             @NonNull String id,
             @NonNull String label,
             @NonNull String binding,
+            @NonNull String second,
             boolean changed,
             boolean conflict) {}
 
@@ -93,6 +95,9 @@ public final class ControlsScreen {
     /** The action waiting for a key, or null. */
     private String waiting;
 
+    /** Which of its bindings waits. */
+    private BindingSlot waitingSlot = BindingSlot.FIRST;
+
     /** Whether the frame the wait began on has passed, so the click that began it is ignored. */
     private boolean armed;
 
@@ -126,7 +131,8 @@ public final class ControlsScreen {
                 new SpecBindings()
                         .list("rows", rows)
                         .value("hint", hint)
-                        .handler("rebind", this::rebind)
+                        .handler("rebind", event -> rebind(event, BindingSlot.FIRST))
+                        .handler("rebind-second", event -> rebind(event, BindingSlot.SECOND))
                         .handler("reset", this::reset)
                         .handler("reset-all", this::resetAll)
                         .handler("done", this::done);
@@ -182,18 +188,11 @@ public final class ControlsScreen {
                                 "",
                                 category,
                                 "",
+                                "",
                                 false,
                                 false));
             }
             final String id = action.id();
-            final String binding;
-            if (id.equals(waiting)) {
-                binding = text("CONTROLS_PRESS_KEY");
-            } else if (controls.binding(id).isNone()) {
-                binding = text("CONTROLS_UNBOUND");
-            } else {
-                binding = controls.binding(id).displayName();
-            }
             list.add(
                     new Row(
                             "action/" + id,
@@ -201,7 +200,8 @@ public final class ControlsScreen {
                             true,
                             id,
                             action.name(),
-                            binding,
+                            shown(id, BindingSlot.FIRST),
+                            shown(id, BindingSlot.SECOND),
                             controls.isChanged(id),
                             !controls.conflicts(id).isEmpty()));
         }
@@ -209,12 +209,22 @@ public final class ControlsScreen {
         rows.set(list);
     }
 
+    /** What a binding of an action looks like. */
+    private String shown(@NonNull String id, @NonNull BindingSlot slot) {
+        if (id.equals(waiting) && slot == waitingSlot) {
+            return text("CONTROLS_PRESS_KEY");
+        }
+        final KeyBinding binding = GraphicsManager.getControls().binding(id, slot);
+        return binding.isNone() ? text("CONTROLS_UNBOUND") : binding.displayName();
+    }
+
     /**
      * Start waiting for a key for the row whose binding was clicked.
      *
      * @param event The click.
+     * @param slot Which of its bindings.
      */
-    private void rebind(@NonNull SpecEvent event) {
+    private void rebind(@NonNull SpecEvent event, @NonNull BindingSlot slot) {
         if (!(event.item() instanceof Row row) || !row.action()) {
             return;
         }
@@ -223,6 +233,7 @@ public final class ControlsScreen {
             return;
         }
         waiting = row.id();
+        waitingSlot = slot;
         armed = false;
         pendingModifier = null;
         GraphicsManager.getControls().setSuspended(true);
@@ -314,13 +325,15 @@ public final class ControlsScreen {
     }
 
     /**
-     * Bind the waiting action and stop waiting.
+     * Bind the waiting action and stop waiting. The key it has already removes the binding.
      *
      * @param binding The binding.
      */
     private void bind(@NonNull KeyBinding binding) {
         final String id = Objects.requireNonNull(waiting);
-        GraphicsManager.getControls().rebind(id, binding);
+        final Controls controls = GraphicsManager.getControls();
+        final boolean isSame = controls.binding(id, waitingSlot).equals(binding);
+        controls.rebind(id, waitingSlot, isSame ? KeyBinding.NONE : binding);
         stopWaiting();
     }
 

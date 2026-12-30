@@ -1,6 +1,7 @@
 package com.ikalagaming.graphics;
 
 import com.ikalagaming.graphics.input.InputAction;
+import com.ikalagaming.graphics.input.KeyBinding;
 import com.ikalagaming.graphics.overlay.DebugSection;
 import com.ikalagaming.graphics.scene.debug.DebugLabel;
 import com.ikalagaming.graphics.scene.debug.DebugShape;
@@ -371,6 +372,19 @@ public final class GraphicsContext {
     public void registerAction(@NonNull InputAction action) {
         checkOpen();
         GraphicsManager.getControls().register(ownerKey, action);
+    }
+
+    /**
+     * Have another plugin's action start on another key, such as when a game needs that key itself.
+     * Undone when this plugin unloads.
+     *
+     * @param id The action's ID.
+     * @param binding The key.
+     * @throws IllegalStateException If the plugin was unloaded.
+     */
+    public void moveDefaultKey(@NonNull String id, @NonNull KeyBinding binding) {
+        checkOpen();
+        GraphicsManager.getControls().moveDefault(ownerKey, id, binding);
     }
 
     /**

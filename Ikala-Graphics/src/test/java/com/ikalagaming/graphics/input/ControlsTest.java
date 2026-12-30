@@ -251,6 +251,109 @@ class ControlsTest {
                 () -> new InputAction("Jump", "Movement", "Jump", KeyBinding.NONE));
     }
 
+    /** Either key does it, and the second while the first is held isn't another press. */
+    @Test
+    void testSecondBinding() {
+        final InputAction walk =
+                new InputAction(
+                        "test:walk",
+                        "Movement",
+                        "Walk",
+                        KeyBinding.of(Key.W),
+                        KeyBinding.of(Key.ARROW_UP));
+        final Controls controls = new Controls();
+        controls.register(OWNER, walk);
+        controls.register(OWNER, JUMP);
+        controls.update(holding(Key.ARROW_UP));
+        assertTrue(controls.wasPressed(walk.id()));
+        assertEquals(KeyBinding.of(Key.ARROW_UP), controls.heldBinding(walk.id()));
+        controls.update(holding(Key.ARROW_UP, Key.W));
+        assertFalse(controls.wasPressed(walk.id()));
+        controls.update(holding(Key.W));
+        assertTrue(controls.isDown(walk.id()));
+        assertFalse(controls.wasReleased(walk.id()));
+        controls.update(holding());
+        assertTrue(controls.wasReleased(walk.id()));
+        assertEquals(KeyBinding.NONE, controls.heldBinding(walk.id()));
+
+        // Players are told the first that isn't empty
+        assertEquals(KeyBinding.of(Key.W), controls.binding(walk.id()));
+        controls.rebind(walk.id(), KeyBinding.NONE);
+        assertEquals(KeyBinding.of(Key.ARROW_UP), controls.binding(walk.id()));
+        controls.update(holding(Key.W));
+        assertFalse(controls.isDown(walk.id()));
+
+        assertTrue(controls.conflicts(walk.id()).isEmpty());
+        controls.rebind(JUMP.id(), BindingSlot.SECOND, KeyBinding.of(Key.ARROW_UP));
+        assertEquals(List.of(JUMP.id()), controls.conflicts(walk.id()));
+        assertEquals(List.of(walk.id()), controls.conflicts(JUMP.id()));
+        controls.reset(walk.id());
+        controls.reset(JUMP.id());
+        assertFalse(controls.isChanged(walk.id()));
+        assertEquals(KeyBinding.NONE, controls.binding(JUMP.id(), BindingSlot.SECOND));
+    }
+
+    /** A game can start another plugin's action on another key, until it unloads. */
+    @Test
+    void testMovedDefault() {
+        final String game = "Game#2";
+        final Controls controls = new Controls();
+        controls.register(OWNER, DEBUG);
+        controls.moveDefault(game, DEBUG.id(), KeyBinding.of(Key.F7));
+        assertEquals(KeyBinding.of(Key.F7), controls.binding(DEBUG.id()));
+        assertFalse(controls.isChanged(DEBUG.id()));
+        controls.rebind(DEBUG.id(), KeyBinding.of(Key.F3));
+        assertEquals(KeyBinding.of(Key.F3), controls.binding(DEBUG.id()));
+        assertTrue(controls.isChanged(DEBUG.id()));
+        controls.reset(DEBUG.id());
+        assertEquals(KeyBinding.of(Key.F7), controls.binding(DEBUG.id()));
+        assertEquals(0, controls.removeAllOwnedBy(game));
+        assertEquals(KeyBinding.of(Key.F3), controls.binding(DEBUG.id()));
+    }
+
+    /** More modifiers win whichever slot they are in. */
+    @Test
+    void testSecondBindingWithModifiers() {
+        final Controls controls = new Controls();
+        controls.register(OWNER, JUMP);
+        controls.register(OWNER, DEBUG);
+        controls.rebind(JUMP.id(), BindingSlot.SECOND, KeyBinding.parse("ctrl+f3"));
+        controls.update(holding(Key.F3, Key.MOD_CTRL));
+        assertTrue(controls.isDown(JUMP.id()));
+        assertFalse(controls.isDown(DEBUG.id()));
+    }
+
+    /**
+     * Each binding is saved by itself, so a file from before there were two leaves the second on
+     * its default.
+     *
+     * @param folder A scratch folder.
+     */
+    @Test
+    void testSaveSecondBinding(@TempDir Path folder) throws Exception {
+        final InputAction walk =
+                new InputAction(
+                        "test:walk",
+                        "Movement",
+                        "Walk",
+                        KeyBinding.of(Key.W),
+                        KeyBinding.of(Key.ARROW_UP));
+        final Path file = folder.resolve("controls.yml");
+        Files.writeString(file, "bindings:\n  test:walk: t\n");
+        final Controls controls = new Controls();
+        controls.open(file);
+        controls.register(OWNER, walk);
+        assertEquals(KeyBinding.of(Key.T), controls.binding(walk.id(), BindingSlot.FIRST));
+        assertEquals(KeyBinding.of(Key.ARROW_UP), controls.binding(walk.id(), BindingSlot.SECOND));
+        controls.rebind(walk.id(), BindingSlot.SECOND, KeyBinding.NONE);
+
+        final Controls loaded = new Controls();
+        loaded.open(file);
+        loaded.register(OWNER, walk);
+        assertEquals(KeyBinding.of(Key.T), loaded.binding(walk.id(), BindingSlot.FIRST));
+        assertEquals(KeyBinding.NONE, loaded.binding(walk.id(), BindingSlot.SECOND));
+    }
+
     /** Actions are listed by category in the order categories first appear. */
     @Test
     void testOrder() {

@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +31,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * saved to a file. Each drawn frame, {@link #update} reads the keys once; code then asks {@link
  * #isDown} for held actions like walking and {@link #wasPressed} for presses like opening a menu.
  *
+ * <p>An action can have two bindings, one for each {@link BindingSlot}, and is held while either
+ * is. Pressing one while the other is held isn't a new press.
+ *
  * <p>When two held bindings share a key, the one with more modifiers wins that frame, so Ctrl+F3
  * doesn't also press F3. Bindings for actions no plugin has registered, as when a mod is unloaded,
  * are kept and saved.
@@ -40,14 +44,16 @@ public final class Controls {
     /** The settings file's map of action ID to binding. */
     public static final String BINDINGS_KEY = "bindings";
 
+    /** The same for the second binding of actions. */
+    public static final String SECOND_BINDINGS_KEY = "second_bindings";
+
+    private static final List<BindingSlot> SLOTS = List.of(BindingSlot.values());
+
     /** An action and the plugin that registered it. */
     private record Registered(@NonNull InputAction action, @NonNull String owner) {}
 
     /** Guards everything here. */
     private final ReentrantLock lock = new ReentrantLock();
-
-    /** The bindings held, by action, as {@link #update} finds them. Guarded by {@link #lock}. */
-    private final Map<String, KeyBinding> heldScratch = new HashMap<>();
 
     /**
      * The most modifiers among held bindings, by key ordinal, -1 for none, as {@link #update} finds
@@ -58,11 +64,18 @@ public final class Controls {
     /** Registered actions by ID, in registration order. */
     private final Map<String, Registered> actions = new LinkedHashMap<>();
 
-    /** Bindings that differ from the defaults, by action ID, including unregistered actions. */
-    private final Map<String, KeyBinding> overrides = new TreeMap<>();
+    /** A default binding in place of an action's own, and the plugin that wants it. */
+    private record Moved(@NonNull KeyBinding binding, @NonNull String owner) {}
 
-    /** The actions held as of the last update. */
-    private final Map<String, Boolean> down = new HashMap<>();
+    /** First bindings that actions start on instead of their own, by action ID. */
+    private final Map<String, Moved> moved = new HashMap<>();
+
+    /** Bindings that differ from the defaults, by action ID, including unregistered actions. */
+    private final Map<BindingSlot, Map<String, KeyBinding>> overrides =
+            new EnumMap<>(BindingSlot.class);
+
+    /** The binding each action was held with as of the last update, or none if it wasn't. */
+    private final Map<String, KeyBinding> down = new HashMap<>();
 
     /** The actions pressed or released by the last update. */
     private final Map<String, Boolean> pressed = new HashMap<>();
@@ -80,6 +93,11 @@ public final class Controls {
 
     /** Where bindings are saved, or null to not save them. */
     private volatile Path file;
+
+    /** Nothing registered, and nothing bound. */
+    public Controls() {
+        SLOTS.forEach(slot -> overrides.put(slot, new TreeMap<>()));
+    }
 
     /**
      * Read the saved bindings from a file, and save to it from now on. A missing file is no
@@ -114,6 +132,30 @@ public final class Controls {
     }
 
     /**
+     * Have an action start on another key than whoever registered it wants, such as when a game
+     * needs that key itself. What the player bound it to stays, and resetting it goes back to this.
+     *
+     * @param owner Who wants it, so it goes when they unload.
+     * @param id The action's ID, which may be registered later.
+     * @param binding The first binding to start on.
+     */
+    public void moveDefault(
+            @NonNull String owner, @NonNull String id, @NonNull KeyBinding binding) {
+        lock.lock();
+        try {
+            moved.put(id, new Moved(binding, owner));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** What an action starts on. The lock is held. */
+    private KeyBinding defaultBinding(@NonNull InputAction action, @NonNull BindingSlot slot) {
+        final Moved other = slot == BindingSlot.FIRST ? moved.get(action.id()) : null;
+        return other == null ? action.defaultBinding(slot) : other.binding();
+    }
+
+    /**
      * Remove every action an owner registered. Their bindings are kept.
      *
      * @param owner The owner.
@@ -133,6 +175,7 @@ public final class Controls {
                 pressed.remove(id);
                 released.remove(id);
             }
+            moved.values().removeIf(other -> other.owner().equals(owner));
             return gone.size();
         } finally {
             lock.unlock();
@@ -177,39 +220,62 @@ public final class Controls {
     }
 
     /**
+     * The key to tell players about for an action.
+     *
+     * @param id The action's ID.
+     * @return Its first binding, or its second if the first is empty.
+     */
+    public KeyBinding binding(@NonNull String id) {
+        final KeyBinding first = binding(id, BindingSlot.FIRST);
+        return first.isNone() ? binding(id, BindingSlot.SECOND) : first;
+    }
+
+    /**
      * What an action is bound to.
      *
      * @param id The action's ID.
+     * @param slot Which of its bindings.
      * @return The player's binding, else the action's default, else {@link KeyBinding#NONE}.
      */
-    public KeyBinding binding(@NonNull String id) {
+    public KeyBinding binding(@NonNull String id, @NonNull BindingSlot slot) {
         lock.lock();
         try {
-            final KeyBinding override = overrides.get(id);
+            final KeyBinding override = overrides.get(slot).get(id);
             if (override != null) {
                 return override;
             }
             final Registered registered = actions.get(id);
-            return registered == null ? KeyBinding.NONE : registered.action().defaultBinding();
+            return registered == null ? KeyBinding.NONE : defaultBinding(registered.action(), slot);
         } finally {
             lock.unlock();
         }
     }
 
     /**
-     * Bind an action to a key, and save. Binding it to its default forgets the override.
+     * Bind the first key of an action, and save.
      *
      * @param id The action's ID.
      * @param binding The new binding, which may be {@link KeyBinding#NONE}.
      */
     public void rebind(@NonNull String id, @NonNull KeyBinding binding) {
+        rebind(id, BindingSlot.FIRST, binding);
+    }
+
+    /**
+     * Bind an action to a key, and save. Binding it to its default forgets the override.
+     *
+     * @param id The action's ID.
+     * @param slot Which of its bindings.
+     * @param binding The new binding, which may be {@link KeyBinding#NONE}.
+     */
+    public void rebind(@NonNull String id, @NonNull BindingSlot slot, @NonNull KeyBinding binding) {
         lock.lock();
         try {
             final Registered registered = actions.get(id);
-            if (registered != null && registered.action().defaultBinding().equals(binding)) {
-                overrides.remove(id);
+            if (registered != null && defaultBinding(registered.action(), slot).equals(binding)) {
+                overrides.get(slot).remove(id);
             } else {
-                overrides.put(id, binding);
+                overrides.get(slot).put(id, binding);
             }
         } finally {
             lock.unlock();
@@ -218,14 +284,14 @@ public final class Controls {
     }
 
     /**
-     * Put an action back on its default, and save.
+     * Put both bindings of an action back on their defaults, and save.
      *
      * @param id The action's ID.
      */
     public void reset(@NonNull String id) {
         lock.lock();
         try {
-            overrides.remove(id);
+            overrides.values().forEach(changed -> changed.remove(id));
         } finally {
             lock.unlock();
         }
@@ -236,7 +302,7 @@ public final class Controls {
     public void resetAll() {
         lock.lock();
         try {
-            overrides.keySet().removeIf(actions::containsKey);
+            overrides.values().forEach(changed -> changed.keySet().removeIf(actions::containsKey));
         } finally {
             lock.unlock();
         }
@@ -244,22 +310,22 @@ public final class Controls {
     }
 
     /**
-     * Whether the player changed an action's binding.
+     * Whether the player changed either binding of an action.
      *
      * @param id The action's ID.
-     * @return True if it isn't on its default.
+     * @return True if it isn't on its defaults.
      */
     public boolean isChanged(@NonNull String id) {
         lock.lock();
         try {
-            return overrides.containsKey(id);
+            return overrides.values().stream().anyMatch(changed -> changed.containsKey(id));
         } finally {
             lock.unlock();
         }
     }
 
     /**
-     * The other registered actions bound to the same key and modifiers as one.
+     * The other registered actions that share a key with the same modifiers with one.
      *
      * @param id The action's ID.
      * @return Their IDs, empty if it is unbound.
@@ -267,12 +333,18 @@ public final class Controls {
     public List<String> conflicts(@NonNull String id) {
         lock.lock();
         try {
-            final KeyBinding binding = binding(id);
-            if (binding.isNone()) {
-                return List.of();
-            }
+            final List<KeyBinding> own =
+                    SLOTS.stream()
+                            .map(slot -> binding(id, slot))
+                            .filter(binding -> !binding.isNone())
+                            .toList();
             return actions.keySet().stream()
-                    .filter(other -> !other.equals(id) && binding(other).equals(binding))
+                    .filter(other -> !other.equals(id))
+                    .filter(
+                            other ->
+                                    SLOTS.stream()
+                                            .map(slot -> binding(other, slot))
+                                            .anyMatch(own::contains))
                     .toList();
         } finally {
             lock.unlock();
@@ -291,29 +363,62 @@ public final class Controls {
             final KeyState state = suspended ? KeyState.NONE : keys;
             // The most modifiers among held bindings on each key wins. Kept between updates, as
             // the main loop runs this many times a frame
-            final Map<String, KeyBinding> held = heldScratch;
             final int[] most = mostScratch;
-            held.clear();
             Arrays.fill(most, -1);
             for (String id : actions.keySet()) {
-                final KeyBinding binding = binding(id);
-                if (binding.isHeld(state)) {
-                    held.put(id, binding);
-                    final int key = binding.key().ordinal();
-                    most[key] = Math.max(most[key], binding.modifierCount());
+                for (int i = 0; i < SLOTS.size(); ++i) {
+                    final KeyBinding binding = binding(id, SLOTS.get(i));
+                    if (binding.isHeld(state)) {
+                        final int key = binding.key().ordinal();
+                        most[key] = Math.max(most[key], binding.modifierCount());
+                    }
                 }
             }
             for (String id : actions.keySet()) {
-                final KeyBinding binding = held.get(id);
-                final boolean now =
-                        binding != null && binding.modifierCount() == most[binding.key().ordinal()];
-                final boolean before = Boolean.TRUE.equals(down.put(id, now));
+                final KeyBinding binding = winner(id, state);
+                final boolean now = !binding.isNone();
+                final KeyBinding last = down.put(id, binding);
+                final boolean before = last != null && !last.isNone();
                 // Each update the wheel turns in is a notch of its own, so a press
-                final boolean turn = binding != null && binding.wheel() != 0;
+                final boolean turn = binding.wheel() != 0;
                 pressed.put(id, now && (!before || turn) && !wasBlocked);
                 released.put(id, !now && before);
             }
             wasBlocked = keys.keyboardBlocked();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * The binding of an action that is held and has the most modifiers of all on its key. The lock
+     * is held.
+     *
+     * @param id The action's ID.
+     * @param state The keys held.
+     * @return The first such one, or {@link KeyBinding#NONE}.
+     */
+    private KeyBinding winner(@NonNull String id, @NonNull KeyState state) {
+        for (int i = 0; i < SLOTS.size(); ++i) {
+            final KeyBinding binding = binding(id, SLOTS.get(i));
+            if (binding.isHeld(state)
+                    && binding.modifierCount() == mostScratch[binding.key().ordinal()]) {
+                return binding;
+            }
+        }
+        return KeyBinding.NONE;
+    }
+
+    /**
+     * Which binding an action is held with, as of the last update, for what depends on the key.
+     *
+     * @param id The action's ID.
+     * @return The binding, the first if both are held, or {@link KeyBinding#NONE} if neither is.
+     */
+    public KeyBinding heldBinding(@NonNull String id) {
+        lock.lock();
+        try {
+            return down.getOrDefault(id, KeyBinding.NONE);
         } finally {
             lock.unlock();
         }
@@ -326,12 +431,7 @@ public final class Controls {
      * @return True if held; false if not, or if it isn't registered.
      */
     public boolean isDown(@NonNull String id) {
-        lock.lock();
-        try {
-            return Boolean.TRUE.equals(down.get(id));
-        } finally {
-            lock.unlock();
-        }
+        return !heldBinding(id).isNone();
     }
 
     /**
@@ -397,16 +497,32 @@ public final class Controls {
             log.warn("Could not read the key bindings in {}", file, e);
             return;
         }
-        if (!(root instanceof Map<?, ?> map)
-                || !(map.get(BINDINGS_KEY) instanceof Map<?, ?> saved)) {
+        if (!(root instanceof Map<?, ?> map)) {
             return;
         }
+        for (BindingSlot slot : SLOTS) {
+            if (map.get(keyOf(slot)) instanceof Map<?, ?> saved) {
+                load(slot, saved, file);
+            }
+        }
+    }
+
+    /** Where the settings file has the bindings of a slot. */
+    private static String keyOf(@NonNull BindingSlot slot) {
+        return switch (slot) {
+            case FIRST -> BINDINGS_KEY;
+            case SECOND -> SECOND_BINDINGS_KEY;
+        };
+    }
+
+    private void load(@NonNull BindingSlot slot, @NonNull Map<?, ?> saved, @NonNull Path file) {
         lock.lock();
         try {
-            overrides.clear();
+            final Map<String, KeyBinding> changed = overrides.get(slot);
+            changed.clear();
             for (Map.Entry<?, ?> entry : saved.entrySet()) {
                 try {
-                    overrides.put(
+                    changed.put(
                             String.valueOf(entry.getKey()),
                             KeyBinding.parse(String.valueOf(entry.getValue())));
                 } catch (IllegalArgumentException e) {
@@ -424,10 +540,18 @@ public final class Controls {
         if (file == null) {
             return;
         }
-        final Map<String, String> saved = new LinkedHashMap<>();
+        final Map<String, Map<String, String>> saved = new LinkedHashMap<>();
         lock.lock();
         try {
-            overrides.forEach((id, binding) -> saved.put(id, binding.toString()));
+            for (BindingSlot slot : SLOTS) {
+                if (!overrides.get(slot).isEmpty()) {
+                    final Map<String, String> bindings = new LinkedHashMap<>();
+                    overrides
+                            .get(slot)
+                            .forEach((id, binding) -> bindings.put(id, binding.toString()));
+                    saved.put(keyOf(slot), bindings);
+                }
+            }
         } finally {
             lock.unlock();
         }
@@ -440,7 +564,7 @@ public final class Controls {
             SafeFiles.write(
                     file,
                     "# Key bindings that differ from the defaults, by action ID\n"
-                            + new Yaml(options).dump(Map.of(BINDINGS_KEY, saved)));
+                            + new Yaml(options).dump(saved));
         } catch (IOException e) {
             log.warn("Could not save the key bindings to {}", file, e);
         }

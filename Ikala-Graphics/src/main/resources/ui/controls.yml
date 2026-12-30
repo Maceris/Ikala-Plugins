@@ -1,4 +1,4 @@
-# The Controls screen: every action plugins registered, by category, with the key each is bound to.
+# The Controls screen: every action plugins registered, by category, with the two keys each can have.
 # Clicking a binding waits for the next key or mouse button. The rows, the handlers and the @ text
 # come from ControlsScreen.java and the Graphics plugin's strings.properties.
 surface:
@@ -30,18 +30,24 @@ templates:
             - { type: label, id: name, text: "{row.label}", width: grow }
             - { type: label, id: conflict, text: "@CONTROLS_CONFLICT", classes: [error-text], visible: "{row.conflict}" }
             - type: button
-              id: binding
-              text: "{row.binding}"
-              width: 200
-              height: 32
-              onClick: rebind
-            - type: button
               id: reset
               text: "@CONTROLS_RESET"
               width: 90
               height: 32
               visible: "{row.changed}"
               onClick: reset
+            - type: button
+              id: binding
+              text: "{row.binding}"
+              width: 170
+              height: 32
+              onClick: rebind
+            - type: button
+              id: second
+              text: "{row.second}"
+              width: 170
+              height: 32
+              onClick: rebind-second
 
 content:
   type: column
@@ -57,7 +63,7 @@ content:
     - { type: label, id: hint, text: "{hint}", classes: [muted] }
     - type: scroll
       id: list
-      width: 760
+      width: 900
       height: 460
       border: true
       children:

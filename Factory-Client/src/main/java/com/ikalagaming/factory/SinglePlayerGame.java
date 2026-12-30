@@ -778,14 +778,14 @@ public final class SinglePlayerGame {
     }
 
     /**
-     * The character a key bound to an action types, if it is a plain letter, digit or slash, so the
-     * chat box can undo it when the key that opened the box types it too.
+     * The character the key an action was just pressed with types, if it is a plain letter, digit
+     * or slash, so the chat box can undo it when the key that opened the box types it too.
      *
      * @param action The action.
      * @return The character, or blank.
      */
     private static String typedBy(@NonNull String action) {
-        final KeyBinding binding = GraphicsManager.getControls().binding(action);
+        final KeyBinding binding = GraphicsManager.getControls().heldBinding(action);
         if (binding.ctrl() || binding.alt()) {
             return "";
         }
