@@ -264,12 +264,31 @@ final class Turns {
     }
 
     /**
+     * End the turn of a character, or take that back. Once everyone has ended theirs it is too late
+     * for that.
+     *
+     * @param who The character.
+     * @param on Whether to end it.
+     */
+    void endTurn(long who, boolean on) {
+        final InTurns turns = state.get(Parts.IN_TURNS, who);
+        if (turns == null || encounter(turns.encounter()).worldTurn()) {
+            return;
+        }
+        if (on) {
+            end(who);
+        } else if (turns.joined()) {
+            state.attach(Parts.IN_TURNS, who, turns.resume());
+        }
+    }
+
+    /**
      * End the turn of a player's characters.
      *
      * @param who One of them.
      * @param player The player.
      */
-    void endTurn(long who, @NonNull String player) {
+    void endTurns(long who, @NonNull String player) {
         final InTurns turns = state.get(Parts.IN_TURNS, who);
         if (turns == null || encounter(turns.encounter()).worldTurn()) {
             return;

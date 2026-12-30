@@ -12,6 +12,8 @@ import com.ikalagaming.rpg.client.scene.MapCamera;
 
 import lombok.NonNull;
 
+import java.util.function.IntConsumer;
+
 /** Moves the camera with keys and the mouse, all of which players can change. */
 final class CameraKeys {
 
@@ -24,6 +26,7 @@ final class CameraKeys {
     private static final String DRAG = "rpg:camera_drag";
     private static final String CLOSER = "rpg:camera_closer";
     private static final String FURTHER = "rpg:camera_further";
+    private static final String DOWN = "rpg:camera_down";
     private static final String FOLLOW = "rpg:camera_follow";
 
     /** How far it turns for each pixel the mouse moves, in degrees. */
@@ -51,6 +54,7 @@ final class CameraKeys {
         register(graphics, CLOSER, KeyBinding.WHEEL_UP_TEXT, "page_up");
         register(graphics, FURTHER, KeyBinding.WHEEL_DOWN_TEXT, "page_down");
         register(graphics, FOLLOW, "home", KeyBinding.NONE_TEXT);
+        register(graphics, DOWN, "o", KeyBinding.NONE_TEXT);
     }
 
     private static void register(
@@ -93,14 +97,21 @@ final class CameraKeys {
      * frames.
      *
      * @param camera The camera.
+     * @param turned Told how many notches the wheel was turned if that is for something else than
+     *     zooming, or null.
      */
-    static void poll(@NonNull MapCamera camera) {
+    static void poll(@NonNull MapCamera camera, IntConsumer turned) {
         final Controls keys = GraphicsManager.getControls();
         final IkIO io = IkGui.getIO();
         if (!io.wantCaptureKeyboard && keys.wasPressed(FOLLOW)) {
             camera.follow();
         }
-        if (!io.wantCaptureMouse) {
+        if (!io.wantCaptureKeyboard && keys.wasPressed(DOWN)) {
+            camera.toggleDown();
+        }
+        if (turned != null) {
+            turned.accept(notches(keys, CLOSER) - notches(keys, FURTHER));
+        } else if (!io.wantCaptureMouse) {
             camera.zoom(notches(keys, CLOSER) - notches(keys, FURTHER));
         }
     }

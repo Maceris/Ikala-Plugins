@@ -45,6 +45,9 @@ import java.util.stream.Stream;
  *     they don't, but it can still be said.
  * @param inHand Whether the instrument has to be in one's hands, rather than anywhere on oneself.
  * @param harms Whether it does harm, so that nobody should do it by accident.
+ * @param bar Where it is among what characters have at hand all the time, the lowest first, or 0 if
+ *     it isn't.
+ * @param isUse Whether it is what its instrument is for.
  */
 public record ActionKind(
         @NonNull String id,
@@ -67,7 +70,9 @@ public record ActionKind(
         @NonNull Menu menu,
         Formula offered,
         boolean inHand,
-        boolean harms) {
+        boolean harms,
+        int bar,
+        boolean isUse) {
 
     /** What the outcome is under if there is no check. */
     public static final String ALWAYS = "";

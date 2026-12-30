@@ -50,6 +50,9 @@ public final class MessageIds {
     /** How a check came about. */
     public static final String CHECK_DETAIL = "check.detail";
 
+    /** There is nothing to roll for. */
+    public static final String ROLL_NOTHING = "roll.nothing";
+
     /** There is no such action. */
     public static final String ACTION_UNKNOWN = "action.unknown";
 
@@ -263,6 +266,7 @@ public final class MessageIds {
                 List.of(
                         ORDER_NOT_YOURS,
                         ORDER_TOO_MANY,
+                        ROLL_NOTHING,
                         ACTION_HELPLESS,
                         ACTION_OUT_OF_ACTIONS,
                         WALK_NO_WAY,

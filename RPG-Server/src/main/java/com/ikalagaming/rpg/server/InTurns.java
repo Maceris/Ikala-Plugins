@@ -38,6 +38,15 @@ record InTurns(
     }
 
     /**
+     * This with the turn going on after all.
+     *
+     * @return The changed one.
+     */
+    InTurns resume() {
+        return new InTurns(encounter, joined, asked, false, moveLeft, actionsLeft);
+    }
+
+    /**
      * This after walking.
      *
      * @param far How far.

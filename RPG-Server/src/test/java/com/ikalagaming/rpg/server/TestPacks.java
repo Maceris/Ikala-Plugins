@@ -73,6 +73,20 @@ public final class TestPacks {
                   badly: { say: badly }
                 """);
         write(
+                "rules/checks/ask.yml",
+                "{ total: 2d6, adds: { strength: actor.strength }, asked: true, against: 12,"
+                        + " degrees: { well: total >= against, badly: otherwise } }");
+        write(
+                "rules/actions/tug.yml",
+                """
+                patient: { tag: solid }
+                until: shape!ruined
+                check: rules:ask
+                then:
+                  well: { do: { set_state: shape!ruined }, say: well }
+                  badly: { say: badly }
+                """);
+        write(
                 "rules/actions/heave.yml",
                 "{ patient: { tag: solid }, cost: 3, do: { set_state: paint!red } }");
         write(

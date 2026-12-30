@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.input.KeyBinding;
 import com.ikalagaming.rpg.client.ClientStrings;
 import com.ikalagaming.rpg.client.Moment;
 import com.ikalagaming.rpg.client.TextPlayer;
+import com.ikalagaming.rpg.client.play.Hotbar;
 import com.ikalagaming.rpg.language.GameCommand;
 import com.ikalagaming.rpg.message.ToClient;
 
@@ -16,6 +17,7 @@ import lombok.NonNull;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Everything there is a key for besides the camera, all of which players can change. */
 final class GameKeys {
@@ -40,6 +42,56 @@ final class GameKeys {
 
     /** Selects a character of the player's, with a number from 1 after it. */
     private static final String CHARACTER = "rpg:game_character_";
+
+    private static final String END_TURN = "rpg:game_end_turn";
+    private static final String THROW = "rpg:game_throw";
+    private static final String HIDE = "rpg:game_hide";
+
+    /** Uses a place of the bar, with a number from 1 after it. */
+    private static final String SLOT = "rpg:game_slot_";
+
+    /** The keys of the bar, along the top of the keyboard. */
+    private static final List<String> SLOT_KEYS =
+            List.of(
+                    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "zero",
+                    "minus", "equals");
+
+    /** And on the number pad. */
+    private static final List<String> SLOT_PAD =
+            List.of(
+                    "numpad_one",
+                    "numpad_two",
+                    "numpad_three",
+                    "numpad_four",
+                    "numpad_five",
+                    "numpad_six",
+                    "numpad_seven",
+                    "numpad_eight",
+                    "numpad_nine",
+                    "numpad_zero",
+                    "numpad_subtract",
+                    "numpad_add");
+
+    /** What keys whose names are longer than what is on them look like. */
+    private static final Map<String, String> SIGNS =
+            Map.ofEntries(
+                    Map.entry("one", "1"),
+                    Map.entry("two", "2"),
+                    Map.entry("three", "3"),
+                    Map.entry("four", "4"),
+                    Map.entry("five", "5"),
+                    Map.entry("six", "6"),
+                    Map.entry("seven", "7"),
+                    Map.entry("eight", "8"),
+                    Map.entry("nine", "9"),
+                    Map.entry("zero", "0"),
+                    Map.entry("minus", "-"),
+                    Map.entry("equals", "="));
+
+    /** The key of each place, and what was last written for it. */
+    private static final KeyBinding[] BOUND = new KeyBinding[Hotbar.COLUMNS];
+
+    private static final String[] WRITTEN = new String[Hotbar.COLUMNS];
 
     /** Where the debug overlay goes, as its own key selects a character. */
     private static final String DEBUG_KEY = "ctrl+f3";
@@ -70,6 +122,18 @@ final class GameKeys {
         register(graphics, NEARBY, "b");
         register(graphics, PREVIOUS, "left_bracket");
         register(graphics, NEXT, "right_bracket");
+        register(graphics, END_TURN, "backspace");
+        register(graphics, THROW, "x");
+        register(graphics, HIDE, "f10");
+        for (int i = 0; i < Hotbar.COLUMNS; ++i) {
+            graphics.registerAction(
+                    new InputAction(
+                            SLOT + (i + 1),
+                            ClientStrings.format("KEYS_BAR"),
+                            ClientStrings.format("game_slot", i + 1),
+                            KeyBinding.parse(SLOT_KEYS.get(i)),
+                            KeyBinding.parse(SLOT_PAD.get(i))));
+        }
         graphics.moveDefaultKey(GraphicsManager.DEBUG_OVERLAY_ACTION, KeyBinding.parse(DEBUG_KEY));
         for (int i = 1; i <= CHARACTERS; ++i) {
             graphics.registerAction(
@@ -139,6 +203,20 @@ final class GameKeys {
                             ? GameCommand.TAKE_TURNS
                             : GameCommand.LEAVE_TURNS);
         }
+        if (keys.wasPressed(END_TURN)) {
+            window.endTurn();
+        }
+        if (keys.wasPressed(THROW)) {
+            window.aimThrow();
+        }
+        if (keys.wasPressed(HIDE)) {
+            window.toggleHidden();
+        }
+        for (int i = 0; i < Hotbar.COLUMNS; ++i) {
+            if (keys.wasPressed(SLOT + (i + 1))) {
+                window.use(i);
+            }
+        }
         final List<?> own = now.own();
         final int current = own.indexOf(now.self());
         if (keys.wasPressed(PREVIOUS)) {
@@ -198,6 +276,23 @@ final class GameKeys {
     static String examining() {
         final Controls keys = GraphicsManager.getControls();
         return keys == null ? "" : String.valueOf(keys.binding(EXAMINE)).toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * What to press for a place of the bar.
+     *
+     * @param place Which, from 0.
+     * @return The key, as short as it goes.
+     */
+    static String slot(int place) {
+        final Controls keys = GraphicsManager.getControls();
+        final KeyBinding now = keys == null ? KeyBinding.NONE : keys.binding(SLOT + (place + 1));
+        if (!now.equals(BOUND[place])) {
+            BOUND[place] = now;
+            final String name = now.toString();
+            WRITTEN[place] = SIGNS.getOrDefault(name, now.displayName());
+        }
+        return WRITTEN[place];
     }
 
     private static boolean isHeld(@NonNull String id) {

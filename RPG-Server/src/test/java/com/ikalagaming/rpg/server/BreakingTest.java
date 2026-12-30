@@ -127,7 +127,7 @@ class BreakingTest extends GameFixture {
                     () -> {
                         if (ann.told.removeIf(MessageIds.ACTION_OUT_OF_ACTIONS::equals)) {
                             assertEquals(0, ann.member(mira).actionsLeft());
-                            ann.ask(new ToServer.EndTurn(mira));
+                            ann.ask(new ToServer.EndTurns(mira));
                         } else if (ann.mode(mira) == Mode.TURN && ann.plans.get(mira).held()) {
                             ann.ask(new ToServer.CarryOn(mira));
                         }
@@ -180,7 +180,7 @@ class BreakingTest extends GameFixture {
         game.order(GOOSE, new Step.Act(SHOVE, TABLE, null), false);
         tick(ROUND);
         assertEquals(0, tries());
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         until(() -> ann.member(mira).round() == 2);
         // Those who see it are told
         assertEquals(3, tries());

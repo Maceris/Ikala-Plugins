@@ -43,7 +43,22 @@ public sealed interface ToServer {
      *
      * @param who One of them, since they can be in different encounters.
      */
-    record EndTurn(@NonNull ThingId who) implements ToServer {}
+    record EndTurns(@NonNull ThingId who) implements ToServer {}
+
+    /**
+     * End the turn of one character, or take that back while others still have theirs.
+     *
+     * @param who The character.
+     * @param on Whether to end it.
+     */
+    record EndTurn(@NonNull ThingId who, boolean on) implements ToServer {}
+
+    /**
+     * Roll the dice for something a character is about to do.
+     *
+     * @param who The character, which is {@link ToClient.Member#rolling rolling}.
+     */
+    record Roll(@NonNull ThingId who) implements ToServer {}
 
     /**
      * Pause everything, or carry on.

@@ -61,6 +61,9 @@ public final class Sayings {
     /** In {@link #ACTIONS_FILE}, words for the ways checks can go. */
     public static final String KEY_DEGREES = "degrees";
 
+    /** What is added to checks. */
+    public static final String KEY_ADDS = "adds";
+
     /** In the info, how to say each fact. */
     public static final String KEY_FACTS = "facts";
 
@@ -98,7 +101,11 @@ public final class Sayings {
                     Field.map(
                             KEY_DEGREES,
                             Field.text("word", null, "The word"),
-                            "Words for the ways checks can go"));
+                            "Words for the ways checks can go"),
+                    Field.map(
+                            KEY_ADDS,
+                            Field.text("bonus", null, "Its name"),
+                            "What is added to checks"));
 
     /** What to say about a fact. */
     public static final Schema REMARK =
@@ -155,6 +162,9 @@ public final class Sayings {
 
     /** Words for the ways checks can go. */
     final Map<String, String> degrees = new HashMap<>();
+
+    /** What is added to checks. */
+    final Map<String, String> adds = new HashMap<>();
 
     /** What tags are called there. */
     final Map<String, Map<String, Object>> tags = new HashMap<>();
@@ -383,6 +393,7 @@ public final class Sayings {
         fields(all.get(KEY_COMMANDS)).forEach((id, given) -> labels.put(id, label(given)));
         fields(all.get(KEY_DEGREES))
                 .forEach((degree, word) -> degrees.put(degree, String.valueOf(word)));
+        fields(all.get(KEY_ADDS)).forEach((add, name) -> adds.put(add, String.valueOf(name)));
     }
 
     private static Label label(Object given) {

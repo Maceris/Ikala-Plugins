@@ -18,6 +18,15 @@ final class Tints {
     /** Around one. */
     static final int EDGE = Color.rgba(255, 255, 255, 60);
 
+    /** What is left to move in a turn. */
+    static final int MOVE = Color.rgba(70, 120, 90, 255);
+
+    /** What of that would be used. */
+    static final int USED = Color.rgba(170, 140, 60, 255);
+
+    /** What is written on {@link #PAPER}. */
+    static final int INK = Color.rgba(30, 28, 24, 255);
+
     /** Behind a character's picture. */
     static final int PAPER = Color.rgba(228, 221, 203, 255);
 

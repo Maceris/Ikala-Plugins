@@ -22,6 +22,9 @@ public final class MapCamera {
     /** The highest it tilts, in degrees. From any higher, flat characters can't be told apart. */
     public static final double MOST_PITCH = 50;
 
+    /** How far down it looks when it looks straight down, short of losing which way is up. */
+    private static final double DOWN_PITCH = 88;
+
     /** The closest it gets, in meters. */
     public static final double NEAREST = 4;
 
@@ -63,6 +66,9 @@ public final class MapCamera {
     private double wantedPitch = pitch;
     private double wantedDistance = distance;
 
+    /** Whether it looks straight down, whatever {@link #wantedPitch} is for otherwise. */
+    private boolean isDown;
+
     /**
      * Move over the map, which stops following.
      *
@@ -93,7 +99,15 @@ public final class MapCamera {
      */
     public void turn(double yaw, double pitch) {
         wantedYaw += yaw;
+        if (isDown) {
+            return;
+        }
         wantedPitch = Math.clamp(wantedPitch + pitch, LEAST_PITCH, MOST_PITCH);
+    }
+
+    /** Look straight down on the map, or stop that. */
+    public void toggleDown() {
+        isDown = !isDown;
     }
 
     /**
@@ -130,6 +144,7 @@ public final class MapCamera {
      */
     public void set(@NonNull Vector3dc place, double yaw, double pitch, double distance) {
         isFollowing = false;
+        isDown = false;
         wantedFocus.set(place).add(0, FOCUS_HEIGHT, 0);
         wantedYaw = yaw;
         wantedPitch = pitch;
@@ -141,7 +156,7 @@ public final class MapCamera {
     public void jump() {
         focus.set(wantedFocus);
         yaw = wantedYaw;
-        pitch = wantedPitch;
+        pitch = isDown ? DOWN_PITCH : wantedPitch;
         distance = wantedDistance;
         place();
     }
@@ -160,7 +175,7 @@ public final class MapCamera {
         final double part = 1 - Math.exp(-seconds * EAGER);
         focus.lerp(wantedFocus, part);
         yaw += (wantedYaw - yaw) * part;
-        pitch += (wantedPitch - pitch) * part;
+        pitch += ((isDown ? DOWN_PITCH : wantedPitch) - pitch) * part;
         distance += (wantedDistance - distance) * part;
         place();
     }

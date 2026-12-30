@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Checks that wait for the player to roll (`asked`), named bonuses (`adds`), and what is in the hotbar (`bar`, `use`)
+- Commands for ending one's own turn or all of them, taking that back, and rolling the dice
 - Packs: rulesets, campaigns and expansions as folders of YAML, with what they need and overrides
 - Maps of rooms, ground and things, joined by links
 - The state of a playthrough, and saves that keep what differs from the maps

@@ -1040,10 +1040,11 @@ public final class KnownWorld implements World<ThingId> {
      * @param action The ID of an action that can be aimed at places.
      * @param at The place, on the map of whoever acts.
      * @param instrument What to do it with.
+     * @param turn How much further to turn that, in thousandths of a degree.
      * @return It.
      */
     public List<Deed> deedsAt(
-            @NonNull String action, @NonNull Point at, @NonNull ThingId instrument) {
+            @NonNull String action, @NonNull Point at, @NonNull ThingId instrument, int turn) {
         final List<Deed> out =
                 new ArrayList<>(fetching(packs.rules().actions().get(action), instrument));
         out.add(
@@ -1053,7 +1054,7 @@ public final class KnownWorld implements World<ThingId> {
                                 things.get(self).at().map(),
                                 at,
                                 instrument,
-                                turn(action, instrument))));
+                                turn(action, instrument) + turn)));
         return out;
     }
 
@@ -1238,6 +1239,17 @@ public final class KnownWorld implements World<ThingId> {
             }
         }
         return out;
+    }
+
+    /**
+     * What whoever acts could use for something that takes a tool, whatever it is done to.
+     *
+     * @param action The ID of the action.
+     * @return What they have on them that would do, what is in their hands first.
+     */
+    public List<ThingId> instruments(@NonNull String action) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        return carried().stream().filter(thing -> isUsedFor(thing, kind)).toList();
     }
 
     /**
@@ -1673,6 +1685,90 @@ public final class KnownWorld implements World<ThingId> {
      */
     public record Chance(int percent, long against) {}
 
+    /** Which of several dice count. */
+    public enum Keep {
+        /** All of them, added up. */
+        ALL,
+        /** Only the highest. */
+        BEST,
+        /** Only the lowest. */
+        WORST
+    }
+
+    /**
+     * All that is known about a check before the dice fall.
+     *
+     * @param chance How likely it is to go as hoped, or null if that can't be told.
+     * @param dice How many dice there are.
+     * @param sides How many sides each has.
+     * @param keep Which of them count.
+     * @param adds What is added to them, in thousandths, by what the rules call it.
+     */
+    public record Trial(
+            Chance chance,
+            int dice,
+            int sides,
+            @NonNull Keep keep,
+            @NonNull SequencedMap<String, Long> adds) {
+        /** Makes the map unchangeable. */
+        public Trial {
+            adds = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(adds));
+        }
+    }
+
+    /**
+     * What there is to know about the check for something.
+     *
+     * @param action The ID of the action.
+     * @param patient What it is done to.
+     * @param instrument What it is done with, or null for bare hands.
+     * @param distance How far away it is done from, in thousandths of a meter.
+     * @return It, or null if nothing is rolled or nobody can know.
+     */
+    public Trial trial(
+            @NonNull String action, @NonNull ThingId patient, ThingId instrument, int distance) {
+        final ActionKind kind = packs.rules().actions().get(action);
+        if (kind == null || kind.check() == null) {
+            return null;
+        }
+        final Check check = packs.rules().checks().get(kind.check());
+        final Scene scene = scene(kind, patient, instrument, distance);
+        final List<Integer> dice = new ArrayList<>();
+        final SequencedMap<String, Long> adds = new LinkedHashMap<>();
+        try {
+            // With one die high and the others low, the result tells which of them count
+            final long value =
+                    check.rolled()
+                            .value(
+                                    scene,
+                                    sides -> {
+                                        dice.add(sides);
+                                        return dice.size() == 1 ? sides : 1;
+                                    });
+            check.adds().forEach((name, add) -> adds.put(name, add.value(scene, Dice.MOST)));
+            final int sides = dice.isEmpty() ? 0 : dice.getFirst();
+            final Keep keep;
+            if (dice.size() > 1 && value == sides * (long) Formula.ONE) {
+                keep = Keep.BEST;
+            } else {
+                keep = dice.size() > 1 && value == Formula.ONE ? Keep.WORST : Keep.ALL;
+            }
+            return new Trial(
+                    chance(action, patient, instrument, distance), dice.size(), sides, keep, adds);
+        } catch (UnknowableException e) {
+            return null;
+        }
+    }
+
+    private Scene scene(
+            @NonNull ActionKind kind, @NonNull ThingId patient, ThingId instrument, int distance) {
+        final Range range = range(kind.id(), instrument);
+        final Scene out = new Scene(kind, involved(patient, instrument));
+        out.locals.put(Check.DISTANCE, range == null ? 0L : distance);
+        out.locals.put(Check.NEAR, range == null ? 0L : range.near());
+        return out;
+    }
+
     /**
      * How likely something is to go as hoped, which is the first way its check can go.
      *
@@ -1688,10 +1784,7 @@ public final class KnownWorld implements World<ThingId> {
         if (kind == null || kind.check() == null) {
             return null;
         }
-        final Range range = range(action, instrument);
-        final Scene scene = new Scene(kind, involved(patient, instrument));
-        scene.locals.put(Check.DISTANCE, range == null ? 0L : distance);
-        scene.locals.put(Check.NEAR, range == null ? 0L : range.near());
+        final Scene scene = scene(kind, patient, instrument, distance);
         final Check check = packs.rules().checks().get(kind.check());
         try {
             final SequencedMap<String, Double> odds = Odds.of(check, scene);

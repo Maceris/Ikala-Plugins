@@ -80,6 +80,15 @@ public final class TestPacks {
                 "rules/checks/luck.yml",
                 "{ total: 2d6, against: 7, degrees: { good: total >= against, bad: otherwise } }");
         write(
+                "rules/checks/effort.yml",
+                """
+                total: "if(has(instrument, solid), max(1d20, 1d20), min(1d20, 1d20))"
+                adds: { toughness: patient.toughness, luck: 2 }
+                asked: true
+                against: 10
+                degrees: { good: total >= against, bad: otherwise }
+                """);
+        write(
                 "rules/actions/kick.yml",
                 """
                 patient: { tag: solid }
@@ -278,6 +287,7 @@ public final class TestPacks {
               follow: { name: Follow, text: Follow them. }
               inspect: { name: Examine, text: Find out about it. }
             degrees: { bad: Missed }
+            adds: { toughness: Tough, luck: Good luck }
             """;
 
     /** The file with how to say it. */

@@ -75,6 +75,15 @@ final class ItemGrid {
      */
     @Getter private ThingId hovered;
 
+    /**
+     * Take in that the mouse is over a thing that is drawn elsewhere.
+     *
+     * @param thing The thing.
+     */
+    void hover(@NonNull ThingId thing) {
+        hovered = thing;
+    }
+
     /** Forget what the mouse was over, before drawing everything again. */
     void begin() {
         hovered = null;
@@ -167,17 +176,53 @@ final class ItemGrid {
      * @param y Its top.
      */
     void item(@NonNull DrawList on, @NonNull ThingId thing, float x, float y) {
+        item(on, thing, x, y, SLOT);
+    }
+
+    /**
+     * Draw an item in another size.
+     *
+     * @param on What to draw on.
+     * @param thing The thing.
+     * @param x Its left edge.
+     * @param y Its top.
+     * @param wide How wide and high it is, in pixels.
+     */
+    void item(@NonNull DrawList on, @NonNull ThingId thing, float x, float y, float wide) {
         final ItemCard card = belongings.card(thing);
         final TextureHandle picture = pictures.get(card.picture());
         on.addRectFilled(
-                x, y, x + SLOT, y + SLOT, picture == null ? Tints.SLOT : Tints.PAPER, ROUNDING);
+                x, y, x + wide, y + wide, picture == null ? Tints.SLOT : Tints.PAPER, ROUNDING);
         if (picture != null) {
-            Pictures.fit(on, picture, x + INSET, y + INSET, SLOT - 2 * INSET, SLOT - 2 * INSET);
-            return;
+            Pictures.fit(on, picture, x + INSET, y + INSET, wide - 2 * INSET, wide - 2 * INSET);
+        } else {
+            words(on, card.title(), x, y, wide);
         }
-        final int size = Math.round(IkGui.getFontSize() * SMALL);
-        on.pushClipRect(x, y, x + SLOT, y + SLOT, true);
-        on.addText(size, x + INSET, y + INSET, Tints.PLAIN, card.title(), SLOT - 2 * INSET);
+    }
+
+    /**
+     * Write what something is called where its picture would be.
+     *
+     * @param on What to draw on.
+     * @param text What it is called.
+     * @param x The left edge.
+     * @param y The top.
+     * @param wide How wide and high the place is, in pixels.
+     */
+    static void words(@NonNull DrawList on, @NonNull String text, float x, float y, float wide) {
+        final int usual = Math.round(IkGui.getFontSize() * SMALL);
+        // Words that don't fit would be broken anywhere
+        float widest = 1;
+        int start = 0;
+        for (int i = 0; i <= text.length(); ++i) {
+            if (i == text.length() || text.charAt(i) == ' ') {
+                widest = Math.max(widest, DrawList.calcTextWidth(usual, text, start, i));
+                start = i + 1;
+            }
+        }
+        final int size = (int) (usual * Math.min(1, (wide - 2 * INSET - 1) / widest));
+        on.pushClipRect(x, y, x + wide, y + wide, true);
+        on.addText(size, x + INSET, y + INSET, Tints.PLAIN, text, wide - 2 * INSET);
         on.popClipRect();
     }
 

@@ -1060,6 +1060,20 @@ public final class Narration {
     }
 
     /**
+     * What to call something that is added to a check.
+     *
+     * @param add What the rules call it.
+     * @return Its name, or that if nobody wrote one.
+     */
+    public String bonus(@NonNull String add) {
+        return languages.stream()
+                .map(language -> language.adds.get(add))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(add);
+    }
+
+    /**
      * What is to be seen of a thing, and what to call it, without what looking at it says.
      *
      * @param thing The thing.

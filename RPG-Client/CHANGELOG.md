@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- A hotbar, a row of who takes turns, a window for dice, and keys for them
+- Looking straight down, hiding the interface, and turning what is dragged with the wheel
 - Playing by text: orders, looking, places, the party, turns, pausing, questions and suggestions
 - Joining a game on another computer (`RemoteGame`)
 - Showing what the player knows in 3D, with a camera to look around (`GameView`)

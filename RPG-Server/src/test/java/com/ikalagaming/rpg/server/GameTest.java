@@ -400,7 +400,7 @@ class GameTest extends GameFixture {
         tick(2 * ROUND);
         assertEquals(new Point(4000, 1000), at(mira), "Turns wait for the player");
 
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(1);
         assertEquals(Mode.WORLD_TURN, ann.mode(mira));
         until(() -> ann.mode(mira) == Mode.TURN);
@@ -447,12 +447,12 @@ class GameTest extends GameFixture {
         game.order(GOOSE, new Step.WalkTo(TestPacks.HOUSE, new Point(15_000, 2000)), true);
         tick(50);
         assertEquals(new Point(15_000, 2000), at(GOOSE));
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(50);
         assertEquals(new Point(15_000, 2000), at(GOOSE));
         assertTrue(ben.member(mira).ended());
         assertEquals(Mode.TURN, ben.mode(tom));
-        ben.ask(new ToServer.EndTurn(tom));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ann.member(mira).round() == 2);
         // Three times 3 meters is exactly the 9 meters of a round
         assertEquals(new Point(15_000, 5000), at(GOOSE));
@@ -472,7 +472,7 @@ class GameTest extends GameFixture {
         assertTrue(waiting.distance(at(mira)) <= 4000);
         tick(30);
         assertEquals(waiting, at(tom));
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         until(() -> ben.mode(tom) == Mode.TURN);
         assertEquals(2, ben.member(tom).round());
         assertEquals(9000, ben.member(tom).moveLeft());
@@ -491,8 +491,8 @@ class GameTest extends GameFixture {
         ben.walk(tom, 11_000, 4000);
         until(() -> new Point(11_000, 4000).equals(at(tom)));
         assertEquals(Mode.TURN, ben.mode(tom));
-        ann.ask(new ToServer.EndTurn(mira));
-        ben.ask(new ToServer.EndTurn(tom));
+        ann.ask(new ToServer.EndTurns(mira));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ben.mode(tom) == Mode.REAL_TIME);
         assertEquals(Mode.TURN, ann.mode(mira));
         assertTrue(ben.told.contains(MessageIds.TURNS_OVER));
@@ -509,25 +509,25 @@ class GameTest extends GameFixture {
         ben.ask(new ToServer.TakeTurns(tom, true));
         ben.walk(tom, 12_000, 4000);
         until(() -> new Point(12_000, 4000).equals(at(tom)));
-        ann.ask(new ToServer.EndTurn(mira));
-        ben.ask(new ToServer.EndTurn(tom));
+        ann.ask(new ToServer.EndTurns(mira));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ann.member(mira).round() == 2);
         assertEquals(1, ben.member(tom).round(), "Tom's own encounter has just begun");
 
         // Now only Ben's goes on, so they have different rounds
-        ben.ask(new ToServer.EndTurn(tom));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ben.member(tom).round() == 2);
-        ben.ask(new ToServer.EndTurn(tom));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ben.member(tom).round() == 3);
         ben.walk(tom, 7000, 6000);
         until(() -> ben.plans.get(tom).steps().isEmpty());
-        ben.ask(new ToServer.EndTurn(tom));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ben.mode(tom) == Mode.JOINING);
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         until(() -> ben.mode(tom) == Mode.TURN);
         assertEquals(3, ann.member(mira).round());
         assertEquals(3, ben.member(tom).round());
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(5);
         assertEquals(Mode.TURN, ann.mode(mira), "They share a turn again");
     }
@@ -560,7 +560,7 @@ class GameTest extends GameFixture {
     void absentPlayersDontBlockTurns() {
         ann.ask(new ToServer.TakeTurns(mira, true));
         tick(1);
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(10);
         assertEquals(Mode.TURN, ann.mode(mira), "Ben is still thinking");
         game.leave("ben");
@@ -569,10 +569,10 @@ class GameTest extends GameFixture {
         assertEquals(2, ann.member(mira).round(), "Ann isn't done");
 
         ben.join(game);
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(10);
         assertEquals(Mode.TURN, ann.mode(mira));
-        ben.ask(new ToServer.EndTurn(tom));
+        ben.ask(new ToServer.EndTurns(tom));
         until(() -> ann.member(mira).round() == 3);
     }
 
@@ -583,7 +583,7 @@ class GameTest extends GameFixture {
         tick(1);
         assertEquals(Mode.TURN, ann.mode(mira));
         game.leave("ben");
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         until(() -> ann.mode(mira) == Mode.REAL_TIME);
     }
 
@@ -623,9 +623,9 @@ class GameTest extends GameFixture {
             game.tick();
             if (i % 50 == 0) {
                 ann.ask(new ToServer.CarryOn(mira));
-                ann.ask(new ToServer.EndTurn(mira));
+                ann.ask(new ToServer.EndTurns(mira));
                 cat.ask(new ToServer.CarryOn(late));
-                cat.ask(new ToServer.EndTurn(late));
+                cat.ask(new ToServer.EndTurns(late));
                 game.order(
                         GOOSE,
                         new Step.WalkTo(TestPacks.HOUSE, new Point(9000 + i * 20, 5000)),
@@ -671,8 +671,8 @@ class GameTest extends GameFixture {
                 ann.ask(new ToServer.CarryOn(mira));
             }
             if (i == 100 || i == 200) {
-                ann.ask(new ToServer.EndTurn(mira));
-                ben.ask(new ToServer.EndTurn(tom));
+                ann.ask(new ToServer.EndTurns(mira));
+                ben.ask(new ToServer.EndTurns(tom));
                 ann.walk(mira, 1000 + i * 10, 1000);
             }
             if (i == 250) {

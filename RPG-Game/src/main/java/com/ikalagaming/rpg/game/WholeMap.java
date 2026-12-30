@@ -42,7 +42,15 @@ final class WholeMap {
                         false,
                         List.of(
                                 new ToClient.Member(
-                                        self, PLAYER, ToClient.Mode.REAL_TIME, 0, 0, 0, false))));
+                                        self,
+                                        PLAYER,
+                                        ToClient.Mode.REAL_TIME,
+                                        0,
+                                        0,
+                                        0,
+                                        0,
+                                        false,
+                                        false))));
     }
 
     private static Point start(@NonNull GameMap map) {

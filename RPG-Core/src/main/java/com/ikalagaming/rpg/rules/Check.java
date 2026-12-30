@@ -2,22 +2,31 @@ package com.ikalagaming.rpg.rules;
 
 import lombok.NonNull;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.SequencedMap;
 import java.util.Set;
 
 /**
  * How to find out how well something goes.
  *
  * @param id Its ID.
- * @param total What is rolled and added.
+ * @param total What is rolled, with everything that is added.
+ * @param rolled Only what is rolled.
+ * @param adds What is added to that, by what it is called.
  * @param against What it is compared with.
  * @param degrees How it can go. The first that fits is how it went, and the last always does.
+ * @param isAsked Whether a player decides when to roll, rather than it happening by itself.
  */
 public record Check(
         @NonNull String id,
         @NonNull Formula total,
+        @NonNull Formula rolled,
+        @NonNull SequencedMap<String, Formula> adds,
         @NonNull Formula against,
-        @NonNull List<Degree> degrees) {
+        @NonNull List<Degree> degrees,
+        boolean isAsked) {
 
     /** What formulas call the total. */
     public static final String TOTAL = "total";
@@ -42,8 +51,9 @@ public record Check(
      */
     public record Degree(@NonNull String name, Formula when) {}
 
-    /** Makes the list unchangeable. */
+    /** Makes the collections unchangeable. */
     public Check {
         degrees = List.copyOf(degrees);
+        adds = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(adds));
     }
 }

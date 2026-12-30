@@ -85,7 +85,7 @@ public final class Pointing {
      */
     @Getter private Choice picking;
 
-    /** What {@link #picking} is done to. */
+    /** What {@link #picking} is done to, or null if that is picked afterwards. */
     private ThingId pickingFor;
 
     private boolean pickingThen;
@@ -96,6 +96,9 @@ public final class Pointing {
      * @return It, or null.
      */
     @Getter private Aim aim;
+
+    /** How much further what is dragged was turned, in thousandths of a degree. */
+    private int turned;
 
     /** What {@link #preview} gave last, or null if it is out of date. */
     private Preview preview;
@@ -130,10 +133,10 @@ public final class Pointing {
         if (thing != null && !knows(thing)) {
             thing = null;
         }
-        if (aim != null && !knows(aim.instrument())) {
+        if (aim != null && aim.instrument() != null && !knows(aim.instrument())) {
             aim = null;
         }
-        if (picking != null && !knows(pickingFor)) {
+        if (picking != null && pickingFor != null && !knows(pickingFor)) {
             picking = null;
         }
         if (menu != null) {
@@ -211,7 +214,20 @@ public final class Pointing {
         cancel();
         isPreviewed = false;
         aim = new Aim(moving, what, true, false);
+        turned = 0;
         return true;
+    }
+
+    /**
+     * Turn what is dragged.
+     *
+     * @param degrees How far, clockwise from above.
+     */
+    public void turn(int degrees) {
+        if (aim != null && aim.instrument() != null && isMoving()) {
+            turned = Math.floorMod(turned + degrees * 1000, 360_000);
+            isPreviewed = false;
+        }
     }
 
     /**
@@ -245,7 +261,7 @@ public final class Pointing {
                 .actingAs(owner)
                 .moving(what)
                 .filter(choice -> choice.reason() == null)
-                .ifPresent(choice -> player.actAt(owner, choice.action(), place, what, then));
+                .ifPresent(choice -> player.actAt(owner, choice.action(), place, what, 0, then));
     }
 
     /** Whether what waits for a target is to put a thing somewhere else. */
@@ -255,9 +271,24 @@ public final class Pointing {
 
     /** What aiming at a thing comes to. For moving things, that depends on what it is. */
     private Choice onto(@NonNull ThingId target) {
+        if (aim.instrument() == null) {
+            return now.world().choices(target).stream()
+                    .filter(choice -> choice.action().equals(aim.choice().action()))
+                    .filter(choice -> !choice.needsTarget())
+                    .findFirst()
+                    .orElse(null);
+        }
         return isMoving()
                 ? now.world().dragged(aim.instrument(), target).orElse(null)
                 : aim.choice();
+    }
+
+    /** What it is done with if it is done to a thing, or null for bare hands. */
+    private ThingId with(@NonNull Choice onto) {
+        if (aim.instrument() != null) {
+            return aim.instrument();
+        }
+        return onto.instruments().isEmpty() ? null : onto.instruments().getFirst();
     }
 
     /** Do what waits for a target to what is under the mouse, or keep waiting if it can't be. */
@@ -268,13 +299,16 @@ public final class Pointing {
             return;
         }
         if (target != null) {
-            final String action = onto(target).action();
-            if (now.world().whyNot(action, target, what.instrument()) == null) {
+            final Choice onto = onto(target);
+            final ThingId with = with(onto);
+            if (now.world().whyNot(onto.action(), target, with) == null) {
                 aim = null;
                 isPreviewed = false;
                 player.act(
-                        action,
-                        Map.of(Rules.PATIENT, target, Rules.INSTRUMENT, what.instrument()),
+                        onto.action(),
+                        with == null
+                                ? Map.of(Rules.PATIENT, target)
+                                : Map.of(Rules.PATIENT, target, Rules.INSTRUMENT, with),
                         then || what.then());
             }
         } else if (what.atPlaces() && place != null) {
@@ -284,7 +318,8 @@ public final class Pointing {
             }
             aim = null;
             isPreviewed = false;
-            player.actAt(what.choice().action(), place, what.instrument(), then || what.then());
+            player.actAt(
+                    what.choice().action(), place, what.instrument(), turned, then || what.then());
         }
     }
 
@@ -384,12 +419,66 @@ public final class Pointing {
         }
     }
 
+    /**
+     * Begin with something that isn't about a thing under the mouse, such as an attack. If there is
+     * a choice of what to do it with that is asked first, and then what to do it to.
+     *
+     * @param action The ID of the action.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void begin(@NonNull String action, boolean then) {
+        if (now == null) {
+            return;
+        }
+        cancel();
+        isPreviewed = false;
+        final ActionKind kind = packs.rules().actions().get(action);
+        if (kind.self() == ActionKind.Self.ONLY) {
+            player.act(action, Map.of(Rules.PATIENT, now.self()), then);
+        } else if (kind.instrument() == null) {
+            aim = new Aim(beginning(kind, List.of()), null, false, then);
+        } else {
+            picking = beginning(kind, now.world().instruments(action));
+            pickingFor = null;
+            pickingThen = then;
+        }
+    }
+
+    private static Choice beginning(@NonNull ActionKind kind, @NonNull List<ThingId> instruments) {
+        return new Choice(
+                kind.id(),
+                kind.instrument() == null ? Rules.PATIENT : Rules.INSTRUMENT,
+                instruments,
+                false,
+                null,
+                kind.harms(),
+                0);
+    }
+
+    /**
+     * Use an item for what it is there for. If that isn't one thing, its menu opens.
+     *
+     * @param item The item.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void use(@NonNull ThingId item, boolean then) {
+        if (now == null || !knows(item)) {
+            return;
+        }
+        final List<Choice> uses = Hotbar.uses(packs, now.world(), item);
+        if (uses.size() == 1) {
+            choose(item, uses.getFirst(), then);
+        } else {
+            open(item);
+        }
+    }
+
     private void choose(@NonNull ThingId what, @NonNull Choice choice, boolean then) {
         cancel();
         isPreviewed = false;
         final ActionKind kind = packs.rules().actions().get(choice.action());
         if (needsTarget(choice)) {
-            aim = new Aim(choice, what, kind.aim() != null && kind.aim().place() != null, then);
+            aim(choice, what, then);
         } else if (choice.needsTarget()) {
             // There is only one target, whoever does it
             player.act(
@@ -407,6 +496,12 @@ public final class Pointing {
                     choice.instruments().isEmpty() ? null : choice.instruments().getFirst(),
                     then);
         }
+    }
+
+    private void aim(@NonNull Choice choice, @NonNull ThingId with, boolean then) {
+        final ActionKind kind = packs.rules().actions().get(choice.action());
+        aim = new Aim(choice, with, kind.aim() != null && kind.aim().place() != null, then);
+        turned = 0;
     }
 
     /**
@@ -429,7 +524,11 @@ public final class Pointing {
         if (picking != null) {
             final Choice choice = picking;
             picking = null;
-            act(pickingFor, choice, instrument, pickingThen);
+            if (pickingFor != null) {
+                act(pickingFor, choice, instrument, pickingThen);
+            } else if (instrument != null) {
+                aim(choice, instrument, pickingThen);
+            }
         }
     }
 
@@ -440,7 +539,9 @@ public final class Pointing {
      * @return How likely, or null if there is nothing to tell.
      */
     public KnownWorld.Chance chanceWith(ThingId instrument) {
-        return picking == null ? null : chance(picking.action(), pickingFor, instrument);
+        return picking == null || pickingFor == null
+                ? null
+                : chance(picking.action(), pickingFor, instrument);
     }
 
     /**
@@ -519,11 +620,8 @@ public final class Pointing {
             final ThingId target = target();
             if (target != null) {
                 final Choice choice = onto(target);
-                return towards(
-                        target,
-                        choice,
-                        aim.instrument(),
-                        now.world().range(choice.action(), aim.instrument()));
+                final ThingId with = with(choice);
+                return towards(target, choice, with, now.world().range(choice.action(), with));
             }
             return atPlace(range);
         }
@@ -557,7 +655,7 @@ public final class Pointing {
                     reason,
                     place == null || !isMoving()
                             ? null
-                            : new Preview.Landing(aim.instrument(), place, 0, turned(), false));
+                            : new Preview.Landing(aim.instrument(), place, 0, facing(), false));
         }
         final Way fetching = fetch(aim.instrument());
         final ThingView who = now.who().moved(fetching.end());
@@ -573,7 +671,7 @@ public final class Pointing {
                                 aim.instrument(),
                                 place,
                                 0,
-                                turned(),
+                                facing(),
                                 way.isThere()
                                         && map().isFree(
                                                         now.known().things().get(aim.instrument()),
@@ -583,11 +681,12 @@ public final class Pointing {
         return preview(aim.choice(), way, range, place, null, null, landing);
     }
 
-    /** How what is moved is turned, which it keeps unless it was carried. */
-    private int turned() {
-        return now.world().isCarried(aim.instrument())
-                ? 0
-                : now.known().things().get(aim.instrument()).at().turn();
+    /** How what is moved is turned, which it keeps unless it was carried or the player turns it. */
+    private int facing() {
+        return turned
+                + (now.world().isCarried(aim.instrument())
+                        ? 0
+                        : now.known().things().get(aim.instrument()).at().turn());
     }
 
     private boolean isInRange(@NonNull Point from, int range) {

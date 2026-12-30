@@ -588,6 +588,12 @@ class BrokenPacksTest {
                         .change(TestPacks.ACTIONS_FILE, "follow: {", "jump: {"),
                 broken(ProblemKind.LABEL_UNUSED, "degrees.awful")
                         .change(TestPacks.ACTIONS_FILE, "bad: Missed", "awful: Missed"),
+                broken(ProblemKind.LABEL_UNUSED, "adds.fortune")
+                        .change(TestPacks.ACTIONS_FILE, "luck: Good luck", "fortune: Good luck"),
+                broken(ProblemKind.LABEL_MISSING, "")
+                        .change(TestPacks.ACTIONS_FILE, ", luck: Good luck", ""),
+                broken(ProblemKind.FORMULA_NAME, "adds.luck")
+                        .change("rules/checks/effort.yml", "luck: 2", "luck: patient.fortune"),
                 broken(ProblemKind.FORMULA_NAME, "health.pool")
                         .change(
                                 TestPacks.INFO_FILE,

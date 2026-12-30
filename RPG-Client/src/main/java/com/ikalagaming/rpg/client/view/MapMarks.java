@@ -22,12 +22,14 @@ import com.ikalagaming.rpg.state.ThingId;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** Draws over the map: outlines, ways, how far something goes, names and what just happened. */
 @RequiredArgsConstructor
@@ -42,6 +44,7 @@ final class MapMarks {
     private static final int TOO_FAR = Color.rgba(240, 120, 100, 200);
     private static final int REACH = Color.rgba(255, 255, 255, 170);
     private static final int REACH_FAR = Color.rgba(255, 180, 120, 130);
+    private static final int NEAR = Color.rgba(140, 200, 250, 110);
     private static final int SHADE = Color.rgba(0, 0, 0, 170);
     private static final int NAME = Color.rgba(242, 239, 230, 255);
 
@@ -103,6 +106,12 @@ final class MapMarks {
     private final Vector3d place = new Vector3d();
     private final Vector2f from = new Vector2f();
     private final Vector2f to = new Vector2f();
+
+    /** Someone pointed at elsewhere on the screen, or null. */
+    @Setter private ThingId pointed;
+
+    /** Whether the map is seen from above, where flat characters can't be told apart. */
+    @Setter private boolean isFromAbove;
 
     /** The map whose floor is known, or null. */
     private GameMap map;
@@ -176,6 +185,13 @@ final class MapMarks {
                 }
             }
         }
+        if (isFromAbove) {
+            fromAbove(list, now);
+        }
+        encounter(list, now);
+        if (pointed != null) {
+            outline(list, pointed, HOVERED);
+        }
         if (now.question() != null) {
             for (int i = 0; i < now.question().options().size(); ++i) {
                 option(list, now.question().options().get(i), i + 1);
@@ -209,6 +225,56 @@ final class MapMarks {
             }
         }
         journal.drifting().forEach(one -> drift(list, one));
+    }
+
+    /** Draw where everyone stands, and who they are. */
+    private void fromAbove(@NonNull DrawList list, @NonNull Moment now) {
+        for (ThingId thing : shown.shown()) {
+            final ThingView view = now.known().things().get(thing);
+            if (view == null || !Layout.isCreature(packs.blueprint(view.blueprint()))) {
+                continue;
+            }
+            final int color = now.own().contains(thing) ? OWN : OTHERS;
+            circle(list, view.at().at(), Layout.radius(packs.blueprint(view.blueprint())), color);
+            if (project(view.at().at(), from)) {
+                final String name = names.of(thing);
+                text(list, 1, from.x - IkGui.calcTextSize(name).x / 2, from.y, color, name);
+            }
+        }
+    }
+
+    /** Draw how close one gets to an encounter without being in it. */
+    private void encounter(@NonNull DrawList list, @NonNull Moment now) {
+        final int number = now.member(now.self()).encounter();
+        if (number == 0) {
+            return;
+        }
+        final List<Point> middles =
+                now.situation().party().stream()
+                        .filter(member -> member.encounter() == number)
+                        .map(member -> now.known().things().get(member.who()))
+                        .filter(Objects::nonNull)
+                        .filter(view -> view.at().map().equals(map.id()))
+                        .map(view -> view.at().at())
+                        .toList();
+        final int radius = packs.definitions().turns().near();
+        for (Point middle : middles) {
+            Point last = around(middle, radius, 0);
+            for (int i = 1; i <= PIECES; ++i) {
+                final Point next = around(middle, radius, i);
+                final Point half = between(last, next, 0.5);
+                // Only the edge of all of them together, and only where one can stand
+                if (map.hasFloor(half)
+                        && middles.stream()
+                                .allMatch(
+                                        other ->
+                                                other.equals(middle)
+                                                        || other.distance(half) >= radius)) {
+                    line(list, last, next, NEAR);
+                }
+                last = next;
+            }
+        }
     }
 
     private void outline(@NonNull DrawList list, @NonNull ThingId thing, int color) {

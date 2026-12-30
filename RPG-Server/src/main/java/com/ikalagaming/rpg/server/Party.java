@@ -76,6 +76,16 @@ final class Party {
     }
 
     /**
+     * Whether someone is there to roll for a character.
+     *
+     * @param who The character.
+     * @return False if it is nobody's, or its player isn't here.
+     */
+    boolean isPlayed(long who) {
+        return state.get(Parts.CONTROL, who) != null && !isAway(who);
+    }
+
+    /**
      * Find a party member by an ID that may be anything.
      *
      * @param id The ID.

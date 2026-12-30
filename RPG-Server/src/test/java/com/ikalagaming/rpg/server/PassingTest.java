@@ -119,7 +119,7 @@ class PassingTest extends GameFixture {
         ann.ask(new ToServer.TakeTurns(mira, true));
         tick(3 * ROUND);
         assertEquals(0, lost(TABLE));
-        ann.ask(new ToServer.EndTurn(mira));
+        ann.ask(new ToServer.EndTurns(mira));
         tick(ROUND);
         assertEquals(Mode.TURN, ann.mode(mira));
         assertEquals(1000, lost(TABLE));

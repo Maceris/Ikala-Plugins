@@ -18,18 +18,22 @@ import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.client.ClientStrings;
 import com.ikalagaming.rpg.client.Line;
 import com.ikalagaming.rpg.client.Moment;
+import com.ikalagaming.rpg.client.Rolled;
 import com.ikalagaming.rpg.client.TextPlayer;
 import com.ikalagaming.rpg.client.play.Belongings;
 import com.ikalagaming.rpg.client.play.Companions;
 import com.ikalagaming.rpg.client.play.Handling;
+import com.ikalagaming.rpg.client.play.Hotbar;
 import com.ikalagaming.rpg.client.play.Journal;
 import com.ikalagaming.rpg.client.play.Menu;
 import com.ikalagaming.rpg.client.play.Pointing;
 import com.ikalagaming.rpg.client.play.Preview;
+import com.ikalagaming.rpg.client.play.Rolls;
 import com.ikalagaming.rpg.client.scene.Lens;
 import com.ikalagaming.rpg.client.scene.MapCamera;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.language.Choice;
+import com.ikalagaming.rpg.language.GameCommand;
 import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.message.ThingView;
@@ -44,9 +48,11 @@ import org.joml.Vector3d;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * Everything over the map: what the mouse is over, menus, what a click would come to, the log and
@@ -72,6 +78,9 @@ final class GameWindow extends GuiWindow {
 
     /** How wide what a menu entry does is written at most, in pixels. */
     private static final float WRAP = 320;
+
+    /** How far a notch of the wheel turns what is dragged, in degrees. */
+    private static final int NOTCH = 15;
 
     private static final String MENU = "##menu";
     private static final String PICKING = "##picking";
@@ -117,6 +126,18 @@ final class GameWindow extends GuiWindow {
     private final Carrying carrying;
     private final Panels panels;
     private final Portraits portraits;
+    private final Hotbar hotbar;
+    private final BarView bar;
+    private final TurnRow turns;
+    private final Rolls rolls;
+    private final DiceWindow dice;
+
+    /** When the last frame was drawn, in milliseconds. */
+    private long drawn;
+
+    /** Whether nothing but the map is shown, and what can't wait. */
+    private boolean isHidden;
+
     private final Vector3d way = new Vector3d();
     private final Vector2f at = new Vector2f();
 
@@ -225,7 +246,74 @@ final class GameWindow extends GuiWindow {
                 new Panels(packs, player, pointing, belongings, handling, pictures, grid, carrying);
         portraits =
                 new Portraits(packs, player, pointing, together, pictures, carrying, show, panels);
+        hotbar = new Hotbar(packs);
+        bar = new BarView(packs, player, pointing, hotbar, portraits, grid, carrying, show);
+        turns = new TurnRow(packs, player, pointing, portraits, carrying, show);
+        rolls = new Rolls(player);
+        dice = new DiceWindow(player, rolls, carrying);
         visible = true;
+    }
+
+    /** Hide everything but the map, or show it again. */
+    void toggleHidden() {
+        isHidden = !isHidden;
+    }
+
+    /**
+     * Do what is in a place of the bar.
+     *
+     * @param place Which, from 0.
+     */
+    void use(int place) {
+        bar.use(place, GameKeys.isAfterwards());
+    }
+
+    /** Pick something to throw, and then where. */
+    void aimThrow() {
+        packs.rules().actions().values().stream()
+                .filter(kind -> kind.bar() > 0 && kind.aim() != null && kind.instrument() != null)
+                .min(Comparator.comparingInt(ActionKind::bar))
+                .ifPresent(kind -> pointing.begin(kind.id(), GameKeys.isAfterwards()));
+    }
+
+    /**
+     * Whether dice are thrown and don't lie still yet.
+     *
+     * @return True if so.
+     */
+    boolean isTumbling() {
+        return rolls.isThrown() && rolls.lying() == null;
+    }
+
+    /** End the turn of whoever is played, or go on with it if that was done already. */
+    void endTurn() {
+        final Moment now = pointing.getNow();
+        final ToClient.Member member = now == null ? null : now.member(now.self());
+        if (member != null && member.mode() == ToClient.Mode.TURN) {
+            player.command(member.ended() ? GameCommand.KEEP_TURN : GameCommand.END_TURN);
+        }
+    }
+
+    /**
+     * What the mouse wheel does while something is dragged.
+     *
+     * @return Told how many notches it was turned, or null if the wheel is for the camera.
+     */
+    IntConsumer wheel() {
+        return carrying.isDragging() || isPressed && isDragging ? this::turn : null;
+    }
+
+    private void turn(int notches) {
+        pointing.turn(notches * NOTCH);
+    }
+
+    /**
+     * Show how a roll went.
+     *
+     * @param rolled How.
+     */
+    void show(@NonNull Rolled rolled) {
+        rolls.add(rolled);
     }
 
     /** Open the text box. */
@@ -250,7 +338,7 @@ final class GameWindow extends GuiWindow {
         final Moment now = pointing.getNow();
         if (now != null && now.question() != null) {
             player.dropQuestion();
-        } else {
+        } else if (!rolls.giveUp()) {
             panels.close();
         }
     }
@@ -317,17 +405,34 @@ final class GameWindow extends GuiWindow {
             return;
         }
         final Viewport screen = IkGui.getMainViewport();
+        final long time = IkGui.getTime();
+        final float seconds = drawn == 0 ? 0 : (time - drawn) / 1000f;
+        drawn = time;
+        hotbar.refresh(now);
         together.refresh(now);
         belongings.refresh(now);
         carrying.begin();
         lens.set(camera, screen.position.x, screen.position.y, screen.size.x, screen.size.y);
         point(now);
+        marks.setPointed(isHidden ? null : turns.getHovered());
+        marks.setFromAbove(camera.isDown());
         marks.draw(now, pointing, journal);
-        drawSign(now, screen);
+        grid.begin();
+        if (isHidden) {
+            dice.draw(now, screen, screen.size.y, seconds);
+            drawMenu(now);
+            drawPicking();
+            drawText(screen, screen.size.y);
+            return;
+        }
+        TurnRow.drawFrame(now, screen);
+        drawSign(now, screen, turns.draw(now, screen));
         drawClock(now, screen);
         drawNotes(screen);
-        grid.begin();
         portraits.draw(now, screen);
+        final float room = screen.size.x - (isLogShown ? LOG_WIDTH + EDGE : 0);
+        final float bottom = bar.draw(now, screen, room);
+        dice.draw(now, screen, bottom, seconds);
         panels.draw(now, screen);
         if (carrying.isDragging() || isPressed && isDragging) {
             carrying.draw(now, fromMap(), grid);
@@ -337,7 +442,7 @@ final class GameWindow extends GuiWindow {
         drawMenu(now);
         drawPicking();
         drawLog(now, screen);
-        drawText(screen);
+        drawText(screen, bottom);
     }
 
     /** Find what the mouse is over, and do what is clicked. */
@@ -407,7 +512,7 @@ final class GameWindow extends GuiWindow {
         return pointing.getAim() == null ? null : pointing.getAim().instrument();
     }
 
-    private void drawSign(@NonNull Moment now, @NonNull Viewport screen) {
+    private void drawSign(@NonNull Moment now, @NonNull Viewport screen, float above) {
         final ThingId thing =
                 pointing.getMenu() == null ? pointing.getThing() : pointing.getMenu().thing();
         if (thing == null && (pointing.getAim() == null || isPressed)) {
@@ -420,7 +525,7 @@ final class GameWindow extends GuiWindow {
         }
         IkGui.setNextWindowPos(
                 screen.position.x + screen.size.x / 2,
-                screen.position.y + EDGE,
+                screen.position.y + above + EDGE,
                 Condition.ALWAYS,
                 0.5f,
                 0);
@@ -445,7 +550,7 @@ final class GameWindow extends GuiWindow {
         return new Sign(thing, player.title(thing), Health.of(packs, view), player.remarks(thing));
     }
 
-    /** Say whether time stands still, and what is left of a turn. */
+    /** Say whether time stands still, and which round it is. */
     private void drawClock(@NonNull Moment now, @NonNull Viewport screen) {
         final ToClient.Member member = now.member(now.self());
         final boolean isPaused = now.situation().paused();
@@ -459,12 +564,7 @@ final class GameWindow extends GuiWindow {
                 IkGui.textColored(Tints.ASKING, ClientStrings.format("PAUSED"));
             }
             if (member.mode() == ToClient.Mode.TURN && !member.ended()) {
-                IkGui.textUnformatted(
-                        ClientStrings.format(
-                                "TURN",
-                                member.round(),
-                                meters(member.moveLeft()),
-                                member.actionsLeft()));
+                IkGui.textUnformatted(ClientStrings.format("TURN", member.round()));
             } else if (member.mode() != ToClient.Mode.REAL_TIME) {
                 IkGui.textUnformatted(ClientStrings.format("TURN_WAITS", member.round()));
             }
@@ -552,7 +652,13 @@ final class GameWindow extends GuiWindow {
         return ClientStrings.format(key, chance.percent(), chance.against());
     }
 
-    private static String meters(long thousandths) {
+    /**
+     * Write a length.
+     *
+     * @param thousandths How long, in thousandths of a meter.
+     * @return That in meters.
+     */
+    static String meters(long thousandths) {
         return number(thousandths, 1);
     }
 
@@ -767,7 +873,7 @@ final class GameWindow extends GuiWindow {
         }
     }
 
-    private void drawText(@NonNull Viewport screen) {
+    private void drawText(@NonNull Viewport screen, float bottom) {
         if (!isTyping) {
             return;
         }
@@ -777,7 +883,7 @@ final class GameWindow extends GuiWindow {
         final float middle = Math.min(screen.size.x / 2, EDGE + room - width / 2);
         IkGui.setNextWindowPos(
                 screen.position.x + middle,
-                screen.position.y + screen.size.y - EDGE,
+                screen.position.y + bottom - EDGE - IkGui.getFontSize(),
                 Condition.ALWAYS,
                 0.5f,
                 1);

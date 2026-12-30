@@ -41,6 +41,12 @@ public enum GameCommand {
     LEAVE_TURNS("leave_turns", false),
     /** Be done with a turn. */
     END_TURN("end_turn", false),
+    /** Be done with the turns of everyone the player plays. */
+    END_TURNS("end_turns", false),
+    /** Not be done with a turn after all. */
+    KEEP_TURN("keep_turn", false),
+    /** Roll the dice for what the character is about to do. */
+    ROLL("roll_dice", false),
     /** Stop time for everyone. */
     PAUSE("pause", false),
     /** Tell what the character has. */

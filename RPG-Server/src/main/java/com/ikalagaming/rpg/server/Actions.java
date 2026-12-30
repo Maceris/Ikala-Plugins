@@ -90,6 +90,9 @@ final class Actions {
                 && (orders.steps().isEmpty() || !orders.steps().getFirst().equals(work.step()))) {
             state.detach(Parts.WORK, who);
         }
+        if (Rolling.of(state, who) == null) {
+            state.detach(Parts.ROLLING, who);
+        }
         if (orders.steps().isEmpty() || orders.held() || surroundings.isHelpless(who)) {
             return;
         }
@@ -133,6 +136,7 @@ final class Actions {
      */
     private void fail(long who, @NonNull String message, @NonNull ToClient.Value... more) {
         state.attach(Parts.ORDERS, who, Orders.NONE);
+        state.detach(Parts.ROLLING, who);
         party.tell(who, message, more);
     }
 
@@ -399,13 +403,16 @@ final class Actions {
             }
             return;
         }
+        final int rounds = happenings.rounds(who, action, instrument, patient);
+        final Work work = state.get(Parts.WORK, who);
+        final int done = work == null ? 1 : work.rounds() + 1;
+        if (done >= rounds && isWaitingForDice(who, step, action)) {
+            return;
+        }
         if (!move(who, step, action) || !spend(who, action.cost())) {
             return;
         }
-        final int rounds = happenings.rounds(who, action, instrument, patient);
         if (rounds > 1) {
-            final Work work = state.get(Parts.WORK, who);
-            final int done = work == null ? 1 : work.rounds() + 1;
             if (done == 1) {
                 happenings.begin(who, action, instrument, patient);
             }
@@ -415,10 +422,34 @@ final class Actions {
             }
         }
         state.detach(Parts.WORK, who);
+        state.detach(Parts.ROLLING, who);
         final int distance = action.aim() == null || isSelf ? 0 : distance(who, step.patient());
         if (!happenings.perform(who, action, instrument, patient, distance)) {
             finish(who);
         }
+    }
+
+    /**
+     * Ask the player of a character to roll, if that is theirs to do. This comes before it costs
+     * anything, but only once the character could do it, since nobody wants to wait after rolling.
+     *
+     * @param who The character.
+     * @param step What it does.
+     * @param action The kind of action.
+     * @return True while the player hasn't.
+     */
+    private boolean isWaitingForDice(long who, @NonNull Step step, @NonNull ActionKind action) {
+        if (action.check() == null
+                || !state.getPacks().rules().checks().get(action.check()).isAsked()
+                || !party.isPlayed(who)
+                || !canSpend(who, action.cost())) {
+            return false;
+        }
+        final Rolling rolling = Rolling.of(state, who);
+        if (rolling == null) {
+            state.attach(Parts.ROLLING, who, new Rolling(step, false));
+        }
+        return rolling == null || !rolling.isRolled();
     }
 
     /**
@@ -613,6 +644,15 @@ final class Actions {
                                 || held.relation() == Relation.CARRIED_BY && !action.inHand())
                 ? found.getAsLong()
                 : -1;
+    }
+
+    /** Whether a character could do something right now that takes some of its actions. */
+    private boolean canSpend(long who, int cost) {
+        final InTurns turns = state.get(Parts.IN_TURNS, who);
+        return cost == 0
+                || (turns == null
+                        ? state.get(Parts.REST, who) == null
+                        : turns.actionsLeft() >= cost);
     }
 
     /**

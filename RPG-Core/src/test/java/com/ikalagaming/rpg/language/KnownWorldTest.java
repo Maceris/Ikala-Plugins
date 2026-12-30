@@ -214,6 +214,9 @@ class KnownWorldTest {
                 take_turns: [take turns]
                 leave_turns: [leave turns]
                 end_turn: [end turn]
+                end_turns: [end all turns]
+                keep_turn: [not done]
+                roll_dice: [roll the dice]
                 pause: [pause]
                 inventory: [inventory]
                 party: [party]
@@ -361,6 +364,33 @@ class KnownWorldTest {
         assertNull(world.chance("rules:grab", TABLE, MUG, 0), "Nothing is rolled");
     }
 
+    /** Everything that goes into a check can be told before anyone rolls. */
+    @Test
+    void checksAreTakenApart() throws PackException {
+        files.write(
+                "rules/actions/strain.yml",
+                """
+                patient: { tag: solid }
+                said: { instrument: tool }
+                check: rules:effort
+                then: { good: {}, bad: { say: missed } }
+                bar: 20
+                """);
+        see(MUG, "rules:mug", Relation.HELD_BY, COOK, UNLIT);
+        final KnownWorld world = world();
+        final KnownWorld.Trial trial = world.trial("rules:strain", TABLE, null, 0);
+        assertEquals(2, trial.dice());
+        assertEquals(20, trial.sides());
+        assertEquals(KnownWorld.Keep.WORST, trial.keep());
+        assertEquals(List.of("toughness", "luck"), List.copyOf(trial.adds().keySet()));
+        assertEquals(2000, trial.adds().get("luck"));
+        final KnownWorld.Trial helped = world.trial("rules:strain", TABLE, MUG, 0);
+        assertEquals(KnownWorld.Keep.BEST, helped.keep());
+        assertTrue(helped.chance().percent() > trial.chance().percent());
+        assertEquals(KnownWorld.Keep.ALL, world.trial("rules:kick", TABLE, null, 0).keep(), "2d6");
+        assertNull(world.trial("rules:grab", TABLE, MUG, 0), "Nothing is rolled");
+    }
+
     /** What is aimed at a place is fetched first, too. */
     @Test
     void placesAreAimedAt() throws PackException {
@@ -371,6 +401,6 @@ class KnownWorldTest {
                 List.of(
                         new Deed.Do(act("take", MUG, null)),
                         new Deed.Do(new Step.ActAt(TOSS, TestPacks.ROOM, at, MUG, 0))),
-                world().deedsAt(TOSS, at, MUG));
+                world().deedsAt(TOSS, at, MUG, 0));
     }
 }

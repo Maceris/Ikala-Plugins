@@ -504,6 +504,7 @@ public final class Game {
             case ToServer.Stop(ThingId who) -> {
                 final Long entity = own(player, who);
                 if (entity != null) {
+                    state.detach(Parts.ROLLING, entity);
                     state.attach(Parts.ORDERS, entity, Orders.NONE);
                 }
             }
@@ -521,10 +522,23 @@ public final class Game {
                     turns.stop(entity, player);
                 }
             }
-            case ToServer.EndTurn(ThingId who) -> {
+            case ToServer.EndTurns(ThingId who) -> {
                 final Long entity = own(player, who);
                 if (entity != null) {
-                    turns.endTurn(entity, player);
+                    turns.endTurns(entity, player);
+                }
+            }
+            case ToServer.EndTurn(ThingId who, boolean on) -> {
+                final Long entity = own(player, who);
+                if (entity != null) {
+                    turns.endTurn(entity, on);
+                }
+            }
+            case ToServer.Roll(ThingId who) -> {
+                final Long entity = own(player, who);
+                final Rolling rolling = entity == null ? null : Rolling.of(state, entity);
+                if (rolling != null) {
+                    state.attach(Parts.ROLLING, entity, new Rolling(rolling.step(), true));
                 }
             }
             case ToServer.Pause(boolean on) -> pause(player, on);
@@ -770,7 +784,9 @@ public final class Game {
                                 0,
                                 0,
                                 0,
-                                false));
+                                0,
+                                false,
+                                isWaitingForDice(who)));
                 continue;
             }
             final Encounter encounter = turns.encounter(own.encounter());
@@ -787,11 +803,18 @@ public final class Game {
                             surroundings.id(who),
                             player,
                             mode,
+                            encounter.id(),
                             encounter.round(),
                             own.moveLeft(),
                             own.actionsLeft(),
-                            own.ended()));
+                            own.ended(),
+                            isWaitingForDice(who)));
         }
         return new ToClient.Situation(session().paused(), session().hostPauses(), members);
+    }
+
+    private boolean isWaitingForDice(long who) {
+        final Rolling rolling = Rolling.of(state, who);
+        return rolling != null && !rolling.isRolled();
     }
 }

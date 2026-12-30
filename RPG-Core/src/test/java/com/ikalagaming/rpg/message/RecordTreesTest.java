@@ -38,7 +38,9 @@ class RecordTreesTest {
                 new ToServer.Stop(GOOSE),
                 new ToServer.CarryOn(GOOSE),
                 new ToServer.TakeTurns(GOOSE, true),
-                new ToServer.EndTurn(GOOSE),
+                new ToServer.EndTurns(GOOSE),
+                new ToServer.EndTurn(GOOSE, true),
+                new ToServer.Roll(GOOSE),
                 new ToServer.Pause(false),
                 new ToServer.KeepPausing(true),
                 new ToServer.Give(GOOSE, "second"),
@@ -71,7 +73,15 @@ class RecordTreesTest {
                         false,
                         List.of(
                                 new ToClient.Member(
-                                        GOOSE, "first", ToClient.Mode.TURN, 2, 900, 1, true))),
+                                        GOOSE,
+                                        "first",
+                                        ToClient.Mode.TURN,
+                                        3,
+                                        2,
+                                        900,
+                                        1,
+                                        true,
+                                        true))),
                 new ToClient.Plan(
                         GOOSE,
                         List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),

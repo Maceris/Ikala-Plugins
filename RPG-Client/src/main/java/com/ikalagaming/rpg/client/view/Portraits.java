@@ -142,28 +142,7 @@ final class Portraits {
         carrying.accept(x, y, x + WIDTH, y + HEIGHT, new Goal(Goal.Where.CREATURE, who));
 
         final DrawList on = IkGui.getWindowDrawList();
-        on.addRectFilled(x, y, x + WIDTH, y + HEIGHT, Tints.PAPER, 4);
-        final TextureHandle drawing = view == null ? null : pictures.drawing(view);
-        if (drawing != null) {
-            Pictures.head(on, drawing, x, y, WIDTH, HEIGHT - BAR);
-        }
-        final int size = Math.round(IkGui.getFontSize() * SMALL);
-        final float text = y + HEIGHT - BAR - size - 2;
-        on.addRectFilled(x, text, x + WIDTH, y + HEIGHT, Tints.SHADE);
-        on.pushClipRect(x, y, x + WIDTH, y + HEIGHT, true);
-        on.addText(size, x + 3, text, isOwn ? Tints.PLAIN : Tints.OWN, player.title(who));
-        on.popClipRect();
-        if (view != null) {
-            final Health health = Health.of(packs, view);
-            if (health.most() > 0) {
-                on.addRectFilled(
-                        x,
-                        y + HEIGHT - BAR,
-                        x + WIDTH * health.left() / health.most(),
-                        y + HEIGHT,
-                        health.left() * 2 > health.most() ? Tints.GOOD : Tints.BAD);
-            }
-        }
+        head(on, view, player.title(who), isOwn, x, y, WIDTH, HEIGHT);
         if (who.equals(now.self()) || who.equals(pressed)) {
             on.addRect(
                     x - 1,
@@ -174,6 +153,51 @@ final class Portraits {
                     4);
         }
         return isOver;
+    }
+
+    /**
+     * Draw someone's picture with their name and how well they are.
+     *
+     * @param on What to draw on.
+     * @param view What the player sees of them, or null if they don't.
+     * @param name What they are called.
+     * @param isOwn Whether the player plays them.
+     * @param x The left edge.
+     * @param y The top.
+     * @param wide How wide it is, in pixels.
+     * @param high How high.
+     */
+    void head(
+            @NonNull DrawList on,
+            ThingView view,
+            @NonNull String name,
+            boolean isOwn,
+            float x,
+            float y,
+            float wide,
+            float high) {
+        on.addRectFilled(x, y, x + wide, y + high, Tints.PAPER, 4);
+        final TextureHandle drawing = view == null ? null : pictures.drawing(view);
+        if (drawing != null) {
+            Pictures.head(on, drawing, x, y, wide, high - BAR);
+        }
+        final int size = Math.round(IkGui.getFontSize() * SMALL);
+        final float text = y + high - BAR - size - 2;
+        on.addRectFilled(x, text, x + wide, y + high, Tints.SHADE);
+        on.pushClipRect(x, y, x + wide, y + high, true);
+        on.addText(size, x + 3, text, isOwn ? Tints.PLAIN : Tints.OWN, name);
+        on.popClipRect();
+        if (view != null) {
+            final Health health = Health.of(packs, view);
+            if (health.most() > 0) {
+                on.addRectFilled(
+                        x,
+                        y + high - BAR,
+                        x + wide * health.left() / health.most(),
+                        y + high,
+                        health.left() * 2 > health.most() ? Tints.GOOD : Tints.BAD);
+            }
+        }
     }
 
     private void click(@NonNull Moment now, @NonNull ThingId who, boolean isOwn, ThingView view) {

@@ -17,6 +17,7 @@ import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
+import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
@@ -27,6 +28,7 @@ import lombok.NonNull;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -183,7 +186,13 @@ public final class TextPlayer {
                 }
                 case ToClient.Forgotten forgotten -> forgotten.things().forEach(things::remove);
                 case ToClient.Situation now -> clock(now);
-                case ToClient.Plan plan -> plans.put(plan.who(), plan);
+                case ToClient.Plan plan -> {
+                    plans.put(plan.who(), plan);
+                    // It may be about to do something else than what was rolled for just now
+                    if (!surface.asksForRolls() && rolling().contains(plan.who())) {
+                        surface.send(new ToServer.Roll(plan.who()));
+                    }
+                }
                 case ToClient.Told told -> tell(told);
                 case ToClient.Lost lost -> lose(lost);
                 case ToClient.Checked now -> checked = now.number();
@@ -319,12 +328,56 @@ public final class TextPlayer {
                 values.containsKey(MessageIds.DICE)
                         ? narration.say(MessageIds.CHECK_DETAIL, known(), values)
                         : null;
+        // First, since whoever shows dice may want to keep the rest back until they lie still
+        if (values.containsKey(MessageIds.DICE) && values.containsKey(MessageIds.WHO)) {
+            tellRoll(ThingId.parse(values.get(MessageIds.WHO)), values);
+        }
         surface.print(new Line(narration.tell(told, known()), Line.Kind.TOLD, about, detail));
         if (values.containsKey(MessageIds.DEGREE) && !about.isEmpty()) {
             narration
                     .degree(values.get(MessageIds.DEGREE))
                     .ifPresent(word -> show(about.getFirst(), word, Floating.PLAIN));
         }
+    }
+
+    /**
+     * Show how a roll went that a player had to decide on.
+     *
+     * @param who Who does what was rolled for.
+     * @param values What was told about it.
+     */
+    private void tellRoll(@NonNull ThingId who, @NonNull Map<String, String> values) {
+        final ToClient.Plan plan = plans.get(who);
+        final ToClient.Member member = member(who);
+        // They are how they were before the roll
+        if (member == null
+                || !member.rolling()
+                || !own().contains(who)
+                || plan == null
+                || plan.steps().isEmpty()
+                || !(plan.steps().getFirst() instanceof Step.Act act)) {
+            return;
+        }
+        final ActionKind kind = packs.rules().actions().get(act.action());
+        final String degree = values.get(MessageIds.DEGREE);
+        surface.show(
+                new Rolled(
+                        who,
+                        Arrays.stream(values.get(MessageIds.DICE).split(","))
+                                .map(String::strip)
+                                .filter(die -> !die.isEmpty())
+                                .map(Integer::valueOf)
+                                .toList(),
+                        values.get(MessageIds.TOTAL),
+                        values.get(MessageIds.AGAINST),
+                        packs.rules()
+                                .checks()
+                                .get(kind.check())
+                                .degrees()
+                                .getFirst()
+                                .name()
+                                .equals(degree),
+                        narration.degree(degree).orElse("")));
     }
 
     /**
@@ -364,8 +417,14 @@ public final class TextPlayer {
      */
     private void clock(@NonNull ToClient.Situation now) {
         final ToClient.Member before = member(self);
+        final Set<ThingId> asked = rolling();
         situation = now;
         final List<ThingId> own = own();
+        if (!surface.asksForRolls()) {
+            rolling().stream()
+                    .filter(who -> !asked.contains(who))
+                    .forEach(who -> surface.send(new ToServer.Roll(who)));
+        }
         if (!own.contains(self)) {
             // Whoever it was is someone else's now
             self = own.isEmpty() ? null : own.getFirst();
@@ -380,6 +439,29 @@ public final class TextPlayer {
             isTurnNews = true;
             tellTurn();
         }
+    }
+
+    /** The player's characters who wait for a roll. */
+    private Set<ThingId> rolling() {
+        return own().stream().filter(who -> member(who).rolling()).collect(Collectors.toSet());
+    }
+
+    /**
+     * Roll for what one of the player's characters is about to do.
+     *
+     * @param who The character. Nothing happens if it doesn't wait for that.
+     */
+    public void roll(@NonNull ThingId who) {
+        whenReady(() -> surface.send(new ToServer.Roll(who)));
+    }
+
+    /**
+     * Have one of the player's characters do nothing anymore.
+     *
+     * @param who The character.
+     */
+    public void stop(@NonNull ThingId who) {
+        whenReady(() -> surface.send(new ToServer.Stop(who)));
     }
 
     /**
@@ -760,7 +842,22 @@ public final class TextPlayer {
                                     : new ToServer.CarryOn(who));
             case TAKE_TURNS -> surface.send(new ToServer.TakeTurns(who, true));
             case LEAVE_TURNS -> surface.send(new ToServer.TakeTurns(who, false));
-            case END_TURN -> surface.send(new ToServer.EndTurn(who));
+            case END_TURN -> {
+                surface.send(new ToServer.EndTurn(who, true));
+                final ThingId next = who.equals(self) ? next() : null;
+                if (next != null) {
+                    playAs(next);
+                }
+            }
+            case END_TURNS -> surface.send(new ToServer.EndTurns(who));
+            case KEEP_TURN -> surface.send(new ToServer.EndTurn(who, false));
+            case ROLL -> {
+                if (member(who).rolling()) {
+                    surface.send(new ToServer.Roll(who));
+                } else {
+                    say(MessageIds.ROLL_NOTHING, Map.of());
+                }
+            }
             case PAUSE -> surface.send(new ToServer.Pause(true));
             case HELP -> say(MessageIds.HELP, Map.of());
             case SAVE -> surface.save();
@@ -768,6 +865,12 @@ public final class TextPlayer {
             case GO_TO, LEAVE, FOLLOW ->
                     throw new IllegalArgumentException(command + " is for the server");
         }
+    }
+
+    /** Whoever else of the player's could act now, or null. */
+    private ThingId next() {
+        final Moment now = now();
+        return now == null ? null : now.nextInTurn(self);
     }
 
     /**
@@ -955,11 +1058,16 @@ public final class TextPlayer {
      * @param action The ID of an action that can be aimed at places.
      * @param at The place, on the character's map.
      * @param instrument What to do it with.
+     * @param turn How much further to turn that if it ends up there, in thousandths of a degree.
      * @param then Whether to do it after what the character does already.
      */
     public void actAt(
-            @NonNull String action, @NonNull Point at, @NonNull ThingId instrument, boolean then) {
-        whenReady(() -> actAt(self, action, at, instrument, then));
+            @NonNull String action,
+            @NonNull Point at,
+            @NonNull ThingId instrument,
+            int turn,
+            boolean then) {
+        whenReady(() -> actAt(self, action, at, instrument, turn, then));
     }
 
     /**
@@ -969,6 +1077,7 @@ public final class TextPlayer {
      * @param action The ID of an action that can be aimed at places.
      * @param at The place, on the character's map.
      * @param instrument What to do it with.
+     * @param turn How much further to turn that if it ends up there, in thousandths of a degree.
      * @param then Whether to do it after what the character does already.
      */
     public void actAt(
@@ -976,6 +1085,7 @@ public final class TextPlayer {
             @NonNull String action,
             @NonNull Point at,
             @NonNull ThingId instrument,
+            int turn,
             boolean then) {
         whenReady(
                 () -> {
@@ -984,7 +1094,7 @@ public final class TextPlayer {
                         remember(instrument);
                         begin(
                                 who,
-                                world().actingAs(who).deedsAt(action, at, instrument),
+                                world().actingAs(who).deedsAt(action, at, instrument, turn),
                                 then,
                                 false);
                     }
@@ -1150,7 +1260,27 @@ public final class TextPlayer {
      * @return Its name and what it does.
      */
     public Narration.Label label(@NonNull Choice choice) {
-        return narration.label(choice.action());
+        return label(choice.action());
+    }
+
+    /**
+     * What to call something that can be done.
+     *
+     * @param action The ID of the action.
+     * @return Its name and what it does.
+     */
+    public Narration.Label label(@NonNull String action) {
+        return narration.label(action);
+    }
+
+    /**
+     * What to call something that is added to a roll.
+     *
+     * @param add What the rules call it.
+     * @return Its name.
+     */
+    public String bonus(@NonNull String add) {
+        return narration.bonus(add);
     }
 
     /**

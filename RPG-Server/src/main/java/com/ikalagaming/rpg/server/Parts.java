@@ -26,6 +26,10 @@ final class Parts {
     /** What a creature has begun and not finished. */
     static final ComponentType<Work> WORK = ComponentType.simulated("rpg:work", Work.class);
 
+    /** That a character waits for its player to roll. */
+    static final ComponentType<Rolling> ROLLING =
+            ComponentType.simulated("rpg:rolling", Rolling.class);
+
     /** How long a thing has been in its states. */
     static final ComponentType<Clocks> CLOCKS = ComponentType.simulated("rpg:clocks", Clocks.class);
 

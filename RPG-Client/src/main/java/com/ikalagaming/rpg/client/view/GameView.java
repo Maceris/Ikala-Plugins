@@ -8,6 +8,7 @@ import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.client.Floating;
 import com.ikalagaming.rpg.client.Line;
 import com.ikalagaming.rpg.client.Moment;
+import com.ikalagaming.rpg.client.Rolled;
 import com.ikalagaming.rpg.client.Surface;
 import com.ikalagaming.rpg.client.TextPlayer;
 import com.ikalagaming.rpg.client.play.Journal;
@@ -26,6 +27,7 @@ import com.ikalagaming.rpg.state.ThingId;
 import lombok.NonNull;
 import org.joml.Vector3dc;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -54,6 +56,9 @@ public final class GameView {
     private final GraphicsContext graphics;
     private final LoadedPacks packs;
     private final List<PackLanguage> languages;
+
+    /** What was told while dice tumble, which would give away how they fall. */
+    private final List<Runnable> late = new ArrayList<>();
 
     /** What was told so far. */
     private final Journal journal = new Journal();
@@ -131,12 +136,12 @@ public final class GameView {
 
                             @Override
                             public void print(@NonNull Line line) {
-                                waiting.add(() -> journal.add(line));
+                                waiting.add(() -> tell(() -> journal.add(line)));
                             }
 
                             @Override
                             public void show(@NonNull Floating floating) {
-                                waiting.add(() -> journal.show(floating));
+                                waiting.add(() -> tell(() -> journal.show(floating)));
                             }
 
                             @Override
@@ -147,6 +152,16 @@ public final class GameView {
                             @Override
                             public void examine(@NonNull ThingId thing) {
                                 waiting.add(() -> window.examine(thing));
+                            }
+
+                            @Override
+                            public boolean asksForRolls() {
+                                return true;
+                            }
+
+                            @Override
+                            public void show(@NonNull Rolled rolled) {
+                                waiting.add(() -> window.show(rolled));
                             }
 
                             @Override
@@ -166,6 +181,14 @@ public final class GameView {
         return now;
     }
 
+    private void tell(@NonNull Runnable what) {
+        if (window.isTumbling()) {
+            late.add(what);
+        } else {
+            what.run();
+        }
+    }
+
     private void lookAt(@NonNull ThingId thing) {
         final Vector3dc at = scene.where(thing);
         if (at != null) {
@@ -174,7 +197,7 @@ public final class GameView {
     }
 
     private void input() {
-        CameraKeys.poll(camera);
+        CameraKeys.poll(camera, window == null ? null : window.wheel());
         if (player != null) {
             GameKeys.poll(window, player);
         }
@@ -216,6 +239,10 @@ public final class GameView {
     /** Draw the next frame. */
     public void frame() {
         final long now = System.nanoTime();
+        if (!late.isEmpty() && !window.isTumbling()) {
+            late.forEach(Runnable::run);
+            late.clear();
+        }
         final float seconds = Math.min((now - last) / 1e9f, LONGEST_FRAME);
         last = now;
         Runnable next = waiting.poll();

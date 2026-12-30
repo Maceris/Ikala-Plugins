@@ -62,6 +62,24 @@ public interface Surface {
         // Whoever only reads was told already
     }
 
+    /**
+     * Whether the player wants to say when to roll. Otherwise, it is done as soon as it can be.
+     *
+     * @return True if they are asked.
+     */
+    default boolean asksForRolls() {
+        return false;
+    }
+
+    /**
+     * Show how a roll of the player's went, if there is a way to besides the text.
+     *
+     * @param rolled How it went.
+     */
+    default void show(@NonNull Rolled rolled) {
+        // The text says it as well
+    }
+
     /** The player wants the game saved. */
     void save();
 

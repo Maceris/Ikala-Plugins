@@ -501,6 +501,20 @@ final class WordChecker {
         Nested.fields(values.given().get(Sayings.KEY_DEGREES)).keySet().stream()
                 .filter(degree -> !degrees.contains(degree))
                 .forEach(degree -> unusedLabel(file, Sayings.KEY_DEGREES, degree, degrees));
+        final Set<String> adds = adds();
+        for (String add : Nested.fields(values.given().get(Sayings.KEY_ADDS)).keySet()) {
+            if (!adds.contains(add)) {
+                unusedLabel(file, Sayings.KEY_ADDS, add, adds);
+            }
+            out.add(Sayings.KEY_ADDS + DOT + add);
+        }
+        return out;
+    }
+
+    /** Everything that is added to checks. */
+    private Set<String> adds() {
+        final Set<String> out = new TreeSet<>();
+        packs.rules().checks().values().forEach(check -> out.addAll(check.adds().keySet()));
         return out;
     }
 
@@ -528,13 +542,16 @@ final class WordChecker {
         }
         final Set<String> missing = new TreeSet<>();
         for (ActionKind action : packs.rules().actions().values()) {
-            if (action.menu() != ActionKind.Menu.NEVER || action.drag() != null) {
+            if (action.menu() != ActionKind.Menu.NEVER
+                    || action.drag() != null
+                    || action.bar() > 0) {
                 missing.add(action.id());
             }
         }
         for (GameCommand command : KnownWorld.offered()) {
             missing.add(command.getId());
         }
+        adds().forEach(add -> missing.add(Sayings.KEY_ADDS + DOT + add));
         missing.removeAll(written);
         if (!missing.isEmpty()) {
             problems.add(

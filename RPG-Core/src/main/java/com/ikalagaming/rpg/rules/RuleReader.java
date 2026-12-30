@@ -35,6 +35,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
@@ -69,6 +70,10 @@ public final class RuleReader {
     public static final String RULES_FOLDER = "rules";
 
     private static final String KEY_TOTAL = "total";
+    private static final String KEY_ADDS = "adds";
+    private static final String KEY_ASKED = "asked";
+    private static final String KEY_BAR = "bar";
+    private static final String KEY_USE = "use";
     private static final String KEY_AGAINST = "against";
     private static final String KEY_DEGREES = "degrees";
     private static final String KEY_COST = "cost";
@@ -132,6 +137,9 @@ public final class RuleReader {
     /** The most actions something can take. */
     private static final int MOST_COST = 100;
 
+    /** The last place on the bar there can be. */
+    private static final int MOST_BAR = 1000;
+
     /** Who and what an action or a rule involves. */
     static final Set<String> ROLES = Set.of(Rules.ACTOR, Rules.INSTRUMENT, Rules.PATIENT);
 
@@ -139,7 +147,12 @@ public final class RuleReader {
     private static final Schema CHECK =
             Schema.of(
                     "a check",
-                    formula(KEY_TOTAL, "What is rolled and added").asRequired(),
+                    formula(KEY_TOTAL, "What is rolled").asRequired(),
+                    Field.map(
+                            KEY_ADDS,
+                            formula("bonus", "How much"),
+                            "What is added to it, by what it is called"),
+                    Field.flag(KEY_ASKED, false, "Whether the player says when to roll"),
                     formula(KEY_AGAINST, "What it is compared with").asRequired(),
                     Field.map(
                                     KEY_DEGREES,
@@ -226,6 +239,8 @@ public final class RuleReader {
                     formula(KEY_OFFERED, "Whether menus offer it for a thing"),
                     Field.flag(KEY_IN_HAND, false, "Whether the instrument has to be in hand"),
                     Field.flag(KEY_HARMS, false, "Whether it does harm"),
+                    Field.integer(KEY_BAR, 0, 0, MOST_BAR, "Where it is on the bar"),
+                    Field.flag(KEY_USE, false, "Whether it is what the instrument is for"),
                     DO,
                     SAY);
 
@@ -395,9 +410,11 @@ public final class RuleReader {
                     if (values == null || !values.errors().isEmpty()) {
                         return;
                     }
-                    final Formula total =
+                    final Formula rolled =
                             stats.formula(
                                     file, KEY_TOTAL, values.get(KEY_TOTAL), ROLES, Check.DISTANCES);
+                    final SequencedMap<String, Formula> adds =
+                            readAdds(file, fields(values.get(KEY_ADDS)));
                     final Formula against =
                             stats.formula(
                                     file,
@@ -407,11 +424,46 @@ public final class RuleReader {
                                     Check.DISTANCES);
                     final List<Check.Degree> degrees =
                             readDegrees(file, fields(values.get(KEY_DEGREES)));
-                    if (total != null && against != null && degrees != null) {
-                        out.put(id, new Check(id, total, against, degrees));
+                    if (rolled == null || adds == null || against == null || degrees == null) {
+                        return;
+                    }
+                    final StringBuilder all = new StringBuilder("(" + rolled + ")");
+                    adds.values().forEach(add -> all.append(" + (").append(add).append(')'));
+                    final Formula total =
+                            stats.formula(file, KEY_ADDS, all.toString(), ROLES, Check.DISTANCES);
+                    if (total != null) {
+                        out.put(
+                                id,
+                                new Check(
+                                        id,
+                                        total,
+                                        rolled,
+                                        adds,
+                                        against,
+                                        degrees,
+                                        values.flag(KEY_ASKED)));
                     }
                 });
         return out;
+    }
+
+    /**
+     * Read what is added to a roll.
+     *
+     * @param file The check's file.
+     * @param given What it says.
+     * @return The formulas in the order of the file, or null if they aren't good.
+     */
+    private SequencedMap<String, Formula> readAdds(
+            @NonNull PackFile file, @NonNull Map<String, Object> given) {
+        final SequencedMap<String, Formula> out = new LinkedHashMap<>();
+        given.forEach(
+                (name, add) ->
+                        out.put(
+                                name,
+                                stats.formula(
+                                        file, KEY_ADDS + "." + name, add, ROLES, Check.DISTANCES)));
+        return out.containsValue(null) ? null : out;
     }
 
     /**
@@ -596,7 +648,9 @@ public final class RuleReader {
                         menu,
                         offered,
                         values.flag(KEY_IN_HAND),
-                        values.flag(KEY_HARMS))
+                        values.flag(KEY_HARMS),
+                        (int) values.number(KEY_BAR),
+                        values.flag(KEY_USE))
                 : null;
     }
 

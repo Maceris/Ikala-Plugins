@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.client;
 
 import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
+import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.state.ThingId;
@@ -65,6 +66,48 @@ public record Moment(
      */
     public ThingView who() {
         return known.things().get(self);
+    }
+
+    /**
+     * What a character waits for its player to roll for.
+     *
+     * @param who One of the player's characters.
+     * @return What it is about to do, or null if it doesn't wait.
+     */
+    public Step.Act rolling(@NonNull ThingId who) {
+        final ToClient.Member member = member(who);
+        final ToClient.Plan plan = plans.get(who);
+        return member != null
+                        && member.rolling()
+                        && plan != null
+                        && !plan.steps().isEmpty()
+                        && plan.steps().getFirst() instanceof Step.Act act
+                ? act
+                : null;
+    }
+
+    /**
+     * The next of the player's characters who shares a turn with another and isn't done with it.
+     *
+     * @param who The other.
+     * @return It, or null if there is none.
+     */
+    public ThingId nextInTurn(@NonNull ThingId who) {
+        final ToClient.Member member = member(who);
+        if (member == null || member.mode() != ToClient.Mode.TURN) {
+            return null;
+        }
+        final int first = own.indexOf(who);
+        for (int i = 1; i < own.size(); ++i) {
+            final ToClient.Member other = member(own.get((first + i) % own.size()));
+            if (other != null
+                    && other.mode() == ToClient.Mode.TURN
+                    && other.encounter() == member.encounter()
+                    && !other.ended()) {
+                return other.who();
+            }
+        }
+        return null;
     }
 
     /**

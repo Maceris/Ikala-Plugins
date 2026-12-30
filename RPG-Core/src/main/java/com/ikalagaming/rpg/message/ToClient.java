@@ -71,19 +71,23 @@ public sealed interface ToClient {
      * @param who The character.
      * @param player The ID of the player in charge of it.
      * @param mode What the clock is doing for it.
-     * @param round Which round of its encounter it is, or 0 without one.
+     * @param encounter The number of the encounter it is in, or 0 without one.
+     * @param round Which round of that it is, or 0.
      * @param moveLeft How far it can still walk this turn, in thousandths of a meter.
      * @param actionsLeft How many actions it still has this turn.
      * @param ended Whether its player has ended the turn.
+     * @param rolling Whether it is about to do something and its player has yet to roll for that.
      */
     record Member(
             @NonNull ThingId who,
             @NonNull String player,
             @NonNull Mode mode,
+            int encounter,
             int round,
             int moveLeft,
             int actionsLeft,
-            boolean ended) {}
+            boolean ended,
+            boolean rolling) {}
 
     /**
      * The party and the clock.

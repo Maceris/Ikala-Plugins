@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Characters whose turns end one by one, which can be taken back, and rolls that wait for the player
 - Games for several players, who are told only what their characters could know
 - Orders for characters: walking around what is in the way, up to things, after others, and to other maps
 - Real time, turns that cover only the encounter, and pausing
