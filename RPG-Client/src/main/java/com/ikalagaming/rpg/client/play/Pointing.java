@@ -226,6 +226,28 @@ public final class Pointing {
         }
     }
 
+    /**
+     * Put down something another character of the player's has, where the mouse is. Whoever has it
+     * does it, so there is no telling beforehand how that goes.
+     *
+     * @param what The thing.
+     * @param then Whether to do it after what that character does already.
+     */
+    public void dropOf(@NonNull ThingId what, boolean then) {
+        if (now == null || place == null || !knows(what)) {
+            return;
+        }
+        final ThingId owner = now.world().carrier(what).orElse(null);
+        if (owner == null || !now.own().contains(owner)) {
+            return;
+        }
+        now.world()
+                .actingAs(owner)
+                .moving(what)
+                .filter(choice -> choice.reason() == null)
+                .ifPresent(choice -> player.actAt(owner, choice.action(), place, what, then));
+    }
+
     /** Whether what waits for a target is to put a thing somewhere else. */
     private boolean isMoving() {
         return packs.rules().actions().get(aim.choice().action()).isMoving();
@@ -314,7 +336,12 @@ public final class Pointing {
         final ThingView view = now.known().things().get(what);
         if (isWithinReachOfWords(view)) {
             for (Relation relation :
-                    List.of(Relation.HELD_BY, Relation.WORN_BY, Relation.IN, Relation.ON)) {
+                    List.of(
+                            Relation.HELD_BY,
+                            Relation.WORN_BY,
+                            Relation.CARRIED_BY,
+                            Relation.IN,
+                            Relation.ON)) {
                 now.known().on(what, relation).stream().map(ThingView::id).forEach(inside::add);
             }
         }

@@ -17,6 +17,7 @@ import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Hands;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Odds;
 import com.ikalagaming.rpg.rules.Rules;
@@ -249,6 +250,23 @@ public final class KnownWorld implements World<ThingId> {
         return rules.actions().values().stream()
                 .filter(action -> action.instrument() == null)
                 .filter(action -> action.outcome(ActionKind.ALWAYS).effects().contains(wanted))
+                .filter(action -> !freesHands(action))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean freesHands(@NonNull ActionKind action) {
+        return action.outcome(ActionKind.ALWAYS).effects().contains(new Effect.FreeHands());
+    }
+
+    /**
+     * The action that has someone hold something whatever else they hold.
+     *
+     * @return The action, or null if there is none.
+     */
+    private ActionKind equipping() {
+        return packs.rules().actions().values().stream()
+                .filter(action -> action.instrument() == null && freesHands(action))
                 .findFirst()
                 .orElse(null);
     }
@@ -430,6 +448,16 @@ public final class KnownWorld implements World<ThingId> {
                 && view != null
                 && self.equals(view.holder())
                 && view.relation() == Relation.HELD_BY;
+    }
+
+    /** Whether whoever acts can use something without having to get it out of anything first. */
+    private boolean isAtHand(@NonNull ThingId thing) {
+        final ThingView view = things.get(thing);
+        return isHeld(thing)
+                || self != null
+                        && view != null
+                        && self.equals(view.holder())
+                        && view.relation() == Relation.CARRIED_BY;
     }
 
     /**
@@ -819,6 +847,12 @@ public final class KnownWorld implements World<ThingId> {
         public boolean carries(@NonNull String holder, @NonNull String role) {
             return isFrom(get(role), get(holder));
         }
+
+        @Override
+        public boolean holds(@NonNull String holder, @NonNull String role) {
+            final ThingView view = things.get(get(role));
+            return view.relation() == Relation.HELD_BY && get(holder).equals(view.holder());
+        }
     }
 
     @Override
@@ -831,7 +865,7 @@ public final class KnownWorld implements World<ThingId> {
         final Scene scene = new Scene(kind, order.things());
         final Map<ThingId, ThingView> now = new LinkedHashMap<>(things);
         final ThingId instrument = order.things().get(Rules.INSTRUMENT);
-        if (instrument != null && self != null) {
+        if (instrument != null && self != null && !isAtHand(instrument)) {
             put(now, instrument, Relation.HELD_BY, self);
         }
         for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
@@ -980,7 +1014,8 @@ public final class KnownWorld implements World<ThingId> {
                         .getOrDefault(
                                 Rules.INSTRUMENT,
                                 wielded(packs.rules().actions().get(order.action()), patient));
-        final List<Deed> out = new ArrayList<>(fetching(instrument));
+        final List<Deed> out =
+                new ArrayList<>(fetching(packs.rules().actions().get(order.action()), instrument));
         if (Places.isPlace(patient)) {
             out.add(
                     new Deed.Do(
@@ -1009,7 +1044,8 @@ public final class KnownWorld implements World<ThingId> {
      */
     public List<Deed> deedsAt(
             @NonNull String action, @NonNull Point at, @NonNull ThingId instrument) {
-        final List<Deed> out = new ArrayList<>(fetching(instrument));
+        final List<Deed> out =
+                new ArrayList<>(fetching(packs.rules().actions().get(action), instrument));
         out.add(
                 new Deed.Do(
                         new Step.ActAt(
@@ -1028,9 +1064,13 @@ public final class KnownWorld implements World<ThingId> {
                 : 0;
     }
 
-    private List<Deed> fetching(ThingId instrument) {
-        return instrument != null && take != null && !isHeld(instrument)
-                ? List.of(new Deed.Do(new Step.Act(take.id(), instrument, null)))
+    private List<Deed> fetching(@NonNull ActionKind kind, ThingId instrument) {
+        final ActionKind equip = kind.inHand() ? equipping() : null;
+        final ActionKind first = equip == null ? take : equip;
+        return instrument != null
+                        && first != null
+                        && !(equip == null ? isAtHand(instrument) : isHeld(instrument))
+                ? List.of(new Deed.Do(new Step.Act(first.id(), instrument, null)))
                 : List.of();
     }
 
@@ -1246,6 +1286,132 @@ public final class KnownWorld implements World<ThingId> {
                                 .thenComparingLong(Choice::click));
     }
 
+    /**
+     * What it takes for whoever acts to have something in their hands, whatever else is in them.
+     *
+     * @param thing The thing.
+     * @return It, with the reason if it can't be done now, or empty if nobody would try.
+     */
+    public Optional<Choice> toHand(@NonNull ThingId thing) {
+        final ActionKind equip = equipping();
+        return toSelf(equip == null ? take : equip, thing);
+    }
+
+    /**
+     * What it takes for whoever acts to put something away on them.
+     *
+     * @param thing The thing.
+     * @return It, with the reason if it can't be done now, or empty if nobody would try.
+     */
+    public Optional<Choice> toPack(@NonNull ThingId thing) {
+        final Effect wanted = new Effect.Move(Rules.PATIENT, Relation.CARRIED_BY, Rules.ACTOR);
+        final ActionKind stow =
+                packs.rules().actions().values().stream()
+                        .filter(kind -> kind.instrument() == null)
+                        .filter(kind -> kind.outcome(ActionKind.ALWAYS).effects().contains(wanted))
+                        .findFirst()
+                        .orElse(null);
+        return toSelf(stow == null ? take : stow, thing);
+    }
+
+    private Optional<Choice> toSelf(ActionKind kind, @NonNull ThingId thing) {
+        if (self == null
+                || kind == null
+                || !things.containsKey(thing)
+                || isSenseless(kind, thing, null)) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                new Choice(
+                        kind.id(),
+                        Rules.PATIENT,
+                        List.of(),
+                        true,
+                        whyNot(kind.id(), thing, null),
+                        kind.harms(),
+                        0));
+    }
+
+    /**
+     * Who has something on them, directly or not.
+     *
+     * @param thing The thing.
+     * @return The creature, or empty if nobody does as far as is known.
+     */
+    public Optional<ThingId> carrier(@NonNull ThingId thing) {
+        return things.keySet().stream().filter(other -> isAt(thing, CARRIED, other)).findFirst();
+    }
+
+    /**
+     * How much someone carries.
+     *
+     * @param now How much it weighs, in thousandths.
+     * @param most How much they can, or 0 if there is no limit.
+     */
+    public record Load(long now, long most) {}
+
+    /**
+     * How much someone carries.
+     *
+     * @param who Who.
+     * @return It, as far as is known.
+     */
+    public Load load(@NonNull ThingId who) {
+        final Hands hands = packs.rules().hands();
+        return new Load(
+                weight(who) - weightAlone(who),
+                hands == null ? 0 : hands.limit(packs.rules(), kind(who)));
+    }
+
+    /**
+     * How many hands someone has free.
+     *
+     * @param who Who.
+     * @return How many, or 1 if there is no limit to what one can hold.
+     */
+    public int freeHands(@NonNull ThingId who) {
+        final Hands hands = packs.rules().hands();
+        return hands == null
+                ? 1
+                : hands.free(
+                        packs.rules(),
+                        kind(who),
+                        things.values().stream()
+                                .filter(view -> who.equals(view.holder()))
+                                .filter(view -> view.relation() == Relation.HELD_BY)
+                                .map(view -> kind(view.id()))
+                                .toList());
+    }
+
+    /**
+     * How much something weighs with everything on and in it.
+     *
+     * @param thing The thing.
+     * @return How much, in thousandths.
+     */
+    public long weight(@NonNull ThingId thing) {
+        return weightAlone(thing)
+                + things.keySet().stream()
+                        .filter(other -> isFrom(other, thing))
+                        .mapToLong(this::weightAlone)
+                        .sum();
+    }
+
+    private long weightAlone(@NonNull ThingId thing) {
+        final Hands hands = packs.rules().hands();
+        return hands == null ? 0 : hands.weight(packs.rules(), kind(thing));
+    }
+
+    /**
+     * The same with someone else who acts.
+     *
+     * @param who One of the player's characters.
+     * @return What they know, which is what everyone in the party does.
+     */
+    public KnownWorld actingAs(@NonNull ThingId who) {
+        return who.equals(self) ? this : as(who, things);
+    }
+
     private static Choice with(
             @NonNull ActionKind kind, @NonNull ThingId thing, Choice.Reason reason, long click) {
         return new Choice(
@@ -1286,6 +1452,9 @@ public final class KnownWorld implements World<ThingId> {
     private void addTo(
             @NonNull ActionKind kind, @NonNull ThingId thing, @NonNull List<Choice> out) {
         if (kind.menu() == ActionKind.Menu.NEVER
+                || kind == take && isAtHand(thing)
+                || kind.offered() != null
+                        && weigh(kind.offered(), kind, Map.of(Rules.PATIENT, thing)) == 0
                 || kind.instrument() != null
                 || isSenseless(kind, thing, null)) {
             return;
@@ -1459,7 +1628,7 @@ public final class KnownWorld implements World<ThingId> {
                 return new Choice.Reason(MessageIds.ACTION_CANNOT, about);
             }
         }
-        if (instrument != null && !isHeld(instrument) && !canTake(instrument)) {
+        if (instrument != null && !isAtHand(instrument) && !canTake(instrument)) {
             return new Choice.Reason(MessageIds.ACTION_NOT_HELD, about);
         }
         final Map<String, ThingId> involved = involved(patient, instrument);

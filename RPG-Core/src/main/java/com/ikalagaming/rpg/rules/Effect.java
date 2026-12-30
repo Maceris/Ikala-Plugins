@@ -56,6 +56,12 @@ public sealed interface Effect {
         }
     }
 
+    /**
+     * Have whoever does it put away what they hold, as far as it takes for the patient to fit into
+     * their hands.
+     */
+    record FreeHands() implements Effect {}
+
     /** A target: what the patient is on, in, held or worn by. */
     String HOLDER = "holder";
 

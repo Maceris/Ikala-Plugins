@@ -72,7 +72,8 @@ public final class Formula {
     public record StateUse(@NonNull String role, @NonNull String state) {}
 
     /**
-     * A question about whether one thing is on another, in it, or held or worn by it.
+     * A question about whether one thing is on another, in it, or held or worn by it, or whether it
+     * has it in its hands.
      *
      * @param holder The other.
      * @param role The one.
@@ -438,7 +439,10 @@ public final class Formula {
                 return state();
             }
             if ("carries".equals(called)) {
-                return carries();
+                return carries(false);
+            }
+            if ("holds".equals(called)) {
+                return carries(true);
             }
             final List<Part> of = new ArrayList<>();
             do {
@@ -489,13 +493,15 @@ public final class Formula {
             return (scope, dice) -> truth(scope.is(role, state));
         }
 
-        private Part carries() {
+        private Part carries(boolean isInHand) {
             final String holder = word();
             need(",");
             final String role = word();
             need(")");
             carries.add(new CarryUse(holder, role));
-            return (scope, dice) -> truth(scope.carries(holder, role));
+            return isInHand
+                    ? (scope, dice) -> truth(scope.holds(holder, role))
+                    : (scope, dice) -> truth(scope.carries(holder, role));
         }
 
         private String word() {

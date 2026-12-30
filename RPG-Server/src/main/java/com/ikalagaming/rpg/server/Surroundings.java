@@ -272,18 +272,23 @@ final class Surroundings {
     }
 
     /**
-     * Whether a thing is in something, or on something that is.
+     * Whether a thing is in something or put away on someone, or on something that is.
      *
      * @param entity The thing.
      * @return True if it can't be seen from outside.
      */
     boolean isInside(long entity) {
-        return state.holding(entity).stream().anyMatch(held -> held.relation() == Relation.IN);
+        return state.holding(entity).stream()
+                .anyMatch(
+                        held ->
+                                held.relation() == Relation.IN
+                                        || held.relation() == Relation.CARRIED_BY);
     }
 
     /**
      * Whether a creature can look into what a thing is in. It has to be next to it, or carry it,
-     * and all of it has to be open.
+     * and all of it has to be open. What someone has put away is only for them and the party to
+     * see.
      *
      * @param who The creature.
      * @param entity The thing, which is inside something.
@@ -291,6 +296,11 @@ final class Surroundings {
      */
     boolean canLookInto(long who, long entity) {
         final Held held = state.get(GameState.HELD, entity);
+        if (held.relation() == Relation.CARRIED_BY) {
+            return held.holder() == who
+                    || state.get(Parts.CONTROL, who) != null
+                            && state.get(Parts.CONTROL, held.holder()) != null;
+        }
         return held.relation() == Relation.IN
                 ? canLookInHere(who, held.holder())
                 : canLookInto(who, held.holder());

@@ -347,7 +347,7 @@ final class Actions {
             return;
         }
         final boolean isSelf = step.patient().equals(surroundings.id(who));
-        final long tool = instrument(who, step.instrument());
+        final long tool = instrument(who, action, step.instrument());
         if (!isSelf
                 && !(action.aim() == null || tool < 0
                         ? reach(who, step.patient(), time)
@@ -371,7 +371,7 @@ final class Actions {
             fail(who, MessageIds.ACTION_NEEDS_INSTRUMENT, value);
             return;
         }
-        final long instrument = instrument(who, step.instrument());
+        final long instrument = instrument(who, action, step.instrument());
         if (instrument < 0 || instrument == patient && step.instrument() != null) {
             fail(
                     who,
@@ -498,7 +498,7 @@ final class Actions {
             fail(who, MessageIds.WALK_OTHER_MAP);
             return;
         }
-        final long instrument = instrument(who, step.instrument());
+        final long instrument = instrument(who, action, step.instrument());
         if (instrument < 0) {
             fail(
                     who,
@@ -593,11 +593,12 @@ final class Actions {
      * What a character does something with.
      *
      * @param who The character.
+     * @param action What it does.
      * @param tool What it should be, or null for bare hands.
-     * @return The thing in its hands, the character itself for bare hands, or -1 if it doesn't hold
-     *     what it should.
+     * @return The thing it has, the character itself for bare hands, or -1 if it doesn't have it
+     *     where the action needs it.
      */
-    private long instrument(long who, ThingId tool) {
+    private long instrument(long who, @NonNull ActionKind action, ThingId tool) {
         if (tool == null) {
             return who;
         }
@@ -606,7 +607,10 @@ final class Actions {
             return -1;
         }
         final Held held = state.get(GameState.HELD, found.getAsLong());
-        return held != null && held.holder() == who && held.relation() == Relation.HELD_BY
+        return held != null
+                        && held.holder() == who
+                        && (held.relation() == Relation.HELD_BY
+                                || held.relation() == Relation.CARRIED_BY && !action.inHand())
                 ? found.getAsLong()
                 : -1;
     }

@@ -160,5 +160,10 @@ public final class Odds {
         public boolean carries(@NonNull String holder, @NonNull String role) {
             return scope.carries(holder, role);
         }
+
+        @Override
+        public boolean holds(@NonNull String holder, @NonNull String role) {
+            return scope.holds(holder, role);
+        }
     }
 }

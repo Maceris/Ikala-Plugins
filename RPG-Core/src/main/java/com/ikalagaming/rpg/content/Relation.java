@@ -18,7 +18,9 @@ public enum Relation {
     /** In its hands. */
     HELD_BY("held_by", "creature"),
     /** Worn by it, like a hat. */
-    WORN_BY("worn_by", "creature");
+    WORN_BY("worn_by", "creature"),
+    /** Put away somewhere on it, like in a pocket or a pack. Nobody else can see it there. */
+    CARRIED_BY("carried_by", "creature");
 
     /**
      * How files write it.

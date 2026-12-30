@@ -14,6 +14,7 @@ import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Hands;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Outcome;
 import com.ikalagaming.rpg.rules.Rule;
@@ -206,6 +207,14 @@ final class Happenings {
         public boolean carries(@NonNull String holder, @NonNull String role) {
             return state.isOn(scene.get(role), scene.get(holder));
         }
+
+        @Override
+        public boolean holds(@NonNull String holder, @NonNull String role) {
+            final Held held = state.get(GameState.HELD, scene.get(role));
+            return held != null
+                    && held.relation() == Relation.HELD_BY
+                    && held.holder() == scene.get(holder);
+        }
     }
 
     /**
@@ -229,7 +238,11 @@ final class Happenings {
             for (Effect effect : outcome.effects()) {
                 final String obstacle =
                         switch (effect) {
-                            case Effect.Move move -> obstacle(scene, move);
+                            case Effect.Move move ->
+                                    obstacle(
+                                            scene,
+                                            move,
+                                            outcome.effects().contains(new Effect.FreeHands()));
                             case Effect.SetState(State now) -> obstacle(patient, now);
                             default -> null;
                         };
@@ -281,9 +294,10 @@ final class Happenings {
      *
      * @param scene Who and what is involved.
      * @param move What is to move, and where.
+     * @param isFreeing Whether there will be room in the actor's hands.
      * @return The ID of the message about it, or null if it can.
      */
-    private String obstacle(@NonNull Scene scene, @NonNull Effect.Move move) {
+    private String obstacle(@NonNull Scene scene, @NonNull Effect.Move move, boolean isFreeing) {
         final long what = scene.get(move.what());
         final Blueprint kind = state.blueprint(what);
         final Held held = state.get(GameState.HELD, what);
@@ -301,6 +315,15 @@ final class Happenings {
         }
         final long holder = scene.get(move.holder());
         if (held != null && held.holder() == holder && held.relation() == move.relation()) {
+            return MessageIds.ACTION_ALREADY;
+        }
+        if (move.relation() == Relation.HELD_BY
+                && !isFreeing
+                && held != null
+                && held.holder() == holder
+                && held.relation() == Relation.CARRIED_BY
+                && tooMuch(holder, what, null).contains(what)) {
+            // It would only be put away again
             return MessageIds.ACTION_ALREADY;
         }
         return holder == what || state.isOn(holder, what) || !state.canHold(move.relation(), holder)
@@ -805,7 +828,7 @@ final class Happenings {
                 }
             }
             case Effect.Move move -> {
-                if (obstacle(scene, move) == null) {
+                if (obstacle(scene, move, true) == null) {
                     final long what = scene.get(move.what());
                     if (move.relation() == null) {
                         state.move(
@@ -813,15 +836,74 @@ final class Happenings {
                                 surroundings.floorNextTo(
                                         putsDown(scene, what), state.blueprint(what)));
                     } else {
-                        state.put(
-                                what,
-                                new Held(move.relation(), scene.get(move.holder()), Point.ZERO, 0));
+                        put(what, move.relation(), scene.get(move.holder()));
                     }
                 }
             }
+            case Effect.FreeHands free ->
+                    tooMuch(scene.actor(), patient, patient).stream()
+                            .filter(what -> what != patient)
+                            .forEach(what -> put(what, Relation.CARRIED_BY, scene.actor()));
             case Effect.Destroy destroy -> state.remove(patient);
             case Effect.Stop stop -> isStopped = true;
         }
+    }
+
+    /**
+     * Put something on another thing. What doesn't fit into someone's hands goes with what they
+     * have put away.
+     *
+     * @param what The thing.
+     * @param relation How it is to be there.
+     * @param holder What it is to be on.
+     */
+    private void put(long what, @NonNull Relation relation, long holder) {
+        final boolean isPutAway =
+                relation == Relation.CARRIED_BY
+                        || relation == Relation.HELD_BY
+                                && tooMuch(holder, what, null).contains(what);
+        state.put(
+                what, new Held(isPutAway ? Relation.CARRIED_BY : relation, holder, Point.ZERO, 0));
+        final Hands hands = state.getPacks().rules().hands();
+        if (isPutAway && hands != null && hands.apply() != null) {
+            happen(
+                    new Scene(holder, holder, what),
+                    new Trigger(Trigger.Kind.APPLIED, hands.apply()),
+                    Map.of(hands.apply(), (long) Formula.ONE));
+        }
+    }
+
+    /**
+     * What has no place in a creature's hands.
+     *
+     * @param holder The creature.
+     * @param more What it is about to hold as well.
+     * @param last What is to stay in hand if anything can, or null if what it holds already does.
+     * @return What doesn't fit.
+     */
+    private List<Long> tooMuch(long holder, long more, Long last) {
+        final Rules rules = state.getPacks().rules();
+        if (rules.hands() == null) {
+            return List.of();
+        }
+        final List<Long> held = new ArrayList<>(state.on(holder));
+        held.removeIf(
+                other ->
+                        other == more
+                                || state.get(GameState.HELD, other).relation() != Relation.HELD_BY);
+        if (last == null) {
+            // Only what is new has to go
+            final List<Long> all = new ArrayList<>(held);
+            all.add(more);
+            return rules.hands()
+                            .tooMuch(rules, state.blueprint(holder), all, state::blueprint, null)
+                            .isEmpty()
+                    ? List.of()
+                    : List.of(more);
+        }
+        final List<Long> all = new ArrayList<>(surroundings.sorted(held));
+        all.add(more);
+        return rules.hands().tooMuch(rules, state.blueprint(holder), all, state::blueprint, last);
     }
 
     private int count(@NonNull Formula formula, @NonNull Names names) {

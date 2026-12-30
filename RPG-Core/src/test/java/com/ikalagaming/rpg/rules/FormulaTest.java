@@ -33,6 +33,11 @@ class FormulaTest {
                 }
 
                 @Override
+                public boolean holds(@NonNull String holder, @NonNull String role) {
+                    return "actor".equals(holder) && "instrument".equals(role);
+                }
+
+                @Override
                 public boolean carries(@NonNull String holder, @NonNull String role) {
                     return "actor".equals(holder);
                 }
@@ -65,6 +70,8 @@ class FormulaTest {
                 "2d6 + 1 | 13000",
                 "is(patient, fire!burning) | 1000",
                 "is(patient, fire!unlit) | 0",
+                "holds(actor, instrument) | 1000",
+                "holds(actor, patient) | 0",
                 "not carries(actor, patient) | 0",
                 "carries(patient, actor) | 0",
                 "2.5!=patient.hp | 0",

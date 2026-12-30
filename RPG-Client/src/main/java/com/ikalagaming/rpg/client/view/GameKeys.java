@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.message.ToClient;
 import lombok.NonNull;
 
 import java.util.List;
+import java.util.Locale;
 
 /** Everything there is a key for besides the camera, all of which players can change. */
 final class GameKeys {
@@ -28,6 +29,12 @@ final class GameKeys {
     private static final String WALK = "rpg:game_walk";
     private static final String AFTERWARDS = "rpg:game_afterwards";
     private static final String LOG = "rpg:game_log";
+    private static final String ITEMS = "rpg:game_items";
+    private static final String PARTY = "rpg:game_party";
+    private static final String GROUP = "rpg:game_group";
+    private static final String SHEET = "rpg:game_sheet";
+    private static final String EXAMINE = "rpg:game_examine";
+    private static final String NEARBY = "rpg:game_nearby";
     private static final String PREVIOUS = "rpg:game_previous";
     private static final String NEXT = "rpg:game_next";
 
@@ -52,6 +59,12 @@ final class GameKeys {
         register(graphics, WALK, "left_shift");
         register(graphics, AFTERWARDS, "left_ctrl");
         register(graphics, LOG, "l");
+        register(graphics, ITEMS, "i");
+        register(graphics, SHEET, "n");
+        register(graphics, PARTY, "tab");
+        register(graphics, GROUP, "g");
+        register(graphics, EXAMINE, "t");
+        register(graphics, NEARBY, "b");
         register(graphics, PREVIOUS, "left_bracket");
         register(graphics, NEXT, "right_bracket");
         for (int i = 1; i <= CHARACTERS; ++i) {
@@ -94,6 +107,24 @@ final class GameKeys {
         }
         if (keys.wasPressed(LOG)) {
             window.foldLog();
+        }
+        if (keys.wasPressed(ITEMS)) {
+            window.toggleItems();
+        }
+        if (keys.wasPressed(SHEET)) {
+            window.toggleSheet();
+        }
+        if (keys.wasPressed(PARTY)) {
+            window.toggleParty();
+        }
+        if (keys.wasPressed(GROUP)) {
+            window.toggleGroup();
+        }
+        if (keys.wasPressed(EXAMINE)) {
+            window.examine();
+        }
+        if (keys.wasPressed(NEARBY)) {
+            window.toggleNearby();
         }
         if (keys.wasPressed(PAUSE)) {
             player.command(now.situation().paused() ? GameCommand.CARRY_ON : GameCommand.PAUSE);
@@ -153,6 +184,16 @@ final class GameKeys {
      */
     static boolean isAfterwards() {
         return isHeld(AFTERWARDS);
+    }
+
+    /**
+     * What to press to have a window about what the mouse is over.
+     *
+     * @return The key as players know it.
+     */
+    static String examining() {
+        final Controls keys = GraphicsManager.getControls();
+        return keys == null ? "" : String.valueOf(keys.binding(EXAMINE)).toUpperCase(Locale.ROOT);
     }
 
     private static boolean isHeld(@NonNull String id) {

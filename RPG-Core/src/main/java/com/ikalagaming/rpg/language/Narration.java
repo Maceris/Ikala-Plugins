@@ -363,7 +363,7 @@ public final class Narration {
                 switch (view.relation()) {
                     case ON -> MessageIds.OPTION_ON;
                     case IN -> MessageIds.OPTION_IN;
-                    case HELD_BY, WORN_BY -> MessageIds.OPTION_CARRIED;
+                    case HELD_BY, WORN_BY, CARRIED_BY -> MessageIds.OPTION_CARRIED;
                 };
         return withRemarks(
                 say(id, known, Map.of(MessageIds.THING, thing, MessageIds.PLACE, view.holder())),

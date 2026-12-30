@@ -27,6 +27,7 @@ import java.util.TreeSet;
  * @param actions The actions by ID.
  * @param rules The rules, those of packs that load later last.
  * @param info What there is to tell about things.
+ * @param hands How much creatures can hold, or null if there is no end to it.
  */
 public record Rules(
         @NonNull Definitions definitions,
@@ -36,7 +37,8 @@ public record Rules(
         @NonNull SortedMap<String, Check> checks,
         @NonNull SortedMap<String, ActionKind> actions,
         @NonNull List<Rule> rules,
-        @NonNull Info info) {
+        @NonNull Info info,
+        Hands hands) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -105,7 +107,8 @@ public record Rules(
                 Collections.emptySortedMap(),
                 Collections.emptySortedMap(),
                 List.of(),
-                Info.NONE);
+                Info.NONE,
+                null);
     }
 
     /**
@@ -307,6 +310,11 @@ public record Rules(
 
         @Override
         public boolean carries(@NonNull String holder, @NonNull String role) {
+            return false;
+        }
+
+        @Override
+        public boolean holds(@NonNull String holder, @NonNull String role) {
             return false;
         }
     }

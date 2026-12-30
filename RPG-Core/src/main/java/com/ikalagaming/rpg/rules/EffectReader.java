@@ -47,6 +47,7 @@ final class EffectReader {
     private static final String KEY_WHAT = "what";
     private static final String KEY_DESTROY = "destroy";
     private static final String KEY_STOP = "stop";
+    private static final String KEY_FREE_HANDS = "free_hands";
     private static final String KEY_RAISE = "raise";
     private static final String KEY_RESTART = "restart";
     private static final String KEY_TO = "to";
@@ -96,6 +97,7 @@ final class EffectReader {
                                             Field.text("role", null, "Who or what"),
                                             "What it is to be on")),
                             "What to move"),
+                    Field.flag(KEY_FREE_HANDS, false, "Makes room in the actor's hands for it"),
                     Field.flag(KEY_DESTROY, false, "Takes it out of the world"),
                     Field.flag(KEY_STOP, false, "Has whoever keeps doing this give up"));
 
@@ -309,6 +311,7 @@ final class EffectReader {
                     out.add(move);
                 }
             }
+            case KEY_FREE_HANDS -> out.add(new Effect.FreeHands());
             case KEY_DESTROY -> out.add(new Effect.Destroy());
             default -> out.add(new Effect.Stop());
         }

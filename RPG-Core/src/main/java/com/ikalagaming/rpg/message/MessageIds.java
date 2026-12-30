@@ -221,6 +221,9 @@ public final class MessageIds {
     /** What the character wears. */
     public static final String CARRY_WORN = "carry.worn";
 
+    /** What a character has put away. */
+    public static final String CARRY_PACKED = "carry.packed";
+
     /** The character has nothing on them. */
     public static final String CARRY_NOTHING = "carry.nothing";
 
@@ -311,7 +314,7 @@ public final class MessageIds {
         for (String id : List.of(LOOK_ON, LOOK_IN)) {
             out.put(id, Set.of(THING, THINGS));
         }
-        for (String id : List.of(CARRY_HELD, CARRY_WORN)) {
+        for (String id : List.of(CARRY_HELD, CARRY_WORN, CARRY_PACKED)) {
             out.put(id, Set.of(WHO, THINGS));
         }
         out.put(OPTION_AWAY, Set.of(THING, METERS));

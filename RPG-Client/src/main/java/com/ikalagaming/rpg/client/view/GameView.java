@@ -46,6 +46,7 @@ public final class GameView {
     private final Scene shown;
     private final KnownScene known;
     private final SceneView scene;
+    private final Pictures pictures;
 
     /** Where the player looks from. */
     private final MapCamera camera = new MapCamera();
@@ -84,15 +85,10 @@ public final class GameView {
         shown = GraphicsManager.getScene();
         known = new KnownScene(packs);
         final Narration narration = new Narration(packs, languages);
+        final Looks looks = Looks.read(packs, new Problems());
+        pictures = new Pictures(graphics, packs, looks);
         // Whatever is wrong with looks is for the pack check to say, and gets drawn plainly here
-        scene =
-                new SceneView(
-                        graphics,
-                        shown,
-                        packs,
-                        Looks.read(packs, new Problems()),
-                        known,
-                        view -> name(narration, view));
+        scene = new SceneView(graphics, shown, packs, looks, known, view -> name(narration, view));
         CameraKeys.register(graphics);
         graphics.addInputTask(input);
         // The right button is for menus, and the keys move over the map
@@ -144,6 +140,16 @@ public final class GameView {
                             }
 
                             @Override
+                            public void open(@NonNull ThingId who, @NonNull ThingId thing) {
+                                waiting.add(() -> window.open(who, thing));
+                            }
+
+                            @Override
+                            public void examine(@NonNull ThingId thing) {
+                                waiting.add(() -> window.examine(thing));
+                            }
+
+                            @Override
                             public void save() {
                                 save.run();
                             }
@@ -153,7 +159,7 @@ public final class GameView {
                                 quit.run();
                             }
                         });
-        window = new GameWindow(packs, now, journal, scene, camera, this::lookAt);
+        window = new GameWindow(packs, now, journal, scene, camera, pictures, this::lookAt);
         GameKeys.register(graphics);
         GraphicsManager.getWindowManager().addWindow(graphics, GameWindow.WINDOW_NAME, window);
         player = now;

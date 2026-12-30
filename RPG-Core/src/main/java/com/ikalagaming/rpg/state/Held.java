@@ -16,11 +16,13 @@ import lombok.NonNull;
 public record Held(@NonNull Relation relation, long holder, @NonNull Point offset, int turn) {
 
     /**
-     * Whether it is in the holder's hands, or worn by it.
+     * Whether it is in the holder's hands, worn by it or put away on it.
      *
      * @return False if it is only on or in it.
      */
     public boolean isCarried() {
-        return relation == Relation.HELD_BY || relation == Relation.WORN_BY;
+        return relation == Relation.HELD_BY
+                || relation == Relation.WORN_BY
+                || relation == Relation.CARRIED_BY;
     }
 }

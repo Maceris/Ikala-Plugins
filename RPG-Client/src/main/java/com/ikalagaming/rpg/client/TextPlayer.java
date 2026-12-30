@@ -5,6 +5,7 @@ import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.language.Choice;
 import com.ikalagaming.rpg.language.Deed;
 import com.ikalagaming.rpg.language.GameCommand;
+import com.ikalagaming.rpg.language.ItemCard;
 import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
@@ -93,6 +94,9 @@ public final class TextPlayer {
 
     /** Whether the character's turn has begun and the player wasn't told yet. */
     private boolean isTurnNews;
+
+    /** How often each character was told to stop. */
+    private final Map<ThingId, Integer> stops = new HashMap<>();
 
     /** What is left to do once the character is done with what it does now. */
     private Waiting waiting;
@@ -717,6 +721,7 @@ public final class TextPlayer {
                 // Why they didn't get there was told already
                 if (things.containsKey(thing) && isClose(who, thing)) {
                     print(narration.lookInto(thing, known()), thing);
+                    surface.open(who, thing);
                 }
             }
             case INSPECT -> {
@@ -724,6 +729,7 @@ public final class TextPlayer {
                     print(
                             String.join("\n", narration.card(thing, known(), List.of()).plain()),
                             thing);
+                    surface.examine(thing);
                 } else {
                     say(MessageIds.LOOK_PLAIN, Map.of(MessageIds.THING, thing));
                 }
@@ -744,6 +750,7 @@ public final class TextPlayer {
             case PLAY_AS -> playAs(thing);
             case STOP -> {
                 waiting = null;
+                stops.merge(who, 1, Integer::sum);
                 surface.send(new ToServer.Stop(who));
             }
             case CARRY_ON ->
@@ -792,15 +799,18 @@ public final class TextPlayer {
         final Known known = known();
         final List<ThingView> held = known.on(who, Relation.HELD_BY);
         final List<ThingView> worn = known.on(who, Relation.WORN_BY);
-        if (held.isEmpty() && worn.isEmpty()) {
+        final List<ThingView> packed = known.on(who, Relation.CARRIED_BY);
+        if (held.isEmpty() && worn.isEmpty() && packed.isEmpty()) {
             say(MessageIds.CARRY_NOTHING, Map.of(MessageIds.WHO, who));
             return;
         }
         final List<String> out = new ArrayList<>();
         list(MessageIds.CARRY_HELD, MessageIds.WHO, who, held, out);
         list(MessageIds.CARRY_WORN, MessageIds.WHO, who, worn, out);
+        list(MessageIds.CARRY_PACKED, MessageIds.WHO, who, packed, out);
         final List<ThingView> all = new ArrayList<>(held);
         all.addAll(worn);
+        all.addAll(packed);
         for (ThingView thing : all) {
             list(
                     MessageIds.LOOK_IN,
@@ -852,6 +862,7 @@ public final class TextPlayer {
                                 own(),
                                 situation,
                                 plans,
+                                stops,
                                 asked == null
                                         ? null
                                         : new Moment.Question(
@@ -874,12 +885,68 @@ public final class TextPlayer {
      * @param then Whether to do it after what the character does already.
      */
     public void act(@NonNull String action, @NonNull Map<String, ThingId> involved, boolean then) {
+        whenReady(() -> act(self, action, involved, then));
+    }
+
+    /**
+     * Do something with one of the player's characters, whoever they play right now.
+     *
+     * @param who The character. Nothing happens if it isn't theirs.
+     * @param action The ID of an action or a {@link GameCommand}.
+     * @param involved Who and what it involves, by role.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void act(
+            @NonNull ThingId who,
+            @NonNull String action,
+            @NonNull Map<String, ThingId> involved,
+            boolean then) {
         whenReady(
                 () -> {
-                    asked = null;
-                    involved.values().forEach(this::remember);
-                    begin(self, world().deeds(KnownWorld.order(action, involved)), then, false);
+                    if (own().contains(who)) {
+                        asked = null;
+                        involved.values().forEach(this::remember);
+                        begin(
+                                who,
+                                world().actingAs(who).deeds(KnownWorld.order(action, involved)),
+                                then,
+                                false);
+                    }
                 });
+    }
+
+    /**
+     * Have one of the player's characters stay with another, without a word about it.
+     *
+     * @param who The character. Nothing happens if it isn't theirs.
+     * @param whom Whom to follow, or null to stop.
+     */
+    public void follow(@NonNull ThingId who, ThingId whom) {
+        whenReady(
+                () -> {
+                    if (own().contains(who)) {
+                        surface.send(
+                                whom == null
+                                        ? new ToServer.Stop(who)
+                                        : new ToServer.Order(who, new Step.Follow(whom), false));
+                        check();
+                    }
+                });
+    }
+
+    /**
+     * Everything there is to show about a thing.
+     *
+     * @param thing The thing.
+     * @return Its card, or null if the player doesn't know it.
+     */
+    public ItemCard card(@NonNull ThingId thing) {
+        lock.lock();
+        try {
+            return things.containsKey(thing) ? narration.card(thing, known(), List.of()) : null;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -892,11 +959,35 @@ public final class TextPlayer {
      */
     public void actAt(
             @NonNull String action, @NonNull Point at, @NonNull ThingId instrument, boolean then) {
+        whenReady(() -> actAt(self, action, at, instrument, then));
+    }
+
+    /**
+     * Do something to a place with one of the player's characters, whoever they play right now.
+     *
+     * @param who The character. Nothing happens if it isn't theirs.
+     * @param action The ID of an action that can be aimed at places.
+     * @param at The place, on the character's map.
+     * @param instrument What to do it with.
+     * @param then Whether to do it after what the character does already.
+     */
+    public void actAt(
+            @NonNull ThingId who,
+            @NonNull String action,
+            @NonNull Point at,
+            @NonNull ThingId instrument,
+            boolean then) {
         whenReady(
                 () -> {
-                    asked = null;
-                    remember(instrument);
-                    begin(self, world().deedsAt(action, at, instrument), then, false);
+                    if (own().contains(who)) {
+                        asked = null;
+                        remember(instrument);
+                        begin(
+                                who,
+                                world().actingAs(who).deedsAt(action, at, instrument),
+                                then,
+                                false);
+                    }
                 });
     }
 
@@ -1019,6 +1110,37 @@ public final class TextPlayer {
                 .limit(MOST_MENTIONED)
                 .forEach(all::add);
         mentioned = all;
+    }
+
+    /**
+     * Whether someone is close enough to a thing to look into it.
+     *
+     * @param who The character.
+     * @param thing The thing.
+     * @return True if so, as far as the player knows.
+     */
+    public boolean isNear(@NonNull ThingId who, @NonNull ThingId thing) {
+        lock.lock();
+        try {
+            return isClose(who, thing);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * What there is in something.
+     *
+     * @param thing The thing.
+     * @return A text about it, or an empty one if the player doesn't know the thing.
+     */
+    public String inside(@NonNull ThingId thing) {
+        lock.lock();
+        try {
+            return things.containsKey(thing) ? narration.lookInto(thing, known()) : "";
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**

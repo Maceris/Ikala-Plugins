@@ -21,6 +21,7 @@ import java.util.Map;
  * @param own Every character of theirs.
  * @param situation The party and the clock.
  * @param plans What each of their characters has to do.
+ * @param stops How often each of their characters was told to stop, which ends following others.
  * @param question What was asked about something they typed, or null.
  */
 public record Moment(
@@ -31,6 +32,7 @@ public record Moment(
         @NonNull List<ThingId> own,
         @NonNull ToClient.Situation situation,
         @NonNull Map<ThingId, ToClient.Plan> plans,
+        @NonNull Map<ThingId, Integer> stops,
         Question question) {
 
     /**
@@ -53,6 +55,7 @@ public record Moment(
     public Moment {
         own = List.copyOf(own);
         plans = Map.copyOf(plans);
+        stops = Map.copyOf(stops);
     }
 
     /**

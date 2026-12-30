@@ -56,6 +56,9 @@ public final class RuleReader {
     /** The file with what there is to tell about things. */
     public static final String INFO_FILE = "info.yml";
 
+    /** The file with how much creatures can hold. */
+    public static final String HANDS_FILE = "hands.yml";
+
     /** The folder with checks. */
     public static final String CHECKS_FOLDER = "checks";
 
@@ -102,6 +105,14 @@ public final class RuleReader {
     private static final String KEY_BEST = "best";
     private static final String KEY_MENU = "menu";
 
+    private static final String KEY_OFFERED = "offered";
+    private static final String KEY_IN_HAND = "in_hand";
+    private static final String KEY_ROOM = "room";
+    private static final String KEY_KEEP = "keep";
+    private static final String KEY_APPLY = "apply";
+    private static final String KEY_WEIGHS = "weighs";
+    private static final String KEY_MOST = "most";
+
     /** Where menus can offer an action. */
     private static final Map<String, ActionKind.Menu> MENUS =
             Map.of(
@@ -146,6 +157,17 @@ public final class RuleReader {
                     texts(KEY_STATE, "The states it has to be in"),
                     Field.text(KEY_HAS_PRODUCT, null, "What its material has a product for"),
                     Field.flag(KEY_OPENING, false, "Whether it has to be in a wall"));
+
+    /** How much creatures can hold. */
+    private static final Schema HANDS =
+            Schema.of(
+                    "hands",
+                    formula(KEY_ROOM, "How many hands someone has").asRequired(),
+                    formula(KEY_TAKES, "How many of them a thing takes").asRequired(),
+                    formula(KEY_KEEP, "How much it should stay in hand"),
+                    Field.text(KEY_APPLY, null, "What is done to what is put away"),
+                    formula(KEY_WEIGHS, "How much a thing adds to what someone carries"),
+                    formula(KEY_MOST, "How much of that someone can carry"));
 
     /** An action. */
     private static final Schema ACTION =
@@ -201,6 +223,8 @@ public final class RuleReader {
                     formula(KEY_DRAG, "How much dragging something onto a thing means this"),
                     formula(KEY_BEST, "How good something in hand is for it"),
                     Field.text(KEY_MENU, "carried", "Where menus offer it"),
+                    formula(KEY_OFFERED, "Whether menus offer it for a thing"),
+                    Field.flag(KEY_IN_HAND, false, "Whether the instrument has to be in hand"),
                     Field.flag(KEY_HARMS, false, "Whether it does harm"),
                     DO,
                     SAY);
@@ -312,7 +336,49 @@ public final class RuleReader {
         final List<Rule> rules = readRules();
         final Info info = new InfoReader(packs, reader, stats, problems).read();
         return new Rules(
-                definitions, stats.getStats(), sizes, properties, checks, actions, rules, info);
+                definitions,
+                stats.getStats(),
+                sizes,
+                properties,
+                checks,
+                actions,
+                rules,
+                info,
+                readHands());
+    }
+
+    /**
+     * Read how much creatures can hold.
+     *
+     * @return It, or null if no pack says. The pack that loads last counts.
+     */
+    private Hands readHands() {
+        Hands out = null;
+        for (PackFile file : packs.files(HANDS_FILE)) {
+            final Schema.Values values = PackYaml.read(file, HANDS, problems).orElse(null);
+            if (values == null || !values.errors().isEmpty()) {
+                continue;
+            }
+            final Formula room = ofSelf(file, KEY_ROOM, values);
+            final Formula takes = ofSelf(file, KEY_TAKES, values);
+            final Formula keep = ofSelf(file, KEY_KEEP, values);
+            final Formula weighs = ofSelf(file, KEY_WEIGHS, values);
+            final Formula most = ofSelf(file, KEY_MOST, values);
+            final String apply = values.text(KEY_APPLY);
+            if (apply != null && !apply.matches(StatReader.NAME_FORMAT)) {
+                problems.add(file, KEY_APPLY, ProblemKind.TRIGGER_BAD);
+            } else if (room != null && takes != null) {
+                out = new Hands(room, takes, keep, apply, weighs, most);
+            }
+        }
+        return out;
+    }
+
+    private Formula ofSelf(
+            @NonNull PackFile file, @NonNull String key, @NonNull Schema.Values values) {
+        return values.get(key) == null
+                ? null
+                : stats.formula(file, key, values.get(key), Set.of(Rules.SELF), Set.of());
     }
 
     /**
@@ -494,6 +560,7 @@ public final class RuleReader {
         if (drag != null && instrument == null) {
             problems.add(file, KEY_DRAG, ProblemKind.MOVE_NO_INSTRUMENT);
         }
+        final Formula offered = optional(file, KEY_OFFERED, values.get(KEY_OFFERED));
         final ActionKind.Menu menu = MENUS.get(values.text(KEY_MENU));
         if (menu == null) {
             problems.add(
@@ -527,6 +594,8 @@ public final class RuleReader {
                         drag,
                         best,
                         menu,
+                        offered,
+                        values.flag(KEY_IN_HAND),
                         values.flag(KEY_HARMS))
                 : null;
     }

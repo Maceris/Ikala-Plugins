@@ -40,4 +40,13 @@ public interface Scope {
      * @return True if it is.
      */
     boolean carries(@NonNull String holder, @NonNull String role);
+
+    /**
+     * Whether one is in the hands of another.
+     *
+     * @param holder The other, such as {@code actor}.
+     * @param role The one, such as {@code patient}.
+     * @return True if it is.
+     */
+    boolean holds(@NonNull String holder, @NonNull String role);
 }

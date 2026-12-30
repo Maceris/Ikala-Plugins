@@ -41,6 +41,9 @@ import java.util.stream.Stream;
  * @param best How good something in hand is for it. The best is used unless someone says with what,
  *     and bare hands if nothing is better than those. Null if bare hands are what is usual.
  * @param menu Where menus offer it.
+ * @param offered How much menus should offer it for a thing, or null if always. If it comes to 0,
+ *     they don't, but it can still be said.
+ * @param inHand Whether the instrument has to be in one's hands, rather than anywhere on oneself.
  * @param harms Whether it does harm, so that nobody should do it by accident.
  */
 public record ActionKind(
@@ -62,6 +65,8 @@ public record ActionKind(
         Formula drag,
         Formula best,
         @NonNull Menu menu,
+        Formula offered,
+        boolean inHand,
         boolean harms) {
 
     /** What the outcome is under if there is no check. */

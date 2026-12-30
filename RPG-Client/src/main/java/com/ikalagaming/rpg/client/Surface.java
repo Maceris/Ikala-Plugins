@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.client;
 
 import com.ikalagaming.rpg.message.ToServer;
+import com.ikalagaming.rpg.state.ThingId;
 
 import lombok.NonNull;
 
@@ -31,6 +32,25 @@ public interface Surface {
         if (line.kind() != Line.Kind.NUMBERS) {
             print(line.text());
         }
+    }
+
+    /**
+     * Show what is in something someone just looked into, if there is a way to besides the text.
+     *
+     * @param who Whoever looks.
+     * @param thing What they look into.
+     */
+    default void open(@NonNull ThingId who, @NonNull ThingId thing) {
+        // The text says it as well
+    }
+
+    /**
+     * Show everything about a thing the player asked about, if there is a way to besides the text.
+     *
+     * @param thing The thing.
+     */
+    default void examine(@NonNull ThingId thing) {
+        // The text says it as well
     }
 
     /**
