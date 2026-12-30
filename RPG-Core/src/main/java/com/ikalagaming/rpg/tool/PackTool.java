@@ -1,5 +1,7 @@
 package com.ikalagaming.rpg.tool;
 
+import com.ikalagaming.dialog.DialogText;
+import com.ikalagaming.dialog.Words;
 import com.ikalagaming.launcher.AppPaths;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.RpgStrings;
@@ -21,6 +23,9 @@ import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Consequence;
+import com.ikalagaming.rpg.talk.TalkWords;
+import com.ikalagaming.rpg.talk.Talks;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Explanation;
 import com.ikalagaming.textcommand.Order;
@@ -49,6 +54,7 @@ import javax.imageio.ImageIO;
  * packs card fantasy:dagger        shows what there is to tell about a thing
  * packs look test_world:hub        shows what someone who comes to a map reads
  * packs draw test_world:hub        draws a map to hub.png
+ * packs talk test_world:nell       shows a conversation as one text
  * packs explain test_world:hub "take the mug"    tells how that is understood
  * </pre>
  */
@@ -143,6 +149,7 @@ public final class PackTool {
             case "explain" -> tool.withPacks(tool::explain);
             case "card" -> tool.withPacks(tool::card);
             case "look" -> tool.withPacks(tool::look);
+            case "talk" -> tool.withPacks(tool::talk);
             default -> tool.withPacks(tool::draw);
         };
     }
@@ -162,7 +169,7 @@ public final class PackTool {
             case "list" -> words.size() == 1;
             case "check" -> true;
             case "explain" -> words.size() == 3 && hasPack(words.get(1));
-            case "card", "look", "draw" -> words.size() == 2 && hasPack(words.get(1));
+            case "card", "look", "talk", "draw" -> words.size() == 2 && hasPack(words.get(1));
             default -> false;
         };
     }
@@ -384,6 +391,40 @@ public final class PackTool {
         out.println(RpgStrings.format("LOOK_FIRST", narration.arrive(id, known, List.of())));
         out.println(RpgStrings.format("LOOK_AGAIN", narration.arrive(id, known, List.of())));
         return GOOD;
+    }
+
+    /**
+     * Show a conversation as one text.
+     *
+     * @param set The packs.
+     * @return The exit code.
+     */
+    private int talk(@NonNull PackSet set) {
+        final String id = options.getWords().get(1);
+        final Problems problems = new Problems();
+        final Talks talks = LoadedPacks.read(set, problems).talks();
+        // One with mistakes in it is still worth reading
+        final TalkWords words = TalkWords.read(set, options.getLanguage(), problems);
+        final TalkWords source = TalkWords.read(set, PackLanguage.SOURCE, problems);
+        report(problems.all());
+        if (!talks.dialogs().containsKey(id)) {
+            err.println(
+                    RpgStrings.format(
+                            "PACKS_NO_TALK",
+                            id,
+                            References.suggestion(id, talks.dialogs().keySet())));
+            return BAD;
+        }
+        new DialogText<>(
+                        talks.dialogs().get(id),
+                        name -> {
+                            final Words own = words.find(talks, id, name);
+                            return own == null ? source.find(talks, id, name) : own;
+                        },
+                        Consequence::toString)
+                .write()
+                .forEach(out::println);
+        return problems.errors().isEmpty() ? GOOD : BAD;
     }
 
     private void explain(@NonNull Explanation<ThingId> explanation) {

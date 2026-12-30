@@ -10,6 +10,7 @@ apply from: '../gradle/plugin.gradle'
 
 dependencies {
 	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Dialog')
 	compileOnly project(':Ikala-Content')
 	compileOnly project(':Ikala-Graphics')
 	compileOnly project(':RPG-Core')
@@ -18,6 +19,7 @@ dependencies {
 
 	// Testing
 	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Dialog')
 	testImplementation project(':Ikala-Content')
 	testImplementation project(':EntityComponentSystem')
 	testImplementation project(':Ikala-Graphics')

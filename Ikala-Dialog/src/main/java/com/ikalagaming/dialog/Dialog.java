@@ -1,0 +1,185 @@
+package com.ikalagaming.dialog;
+
+import lombok.NonNull;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SequencedMap;
+
+/**
+ * A conversation: who can say what, when, and what comes of it. The words are elsewhere, see {@link
+ * Words}. It never changes.
+ *
+ * @param id Its ID.
+ * @param parent The ID of the dialog whose entries it also has, or null.
+ * @param cast Who takes part besides {@link #ACTOR}, by role. The first is whom the conversation is
+ *     with.
+ * @param start The lines it can start with. The first that fits counts.
+ * @param lines What the others say, by name.
+ * @param replies What can be answered, by name.
+ * @param <T> What conditions are.
+ * @param <E> What effects are.
+ */
+public record Dialog<T, E>(
+        @NonNull String id,
+        String parent,
+        @NonNull SequencedMap<String, Member> cast,
+        @NonNull List<Branch<T>> start,
+        @NonNull SequencedMap<String, Line<T, E>> lines,
+        @NonNull SequencedMap<String, Reply<T, E>> replies) {
+
+    /** The role of whoever started the conversation and picks the replies. */
+    public static final String ACTOR = "actor";
+
+    /** In where something leads, between another dialog's ID and the line in it. */
+    public static final char INTO = '/';
+
+    /** Makes the collections unchangeable. */
+    public Dialog {
+        cast = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(cast));
+        start = List.copyOf(start);
+        lines = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(lines));
+        replies = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(replies));
+    }
+
+    /**
+     * Someone who takes part.
+     *
+     * @param who The ID of who it is.
+     * @param isOptional Whether the conversation can go on without them.
+     */
+    public record Member(@NonNull String who, boolean isOptional) {}
+
+    /**
+     * A way on.
+     *
+     * @param test What has to be true for it, or null if nothing.
+     * @param go The name of the line, after the ID of its dialog and {@link #INTO} if that is
+     *     another.
+     * @param <T> What conditions are.
+     */
+    public record Branch<T>(T test, @NonNull String go) {}
+
+    /**
+     * Something that is said to the actor.
+     *
+     * @param from The ID of the dialog it was written in, which is a parent's if it was inherited.
+     * @param by The role of who says it, or null for whom the conversation is with.
+     * @param effects What happens when it is said.
+     * @param next Where it goes on by itself. The first that fits counts.
+     * @param replies The names of what can be answered. Without these and {@code next}, the
+     *     conversation ends.
+     * @param todo What is still to be done about it, or null.
+     * @param <T> What conditions are.
+     * @param <E> What effects are.
+     */
+    public record Line<T, E>(
+            @NonNull String from,
+            String by,
+            @NonNull List<E> effects,
+            @NonNull List<Branch<T>> next,
+            @NonNull List<String> replies,
+            String todo) {
+        /** Makes the lists unchangeable. */
+        public Line {
+            effects = List.copyOf(effects);
+            next = List.copyOf(next);
+            replies = List.copyOf(replies);
+        }
+    }
+
+    /**
+     * Something that has to be true to pick a reply, which players are told if it isn't.
+     *
+     * @param test What has to be true.
+     * @param say The ID of what to say if it isn't.
+     * @param <T> What conditions are.
+     */
+    public record Need<T>(@NonNull T test, @NonNull String say) {}
+
+    /**
+     * Something the actor can answer.
+     *
+     * @param from The ID of the dialog it was written in, which is a parent's if it was inherited.
+     * @param test What has to be true for it to be offered, or null if nothing.
+     * @param with The roles of those who have to be there for it to be offered.
+     * @param isOnce Whether it is offered only until it is picked.
+     * @param needs What has to be true to pick it. The first that isn't is told.
+     * @param effects What happens when it is picked.
+     * @param next Where it leads. The first that fits counts, and without any, the conversation
+     *     ends.
+     * @param todo What is still to be done about it, or null.
+     * @param <T> What conditions are.
+     * @param <E> What effects are.
+     */
+    public record Reply<T, E>(
+            @NonNull String from,
+            T test,
+            @NonNull List<String> with,
+            boolean isOnce,
+            @NonNull List<Need<T>> needs,
+            @NonNull List<E> effects,
+            @NonNull List<Branch<T>> next,
+            String todo) {
+        /** Makes the lists unchangeable. */
+        public Reply {
+            with = List.copyOf(with);
+            needs = List.copyOf(needs);
+            effects = List.copyOf(effects);
+            next = List.copyOf(next);
+        }
+
+        /**
+         * Whether it can always be picked by whoever is offered its line.
+         *
+         * @return False if something could keep it back.
+         */
+        public boolean isAlways() {
+            return test == null && with.isEmpty() && !isOnce && needs.isEmpty();
+        }
+    }
+
+    /**
+     * The role of whom the conversation is with.
+     *
+     * @return The first of the cast.
+     */
+    public String partner() {
+        return cast.firstEntry().getKey();
+    }
+
+    /**
+     * Who says a line.
+     *
+     * @param line The line, which is one of this dialog's.
+     * @return Their role.
+     */
+    public String speaker(@NonNull Line<T, E> line) {
+        return line.by() == null ? partner() : line.by();
+    }
+
+    /**
+     * Whether something leads to a line of another dialog.
+     *
+     * @param go Where it leads.
+     * @return True if so.
+     */
+    public static boolean isElsewhere(@NonNull String go) {
+        return go.indexOf(INTO) >= 0;
+    }
+
+    /**
+     * Find a line.
+     *
+     * @param go Where something in this dialog leads.
+     * @param all Every dialog by ID.
+     * @return The line, or null if there is none.
+     */
+    public Line<T, E> find(@NonNull String go, @NonNull Map<String, Dialog<T, E>> all) {
+        final int into = go.lastIndexOf(INTO);
+        final Dialog<T, E> other = into < 0 ? this : all.get(go.substring(0, into));
+        return other == null ? null : other.lines().get(go.substring(into + 1));
+    }
+}

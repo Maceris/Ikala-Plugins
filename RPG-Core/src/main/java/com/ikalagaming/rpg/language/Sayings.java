@@ -264,7 +264,7 @@ public final class Sayings {
     }
 
     private void readMessages(@NonNull PackFile file) {
-        final Set<String> there = packs.rules().messages();
+        final Set<String> there = packs.messages();
         raw(file)
                 .forEach(
                         (id, raw) -> {

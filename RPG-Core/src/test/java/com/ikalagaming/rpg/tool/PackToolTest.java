@@ -82,6 +82,8 @@ class PackToolTest {
                     {"check", "--quick", "yes"},
                     {"check", "--packs", "no\0path"},
                     {"card", "mug"},
+                    {"talk"},
+                    {"talk", "cook"},
                     {"look", "room"},
                     {"explain", "inn:room"},
                     {"explain", "room", "kick the mug"},
@@ -117,6 +119,21 @@ class PackToolTest {
         assertTrue(said(out).startsWith("The first time: A room. Also "), () -> said(out));
         assertEquals(PackTool.BAD, run("look", "inn:attic"));
         assertTrue(said(err).contains("inn:attic"), () -> said(err));
+    }
+
+    /** Conversations are written as one text, with the words they have. */
+    @Test
+    void conversationsAreShown() {
+        assertEquals(PackTool.GOOD, run("talk", "inn:cook"), () -> said(err));
+        final List<String> lines = said(out).lines().toList();
+        assertEquals("inn:cook", lines.getFirst());
+        assertTrue(lines.contains("    \"I need a cup, {actor}.\""), () -> said(out));
+        assertTrue(lines.contains("    does: set_quest inn:cup!mentioned"), () -> said(out));
+        assertTrue(
+                lines.contains("    - Look around  [if remembers(actor, asked)]  (ends)"),
+                () -> said(out));
+        assertEquals(PackTool.BAD, run("talk", "inn:cok"));
+        assertTrue(said(err).contains("inn:cook"), () -> said(err));
     }
 
     /** A thing with another name in a theme is no longer called what it was. */

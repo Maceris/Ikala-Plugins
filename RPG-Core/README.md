@@ -4,7 +4,7 @@ What both ends of the RPG share: packs, maps, the state of a playthrough with it
 and its players. It has no graphics.
 
 The formats, and why they are as they are, are described in the [RPG repository](https://github.com/Maceris/RPG)'s
-`docs/design` (`Packs.md`, `Maps.md`, `Rules.md` and `Language.md`), next to the packs themselves.
+`docs/design` (`Packs.md`, `Maps.md`, `Rules.md`, `Conversation.md` and `Language.md`), next to the packs themselves.
 
 ## Loading and playing
 
@@ -54,12 +54,13 @@ packs.rules().facts(blueprint);                                       // the num
 | `content` | Tags, materials, states, blueprints and what maps are built of |
 | `map` | Maps as files describe them, shapes, and where walls stand |
 | `rules` | Numbers of things, formulas, checks, actions, which rule answers what happens, and what there is to tell about things |
+| `talk` | Conversations, quests, and what can be remembered. `Ikala-Dialog` reads the conversations |
 | `state` | What is where now, and saves |
 | `language` | The words of packs, what players mean by them, and what they are told. `Text-Command` does the understanding and the grammar |
 | `message` | What a server and its players tell each other, and turning records into bytes |
 | `network` | Playing over a network: messages for joining, the codec, passwords, names and addresses, and comparing packs |
 | `check` | What can be wrong with packs that load |
-| `tool` | The `packs` command: listing, checking, drawing maps from above, showing cards, and explaining how a text is understood |
+| `tool` | The `packs` command: listing, checking, drawing maps from above, showing cards and conversations, and explaining how a text is understood |
 
 ## Adding a check
 

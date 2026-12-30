@@ -232,6 +232,34 @@ public enum ProblemKind {
     /** A name for something nobody can do. */
     LABEL_UNUSED(false),
 
+    /** A conversation that can't be used as it is written. */
+    DIALOG_BAD(true),
+    /** Something in a conversation that is probably a mistake. */
+    DIALOG_ODD(false),
+    /** Two conversations with the same person. */
+    DIALOG_TWICE(false),
+    /** Someone in a conversation who isn't anybody. */
+    TALK_NOBODY(true),
+    /** Something a memory can't be called. */
+    TALK_NAME(true),
+    /** Words for a conversation or a quest there isn't. */
+    TALK_UNUSED(false),
+    /** Something to remember that isn't written as fields. */
+    MEMORY_NOT_FIELDS(true),
+    /** Someone is asked about what isn't theirs to remember. */
+    MEMORY_WHOSE(true),
+    /** Something a step of a quest can't be called. */
+    QUEST_STEP(true),
+    /** A quest isn't written with a state. */
+    QUEST_NOT_WRITTEN(true),
+    /** A state a quest doesn't have. */
+    QUEST_STATE(true),
+    /** A quest is to be forgotten. */
+    QUEST_BACK(true),
+    /** A state of a quest that nothing gets it to. */
+    QUEST_UNSET(false),
+    /** A quest without some of its texts. */
+    QUEST_WORDS_MISSING(false),
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),
     /** An area without any floor. */

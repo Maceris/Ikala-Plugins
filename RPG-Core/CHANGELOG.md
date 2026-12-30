@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Conversations, quests and what can be remembered, as files (`dialogs`, `quests`, `memory.yml`), with checks and `packs talk` to show one
 - The folder with saves, which keeps the newest quick saves and automatic ones of a playthrough (`SaveFolder`)
 - Checks that wait for the player to roll (`asked`), named bonuses (`adds`), and what is in the hotbar (`bar`, `use`)
 - Commands for ending one's own turn or all of them, taking that back, and rolling the dice

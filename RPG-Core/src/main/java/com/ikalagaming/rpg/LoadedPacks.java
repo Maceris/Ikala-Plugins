@@ -13,12 +13,16 @@ import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.RuleReader;
 import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.talk.TalkReader;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
 
 import java.util.Collections;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * What a playthrough's packs hold, read and ready to use. None of it ever changes.
@@ -27,12 +31,14 @@ import java.util.TreeMap;
  * @param definitions What things can be.
  * @param maps The maps by ID.
  * @param rules How things work.
+ * @param talks What people talk about.
  */
 public record LoadedPacks(
         @NonNull PackSet packs,
         @NonNull Definitions definitions,
         @NonNull SortedMap<String, GameMap> maps,
-        @NonNull Rules rules) {
+        @NonNull Rules rules,
+        @NonNull Talks talks) {
 
     /** Makes the maps unchangeable. */
     public LoadedPacks {
@@ -69,17 +75,21 @@ public record LoadedPacks(
                     packs,
                     Definitions.NONE,
                     Collections.emptySortedMap(),
-                    Rules.none(Definitions.NONE));
+                    Rules.none(Definitions.NONE),
+                    Talks.NONE);
         }
         final Definitions definitions = reader.read();
         final SortedMap<String, GameMap> maps =
                 new MapReader(packs, definitions, reader, problems).read();
+        final RuleReader ruleReader = new RuleReader(packs, definitions, maps, reader, problems);
+        final Rules rules = ruleReader.read();
         final LoadedPacks out =
                 new LoadedPacks(
                         packs,
                         definitions,
                         maps,
-                        new RuleReader(packs, definitions, maps, reader, problems).read());
+                        rules,
+                        new TalkReader(packs, definitions, reader, ruleReader, problems).read());
         packs.campaign()
                 .ifPresent(
                         campaign -> {
@@ -121,6 +131,17 @@ public record LoadedPacks(
                         Relation.HELD_BY.getHolderTag());
             }
         }
+    }
+
+    /**
+     * Every message that rules, actions and conversations can have for players.
+     *
+     * @return Their IDs.
+     */
+    public Set<String> messages() {
+        final Set<String> out = new TreeSet<>(rules.messages());
+        out.addAll(talks.messages());
+        return out;
     }
 
     /**

@@ -90,6 +90,90 @@ class BrokenPacksTest {
 
     static Stream<Broken> brokenPacks() {
         return Stream.of(
+                broken(ProblemKind.DIALOG_BAD, "start")
+                        .change(TestPacks.DIALOG_FILE, "go: hello", "go: helo"),
+                broken(ProblemKind.DIALOG_BAD, "hello.lines")
+                        .change(
+                                TestPacks.DIALOG_WORDS_FILE,
+                                "\"I need a cup, {actor}.\"",
+                                "{ lines: [{ when: again, text: Hm. }] }"),
+                broken(ProblemKind.DIALOG_ODD, "thanks")
+                        .change(TestPacks.DIALOG_WORDS_FILE, "thanks: Thanks.\n", ""),
+                broken(ProblemKind.DIALOG_ODD, "lines.hello.replies")
+                        .change(TestPacks.DIALOG_FILE, "agree, look, give, leave", "look, give"),
+                broken(ProblemKind.DIALOG_TWICE, "cast.x")
+                        .write(
+                                "inn/dialogs/second.yml",
+                                "{ cast: { x: cook }, start: [{ go: a }], lines: { a: {} } }"),
+                broken(ProblemKind.TALK_NOBODY, "cast.cook")
+                        .change(TestPacks.DIALOG_FILE, "cook: cook", "cook: rules:mug"),
+                broken(ProblemKind.TALK_NOBODY, "giver")
+                        .change(TestPacks.QUEST_FILE, "giver: cook", "giver: rules:mug"),
+                broken(ProblemKind.ID_UNKNOWN, "cast.cook")
+                        .change(TestPacks.DIALOG_FILE, "cook: cook", "cook: cok"),
+                broken(ProblemKind.ID_UNKNOWN, "replies.agree.do[1].remember")
+                        .change(TestPacks.DIALOG_FILE, "remember: asked", "remember: aksed"),
+                broken(ProblemKind.ID_UNKNOWN, "start[0].if")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "quest(cup!completed)",
+                                "quest(cap!completed)"),
+                broken(ProblemKind.ID_UNKNOWN, "replies.give.needs[0].test")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "carries(actor, rules:mug)",
+                                "carries(actor, rules:mgu)"),
+                broken(ProblemKind.MESSAGE_MISSING, "say")
+                        .change(TestPacks.DIALOG_FILE, "say: rules:refused", "say: rules:refusd"),
+                broken(ProblemKind.TALK_NAME, "Ask")
+                        .write("inn/memory.yml", "{ asked: {}, Ask: {} }"),
+                broken(ProblemKind.MEMORY_NOT_FIELDS, "other")
+                        .write("inn/memory.yml", "{ asked: {}, other: party }"),
+                broken(ProblemKind.MEMORY_WHOSE, "replies.look.if")
+                        .change(TestPacks.DIALOG_FILE, "remembers(actor", "remembers(party"),
+                broken(ProblemKind.MEMORY_WHOSE, "replies.look.if")
+                        .change(TestPacks.DIALOG_FILE, "(actor, asked)", "(actor, told)"),
+                broken(ProblemKind.FORMULA_NAME, "replies.look.if")
+                        .change(TestPacks.DIALOG_FILE, "remembers(actor", "remembers(cok"),
+                broken(ProblemKind.FORMULA_NAME, "lines.thanks.do.to")
+                        .change(TestPacks.DIALOG_FILE, "to: cook", "to: cok"),
+                broken(ProblemKind.FORMULA_NAME, "achieved")
+                        .change(TestPacks.QUEST_FILE, "is(giver", "is(actor"),
+                broken(ProblemKind.EFFECT_ONE, "lines.hello.do")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "{ set_quest: cup!mentioned }",
+                                "{ set_quest: cup!mentioned, remember: asked }"),
+                broken(ProblemKind.QUEST_STEP, "steps")
+                        .change(TestPacks.QUEST_FILE, "[found]", "[found, accepted]"),
+                broken(ProblemKind.QUEST_NOT_WRITTEN, "lines.hello.do.set_quest")
+                        .change(TestPacks.DIALOG_FILE, "cup!mentioned", "cup"),
+                broken(ProblemKind.QUEST_STATE, "replies.look.do.set_quest")
+                        .change(TestPacks.DIALOG_FILE, "cup!found", "cup!fond"),
+                broken(ProblemKind.QUEST_STATE, "start[0].if")
+                        .change(TestPacks.DIALOG_FILE, "cup!completed)", "cup!complete)"),
+                broken(ProblemKind.QUEST_BACK, "lines.hello.do.set_quest")
+                        .change(TestPacks.DIALOG_FILE, "cup!mentioned", "cup!unknown"),
+                broken(ProblemKind.QUEST_UNSET, "")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "do: { set_quest: cup!found }",
+                                "once: true"),
+                broken(ProblemKind.QUEST_WORDS_MISSING, "")
+                        .change(TestPacks.QUEST_WORDS_FILE, "completed: Done.\n", ""),
+                broken(ProblemKind.FIELD_UNKNOWN, "lost")
+                        .change(
+                                TestPacks.QUEST_WORDS_FILE,
+                                "completed: Done.",
+                                "completed: Done.\nlost: Hm."),
+                broken(ProblemKind.LINE_BAD, "name")
+                        .change(TestPacks.QUEST_WORDS_FILE, "name: The cup", "name: 3"),
+                broken(ProblemKind.LINE_HOLE, "hello")
+                        .change(TestPacks.DIALOG_WORDS_FILE, "{actor}", "{cok}"),
+                broken(ProblemKind.TALK_UNUSED, "")
+                        .write("inn/lang/en/dialogs/cok.yml", "hello: Hello."),
+                broken(ProblemKind.TALK_UNUSED, "")
+                        .write("inn/lang/en/quests/cap.yml", "name: The cap"),
                 broken(ProblemKind.ACTION_SAID, "said")
                         .write(
                                 "rules/actions/grab.yml",

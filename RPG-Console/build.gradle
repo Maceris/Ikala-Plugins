@@ -10,6 +10,7 @@ apply from: '../gradle/plugin.gradle'
 
 dependencies {
 	compileOnly project(':Ikala-Core')
+	compileOnly project(':Ikala-Dialog')
 	compileOnly project(':Ikala-Content')
 	compileOnly project(':Ikala-Networking')
 	compileOnly project(':EntityComponentSystem')
@@ -20,6 +21,7 @@ dependencies {
 
 	// Testing
 	testImplementation project(':Ikala-Core')
+	testImplementation project(':Ikala-Dialog')
 	testImplementation project(':Ikala-Content')
 	testImplementation project(':Ikala-Networking')
 	testImplementation project(':EntityComponentSystem')

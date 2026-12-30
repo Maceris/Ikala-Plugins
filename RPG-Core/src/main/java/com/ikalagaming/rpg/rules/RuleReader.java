@@ -363,6 +363,24 @@ public final class RuleReader {
     }
 
     /**
+     * Read a formula of a conversation or a quest, once {@link #read} is done.
+     *
+     * @param file The file it is in.
+     * @param field The field it is in.
+     * @param text What the file says.
+     * @param roles Whom it can be about.
+     * @return The formula, or null if it is no good, which is noted. Whether there are the quests,
+     *     memories and kinds of things it asks about isn't checked.
+     */
+    public Formula talkFormula(
+            @NonNull PackFile file,
+            @NonNull String field,
+            @NonNull String text,
+            @NonNull Set<String> roles) {
+        return stats.formula(file, field, text, roles, Set.of(), true);
+    }
+
+    /**
      * Read how much creatures can hold.
      *
      * @return It, or null if no pack says. The pack that loads last counts.

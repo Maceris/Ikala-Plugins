@@ -215,6 +215,11 @@ public final class TestPacks {
                 on_maps: { room: { front: { name: front door } } }
                 """);
         write(DESCRIPTIONS_FILE, DESCRIPTIONS);
+        write(MEMORY_FILE, "{ asked: { of: character }, told: { of: party } }");
+        write(QUEST_FILE, QUEST);
+        write(DIALOG_FILE, DIALOG);
+        write(QUEST_WORDS_FILE, QUEST_WORDS);
+        write(DIALOG_WORDS_FILE, DIALOG_WORDS);
 
         write(
                 "road/pack.yml",
@@ -241,6 +246,66 @@ public final class TestPacks {
                 areas: { lane: { verge: { name: the verge } } }
                 """);
     }
+
+    /** The file with what can be remembered. */
+    public static final String MEMORY_FILE = "inn/memory.yml";
+
+    /** The file with a quest. */
+    public static final String QUEST_FILE = "inn/quests/cup.yml";
+
+    private static final String QUEST =
+            """
+            giver: cook
+            steps: [found]
+            achieved: "carries(party, rules:mug) and is(giver, mood!calm)"
+            botched: "is(giver, mood!angry)"
+            """;
+
+    /** The file with what players read about the quest. */
+    public static final String QUEST_WORDS_FILE = "inn/lang/en/quests/cup.yml";
+
+    private static final String QUEST_WORDS =
+            """
+            name: The cup
+            mentioned: The cook wants a cup.
+            accepted: Find a cup.
+            found: There is one on the table.
+            achieved: Bring it.
+            completed: Done.
+            botched: The cook is angry.
+            """;
+
+    /** The file with a conversation. */
+    public static final String DIALOG_FILE = "inn/dialogs/cook.yml";
+
+    private static final String DIALOG =
+            """
+            cast: { cook: cook }
+            start: [{ if: "quest(cup!completed)", go: thanks }, { go: hello }]
+            lines:
+              hello: { do: { set_quest: cup!mentioned }, replies: [agree, look, give, leave] }
+              thanks: { do: { set_state: mood!calm, to: cook } }
+            replies:
+              agree: { do: [{ set_quest: cup!accepted }, { remember: asked }], go: thanks }
+              look: { if: "remembers(actor, asked)", do: { set_quest: cup!found } }
+              give:
+                needs: [{ test: "carries(actor, rules:mug)", say: rules:refused }]
+                do: { set_quest: cup!completed }
+              leave: {}
+            """;
+
+    /** The file with what is said in it. */
+    public static final String DIALOG_WORDS_FILE = "inn/lang/en/dialogs/cook.yml";
+
+    private static final String DIALOG_WORDS =
+            """
+            hello: "I need a cup, {actor}."
+            thanks: Thanks.
+            agree: { pick: Agree }
+            look: { pick: Look around, lines: [Hm.] }
+            give: { pick: Give the cup }
+            leave: { pick: Leave }
+            """;
 
     /** The file with what there is to tell. */
     public static final String INFO_FILE = "rules/info.yml";

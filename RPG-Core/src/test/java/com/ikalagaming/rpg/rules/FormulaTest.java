@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.rules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import lombok.NonNull;
@@ -13,6 +14,32 @@ import java.util.List;
 
 /** Tests reading and working out formulas. */
 class FormulaTest {
+
+    /** What only conversations can ask is understood there, and nowhere else. */
+    @Test
+    void conversationsAskMore() {
+        final String text =
+                "quest(ring!accepted) and remembers(party, inn:secret) and carries(actor, inn:mug)";
+        final Formula formula = Formula.parse(text, "road");
+        assertEquals(
+                List.of(
+                        new Formula.Question(Formula.Asked.QUEST, null, "road:ring", "accepted"),
+                        new Formula.Question(Formula.Asked.REMEMBERS, "party", "inn:secret", null),
+                        new Formula.Question(Formula.Asked.CARRIES_KIND, "actor", "inn:mug", null)),
+                formula.questions());
+        assertThrows(IllegalArgumentException.class, () -> Formula.parse(text));
+        assertNotEquals(
+                Formula.parse("quest(ring!accepted)", "inn"),
+                Formula.parse("quest(ring!accepted)", "road"));
+        assertEquals(
+                List.of(new Formula.CarryUse("actor", "patient")),
+                Formula.parse("carries(actor, patient)", "road").carries());
+        for (String bad :
+                List.of("quest(ring)", "quest()", "remembers(party)", "remembers(party, 2)")) {
+            assertThrows(
+                    IllegalArgumentException.class, () -> Formula.parse(bad, "road"), () -> bad);
+        }
+    }
 
     /** Everything is 2.5 and only flammable. */
     private static final Scope SCOPE =

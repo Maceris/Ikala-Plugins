@@ -15,6 +15,7 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Ikala-Audio` - Plays and mixes streams of audio.
 * `Ikala-Characters` - Character and animal design: body plans with swappable parts, sliders, palettes and FX, plus their animation.
 * `Ikala-Content` - Reads games' content folders, tags, materials and key value trees (KVT).
+* `Ikala-Dialog` - Reads and checks conversations that are kept as files, and writes them down as scripts.
 * `Ikala-Graphics` - Proivides utilities for graphics, using LWJGL.
 * `Ikala-Music` - Composes music as it plays, from genres kept as data.
 * `Ikala-Networking` - Carries a game's messages between players and servers, and proves who each one is.

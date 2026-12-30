@@ -43,6 +43,12 @@ import java.util.TreeSet;
 @RequiredArgsConstructor
 final class StatReader {
 
+    /** In what conversations and quests ask, everyone who plays together. */
+    private static final String PARTY = "party";
+
+    /** In what conversations and quests ask, nobody in particular. */
+    private static final String WORLD = "world";
+
     private static final String KEY_UP_TO = "up_to";
     private static final String KEY_POOL = "pool";
     private static final String KEY_USUAL = "usual";
@@ -285,13 +291,35 @@ final class StatReader {
             Object given,
             @NonNull Set<String> roles,
             @NonNull Collection<String> locals) {
+        return formula(file, field, given, roles, locals, false);
+    }
+
+    /**
+     * Read a formula.
+     *
+     * @param file The file it is in.
+     * @param field The field it is in.
+     * @param given What the file says.
+     * @param roles Whose numbers it can use.
+     * @param locals The names it can use that aren't anybody's.
+     * @param isTalk Whether it can ask what only conversations and quests can. Whether there is
+     *     what it asks about isn't checked.
+     * @return The formula, or null if it is no good, which is noted.
+     */
+    Formula formula(
+            @NonNull PackFile file,
+            @NonNull String field,
+            Object given,
+            @NonNull Set<String> roles,
+            @NonNull Collection<String> locals,
+            boolean isTalk) {
         final Formula out;
         try {
-            out =
-                    Formula.parse(
-                            given instanceof Number number
-                                    ? BigDecimal.valueOf(number.doubleValue()).toPlainString()
-                                    : String.valueOf(given));
+            final String text =
+                    given instanceof Number number
+                            ? BigDecimal.valueOf(number.doubleValue()).toPlainString()
+                            : String.valueOf(given);
+            out = isTalk ? Formula.parse(text, file.pack()) : Formula.parse(text);
         } catch (IllegalArgumentException e) {
             problems.add(file, field, ProblemKind.FORMULA_BAD, given, e.getMessage());
             return null;
@@ -299,7 +327,7 @@ final class StatReader {
         final SortedSet<String> known = new TreeSet<>(locals);
         for (String role : roles) {
             numbers.forEach(number -> known.add(role + "." + number));
-            if (RuleReader.ROLES.contains(role)) {
+            if (!Rules.SELF.equals(role)) {
                 statNames.forEach(stat -> known.add(role + "." + Rules.CARRIED + stat));
             }
         }
@@ -317,6 +345,8 @@ final class StatReader {
         }
         // Only what is happening has states and carries things, not a kind of thing
         final Set<String> present = roles.contains(Rules.SELF) ? Set.of() : roles;
+        final Set<String> askable = new TreeSet<>(present);
+        askable.addAll(Set.of(PARTY, WORLD));
         for (Formula.StateUse use : out.states()) {
             good &=
                     isRole(file, field, use.role(), present)
@@ -326,6 +356,9 @@ final class StatReader {
             good &=
                     isRole(file, field, use.holder(), present)
                             && isRole(file, field, use.role(), present);
+        }
+        for (Formula.Question use : out.questions()) {
+            good &= use.who() == null || isRole(file, field, use.who(), askable);
         }
         for (Formula.TagUse use : out.tags()) {
             good &= isRole(file, field, use.role(), roles);

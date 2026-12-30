@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.rules;
 
 import com.ikalagaming.rpg.RpgStrings;
 import com.ikalagaming.rpg.content.Units;
+import com.ikalagaming.rpg.pack.PackIds;
 
 import lombok.NonNull;
 
@@ -38,7 +39,8 @@ public final class Formula {
     private static final Pattern TOKEN =
             Pattern.compile(
                     "\\s*(?:(?<dice>\\d{1,4}d\\d{1,4})|(?<number>\\d{1,7}(?:\\.\\d{1,3})?)"
-                            + "|(?<state>[a-z_][a-z0-9_]*![a-z_][a-z0-9_]*)"
+                            + "|(?<state>(?:[a-z_][a-z0-9_]*:)?[a-z_][a-z0-9_]*![a-z_][a-z0-9_]*)"
+                            + "|(?<id>[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*(?:/[a-z_][a-z0-9_]*)*)"
                             + "|(?<name>[a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)*)"
                             + "|(?<sign><=|>=|==|!=|[-+*/()<>,]))");
 
@@ -80,6 +82,26 @@ public final class Formula {
      */
     public record CarryUse(@NonNull String holder, @NonNull String role) {}
 
+    /** What only conversations and quests can ask about. */
+    public enum Asked {
+        /** Whether a quest is in a state. */
+        QUEST,
+        /** Whether someone remembers something. */
+        REMEMBERS,
+        /** Whether someone has anything of a kind on them. */
+        CARRIES_KIND
+    }
+
+    /**
+     * A question that only conversations and quests can ask.
+     *
+     * @param asked What it asks.
+     * @param who Whom it is about, or null for a quest.
+     * @param what The ID of the quest, the memory or the kind of thing.
+     * @param state The state the quest has to be in, or null.
+     */
+    public record Question(@NonNull Asked asked, String who, @NonNull String what, String state) {}
+
     /** A part of a formula. */
     private interface Part {
         long value(@NonNull Scope scope, @NonNull Dice dice);
@@ -103,19 +125,24 @@ public final class Formula {
     /** What it asks about being on other things. */
     private final List<CarryUse> carries;
 
+    /** What it asks that only conversations and quests can. */
+    private final List<Question> questions;
+
     private Formula(
             String text,
             Part root,
             List<Name> names,
             List<TagUse> tags,
             List<StateUse> states,
-            List<CarryUse> carries) {
+            List<CarryUse> carries,
+            List<Question> questions) {
         this.text = text;
         this.root = root;
         this.names = List.copyOf(names);
         this.tags = List.copyOf(tags);
         this.states = List.copyOf(states);
         this.carries = List.copyOf(carries);
+        this.questions = List.copyOf(questions);
     }
 
     /**
@@ -126,7 +153,20 @@ public final class Formula {
      * @throws IllegalArgumentException If it isn't one, with a message for the pack's author.
      */
     public static Formula parse(@NonNull String text) {
-        return new Parser(text).parse();
+        return new Parser(text, null).parse();
+    }
+
+    /**
+     * Read a formula of a conversation or a quest, which can also ask about quests, what is
+     * remembered, and what someone has on them.
+     *
+     * @param text What the pack says.
+     * @param pack The pack, which IDs without one belong to.
+     * @return The formula.
+     * @throws IllegalArgumentException If it isn't one, with a message for the pack's author.
+     */
+    public static Formula parse(@NonNull String text, @NonNull String pack) {
+        return new Parser(text, pack).parse();
     }
 
     /**
@@ -166,6 +206,15 @@ public final class Formula {
     }
 
     /**
+     * What it asks that only conversations and quests can.
+     *
+     * @return The questions, in order.
+     */
+    public List<Question> questions() {
+        return questions;
+    }
+
+    /**
      * Work it out.
      *
      * @param scope What its names stand for.
@@ -188,7 +237,10 @@ public final class Formula {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof Formula formula && text.equals(formula.text);
+        // The same words can ask about something else in another pack
+        return other instanceof Formula formula
+                && text.equals(formula.text)
+                && questions.equals(formula.questions);
     }
 
     @Override
@@ -220,10 +272,16 @@ public final class Formula {
         private final List<TagUse> tags = new ArrayList<>();
         private final List<StateUse> states = new ArrayList<>();
         private final List<CarryUse> carries = new ArrayList<>();
+        private final List<Question> questions = new ArrayList<>();
+
+        /** The pack of a conversation or a quest, or null for anything else. */
+        private final String pack;
+
         private int next;
 
-        private Parser(String text) {
+        private Parser(String text, String pack) {
             this.text = text.strip();
+            this.pack = pack;
         }
 
         private Formula parse() {
@@ -243,7 +301,7 @@ public final class Formula {
             if (next < tokens.size()) {
                 throw unexpected(tokens.get(next));
             }
-            return new Formula(text, root, names, tags, states, carries);
+            return new Formula(text, root, names, tags, states, carries, questions);
         }
 
         private static IllegalArgumentException unexpected(String token) {
@@ -444,6 +502,12 @@ public final class Formula {
             if ("holds".equals(called)) {
                 return carries(true);
             }
+            if (pack != null && "quest".equals(called)) {
+                return quest();
+            }
+            if (pack != null && "remembers".equals(called)) {
+                return remembers();
+            }
             final List<Part> of = new ArrayList<>();
             do {
                 of.add(either());
@@ -496,12 +560,49 @@ public final class Formula {
         private Part carries(boolean isInHand) {
             final String holder = word();
             need(",");
+            if (pack != null
+                    && !isInHand
+                    && next < tokens.size()
+                    && PackIds.hasPack(tokens.get(next))
+                    && tokens.get(next).indexOf('!') < 0) {
+                final String kind = tokens.get(next++);
+                need(")");
+                questions.add(new Question(Asked.CARRIES_KIND, holder, kind, null));
+                return (scope, dice) -> truth(scope.carriesKind(holder, kind));
+            }
             final String role = word();
             need(")");
             carries.add(new CarryUse(holder, role));
             return isInHand
                     ? (scope, dice) -> truth(scope.holds(holder, role))
                     : (scope, dice) -> truth(scope.carries(holder, role));
+        }
+
+        private Part quest() {
+            final String[] asked =
+                    next < tokens.size() ? tokens.get(next).split("!", -1) : new String[0];
+            if (asked.length != 2) {
+                throw missing("lost_ring!accepted");
+            }
+            ++next;
+            need(")");
+            final String quest = PackIds.within(pack, asked[0]);
+            questions.add(new Question(Asked.QUEST, null, quest, asked[1]));
+            return (scope, dice) -> truth(scope.quest(quest, asked[1]));
+        }
+
+        private Part remembers() {
+            final String who = word();
+            need(",");
+            final boolean isId =
+                    next < tokens.size() && tokens.get(next).matches("[a-z_][a-z0-9_:]*");
+            if (!isId) {
+                throw missing("ring_matters");
+            }
+            final String what = PackIds.within(pack, tokens.get(next++));
+            need(")");
+            questions.add(new Question(Asked.REMEMBERS, who, what, null));
+            return (scope, dice) -> truth(scope.remembers(who, what));
         }
 
         private String word() {

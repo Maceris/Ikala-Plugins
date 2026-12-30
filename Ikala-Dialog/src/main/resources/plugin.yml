@@ -1,0 +1,6 @@
+name: Ikala-Dialog
+version: 0.0.1-alpha
+description: Reads and checks conversations, which games give their own conditions and effects
+authors: [maceris]
+main-class: com.ikalagaming.dialog.DialogPlugin
+dependencies: []

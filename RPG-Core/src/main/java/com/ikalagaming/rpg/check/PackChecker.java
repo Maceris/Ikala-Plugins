@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.talk.TalkReader;
 
 import lombok.NonNull;
 
@@ -37,8 +38,7 @@ public final class PackChecker {
             List.of(
                     MapReader.MAPS_FOLDER,
                     DefinitionReader.PEOPLE_FOLDER,
-                    "dialog",
-                    "quests",
+                    TalkReader.QUESTS_FOLDER,
                     "facts");
 
     /**
@@ -96,7 +96,9 @@ public final class PackChecker {
             new MapChecker(loaded, map, found).check();
         }
         new RuleChecker(loaded, found).check();
-        new WordChecker(loaded, found).check();
+        final WordChecker words = new WordChecker(loaded, found);
+        words.check();
+        new TalkChecker(loaded, found).check(words.getRead());
         // Whoever checks packs isn't playing, so what is found here is all there is to do with them
         Looks.read(loaded, found);
         packs.campaign()

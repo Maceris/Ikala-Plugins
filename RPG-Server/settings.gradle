@@ -1,6 +1,8 @@
 rootProject.name = 'RPG-Server'
 include ':Ikala-Core'
 project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Dialog'
+project(':Ikala-Dialog').projectDir = new File('../Ikala-Dialog')
 include ':Ikala-Content'
 project(':Ikala-Content').projectDir = new File('../Ikala-Content')
 include ':Ikala-Networking'

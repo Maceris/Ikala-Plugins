@@ -28,6 +28,8 @@ import com.ikalagaming.textcommand.Wording;
 import com.ikalagaming.util.schema.Nested;
 import com.ikalagaming.util.schema.Schema;
 
+import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
@@ -76,6 +78,7 @@ final class WordChecker {
     private final Problems problems;
 
     /** Every language packs have words in, or null for one without a grammar. */
+    @Getter(AccessLevel.PACKAGE)
     private final Map<String, PackLanguage> read = new TreeMap<>();
 
     /** Check every pack. */
@@ -126,6 +129,25 @@ final class WordChecker {
                 checkSaid(rule.file(), rule.outcome().say(), written);
             }
         }
+        packs.talks()
+                .dialogs()
+                .forEach(
+                        (id, dialog) ->
+                                dialog.replies()
+                                        .values()
+                                        .forEach(
+                                                reply ->
+                                                        reply.needs()
+                                                                .forEach(
+                                                                        need ->
+                                                                                checkSaid(
+                                                                                        packs.talks()
+                                                                                                .files()
+                                                                                                .get(
+                                                                                                        reply
+                                                                                                                .from()),
+                                                                                        need.say(),
+                                                                                        written))));
         final Info.Health health = packs.rules().info().health();
         if (health != null) {
             checkSaid(source(Sayings.MESSAGES_FILE), health.say(), written);
@@ -206,7 +228,7 @@ final class WordChecker {
         if (file == null) {
             return Set.of();
         }
-        final Set<String> said = packs.rules().messages();
+        final Set<String> said = packs.messages();
         final Set<String> out = new TreeSet<>();
         PackYaml.read(file, problems)
                 .orElse(Map.of())
