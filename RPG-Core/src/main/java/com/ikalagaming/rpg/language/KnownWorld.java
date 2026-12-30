@@ -974,9 +974,13 @@ public final class KnownWorld implements World<ThingId> {
         if (command != null) {
             return deeds(command, order.things().get(Rules.PATIENT));
         }
-        final List<Deed> out = new ArrayList<>(fetching(order.things().get(Rules.INSTRUMENT)));
-        final ThingId instrument = order.things().get(Rules.INSTRUMENT);
         final ThingId patient = order.things().getOrDefault(Rules.PATIENT, self);
+        final ThingId instrument =
+                order.things()
+                        .getOrDefault(
+                                Rules.INSTRUMENT,
+                                wielded(packs.rules().actions().get(order.action()), patient));
+        final List<Deed> out = new ArrayList<>(fetching(instrument));
         if (Places.isPlace(patient)) {
             out.add(
                     new Deed.Do(
@@ -984,7 +988,8 @@ public final class KnownWorld implements World<ThingId> {
                                     order.action(),
                                     patient.map(),
                                     Places.middle(Places.shape(packs, patient)),
-                                    instrument)));
+                                    instrument,
+                                    turn(order.action(), instrument))));
             return out;
         }
         if (hasToBeFetched(order, patient)) {
@@ -1005,8 +1010,22 @@ public final class KnownWorld implements World<ThingId> {
     public List<Deed> deedsAt(
             @NonNull String action, @NonNull Point at, @NonNull ThingId instrument) {
         final List<Deed> out = new ArrayList<>(fetching(instrument));
-        out.add(new Deed.Do(new Step.ActAt(action, things.get(self).at().map(), at, instrument)));
+        out.add(
+                new Deed.Do(
+                        new Step.ActAt(
+                                action,
+                                things.get(self).at().map(),
+                                at,
+                                instrument,
+                                turn(action, instrument))));
         return out;
+    }
+
+    /** How something is turned afterwards. Moving it keeps that, and what flies lands anyhow. */
+    private int turn(@NonNull String action, @NonNull ThingId instrument) {
+        return packs.rules().actions().get(action).isMoving() && !isCarried(instrument)
+                ? things.get(instrument).at().turn()
+                : 0;
     }
 
     private List<Deed> fetching(ThingId instrument) {
@@ -1117,20 +1136,10 @@ public final class KnownWorld implements World<ThingId> {
         }
         final List<ActionKind> actions = List.copyOf(packs.rules().actions().values());
         actions.forEach(kind -> addTo(kind, thing, out));
-        if (!thing.equals(self) && (isCarried(thing) || canTake(thing))) {
+        if (!thing.equals(self)) {
             actions.stream()
-                    .filter(kind -> kind.instrument() != null && !isSenseless(kind, null, thing))
-                    .forEach(
-                            kind ->
-                                    out.add(
-                                            new Choice(
-                                                    kind.id(),
-                                                    Rules.INSTRUMENT,
-                                                    List.of(thing),
-                                                    false,
-                                                    null,
-                                                    kind.harms(),
-                                                    0)));
+                    .filter(kind -> isUsedFor(thing, kind))
+                    .forEach(kind -> out.add(with(kind, thing, null, 0)));
         }
         for (GameCommand command : OFFERED) {
             if (isOffered(command, thing)) {
@@ -1142,8 +1151,105 @@ public final class KnownWorld implements World<ThingId> {
                 out.add(command(command, reason));
             }
         }
+        // What a click means comes first, and what one might regret last
+        out.sort(Comparator.comparingLong(Choice::click).reversed().thenComparing(Choice::harms));
         out.add(command(GameCommand.INSPECT, null));
         return out;
+    }
+
+    /**
+     * Whether a menu should offer to do something with a thing, to something that is still to be
+     * picked. What it can't be used for as it is now isn't, since nobody would look for that there.
+     *
+     * @param thing The thing.
+     * @param kind The action.
+     * @return True if so.
+     */
+    private boolean isUsedFor(@NonNull ThingId thing, @NonNull ActionKind kind) {
+        return kind.instrument() != null
+                && (isCarried(thing)
+                        ? kind.menu() != ActionKind.Menu.NEVER
+                        : kind.menu() == ActionKind.Menu.ALWAYS && canTake(thing))
+                && !isSenseless(kind, null, thing)
+                && new Scene(kind, involved(null, thing)).obstacle(kind) == null;
+    }
+
+    /**
+     * What someone uses for something if nobody says with what.
+     *
+     * @param kind The action.
+     * @param patient What it is done to.
+     * @return The best thing in their hands, or null if bare hands are as good or usual.
+     */
+    private ThingId wielded(@NonNull ActionKind kind, @NonNull ThingId patient) {
+        if (kind.best() == null) {
+            return null;
+        }
+        ThingId out = null;
+        long most = weigh(kind.best(), kind, involved(patient, null));
+        for (ThingId tool : carried()) {
+            final long good =
+                    !isHeld(tool) || tool.equals(patient)
+                            ? Long.MIN_VALUE
+                            : weigh(kind.best(), kind, involved(patient, tool));
+            if (good > most) {
+                most = good;
+                out = tool;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What it takes to move a thing to a place on the floor, as dragging it there does.
+     *
+     * @param thing The thing.
+     * @return It, with the reason if the thing can't be moved now, or empty if nobody would try.
+     */
+    public Optional<Choice> moving(@NonNull ThingId thing) {
+        if (self == null
+                || take == null
+                || !things.containsKey(thing)
+                || isCreature(thing)
+                || isSenseless(take, thing, null) && !isCarried(thing)) {
+            return Optional.empty();
+        }
+        final Choice.Reason reason = isCarried(thing) ? null : whyNot(take.id(), thing, null);
+        return packs.rules().actions().values().stream()
+                .filter(kind -> kind.isMoving() && !isSenseless(kind, null, thing))
+                .findFirst()
+                .map(kind -> with(kind, thing, reason, 0));
+    }
+
+    /**
+     * What dragging a thing onto another means.
+     *
+     * @param thing What is dragged.
+     * @param onto What it is dragged onto.
+     * @return It, with the reason if it can't be done now, or empty if it means nothing more than
+     *     dragging it to a place there.
+     */
+    public Optional<Choice> dragged(@NonNull ThingId thing, @NonNull ThingId onto) {
+        return packs.rules().actions().values().stream()
+                .filter(kind -> kind.drag() != null && !kind.isMoving())
+                .filter(kind -> !isSenseless(kind, onto, thing))
+                .map(
+                        kind ->
+                                with(
+                                        kind,
+                                        thing,
+                                        whyNot(kind.id(), onto, thing),
+                                        weigh(kind.drag(), kind, involved(onto, thing))))
+                .filter(choice -> choice.click() > 0)
+                .max(
+                        Comparator.comparing((Choice choice) -> choice.reason() == null)
+                                .thenComparingLong(Choice::click));
+    }
+
+    private static Choice with(
+            @NonNull ActionKind kind, @NonNull ThingId thing, Choice.Reason reason, long click) {
+        return new Choice(
+                kind.id(), Rules.INSTRUMENT, List.of(thing), false, reason, kind.harms(), click);
     }
 
     private static Choice command(@NonNull GameCommand command, Choice.Reason reason) {
@@ -1171,7 +1277,7 @@ public final class KnownWorld implements World<ThingId> {
     }
 
     /**
-     * Add what an action can do to a thing.
+     * Add what an action can do to a thing. What takes a tool is offered for the tool instead.
      *
      * @param kind The action.
      * @param thing The thing.
@@ -1179,41 +1285,34 @@ public final class KnownWorld implements World<ThingId> {
      */
     private void addTo(
             @NonNull ActionKind kind, @NonNull ThingId thing, @NonNull List<Choice> out) {
-        final boolean isBare = kind.instrument() == null;
+        if (kind.menu() == ActionKind.Menu.NEVER
+                || kind.instrument() != null
+                || isSenseless(kind, thing, null)) {
+            return;
+        }
+        final Choice.Reason reason = whyNot(kind.id(), thing, null);
         final List<ThingId> usable = new ArrayList<>();
-        Choice.Reason reason = null;
-        if (isBare) {
-            if (isSenseless(kind, thing, null)) {
-                return;
-            }
-            reason = whyNot(kind.id(), thing, null);
+        final ThingId wielded = wielded(kind, thing);
+        if (reason != null) {
+            // Nothing helps
+        } else if (wielded != null) {
+            usable.add(wielded);
+        } else if (kind.best() == null && kind.mayHaveInstrument()) {
+            carried().stream()
+                    .filter(
+                            tool ->
+                                    !tool.equals(thing)
+                                            && !isSenseless(kind, thing, tool)
+                                            && whyNot(kind.id(), thing, tool) == null)
+                    .forEach(usable::add);
         }
-        if (!isBare || kind.mayHaveInstrument()) {
-            boolean isSensible = isBare;
-            for (ThingId tool : carried()) {
-                if (tool.equals(thing) || isSenseless(kind, thing, tool)) {
-                    continue;
-                }
-                isSensible = true;
-                final Choice.Reason why = whyNot(kind.id(), thing, tool);
-                if (why == null) {
-                    usable.add(tool);
-                } else if (reason == null && !isBare) {
-                    reason = why;
-                }
-            }
-            if (!isSensible) {
-                return;
-            }
-        }
-        final boolean isPossible = isBare ? reason == null : !usable.isEmpty();
         out.add(
                 new Choice(
                         kind.id(),
                         Rules.PATIENT,
-                        isPossible ? usable : List.of(),
-                        isBare,
-                        isPossible ? null : reason,
+                        usable,
+                        wielded == null,
+                        reason,
                         kind.harms(),
                         click(kind, thing)));
     }
@@ -1231,11 +1330,17 @@ public final class KnownWorld implements World<ThingId> {
     }
 
     private long click(@NonNull ActionKind kind, @NonNull ThingId thing) {
-        if (kind.click() == null || kind.harms()) {
-            return 0;
-        }
+        return kind.click() == null || kind.harms()
+                ? 0
+                : weigh(kind.click(), kind, Map.of(Rules.PATIENT, thing));
+    }
+
+    private long weigh(
+            @NonNull Formula formula,
+            @NonNull ActionKind kind,
+            @NonNull Map<String, ThingId> involved) {
         try {
-            return kind.click().value(new Scene(kind, Map.of(Rules.PATIENT, thing)), Dice.MOST);
+            return formula.value(new Scene(kind, involved), Dice.MOST);
         } catch (UnknowableException e) {
             return 0;
         }

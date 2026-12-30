@@ -311,14 +311,16 @@ class KnownWorldTest {
 
         final List<Choice> table = world.choices(TABLE);
         assertTrue(choice(table, "rules:kick", "patient").mayBeBare());
-        assertEquals(List.of(MUG), choice(table, TOSS, "patient").instruments());
-        assertTrue(choice(table, TOSS, "patient").harms());
+        assertNull(choice(table, TOSS, "patient"), "That is offered for what is tossed");
+        assertNull(choice(table, TOSS, "instrument"), "It would have to be picked up first");
         assertNull(choice(table, "rules:open_up", "patient"), "It has no lid");
         assertNull(choice(table, "follow", "patient"), "It doesn't go anywhere");
         assertEquals("inspect", table.getLast().action());
 
         assertNull(choice(world.choices(GOOSE), "rules:kick", "patient"), "It isn't solid");
-        assertTrue(choice(world.choices(MUG), TOSS, "instrument").needsTarget());
+        final Choice toss = choice(world.choices(MUG), TOSS, "instrument");
+        assertTrue(toss.needsTarget());
+        assertTrue(toss.harms());
         assertNull(choice(world.choices(GOOSE), "play_as", "patient"));
 
         assertEquals("rules:open_up", world.obvious(door).orElseThrow().action());
@@ -337,9 +339,6 @@ class KnownWorldTest {
         final Choice.Reason why = world.whyNot("rules:grab", fire, MUG);
         assertEquals("rules:refused", why.message());
         assertEquals(fire, why.about().get(MessageIds.THING));
-        final Choice burning = choice(world.choices(fire), "rules:grab", "patient");
-        assertEquals(why, burning.reason());
-        assertEquals(List.of(), burning.instruments());
         assertEquals(
                 MessageIds.ACTION_NEEDS_INSTRUMENT,
                 world.whyNot("rules:grab", TABLE, null).message());
@@ -371,7 +370,7 @@ class KnownWorldTest {
         assertEquals(
                 List.of(
                         new Deed.Do(act("take", MUG, null)),
-                        new Deed.Do(new Step.ActAt(TOSS, TestPacks.ROOM, at, MUG))),
+                        new Deed.Do(new Step.ActAt(TOSS, TestPacks.ROOM, at, MUG, 0))),
                 world().deedsAt(TOSS, at, MUG));
     }
 }

@@ -31,7 +31,9 @@ class RecordTreesTest {
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
                 new ToServer.Order(
-                        GOOSE, new Step.ActAt("a:b", "inn:room", new Point(1, 2), GOOSE), false),
+                        GOOSE,
+                        new Step.ActAt("a:b", "inn:room", new Point(1, 2), GOOSE, 90_000),
+                        false),
                 new ToServer.Order(GOOSE, new Step.Leave("inn:room", "road:way_out"), false),
                 new ToServer.Stop(GOOSE),
                 new ToServer.CarryOn(GOOSE),

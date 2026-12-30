@@ -98,6 +98,16 @@ public final class RuleReader {
     private static final String KEY_PLACE = "place";
     private static final String KEY_CLICK = "click";
     private static final String KEY_HARMS = "harms";
+    private static final String KEY_DRAG = "drag";
+    private static final String KEY_BEST = "best";
+    private static final String KEY_MENU = "menu";
+
+    /** Where menus can offer an action. */
+    private static final Map<String, ActionKind.Menu> MENUS =
+            Map.of(
+                    "never", ActionKind.Menu.NEVER,
+                    "carried", ActionKind.Menu.CARRIED,
+                    "always", ActionKind.Menu.ALWAYS);
 
     /** The only patient of an action is whoever does it. */
     private static final String SELF_ONLY = "only";
@@ -188,6 +198,9 @@ public final class RuleReader {
                                             "What comes of aiming at a place")),
                             "How it is done from further away"),
                     formula(KEY_CLICK, "How much a click means this"),
+                    formula(KEY_DRAG, "How much dragging something onto a thing means this"),
+                    formula(KEY_BEST, "How good something in hand is for it"),
+                    Field.text(KEY_MENU, "carried", "Where menus offer it"),
                     Field.flag(KEY_HARMS, false, "Whether it does harm"),
                     DO,
                     SAY);
@@ -475,10 +488,21 @@ public final class RuleReader {
         }
         final SortedMap<String, String> said =
                 said(file, fields(values.get(KEY_SAID)), self, instrument);
-        final Formula click =
-                values.get(KEY_CLICK) == null
-                        ? null
-                        : stats.formula(file, KEY_CLICK, values.get(KEY_CLICK), ROLES, Set.of());
+        final Formula click = optional(file, KEY_CLICK, values.get(KEY_CLICK));
+        final Formula drag = optional(file, KEY_DRAG, values.get(KEY_DRAG));
+        final Formula best = optional(file, KEY_BEST, values.get(KEY_BEST));
+        if (drag != null && instrument == null) {
+            problems.add(file, KEY_DRAG, ProblemKind.MOVE_NO_INSTRUMENT);
+        }
+        final ActionKind.Menu menu = MENUS.get(values.text(KEY_MENU));
+        if (menu == null) {
+            problems.add(
+                    file,
+                    KEY_MENU,
+                    ProblemKind.ACTION_MENU,
+                    values.text(KEY_MENU),
+                    "never, carried, always");
+        }
         final ActionKind.Aim aim = aim(file, fields(values.get(KEY_AIM)));
         if (aim != null && instrument == null && (aim.lands() || aim.place() != null)) {
             problems.add(file, KEY_AIM, ProblemKind.MOVE_NO_INSTRUMENT);
@@ -500,8 +524,15 @@ public final class RuleReader {
                         outcomes,
                         aim,
                         click,
+                        drag,
+                        best,
+                        menu,
                         values.flag(KEY_HARMS))
                 : null;
+    }
+
+    private Formula optional(@NonNull PackFile file, @NonNull String key, Object given) {
+        return given == null ? null : stats.formula(file, key, given, ROLES, Set.of());
     }
 
     private ActionKind.Aim aim(@NonNull PackFile file, @NonNull Map<String, Object> given) {

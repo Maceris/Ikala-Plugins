@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.space.KnownMap;
 import com.ikalagaming.rpg.space.Layout;
@@ -66,6 +67,9 @@ public final class Pointing {
 
     /** The place on the floor under the mouse, or null. */
     private Point place;
+
+    /** Whether the player only wants to walk, whatever is in front of the place. */
+    private boolean isWalking;
 
     /**
      * The open menu.
@@ -146,12 +150,19 @@ public final class Pointing {
      *
      * @param thing The thing, or null.
      * @param place The place on the floor, or null if it is over none.
+     * @param isWalking Whether the player only wants to walk there and see how. Things don't count
+     *     then, such as an open door in front of where they want to go.
      */
-    public void hover(ThingId thing, Point place) {
-        final ThingId known = now == null || thing == null || !knows(thing) ? null : thing;
-        if (!Objects.equals(known, this.thing) || !Objects.equals(place, this.place)) {
+    public void hover(ThingId thing, Point place, boolean isWalking) {
+        final boolean isOnlyWalking = isWalking && aim == null;
+        final ThingId known =
+                now == null || thing == null || isOnlyWalking || !knows(thing) ? null : thing;
+        if (!Objects.equals(known, this.thing)
+                || !Objects.equals(place, this.place)
+                || isOnlyWalking != this.isWalking) {
             this.thing = known;
             this.place = place;
+            this.isWalking = isOnlyWalking;
             isPreviewed = false;
         }
     }
@@ -183,20 +194,72 @@ public final class Pointing {
         }
     }
 
+    /**
+     * Start to drag a thing. Until {@link #drop} or {@link #cancel}, it waits for where it goes.
+     *
+     * @param what The thing.
+     * @return Whether it is something one could drag, even if it can't be moved right now.
+     */
+    public boolean drag(@NonNull ThingId what) {
+        if (now == null || !knows(what)) {
+            return false;
+        }
+        final Choice moving = now.world().moving(what).orElse(null);
+        if (moving == null) {
+            return false;
+        }
+        cancel();
+        isPreviewed = false;
+        aim = new Aim(moving, what, true, false);
+        return true;
+    }
+
+    /**
+     * Let go of what is dragged. It stays where it was if it can't go where the mouse is.
+     *
+     * @param then Whether to move it after what the character does already.
+     */
+    public void drop(boolean then) {
+        if (now != null && aim != null) {
+            shoot(then);
+            cancel();
+        }
+    }
+
+    /** Whether what waits for a target is to put a thing somewhere else. */
+    private boolean isMoving() {
+        return packs.rules().actions().get(aim.choice().action()).isMoving();
+    }
+
+    /** What aiming at a thing comes to. For moving things, that depends on what it is. */
+    private Choice onto(@NonNull ThingId target) {
+        return isMoving()
+                ? now.world().dragged(aim.instrument(), target).orElse(null)
+                : aim.choice();
+    }
+
     /** Do what waits for a target to what is under the mouse, or keep waiting if it can't be. */
     private void shoot(boolean then) {
         final Aim what = aim;
         final ThingId target = target();
+        if (what.choice().reason() != null) {
+            return;
+        }
         if (target != null) {
-            if (now.world().whyNot(what.choice().action(), target, what.instrument()) == null) {
+            final String action = onto(target).action();
+            if (now.world().whyNot(action, target, what.instrument()) == null) {
                 aim = null;
                 isPreviewed = false;
                 player.act(
-                        what.choice().action(),
+                        action,
                         Map.of(Rules.PATIENT, target, Rules.INSTRUMENT, what.instrument()),
                         then || what.then());
             }
         } else if (what.atPlaces() && place != null) {
+            final Preview.Landing landing = isMoving() ? preview().landing() : null;
+            if (landing != null && !landing.isFree()) {
+                return;
+            }
             aim = null;
             isPreviewed = false;
             player.actAt(what.choice().action(), place, what.instrument(), then || what.then());
@@ -208,6 +271,7 @@ public final class Pointing {
         return thing == null
                         || thing.equals(aim.instrument())
                         || aim.atPlaces() && place != null && isFlat(thing)
+                        || onto(thing) == null
                 ? null
                 : thing;
     }
@@ -254,7 +318,11 @@ public final class Pointing {
                 now.known().on(what, relation).stream().map(ThingView::id).forEach(inside::add);
             }
         }
-        return new Menu(what, now.world().choices(what), inside);
+        return new Menu(
+                what,
+                // A click next to it does as well
+                now.world().choices(what).stream().filter(choice -> !isWalking(choice)).toList(),
+                inside);
     }
 
     /** Whether it makes sense to list what is with a thing. What others carry is theirs. */
@@ -292,9 +360,15 @@ public final class Pointing {
     private void choose(@NonNull ThingId what, @NonNull Choice choice, boolean then) {
         cancel();
         isPreviewed = false;
-        if (choice.needsTarget()) {
-            final ActionKind kind = packs.rules().actions().get(choice.action());
+        final ActionKind kind = packs.rules().actions().get(choice.action());
+        if (needsTarget(choice)) {
             aim = new Aim(choice, what, kind.aim() != null && kind.aim().place() != null, then);
+        } else if (choice.needsTarget()) {
+            // There is only one target, whoever does it
+            player.act(
+                    choice.action(),
+                    Map.of(Rules.PATIENT, now.self(), Rules.INSTRUMENT, what),
+                    then);
         } else if (choice.needsInstrument()) {
             picking = choice;
             pickingFor = what;
@@ -306,6 +380,17 @@ public final class Pointing {
                     choice.instruments().isEmpty() ? null : choice.instruments().getFirst(),
                     then);
         }
+    }
+
+    /**
+     * Whether a target has to be picked for something in a menu.
+     *
+     * @param choice What it is.
+     * @return True if so.
+     */
+    public boolean needsTarget(@NonNull Choice choice) {
+        return choice.needsTarget()
+                && packs.rules().actions().get(choice.action()).self() != ActionKind.Self.ONLY;
     }
 
     /**
@@ -354,7 +439,7 @@ public final class Pointing {
         if (root == null) {
             return null;
         }
-        final Way way = wayTo(root, now.world().range(action, instrument));
+        final Way way = wayTo(now.who(), root, now.world().range(action, instrument));
         return now.world()
                 .chance(action, patient, instrument, map().distance(now.who(), way.end(), root));
     }
@@ -406,7 +491,12 @@ public final class Pointing {
                     now.world().range(aim.choice().action(), aim.instrument());
             final ThingId target = target();
             if (target != null) {
-                return towards(target, aim.choice(), aim.instrument(), range);
+                final Choice choice = onto(target);
+                return towards(
+                        target,
+                        choice,
+                        aim.instrument(),
+                        now.world().range(choice.action(), aim.instrument()));
             }
             return atPlace(range);
         }
@@ -425,17 +515,52 @@ public final class Pointing {
         }
         return place == null || isOnSelf()
                 ? null
-                : preview(null, walk(place, at -> false), null, place, null, null);
+                : preview(null, walk(now.who(), place, at -> false), null, place, null, null, null);
     }
 
     private Preview atPlace(KnownWorld.Range range) {
-        if (place == null || range == null || !aim.atPlaces()) {
-            return preview(aim.choice(), stay(), range, null, null, null);
+        final Choice.Reason reason = aim.choice().reason();
+        if (place == null || range == null || !aim.atPlaces() || reason != null) {
+            return preview(
+                    aim.choice(),
+                    stay(now.who()),
+                    range,
+                    null,
+                    null,
+                    reason,
+                    place == null || !isMoving()
+                            ? null
+                            : new Preview.Landing(aim.instrument(), place, 0, turned(), false));
         }
-        final Point at = now.who().at().at();
-        final boolean isClose = isInRange(at, range.far());
-        final Way way = isClose ? stay() : walk(place, from -> isInRange(from, range.near()));
-        return preview(aim.choice(), way, range, place, null, null);
+        final Way fetching = fetch(aim.instrument());
+        final ThingView who = now.who().moved(fetching.end());
+        final boolean isClose = isInRange(fetching.end(), range.far());
+        final Way way =
+                fetching.then(
+                        isClose
+                                ? stay(who)
+                                : walk(who, place, from -> isInRange(from, range.near())));
+        final Preview.Landing landing =
+                isMoving()
+                        ? new Preview.Landing(
+                                aim.instrument(),
+                                place,
+                                0,
+                                turned(),
+                                way.isThere()
+                                        && map().isFree(
+                                                        now.known().things().get(aim.instrument()),
+                                                        place,
+                                                        who))
+                        : null;
+        return preview(aim.choice(), way, range, place, null, null, landing);
+    }
+
+    /** How what is moved is turned, which it keeps unless it was carried. */
+    private int turned() {
+        return now.world().isCarried(aim.instrument())
+                ? 0
+                : now.known().things().get(aim.instrument()).at().turn();
     }
 
     private boolean isInRange(@NonNull Point from, int range) {
@@ -455,13 +580,34 @@ public final class Pointing {
                         : null;
         final ThingView root = map().root(target);
         if (reason != null || root == null) {
-            return preview(choice, stay(), range, null, null, reason);
+            return preview(choice, stay(now.who()), range, null, null, reason, null);
         }
-        final Way way = wayTo(root, range);
+        final Way fetching = fetch(instrument);
+        final Way way = fetching.then(wayTo(now.who().moved(fetching.end()), root, range));
         final int distance = map().distance(now.who(), way.end(), root);
         final KnownWorld.Chance chance =
                 isAction ? now.world().chance(choice.action(), target, instrument, distance) : null;
-        return preview(choice, way, range, root.at().at(), chance, null);
+        final ActionKind kind = packs.rules().actions().get(choice.action());
+        final Preview.Landing landing =
+                aim != null && isMoving() && puts(kind, Relation.ON)
+                        ? new Preview.Landing(
+                                aim.instrument(),
+                                root.at().at(),
+                                root.at().up() + packs.blueprint(root.blueprint()).size().height(),
+                                0,
+                                true)
+                        : null;
+        return preview(choice, way, range, root.at().at(), chance, null, landing);
+    }
+
+    /** Whether what comes of an action is that the instrument is somewhere on the patient. */
+    private static boolean puts(@NonNull ActionKind kind, @NonNull Relation relation) {
+        return kind.outcome(ActionKind.ALWAYS).effects().stream()
+                .anyMatch(
+                        effect ->
+                                effect instanceof Effect.Move move
+                                        && Rules.INSTRUMENT.equals(move.what())
+                                        && move.relation() == relation);
     }
 
     /**
@@ -471,18 +617,35 @@ public final class Pointing {
      * @param end Where they stop.
      * @param isThere Whether there is a way at all.
      */
-    private record Way(@NonNull List<Point> path, @NonNull Point end, boolean isThere) {}
-
-    private Way stay() {
-        return new Way(List.of(), now.who().at().at(), true);
+    private record Way(@NonNull List<Point> path, @NonNull Point end, boolean isThere) {
+        /** This way, and then another one. */
+        private Way then(@NonNull Way next) {
+            final List<Point> both = new ArrayList<>(path);
+            both.addAll(next.path);
+            return isThere ? new Way(both, next.end, next.isThere) : this;
+        }
     }
 
-    private Way walk(@NonNull Point to, @NonNull Predicate<Point> isThere) {
-        return along(map().pathTo(now.who(), to), isThere);
+    private static Way stay(@NonNull ThingView who) {
+        return new Way(List.of(), who.at().at(), true);
     }
 
-    private Way along(@NonNull List<Point> found, @NonNull Predicate<Point> isThere) {
-        final Point from = now.who().at().at();
+    /** The way to where something can be picked up, if it isn't carried already. */
+    private Way fetch(ThingId instrument) {
+        final ThingView root =
+                instrument == null || now.world().isCarried(instrument)
+                        ? null
+                        : map().root(instrument);
+        return root == null ? stay(now.who()) : wayTo(now.who(), root, null);
+    }
+
+    private Way walk(@NonNull ThingView who, @NonNull Point to, @NonNull Predicate<Point> isThere) {
+        return along(who, map().pathTo(who, to), isThere);
+    }
+
+    private static Way along(
+            @NonNull ThingView who, @NonNull List<Point> found, @NonNull Predicate<Point> isThere) {
+        final Point from = who.at().at();
         if (found.isEmpty()) {
             return new Way(List.of(), from, false);
         }
@@ -493,14 +656,14 @@ public final class Pointing {
     /**
      * The way to where something can be done to a thing, which is the shorter the further it goes.
      */
-    private Way wayTo(@NonNull ThingView root, KnownWorld.Range range) {
-        final ThingView who = now.who();
+    private Way wayTo(@NonNull ThingView who, @NonNull ThingView root, KnownWorld.Range range) {
         final Point from = who.at().at();
         final int enough = range == null ? Layout.REACH : range.far();
         if (root.id().equals(who.id()) || map().isInReach(who, from, root, enough)) {
-            return stay();
+            return stay(who);
         }
         return along(
+                who,
                 map().pathTo(who, root),
                 at -> range != null && map().isInReach(who, at, root, range.near()));
     }
@@ -511,7 +674,8 @@ public final class Pointing {
             KnownWorld.Range range,
             Point target,
             KnownWorld.Chance chance,
-            Choice.Reason reason) {
+            Choice.Reason reason,
+            Preview.Landing landing) {
         final ThingView who = now.who();
         final Point from = who.at().at();
         final long length = KnownMap.length(from, way.path());
@@ -534,7 +698,9 @@ public final class Pointing {
                         && way.end().distance(target) > own + (double) range.near(),
                 range != null && target != null && !map().sees(who, from, target),
                 chance,
-                reason);
+                reason,
+                landing,
+                isTurn || isWalking || aim != null);
     }
 
     private List<ThingId> dangers(@NonNull List<Point> path) {

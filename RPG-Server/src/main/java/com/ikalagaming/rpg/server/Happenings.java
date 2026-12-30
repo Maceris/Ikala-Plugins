@@ -80,6 +80,9 @@ final class Happenings {
     /** What was done to the thing that rules answer now, or empty. */
     private String cause = "";
 
+    /** All the way around, in thousandths of a degree. */
+    private static final int FULL_TURN = 360_000;
+
     /** How many rules have set each other off so far. */
     private int depth;
 
@@ -412,22 +415,46 @@ final class Happenings {
      * @param action What it does, which can be aimed at places.
      * @param instrument What it uses.
      * @param at The place, on the map the character is on.
+     * @param turn How far what it uses is turned if it lands there.
      */
-    void performAt(long actor, @NonNull ActionKind action, long instrument, @NonNull Point at) {
+    void performAt(
+            long actor, @NonNull ActionKind action, long instrument, @NonNull Point at, int turn) {
         if (action.aim().lands()) {
             final Blueprint kind = state.blueprint(instrument);
             final String map = state.whereIs(actor).map();
             final List<Point> free =
-                    Layout.at(surroundings.space(kind, map, -1, kind.blocks()), at);
+                    Layout.at(
+                            action.isMoving()
+                                    ? surroundings.room(kind, map, actor)
+                                    : surroundings.space(kind, map, -1, kind.blocks()),
+                            at);
             state.move(
                     instrument,
                     free.isEmpty()
                             ? state.whereIs(actor)
-                            : new Position(map, free.getFirst(), 0, 0));
+                            : new Position(
+                                    map, free.getFirst(), 0, Math.floorMod(turn, FULL_TURN)));
+            if (action.isMoving()) {
+                makeRoom(actor);
+            }
         }
         isStopped = false;
         depth = 0;
         carryOut(new Scene(actor, actor, instrument), action.aim().place(), Map.of(), List.of());
+    }
+
+    /**
+     * Have a creature step aside if it stands in something.
+     *
+     * @param who The creature.
+     */
+    private void makeRoom(long who) {
+        final Position now = state.whereIs(who);
+        final List<Point> free =
+                Layout.at(surroundings.room(state.blueprint(who), now.map(), who), now.at());
+        if (!free.isEmpty() && !free.getFirst().equals(now.at())) {
+            state.move(who, new Position(now.map(), free.getFirst(), now.up(), now.turn()));
+        }
     }
 
     /**

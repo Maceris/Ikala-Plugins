@@ -25,6 +25,8 @@ final class GameKeys {
     private static final String TURNS = "rpg:game_turns";
     private static final String NAMES = "rpg:game_names";
     private static final String OUTLINES = "rpg:game_outlines";
+    private static final String WALK = "rpg:game_walk";
+    private static final String AFTERWARDS = "rpg:game_afterwards";
     private static final String LOG = "rpg:game_log";
     private static final String PREVIOUS = "rpg:game_previous";
     private static final String NEXT = "rpg:game_next";
@@ -47,6 +49,8 @@ final class GameKeys {
         register(graphics, TURNS, "shift+space");
         register(graphics, NAMES, "left_alt");
         register(graphics, OUTLINES, "grave_accent");
+        register(graphics, WALK, "left_shift");
+        register(graphics, AFTERWARDS, "left_ctrl");
         register(graphics, LOG, "l");
         register(graphics, PREVIOUS, "left_bracket");
         register(graphics, NEXT, "right_bracket");
@@ -131,6 +135,24 @@ final class GameKeys {
      */
     static boolean isOutlining() {
         return isHeld(OUTLINES);
+    }
+
+    /**
+     * Whether the player only wants to walk, and see where.
+     *
+     * @return True while the key is held.
+     */
+    static boolean isWalking() {
+        return isHeld(WALK);
+    }
+
+    /**
+     * Whether what is clicked should be done after what the character does already.
+     *
+     * @return True while the key is held.
+     */
+    static boolean isAfterwards() {
+        return isHeld(AFTERWARDS);
     }
 
     private static boolean isHeld(@NonNull String id) {

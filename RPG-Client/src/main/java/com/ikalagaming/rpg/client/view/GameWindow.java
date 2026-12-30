@@ -33,6 +33,7 @@ import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.ThingId;
@@ -135,6 +136,15 @@ final class GameWindow extends GuiWindow {
     /** Whether what to do something with is asked on the screen. */
     private boolean isPickingShown;
 
+    /** Whether a click began on the map and isn't over. */
+    private boolean isPressed;
+
+    /** The thing it began on, or null if there was none or it can't be dragged. */
+    private ThingId pressedOn;
+
+    /** Whether that thing is being dragged. */
+    private boolean isDragging;
+
     /** What is on the sign at the top, and what it was made for. */
     private Sign sign;
 
@@ -227,6 +237,7 @@ final class GameWindow extends GuiWindow {
 
     /** Give up on whatever is open, waits for a target or was asked. */
     void cancel() {
+        isPressed = false;
         if (!pointing.cancel()) {
             player.dropQuestion();
         }
@@ -256,25 +267,50 @@ final class GameWindow extends GuiWindow {
     private void point(@NonNull Moment now) {
         final IkIO io = IkGui.getIO();
         if (io.wantCaptureMouse || !IkGui.isMousePosValid()) {
-            pointing.hover(null, null);
+            pointing.hover(null, null, false);
+            isPressed &= IkGui.isMouseDown(MouseButton.LEFT);
             return;
         }
         final ThingId named = GameKeys.isNaming() ? marks.named(now, io.mousePosition) : null;
         lens.way(io.mousePosition.x, io.mousePosition.y, way);
         pointing.hover(
                 named == null ? shown.pick(lens.getEye(), way) : named,
-                marks.floor(now, lens.getEye(), way));
-        if (IkGui.isMouseClicked(MouseButton.LEFT)) {
-            pointing.click(io.keyShift);
-        } else if (IkGui.isMouseClicked(MouseButton.RIGHT)) {
+                marks.floor(now, lens.getEye(), way),
+                GameKeys.isWalking());
+        if (IkGui.isMouseClicked(MouseButton.RIGHT)) {
+            isPressed = false;
             pointing.menu();
+        } else if (IkGui.isMouseClicked(MouseButton.LEFT)) {
+            isPressed = true;
+            isDragging = false;
+            pressedOn = pointing.getAim() == null ? pointing.getThing() : null;
+        }
+        if (isPressed) {
+            press();
+        }
+    }
+
+    /** Go on with a click. It counts when it ends, since until then it may be for dragging. */
+    private void press() {
+        if (!isDragging && pressedOn != null && IkGui.isMouseDragging(MouseButton.LEFT)) {
+            isDragging = pointing.drag(pressedOn);
+            pressedOn = null;
+        }
+        if (!IkGui.isMouseReleased(MouseButton.LEFT)) {
+            return;
+        }
+        isPressed = false;
+        if (isDragging) {
+            pointing.drop(GameKeys.isAfterwards());
+        } else {
+            pointing.click(GameKeys.isAfterwards());
         }
     }
 
     private void drawSign(@NonNull Moment now, @NonNull Viewport screen) {
         final ThingId thing =
                 pointing.getMenu() == null ? pointing.getThing() : pointing.getMenu().thing();
-        if (thing == null && pointing.getAim() == null) {
+        if (thing == null && (pointing.getAim() == null || isPressed)) {
             return;
         }
         if (thing != null
@@ -289,7 +325,7 @@ final class GameWindow extends GuiWindow {
                 0.5f,
                 0);
         if (IkGui.begin("##sign", null, SIGN)) {
-            if (pointing.getAim() != null) {
+            if (pointing.getAim() != null && !isPressed) {
                 IkGui.textColored(
                         ASKING,
                         ClientStrings.format(
@@ -384,6 +420,9 @@ final class GameWindow extends GuiWindow {
             out.add(new Note(player.say(preview.reason()), BAD));
             return out;
         }
+        if (preview.landing() != null && !preview.landing().isFree() && preview.isWay()) {
+            out.add(new Note(ClientStrings.format("NO_ROOM"), BAD));
+        }
         if (preview.chance() != null) {
             out.add(new Note(chance(preview.chance(), "CHANCE_AGAINST"), ASKING));
         }
@@ -396,7 +435,7 @@ final class GameWindow extends GuiWindow {
         if (preview.isBlocked()) {
             out.add(new Note(ClientStrings.format("BLOCKED"), FAINT));
         }
-        if (!preview.path().isEmpty()) {
+        if (preview.isPathShown() && !preview.path().isEmpty()) {
             out.add(
                     new Note(
                             preview.left() == Preview.NO_TURNS
@@ -485,14 +524,15 @@ final class GameWindow extends GuiWindow {
         final Narration.Label label = player.label(choice);
         final KnownWorld.Chance chance = pointing.chance(thing, choice);
         final boolean isPossible = choice.reason() == null;
-        final boolean isMore = choice.needsTarget() || choice.needsInstrument();
+        final boolean isMore = pointing.needsTarget(choice) || choice.needsInstrument();
+        final String name = nameOf(choice, label.name());
         final boolean isRed = choice.harms() && isPossible;
         if (isRed) {
             IkGui.pushStyleColor(ColorType.TEXT, BAD);
         }
         final boolean isChosen =
                 IkGui.menuItem(
-                        isMore ? ClientStrings.format("MORE", label.name()) : label.name(),
+                        isMore ? ClientStrings.format("MORE", name) : name,
                         chance == null ? null : chance(chance, "CHANCE"),
                         false,
                         isPossible);
@@ -513,8 +553,21 @@ final class GameWindow extends GuiWindow {
             }
         }
         if (isChosen) {
-            pointing.choose(choice, IkGui.getIO().keyShift);
+            pointing.choose(choice, GameKeys.isAfterwards());
         }
+    }
+
+    /** What a choice is called, with what would be used if that is picked by itself. */
+    private String nameOf(@NonNull Choice choice, @NonNull String name) {
+        final ActionKind kind = packs.rules().actions().get(choice.action());
+        return kind == null || kind.best() == null
+                ? name
+                : ClientStrings.format(
+                        "WIELDED",
+                        name,
+                        choice.instruments().isEmpty()
+                                ? ClientStrings.format("BARE_HANDS")
+                                : player.title(choice.instruments().getFirst()));
     }
 
     private void drawPicking() {

@@ -44,7 +44,7 @@ class AimingTest extends GameFixture {
         ann.ask(
                 new ToServer.Order(
                         mira,
-                        new Step.ActAt(TOSS, TestPacks.HOUSE, new Point(x, y), stone),
+                        new Step.ActAt(TOSS, TestPacks.HOUSE, new Point(x, y), stone, 0),
                         false));
     }
 
@@ -105,14 +105,14 @@ class AimingTest extends GameFixture {
                 new ToServer.Order(
                         mira,
                         new Step.ActAt(
-                                "rules:store", TestPacks.HOUSE, new Point(3000, 7000), stone),
+                                "rules:store", TestPacks.HOUSE, new Point(3000, 7000), stone, 0),
                         false));
         tick(1);
         assertTrue(ann.told.remove(MessageIds.ACTION_CANNOT));
         ann.ask(
                 new ToServer.Order(
                         mira,
-                        new Step.ActAt(TOSS, TestPacks.FIELD, new Point(1000, 1000), stone),
+                        new Step.ActAt(TOSS, TestPacks.FIELD, new Point(1000, 1000), stone, 0),
                         false));
         tick(1);
         assertTrue(ann.told.remove(MessageIds.WALK_OTHER_MAP));

@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.client.view;
 
+import com.ikalagaming.rpg.client.play.Preview;
 import com.ikalagaming.rpg.client.scene.Bounds;
 import com.ikalagaming.rpg.state.ThingId;
 
@@ -27,6 +28,14 @@ interface Shown {
      * @return The box, or null if it isn't shown.
      */
     Bounds bounds(@NonNull ThingId thing);
+
+    /**
+     * Show a copy of a thing where it would be, until the next time this is called.
+     *
+     * @param landing Where, or null for none.
+     * @return The box around the copy, or null if there is none.
+     */
+    Bounds imagine(Preview.Landing landing);
 
     /**
      * The things that are shown.

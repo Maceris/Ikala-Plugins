@@ -26,6 +26,9 @@ import java.util.List;
  * @param isBlocked Whether something is in between from where the character is now.
  * @param chance How likely it is to go well, or null if there is nothing to tell.
  * @param reason Why it can't be done, or null if it can.
+ * @param landing Where a thing would stand afterwards, or null if nothing is moved.
+ * @param isPathShown Whether the player wants to see the way. In turns every step counts, and
+ *     otherwise only while they ask for it or aim.
  */
 public record Preview(
         Choice choice,
@@ -41,7 +44,21 @@ public record Preview(
         boolean isFar,
         boolean isBlocked,
         KnownWorld.Chance chance,
-        Choice.Reason reason) {
+        Choice.Reason reason,
+        Landing landing,
+        boolean isPathShown) {
+
+    /**
+     * Where a thing would stand.
+     *
+     * @param thing The thing.
+     * @param at The place.
+     * @param up How far above the floor, in thousandths of a meter.
+     * @param turn How far it would be turned, in thousandths of a degree.
+     * @param isFree Whether it can.
+     */
+    public record Landing(
+            @NonNull ThingId thing, @NonNull Point at, int up, int turn, boolean isFree) {}
 
     /** What is left of the way while nobody takes turns. */
     public static final int NO_TURNS = -1;

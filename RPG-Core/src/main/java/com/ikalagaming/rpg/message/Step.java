@@ -57,12 +57,15 @@ public sealed interface Step {
      * @param map The map the place is on, which has to be the one the character is on by then.
      * @param at The place.
      * @param instrument What to do it with, which the character has to hold.
+     * @param turn How far that should be turned if it ends up there, in thousandths of a degree
+     *     clockwise from above.
      */
     record ActAt(
             @NonNull String action,
             @NonNull String map,
             @NonNull Point at,
-            @NonNull ThingId instrument)
+            @NonNull ThingId instrument,
+            int turn)
             implements Step {}
 
     /**

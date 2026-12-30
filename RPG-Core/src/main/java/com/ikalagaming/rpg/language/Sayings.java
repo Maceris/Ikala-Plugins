@@ -61,9 +61,6 @@ public final class Sayings {
     /** In {@link #ACTIONS_FILE}, words for the ways checks can go. */
     public static final String KEY_DEGREES = "degrees";
 
-    /** For an action, what it is called on what it is done with. */
-    public static final String KEY_WITH = "with";
-
     /** In the info, how to say each fact. */
     public static final String KEY_FACTS = "facts";
 
@@ -88,8 +85,7 @@ public final class Sayings {
                     "label",
                     Schema.of(
                             "what something to do is called",
-                            Field.text(KEY_NAME, null, "On what it is done to").asRequired(),
-                            Field.text(KEY_WITH, null, "On what it is done with"),
+                            Field.text(KEY_NAME, null, "Its name").asRequired(),
                             Field.text(KEY_TEXT, null, "What it does").asRequired()),
                     "What it is called");
 
@@ -137,11 +133,10 @@ public final class Sayings {
     /**
      * What something to do is called.
      *
-     * @param name Its name on what it is done to.
-     * @param with Its name on what it is done with, or null.
+     * @param name Its name on what it is offered for.
      * @param text What it does.
      */
-    record Label(@NonNull String name, String with, @NonNull String text) {}
+    record Label(@NonNull String name, @NonNull String text) {}
 
     /** How things are put together. */
     final Wording wording;
@@ -392,10 +387,7 @@ public final class Sayings {
 
     private static Label label(Object given) {
         final Map<String, Object> all = fields(given);
-        return new Label(
-                String.valueOf(all.get(KEY_NAME)),
-                (String) all.get(KEY_WITH),
-                String.valueOf(all.get(KEY_TEXT)));
+        return new Label(String.valueOf(all.get(KEY_NAME)), String.valueOf(all.get(KEY_TEXT)));
     }
 
     /**

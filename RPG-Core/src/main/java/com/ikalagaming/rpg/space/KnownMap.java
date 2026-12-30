@@ -142,6 +142,37 @@ public final class KnownMap {
     }
 
     /**
+     * Whether there is room for a thing somewhere on the floor.
+     *
+     * @param thing The thing, which doesn't have to be there yet.
+     * @param at The place.
+     * @param who Whoever puts it there, who makes room for it.
+     * @return True if so. What is on the thing comes along, so it isn't in the way either.
+     */
+    public boolean isFree(@NonNull ThingView thing, @NonNull Point at, @NonNull ThingView who) {
+        final Blueprint kind = kind(thing);
+        final List<Layout.Body> bodies = new ArrayList<>();
+        for (ThingView view : things.values()) {
+            if (!view.id().equals(who.id()) && !isPutAway(view) && !isOn(view, thing.id())) {
+                bodies.add(new Layout.Body(kind(view), view.at()));
+            }
+        }
+        return layout.space(kind, null, bodies, kind.blocks()).isFree(at);
+    }
+
+    /** Whether something is a thing, or on or in it, however deep. */
+    private boolean isOn(@NonNull ThingView view, @NonNull ThingId thing) {
+        ThingView now = view;
+        for (int i = 0; i <= things.size() && now != null; ++i) {
+            if (now.id().equals(thing)) {
+                return true;
+            }
+            now = now.holder() == null ? null : things.get(now.holder());
+        }
+        return false;
+    }
+
+    /**
      * The way to a place, or to the closest free one.
      *
      * @param who Who walks.

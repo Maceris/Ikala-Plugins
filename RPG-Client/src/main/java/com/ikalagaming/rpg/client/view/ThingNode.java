@@ -62,7 +62,15 @@ final class ThingNode {
             double top,
             Glow light,
             String name,
-            @NonNull Bounds bounds) {}
+            @NonNull Bounds bounds) {
+        /** The same without a light or a name. */
+        Appearance unlit() {
+            return new Appearance(model, isCard, across, deep, height, top, null, null, bounds);
+        }
+    }
+
+    /** How much of it is left out at least. */
+    float least;
 
     /** What is known of it. */
     ThingView view;
@@ -206,7 +214,7 @@ final class ThingNode {
                                         && at.distance(camera.getFocus()) < WAY
                                 : Piece.isBetween(wall, camera.getEye(), camera.getFocus()));
         fade = Math.clamp(fade + (isHidden ? step : -step), 0, 1);
-        final float now = Math.max(fade, view.inSight() ? 0 : REMEMBERED);
+        final float now = Math.max(Math.max(fade, least), view.inSight() ? 0 : REMEMBERED);
         if (now != shownFade) {
             shownFade = now;
             graphics.instances().setCameraFade(instance, now);

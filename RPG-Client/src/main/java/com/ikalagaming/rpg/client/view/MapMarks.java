@@ -182,9 +182,17 @@ final class MapMarks {
             }
         }
         if (pointing.getThing() != null) {
-            outline(list, pointing.getThing(), pointing.getAim() == null ? HOVERED : TARGET);
+            outline(list, pointing.getThing(), isBad(pointing) ? TARGET : HOVERED);
         }
         final Preview preview = pointing.preview();
+        final Preview.Landing landing = preview == null ? null : preview.landing();
+        final Bounds imagined = shown.imagine(landing);
+        if (imagined != null) {
+            outline(list, imagined, landing.isFree() ? HOVERED : TARGET);
+        }
+        if (landing != null) {
+            outline(list, landing.thing(), OPTION);
+        }
         if (preview != null) {
             draw(list, now, preview, pointing.getAim() != null);
         }
@@ -205,9 +213,24 @@ final class MapMarks {
 
     private void outline(@NonNull DrawList list, @NonNull ThingId thing, int color) {
         final Bounds bounds = shown.bounds(thing);
-        if (bounds != null && outline.around(bounds, lens)) {
+        if (bounds != null) {
+            outline(list, bounds, color);
+        }
+    }
+
+    private void outline(@NonNull DrawList list, @NonNull Bounds bounds, int color) {
+        if (outline.around(bounds, lens)) {
             list.addPolyline(outline.getPoints(), outline.getSize(), color, true, THICK);
         }
+    }
+
+    /** Whether what the mouse is over would be harmed, or is no good for what waits for it. */
+    private static boolean isBad(@NonNull Pointing pointing) {
+        final Preview preview = pointing.preview();
+        return pointing.getAim() != null
+                && preview != null
+                && (preview.reason() != null
+                        || preview.choice() != null && preview.choice().harms());
     }
 
     private void option(@NonNull DrawList list, @NonNull ThingId thing, int number) {
@@ -233,7 +256,7 @@ final class MapMarks {
                                 * preview.left()
                                 / Math.max(1, preview.effort());
         Point last = start;
-        for (Point next : preview.path()) {
+        for (Point next : preview.isPathShown() ? preview.path() : List.<Point>of()) {
             final double length = RoomShapes.meters((int) last.distance(next));
             final int pieces = (int) Math.ceil(Math.max(length, STEP) / STEP);
             for (int i = 0; i < pieces; ++i) {
@@ -246,10 +269,10 @@ final class MapMarks {
             }
             last = next;
         }
-        if (!preview.path().isEmpty()) {
+        if (!last.equals(start)) {
             circle(list, last, Layout.radius(packs.blueprint(now.who().blueprint())), WAY);
         }
-        if (isAimed && preview.range() != null) {
+        if (isAimed && preview.range() != null && preview.landing() == null) {
             final int own = Layout.radius(packs.blueprint(now.who().blueprint()));
             circle(list, preview.stand(), own + preview.range().near(), REACH);
             if (preview.range().far() > preview.range().near()) {

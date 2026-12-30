@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.message;
 
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
+import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 
@@ -95,6 +96,25 @@ public record ThingView(
                 .mapToInt(Missing::amount)
                 .findFirst()
                 .orElse(0);
+    }
+
+    /**
+     * This, as it would be somewhere else on its map.
+     *
+     * @param place Where.
+     * @return It.
+     */
+    public ThingView moved(@NonNull Point place) {
+        return new ThingView(
+                id,
+                blueprint,
+                new Position(at.map(), place, at.up(), at.turn()),
+                relation,
+                holder,
+                states,
+                lostAt,
+                undisturbed,
+                missing);
     }
 
     /**

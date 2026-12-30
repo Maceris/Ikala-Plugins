@@ -242,6 +242,10 @@ class BrokenPacksTest {
                         .change("rules/actions/kick.yml", "good:", "god:"),
                 broken(ProblemKind.ACTION_OUTCOMES, "check")
                         .change("rules/actions/kick.yml", "check: rules:luck", ""),
+                broken(ProblemKind.ACTION_MENU, "menu")
+                        .write(
+                                "rules/actions/toss.yml",
+                                "{ patient: {}, menu: sometimes, do: { set_state: fire!lit } }"),
                 broken(ProblemKind.ACTION_TOO_DEAR, "cost")
                         .change("rules/actions/kick.yml", "check:", "cost: 2\ncheck:"),
                 broken(ProblemKind.ID_UNKNOWN, "check")
@@ -573,7 +577,10 @@ class BrokenPacksTest {
                 broken(ProblemKind.INFO_UNUSED, "facts.grid")
                         .change(TestPacks.INFO_WORDS_FILE, "grit: { name", "grid: { name"),
                 broken(ProblemKind.LABEL_MISSING, "")
-                        .change(TestPacks.ACTIONS_FILE, "with: Grab something with it, ", ""),
+                        .change(
+                                TestPacks.ACTIONS_FILE,
+                                "  grab: { name: Grab, text: Grab it. }\n",
+                                ""),
                 broken(ProblemKind.LABEL_MISSING, "").remove(TestPacks.ACTIONS_FILE),
                 broken(ProblemKind.LABEL_UNUSED, "actions.kiss")
                         .change(TestPacks.ACTIONS_FILE, "kick: {", "kiss: {"),

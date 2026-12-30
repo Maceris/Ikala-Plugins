@@ -535,7 +535,7 @@ final class Actions {
             return;
         }
         state.detach(Parts.WORK, who);
-        happenings.performAt(who, action, instrument, step.at());
+        happenings.performAt(who, action, instrument, step.at(), step.turn());
         finish(who);
     }
 

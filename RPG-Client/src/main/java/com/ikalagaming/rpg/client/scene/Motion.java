@@ -70,6 +70,16 @@ public final class Motion {
     }
 
     /**
+     * Be at a place without going there.
+     *
+     * @param place The place.
+     */
+    public void put(@NonNull Vector3dc place) {
+        isPlaced = false;
+        goTo(place);
+    }
+
+    /**
      * Go on.
      *
      * @param seconds How long it has been.

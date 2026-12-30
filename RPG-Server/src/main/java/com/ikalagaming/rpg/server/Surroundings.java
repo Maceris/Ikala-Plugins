@@ -241,14 +241,34 @@ final class Surroundings {
      * @return Where it can walk.
      */
     Space space(@NonNull Blueprint blueprint, @NonNull String map, long self, boolean others) {
-        final List<Layout.Body> bodies = new ArrayList<>();
+        return layout(map)
+                .space(
+                        blueprint,
+                        self < 0 ? null : state.whereIs(self).at(),
+                        bodies(map, self),
+                        others);
+    }
+
+    /**
+     * Where a kind of thing can be put down.
+     *
+     * @param blueprint The kind.
+     * @param map The map's ID.
+     * @param who Whoever puts it down, who makes room for it.
+     * @return Where there is room.
+     */
+    Space room(@NonNull Blueprint blueprint, @NonNull String map, long who) {
+        return layout(map).space(blueprint, null, bodies(map, who), blueprint.blocks());
+    }
+
+    private List<Layout.Body> bodies(@NonNull String map, long without) {
+        final List<Layout.Body> out = new ArrayList<>();
         for (long entity : thingsOn(map)) {
-            if (entity != self && !isInside(entity) && !isCarried(entity)) {
-                bodies.add(new Layout.Body(state.blueprint(entity), state.whereIs(entity)));
+            if (entity != without && !isInside(entity) && !isCarried(entity)) {
+                out.add(new Layout.Body(state.blueprint(entity), state.whereIs(entity)));
             }
         }
-        return layout(map)
-                .space(blueprint, self < 0 ? null : state.whereIs(self).at(), bodies, others);
+        return out;
     }
 
     /**

@@ -177,6 +177,8 @@ public enum ProblemKind {
     ACTION_OUTCOMES(true),
     /** An action nobody can ever do. */
     ACTION_TOO_DEAR(true),
+    /** An action that is offered somewhere there is no such place. */
+    ACTION_MENU(true),
     /** A rule that isn't written as fields. */
     RULE_NOT_FIELDS(true),
     /** A rule that nothing, or several things, set off. */

@@ -13,7 +13,6 @@ import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
 import com.ikalagaming.rpg.rules.Info;
-import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Language;
@@ -1036,21 +1035,14 @@ public final class Narration {
      * What to call something that can be done.
      *
      * @param action The ID of an action or a {@link GameCommand}.
-     * @param role What the thing it is offered for is to it, see {@link Choice#role()}.
      * @return Its name, or its ID if nobody wrote one.
      */
-    public Label label(@NonNull String action, @NonNull String role) {
+    public Label label(@NonNull String action) {
         return languages.stream()
                 .map(language -> language.labels.get(action))
                 .filter(Objects::nonNull)
                 .findFirst()
-                .map(
-                        label ->
-                                new Label(
-                                        Rules.INSTRUMENT.equals(role) && label.with() != null
-                                                ? label.with()
-                                                : label.name(),
-                                        label.text()))
+                .map(label -> new Label(label.name(), label.text()))
                 .orElseGet(() -> new Label(action, ""));
     }
 

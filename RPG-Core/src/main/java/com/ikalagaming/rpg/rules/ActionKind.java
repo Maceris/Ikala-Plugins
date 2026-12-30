@@ -36,6 +36,11 @@ import java.util.stream.Stream;
  * @param aim How it is done from further away, or null for what takes touching.
  * @param click How much a click on a thing means this rather than anything else that can be done
  *     with it, or null if it never does. If it comes to 0, it doesn't for that thing.
+ * @param drag How much dragging something onto a thing means this, with what is dragged as the
+ *     instrument. Null if it never does.
+ * @param best How good something in hand is for it. The best is used unless someone says with what,
+ *     and bare hands if nothing is better than those. Null if bare hands are what is usual.
+ * @param menu Where menus offer it.
  * @param harms Whether it does harm, so that nobody should do it by accident.
  */
 public record ActionKind(
@@ -54,6 +59,9 @@ public record ActionKind(
         @NonNull SortedMap<String, Outcome> outcomes,
         Aim aim,
         Formula click,
+        Formula drag,
+        Formula best,
+        @NonNull Menu menu,
         boolean harms) {
 
     /** What the outcome is under if there is no check. */
@@ -70,6 +78,19 @@ public record ActionKind(
      * @param say The ID of the message for whoever tries without it.
      */
     public record Need(@NonNull Formula test, @NonNull String say) {}
+
+    /**
+     * Where menus offer something. What takes an instrument is offered for that, and anything else
+     * for what it is done to.
+     */
+    public enum Menu {
+        /** Nowhere, as there is another way to do it. */
+        NEVER,
+        /** For instruments, only if one carries them. */
+        CARRIED,
+        /** For instruments, also if they have to be picked up first. */
+        ALWAYS
+    }
 
     /** Whether characters can do something to themselves. */
     public enum Self {
@@ -107,6 +128,16 @@ public record ActionKind(
      */
     public boolean mayHaveInstrument() {
         return instrument == null && said.containsKey(Rules.INSTRUMENT);
+    }
+
+    /**
+     * Whether it is how things are put somewhere else, which is what dragging them to a place on
+     * the floor means.
+     *
+     * @return True if so.
+     */
+    public boolean isMoving() {
+        return drag != null && aim != null && aim.place() != null;
     }
 
     /** Makes the collections unchangeable. */

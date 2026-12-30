@@ -7,6 +7,7 @@ import com.ikalagaming.graphics.graph.Model;
 import com.ikalagaming.graphics.scene.PhysicalSky;
 import com.ikalagaming.graphics.scene.Scene;
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.client.play.Preview;
 import com.ikalagaming.rpg.client.scene.Bounds;
 import com.ikalagaming.rpg.client.scene.KnownScene;
 import com.ikalagaming.rpg.client.scene.MapCamera;
@@ -70,6 +71,9 @@ final class SceneView implements Shown {
     /** The scale that keeps such light in range. */
     private static final float PRE_EXPOSURE = 0.05f;
 
+    /** How much of a thing is left out that isn't there but could be. */
+    private static final float IMAGINED = 0.35f;
+
     /** How wide a flat character counts as, as a part of its height. */
     private static final double CARD_WIDTH = 0.4;
 
@@ -95,6 +99,15 @@ final class SceneView implements Shown {
     private final List<Part> parts = new ArrayList<>();
     private final Map<ThingId, ThingNode> things = new HashMap<>();
     private final Vector3d away = new Vector3d();
+
+    /** A copy of a thing where it would be, or null. */
+    private ThingNode imagined;
+
+    /** What {@link #imagined} was made from. */
+    private ThingView imaginedFrom;
+
+    /** Where it is seen from. */
+    private MapCamera camera;
 
     /** The map that is shown, or null. */
     private GameMap map;
@@ -339,6 +352,32 @@ final class SceneView implements Shown {
     }
 
     @Override
+    public Bounds imagine(Preview.Landing landing) {
+        final ThingView view = landing == null ? null : known.things().get(landing.thing());
+        if (imagined != null && (view == null || view != imaginedFrom)) {
+            imagined.remove();
+            imagined = null;
+        }
+        if (view == null || map == null || camera == null) {
+            return null;
+        }
+        if (imagined == null) {
+            imaginedFrom = view;
+            imagined = new ThingNode(graphics, appearance(view).unlit());
+            imagined.view = view;
+            imagined.least = IMAGINED;
+        }
+        imagined.motion.put(
+                new Vector3d(
+                        RoomShapes.meters(landing.at().x()),
+                        RoomShapes.meters(map.floorHeight(landing.at()) + landing.up()),
+                        RoomShapes.meters(landing.at().y())));
+        imagined.turn = (float) -Math.toRadians(RoomShapes.meters(landing.turn()));
+        imagined.update(camera, 0, 0);
+        return imagined.bounds();
+    }
+
+    @Override
     public Set<ThingId> shown() {
         return things.keySet();
     }
@@ -361,6 +400,7 @@ final class SceneView implements Shown {
      * @param seconds How long it has been.
      */
     void update(@NonNull MapCamera camera, float seconds) {
+        this.camera = camera;
         final float step = seconds / FADE_SECONDS;
         for (Part part : parts) {
             final boolean isHidden = part.piece.isInTheWay(camera.getEye(), camera.getFocus());

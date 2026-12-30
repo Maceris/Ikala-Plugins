@@ -269,7 +269,7 @@ public final class TestPacks {
             """
             actions:
               kick: { name: Kick, text: Kick it. }
-              grab: { name: Grab, with: Grab something with it, text: Grab it. }
+              grab: { name: Grab, text: Grab it. }
             commands:
               play_as: { name: Play, text: Play them. }
               leave: { name: Leave, text: Go there. }

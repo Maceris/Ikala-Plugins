@@ -1028,7 +1028,7 @@ public final class TextPlayer {
      * @return Its name and what it does.
      */
     public Narration.Label label(@NonNull Choice choice) {
-        return narration.label(choice.action(), choice.role());
+        return narration.label(choice.action());
     }
 
     /**

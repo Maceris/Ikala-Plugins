@@ -483,9 +483,6 @@ final class WordChecker {
                                 unusedLabel(file, Sayings.KEY_ACTIONS, id, usable(pack, actions));
                             }
                             out.addAll(meant);
-                            if (Nested.fields(given).containsKey(Sayings.KEY_WITH)) {
-                                meant.forEach(action -> out.add(action + DOT + Sayings.KEY_WITH));
-                            }
                         });
         Nested.fields(values.given().get(Sayings.KEY_COMMANDS))
                 .keySet()
@@ -531,9 +528,8 @@ final class WordChecker {
         }
         final Set<String> missing = new TreeSet<>();
         for (ActionKind action : packs.rules().actions().values()) {
-            missing.add(action.id());
-            if (action.instrument() != null) {
-                missing.add(action.id() + DOT + Sayings.KEY_WITH);
+            if (action.menu() != ActionKind.Menu.NEVER || action.drag() != null) {
+                missing.add(action.id());
             }
         }
         for (GameCommand command : KnownWorld.offered()) {
