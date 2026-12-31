@@ -14,6 +14,7 @@ import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.state.Position;
@@ -405,6 +406,29 @@ class KnownWorldTest {
         assertTrue(helped.chance().percent() > trial.chance().percent());
         assertEquals(KnownWorld.Keep.ALL, world.trial("rules:kick", TABLE, null, 0).keep(), "2d6");
         assertNull(world.trial("rules:grab", TABLE, MUG, 0), "Nothing is rolled");
+    }
+
+    /** What takes a skill is worked out from what the server says about it. */
+    @Test
+    void whatIsTriedHasATrial() throws PackException {
+        packs = files.load(TestPacks.INN);
+        final List<String> why = List.of("rules:missed");
+        final KnownWorld.Trial plain =
+                KnownWorld.trial(packs, new ToClient.Attempt("charm", 4, 14, List.of(), List.of()));
+        assertEquals(new KnownWorld.Chance(55, 14), plain.chance());
+        assertEquals(1, plain.dice());
+        assertEquals(4000, plain.adds().get("skill"));
+        final KnownWorld.Trial helped =
+                KnownWorld.trial(packs, new ToClient.Attempt("charm", 4, 14, why, List.of()));
+        assertEquals(80, helped.chance().percent());
+        assertEquals(KnownWorld.Keep.BEST, helped.keep());
+        final KnownWorld.Trial hurt =
+                KnownWorld.trial(packs, new ToClient.Attempt("charm", 4, 14, List.of(), why));
+        assertEquals(30, hurt.chance().percent());
+        assertEquals(KnownWorld.Keep.WORST, hurt.keep());
+        final KnownWorld.Trial both =
+                KnownWorld.trial(packs, new ToClient.Attempt("charm", 4, 14, why, why));
+        assertEquals(plain, both);
     }
 
     /** What is aimed at a place is fetched first, too. */

@@ -155,12 +155,12 @@ final class Party {
     }
 
     /**
-     * Tell players what was said.
+     * Tell players what was said, or how something went that was tried by saying it.
      *
      * @param listeners The characters who hear it.
-     * @param said What was said.
+     * @param said What.
      */
-    void tellSaid(@NonNull List<Long> listeners, @NonNull ToClient.Said said) {
+    void tellSaid(@NonNull List<Long> listeners, @NonNull ToClient said) {
         listeners.stream()
                 .map(one -> state.get(Parts.CONTROL, one))
                 .filter(Objects::nonNull)

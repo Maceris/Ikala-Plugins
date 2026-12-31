@@ -427,7 +427,7 @@ public final class Pointing {
      * @param then Whether to do it after what the character does already.
      */
     public void begin(@NonNull String action, boolean then) {
-        if (now == null) {
+        if (now == null || now.member(now.self()).rolling()) {
             return;
         }
         cancel();

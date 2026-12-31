@@ -570,6 +570,8 @@ public final class Game {
                 final Rolling rolling = entity == null ? null : Rolling.of(state, entity);
                 if (rolling != null) {
                     state.attach(Parts.ROLLING, entity, new Rolling(rolling.step(), true));
+                } else if (entity != null) {
+                    conversations.roll(entity);
                 }
             }
             case ToServer.Answer(ThingId who, int number, String reply) -> {
@@ -861,6 +863,6 @@ public final class Game {
 
     private boolean isWaitingForDice(long who) {
         final Rolling rolling = Rolling.of(state, who);
-        return rolling != null && !rolling.isRolled();
+        return rolling != null && !rolling.isRolled() || conversations.isWaitingForDice(who);
     }
 }

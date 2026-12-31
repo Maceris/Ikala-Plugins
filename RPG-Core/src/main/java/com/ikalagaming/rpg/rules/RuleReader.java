@@ -51,6 +51,9 @@ public final class RuleReader {
     /** The file with the numbers things have. */
     public static final String STATS_FILE = "stats.yml";
 
+    /** The file with what people can be good at. */
+    public static final String SKILLS_FILE = SkillReader.FILE;
+
     /** The file with how big things can be. */
     public static final String SIZES_FILE = "sizes.yml";
 
@@ -313,6 +316,9 @@ public final class RuleReader {
     /** Reads what follows. */
     private final EffectReader effects;
 
+    /** What people can be good at, or null. */
+    private Skills skills;
+
     /**
      * Reads the rules of some packs.
      *
@@ -347,6 +353,7 @@ public final class RuleReader {
         stats.readStats();
         final SortedMap<String, Map<String, Formula>> properties = stats.readProperties();
         final SortedMap<String, Check> checks = readChecks();
+        skills = stats.getSkills().skills(checkFiles.keySet(), checks, reader);
         final SortedMap<String, ActionKind> actions = readActions(checks);
         final List<Rule> rules = readRules();
         final Info info = new InfoReader(packs, reader, stats, problems).read();
@@ -359,7 +366,17 @@ public final class RuleReader {
                 actions,
                 rules,
                 info,
-                readHands());
+                readHands(),
+                skills);
+    }
+
+    /**
+     * What people can be good at, once {@link #read} is done.
+     *
+     * @return It, or null if the rules have no skills.
+     */
+    public Skills skills() {
+        return skills;
     }
 
     /**
@@ -430,7 +447,7 @@ public final class RuleReader {
                     }
                     final Formula rolled =
                             stats.formula(
-                                    file, KEY_TOTAL, values.get(KEY_TOTAL), ROLES, Check.DISTANCES);
+                                    file, KEY_TOTAL, values.get(KEY_TOTAL), ROLES, Check.LOCALS);
                     final SequencedMap<String, Formula> adds =
                             readAdds(file, fields(values.get(KEY_ADDS)));
                     final Formula against =
@@ -439,7 +456,7 @@ public final class RuleReader {
                                     KEY_AGAINST,
                                     values.get(KEY_AGAINST),
                                     ROLES,
-                                    Check.DISTANCES);
+                                    Check.LOCALS);
                     final List<Check.Degree> degrees =
                             readDegrees(file, fields(values.get(KEY_DEGREES)));
                     if (rolled == null || adds == null || against == null || degrees == null) {
@@ -448,7 +465,7 @@ public final class RuleReader {
                     final StringBuilder all = new StringBuilder("(" + rolled + ")");
                     adds.values().forEach(add -> all.append(" + (").append(add).append(')'));
                     final Formula total =
-                            stats.formula(file, KEY_ADDS, all.toString(), ROLES, Check.DISTANCES);
+                            stats.formula(file, KEY_ADDS, all.toString(), ROLES, Check.LOCALS);
                     if (total != null) {
                         out.put(
                                 id,
@@ -480,7 +497,7 @@ public final class RuleReader {
                         out.put(
                                 name,
                                 stats.formula(
-                                        file, KEY_ADDS + "." + name, add, ROLES, Check.DISTANCES)));
+                                        file, KEY_ADDS + "." + name, add, ROLES, Check.LOCALS)));
         return out.containsValue(null) ? null : out;
     }
 
@@ -602,6 +619,9 @@ public final class RuleReader {
         } else if (reader.getReferences()
                 .check(file, KEY_CHECK, check, checkFiles.keySet(), CHECKS_FOLDER)) {
             final Check found = checks.get(check);
+            if (found != null && found.isForSkills()) {
+                problems.add(file, KEY_CHECK, ProblemKind.ACTION_SKILL_CHECK, check);
+            }
             fields(given.get(KEY_THEN))
                     .forEach(
                             (degree, what) -> {

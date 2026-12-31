@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Answers that take a skill, with how likely they are to work and why, and the window with the dice for them
 - People are called by name, and can be typed about with it, once one was introduced to them
 - Conversations, with a window and by typing, and a list of quests
 - Keys for quick saves and the menu, bigger letters, darker backgrounds, and closing a game to show another

@@ -171,6 +171,16 @@ public enum ProblemKind {
     FORMULA_NAME(true),
     /** A check that may not say how it went. */
     CHECK_NO_DEFAULT(true),
+    /** A check for skills that an action uses. */
+    ACTION_SKILL_CHECK(true),
+    /** A check for skills that asks about people or things. */
+    SKILLS_CHECK(true),
+    /** Skills without something that all of them need. */
+    SKILLS_LACK(true),
+    /** A skill called like a stat. */
+    SKILL_IS_STAT(true),
+    /** A skill that there isn't. */
+    SKILL_UNKNOWN(true),
     /** An outcome for a degree a check doesn't have. */
     DEGREE_UNKNOWN(true),
     /** Outcomes where an action doesn't look for them. */

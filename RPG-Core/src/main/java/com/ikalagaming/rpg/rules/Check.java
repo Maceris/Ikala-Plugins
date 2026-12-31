@@ -5,8 +5,11 @@ import lombok.NonNull;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * How to find out how well something goes.
@@ -43,6 +46,11 @@ public record Check(
     /** What the total and what it is compared with can use. Both are 0 for what takes touching. */
     static final Set<String> DISTANCES = Set.of(DISTANCE, NEAR);
 
+    /** Everything the total and what it is compared with can use. */
+    static final Set<String> LOCALS =
+            Stream.concat(DISTANCES.stream(), Skills.LOCALS.stream())
+                    .collect(Collectors.toUnmodifiableSet());
+
     /**
      * A way it can go.
      *
@@ -55,5 +63,37 @@ public record Check(
     public Check {
         degrees = List.copyOf(degrees);
         adds = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(adds));
+    }
+
+    private Stream<Formula> formulas() {
+        return Stream.concat(
+                Stream.of(total, against),
+                degrees.stream().map(Degree::when).filter(Objects::nonNull));
+    }
+
+    /**
+     * Whether it is for {@link Skills}, and so isn't about doing something to a thing.
+     *
+     * @return True if so.
+     */
+    boolean isForSkills() {
+        return formulas()
+                .flatMap(formula -> formula.names().stream())
+                .anyMatch(name -> name.role() == null && Skills.LOCALS.contains(name.name()));
+    }
+
+    /**
+     * Whether it asks nothing about anyone or anything.
+     *
+     * @return True if so.
+     */
+    boolean isOnlyNumbers() {
+        return formulas()
+                .allMatch(
+                        formula ->
+                                formula.names().stream().allMatch(name -> name.role() == null)
+                                        && formula.tags().isEmpty()
+                                        && formula.states().isEmpty()
+                                        && formula.carries().isEmpty());
     }
 }

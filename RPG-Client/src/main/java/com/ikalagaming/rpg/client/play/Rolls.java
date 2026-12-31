@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.client.play;
 
+import com.ikalagaming.rpg.client.Conversation;
 import com.ikalagaming.rpg.client.Moment;
 import com.ikalagaming.rpg.client.Rolled;
 import com.ikalagaming.rpg.client.TextPlayer;
@@ -36,10 +37,18 @@ public final class Rolls {
      * What there is to roll for.
      *
      * @param who The character.
-     * @param act What it is about to do.
+     * @param name What it is about to do, or the skill that takes.
+     * @param on What it does it to, or whom it talks to.
+     * @param about What waits for the dice, which is a {@link Step.Act} or a {@link
+     *     Conversation.Answer}.
      * @param trial What is known about the roll, or null if that is nothing.
      */
-    public record Question(@NonNull ThingId who, @NonNull Step.Act act, KnownWorld.Trial trial) {}
+    public record Question(
+            @NonNull ThingId who,
+            @NonNull String name,
+            @NonNull ThingId on,
+            @NonNull Object about,
+            KnownWorld.Trial trial) {}
 
     private final TextPlayer player;
 
@@ -83,7 +92,7 @@ public final class Rolls {
             if (result == null ? time > LONGEST : time > TUMBLING + LYING) {
                 clear();
             }
-        } else if (question != null && !question.act().equals(now.rolling(question.who()))) {
+        } else if (question != null && !question.about().equals(about(now, question.who()))) {
             clear();
         }
         if (question == null) {
@@ -96,12 +105,22 @@ public final class Rolls {
     }
 
     private void ask(@NonNull Moment now, @NonNull ThingId who) {
-        final Step.Act act = question == null ? now.rolling(who) : null;
-        if (act != null) {
+        final Object about = question == null ? about(now, who) : null;
+        if (about instanceof Conversation.Answer answer) {
+            question =
+                    new Question(
+                            who,
+                            answer.check().skill(),
+                            now.talkOf(who).with(),
+                            answer,
+                            answer.check().trial());
+        } else if (about instanceof Step.Act act) {
             final KnownWorld world = now.world().actingAs(who);
             question =
                     new Question(
                             who,
+                            player.label(act.action()).name(),
+                            act.patient(),
                             act,
                             world.trial(
                                     act.action(),
@@ -109,6 +128,12 @@ public final class Rolls {
                                     act.instrument(),
                                     (int) world.distance(act.patient())));
         }
+    }
+
+    private static Object about(@NonNull Moment now, @NonNull ThingId who) {
+        final Step.Act act = now.rolling(who);
+        final Conversation talk = act == null ? now.talkOf(who) : null;
+        return talk == null ? act : talk.tried();
     }
 
     private void clear() {
@@ -142,9 +167,23 @@ public final class Rolls {
         if (question == null || isThrown) {
             return false;
         }
-        player.stop(question.who());
+        if (question.about() instanceof Step.Act) {
+            player.stop(question.who());
+        } else {
+            player.takeBack(question.who());
+        }
         clear();
         return true;
+    }
+
+    /**
+     * Whether the player has to roll or call it off, or the dice don't lie still yet. Nothing else
+     * is to be clicked until then.
+     *
+     * @return True if so.
+     */
+    public boolean isOpen() {
+        return question != null && lying() == null;
     }
 
     /**

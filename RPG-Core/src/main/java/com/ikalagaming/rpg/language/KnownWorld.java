@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Dice;
@@ -23,6 +24,7 @@ import com.ikalagaming.rpg.rules.Odds;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
+import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -1773,7 +1775,22 @@ public final class KnownWorld implements World<ThingId> {
             return null;
         }
         final Check check = packs.rules().checks().get(kind.check());
-        final Scene scene = scene(kind, patient, instrument, distance);
+        return trial(check, scene(kind, patient, instrument, distance));
+    }
+
+    /**
+     * What there is to know about something that can be tried in a conversation.
+     *
+     * @param packs The packs.
+     * @param attempt What the server says about it.
+     * @return It, or null if the rules have no skills.
+     */
+    public static Trial trial(@NonNull LoadedPacks packs, @NonNull ToClient.Attempt attempt) {
+        final Skills skills = packs.rules().skills();
+        return skills == null ? null : trial(skills.check(), new Skills.Try(attempt));
+    }
+
+    private static Trial trial(@NonNull Check check, @NonNull Scope scene) {
         final List<Integer> dice = new ArrayList<>();
         final SequencedMap<String, Long> adds = new LinkedHashMap<>();
         try {
@@ -1794,8 +1811,7 @@ public final class KnownWorld implements World<ThingId> {
             } else {
                 keep = dice.size() > 1 && value == Formula.ONE ? Keep.WORST : Keep.ALL;
             }
-            return new Trial(
-                    chance(action, patient, instrument, distance), dice.size(), sides, keep, adds);
+            return new Trial(chance(check, scene), dice.size(), sides, keep, adds);
         } catch (UnknowableException e) {
             return null;
         }
@@ -1825,8 +1841,12 @@ public final class KnownWorld implements World<ThingId> {
         if (kind == null || kind.check() == null) {
             return null;
         }
-        final Scene scene = scene(kind, patient, instrument, distance);
-        final Check check = packs.rules().checks().get(kind.check());
+        return chance(
+                packs.rules().checks().get(kind.check()),
+                scene(kind, patient, instrument, distance));
+    }
+
+    private static Chance chance(@NonNull Check check, @NonNull Scope scene) {
         try {
             final SequencedMap<String, Double> odds = Odds.of(check, scene);
             return odds.isEmpty()

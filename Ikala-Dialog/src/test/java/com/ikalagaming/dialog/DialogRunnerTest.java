@@ -57,6 +57,11 @@ class DialogRunnerTest {
                 public boolean wasPicked(String reply) {
                     return facts.contains("picked " + reply);
                 }
+
+                @Override
+                public boolean isSettled(String reply) {
+                    return facts.contains("settled " + reply);
+                }
             };
 
     private final DialogRunner<String, String> runner =
@@ -117,6 +122,45 @@ class DialogRunnerTest {
                 runner.next(new DialogRunner.Place("town:smith", "sold"), stage);
         assertEquals(new DialogRunner.Place("town:other", "end"), end);
         assertNull(runner.next(end, stage));
+    }
+
+    /** What is tried leads somewhere else depending on how it goes, and then it is over. */
+    @Test
+    void trialsHaveAWayOnForEachResult() {
+        final DialogRunner<String, String> trying =
+                new DialogRunner<>(
+                        new TestDialogs()
+                                .with(
+                                        "town:smith",
+                                        """
+                                        cast: { smith: smith }
+                                        start: [{ go: hello }]
+                                        lines: { hello: { replies: [beg, plead] }, gives: {}, sneers: {} }
+                                        replies:
+                                          beg:
+                                            check: talking
+                                            difficulty: 12
+                                            then: { bad: [{ if: rude, go: sneers }], good: gives }
+                                          plead:
+                                            check: talking
+                                            difficulty: 12
+                                            retry: true
+                                            then: { good: gives, bad: sneers }
+                                        """)
+                                .join());
+        final Dialog.Trial<String> trial = trying.pick(HELLO, "beg", stage).trial();
+        assertEquals(List.of("good", "bad"), List.copyOf(trial.then().keySet()));
+        assertEquals("gives", trying.after(HELLO, trial, "good", stage).line());
+        assertNull(trying.after(HELLO, trial, "bad", stage));
+        facts.add("rude");
+        assertEquals("sneers", trying.after(HELLO, trial, "bad", stage).line());
+        assertTrue(trial.isSettledBy("bad"));
+
+        final Dialog.Trial<String> again = trying.pick(HELLO, "plead", stage).trial();
+        assertTrue(again.isSettledBy("good"));
+        assertFalse(again.isSettledBy("bad"));
+        facts.add("settled plead");
+        assertNull(trying.pick(HELLO, "plead", stage));
     }
 
     /** Saves can be about lines that are gone. */

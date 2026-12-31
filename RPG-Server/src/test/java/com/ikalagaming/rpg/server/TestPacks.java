@@ -58,7 +58,7 @@ public final class TestPacks {
         // As unlike the shipped ruleset as can be
         write(
                 "rules/stats.yml",
-                "{ bulk: 1, room: 3, stubborn: 0, strength: 2, grit: { pool: true, usual: 6 * self.longest } }");
+                "{ bulk: 1, room: 3, stubborn: 0, strength: 2, charisma: 1, grit: { pool: true, usual: 6 * self.longest } }");
         write(
                 "rules/checks/try.yml",
                 "{ total: 2d6, against: 5, degrees: { well: total >= against, badly: otherwise } }");
@@ -272,6 +272,23 @@ public final class TestPacks {
                 links:
                   way_out: { area: gate, to: trip:field, arrive: edge }
                 """);
+        write(
+                "rules/skills.yml",
+                """
+                check: rules:skill
+                bonus: "ability + trained * 2"
+                passive: 10 + bonus
+                skills: { charm: { uses: charisma } }
+                """);
+        write(
+                "rules/checks/skill.yml",
+                """
+                total: "if(helped and not hurt, max(1d20, 1d20), if(hurt and not helped, min(1d20, 1d20), 1d20))"
+                adds: { skill: bonus }
+                asked: true
+                against: difficulty
+                degrees: { good: total >= against, bad: otherwise }
+                """);
         write("trip/blueprints/smith.yml", "{ tags: [creature], round: 0.3, height: 1.7 }");
         write("trip/memory.yml", "{ saw_crumbs: { of: party }, was_bitten: { of: character } }");
         write(
@@ -293,7 +310,7 @@ public final class TestPacks {
                   - { if: "quest(crumbs!completed)", go: content }
                   - { go: honk }
                 lines:
-                  honk: { replies: [ask, ask_smith, annoy, show, leave] }
+                  honk: { replies: [ask, ask_smith, annoy, coax, plead, boast, show, leave] }
                   wants_crumbs:
                     do: { set_quest: crumbs!accepted }
                     go: honk
@@ -319,6 +336,24 @@ public final class TestPacks {
                     if: "quest(crumbs!active)"
                     needs: [{ test: "carries(actor, rules:mug)", say: empty }]
                     go: thanks
+                  coax:
+                    if: "is(actor, mood!angry)"
+                    check: charm
+                    difficulty: goose.passive_charm
+                    helps: [{ test: "quest(crumbs!active)", say: empty }]
+                    hurts: [{ test: "is(actor, mood!angry)", say: empty }]
+                    then: { good: content, bad: honk }
+                  plead:
+                    if: "is(actor, mood!angry)"
+                    check: charm
+                    difficulty: 100
+                    retry: true
+                    then: { good: content, bad: honk }
+                  boast:
+                    if: "is(actor, mood!angry)"
+                    check: charm
+                    difficulty: 1
+                    then: { good: content, bad: honk }
                   leave: {}
                 """);
         write(

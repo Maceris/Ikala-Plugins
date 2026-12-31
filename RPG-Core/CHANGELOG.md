@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Skills (`skills.yml`), as stats and with one check for all of them, and replies in conversations that take one
 - Learning what people are called, from lines (`introduce`) and quests (`introduces`)
 - Commands for talking to someone and for telling the quests, and the messages of conversations
 - Putting conversations and quests into words

@@ -5,7 +5,10 @@ import com.ikalagaming.dialog.DialogRunner;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
@@ -134,6 +137,11 @@ final class Conversations {
             return stories.of(who).heard().contains(heard(reply));
         }
 
+        @Override
+        public boolean isSettled(@NonNull String reply) {
+            return stories.isSettled(heard(reply));
+        }
+
         Memory.Heard heard(@NonNull String name) {
             return new Memory.Heard(with, dialog, name);
         }
@@ -239,7 +247,8 @@ final class Conversations {
                             number,
                             party.time(),
                             isAgain,
-                            null));
+                            null,
+                            false));
             line.effects().forEach(effect -> carryOut(stage, effect));
             if (!canGoOn(who, with)) {
                 end(who, true);
@@ -354,17 +363,45 @@ final class Conversations {
     }
 
     /**
-     * Have a player pick a reply, which is given with the next step of time.
+     * Have a player pick a reply, which is given with the next step of time. If it is something to
+     * try, that waits for the dice, and nothing else can be picked before it is taken back.
      *
      * @param who The character.
      * @param number How much had been said when it was picked.
-     * @param reply The name of the reply.
+     * @param reply The name of the reply, or null to take one back.
      */
-    void pick(long who, int number, @NonNull String reply) {
+    void pick(long who, int number, String reply) {
         final Talk talk = state.get(Parts.TALK, who);
-        if (talk != null && talk.number() == number) {
+        if (talk != null && talk.number() == number && (reply == null || !isWaitingForDice(who))) {
             state.attach(Parts.TALK, who, talk.pick(reply));
         }
+    }
+
+    /**
+     * Throw the dice for the reply a character has picked, if it waits for that.
+     *
+     * @param who The character.
+     */
+    void roll(long who) {
+        if (isWaitingForDice(who)) {
+            state.attach(Parts.TALK, who, state.get(Parts.TALK, who).roll());
+        }
+    }
+
+    /**
+     * Whether the dice have to be thrown before a character's conversation goes on.
+     *
+     * @param who The character.
+     * @return True if so.
+     */
+    boolean isWaitingForDice(long who) {
+        final Talk talk = state.get(Parts.TALK, who);
+        if (talk == null || talk.picked() == null || talk.isRolled()) {
+            return false;
+        }
+        final Dialog.Reply<Formula, Consequence> reply =
+                state.getPacks().talks().dialogs().get(talk.dialog()).replies().get(talk.picked());
+        return reply != null && reply.trial() != null;
     }
 
     /** Have every conversation go on, or end if those who talk are no longer close. */
@@ -389,13 +426,81 @@ final class Conversations {
             state.attach(Parts.TALK, who, talk.pick(null));
             return;
         }
+        final Dialog.Trial<Formula> trial = reply.trial();
+        if (trial != null && !talk.isRolled()) {
+            return;
+        }
+        // Before anything the reply does could change it
+        final ToClient.Attempt attempt = trial == null ? null : attempt(stage, trial);
         say(stage, talk.picked(), talk.number(), false);
         reply.effects().forEach(effect -> carryOut(stage, effect));
+        final String result = trial == null ? null : roll(stage, talk.picked(), trial, attempt);
         if (canGoOn(who, with)) {
-            go(who, with, runner.after(talk.place(), reply, stage), talk.number());
+            go(
+                    who,
+                    with,
+                    trial == null
+                            ? runner.after(talk.place(), reply, stage)
+                            : runner.after(talk.place(), trial, result, stage),
+                    talk.number());
         } else {
             end(who, true);
         }
+    }
+
+    /**
+     * What there is to know about something that can be tried.
+     *
+     * @param stage Who is there.
+     * @param trial What.
+     * @return It.
+     */
+    private ToClient.Attempt attempt(@NonNull Stage stage, @NonNull Dialog.Trial<Formula> trial) {
+        return new ToClient.Attempt(
+                trial.check(),
+                whole(stage.names.number(new Formula.Name(Rules.ACTOR, trial.check()), Dice.MOST)),
+                whole(trial.difficulty().value(stage.names, Dice.MOST)),
+                reasons(stage, trial.helps()),
+                reasons(stage, trial.hurts()));
+    }
+
+    private static int whole(long thousandths) {
+        return (int) Math.floorDiv(thousandths, Formula.ONE);
+    }
+
+    private static List<String> reasons(
+            @NonNull Stage stage, @NonNull List<Dialog.Need<Formula>> all) {
+        return all.stream().filter(one -> stage.isTrue(one.test())).map(Dialog.Need::say).toList();
+    }
+
+    /**
+     * Try something, and tell everyone who listens how it went.
+     *
+     * @param stage Who is there.
+     * @param reply The name of the reply that was picked for it.
+     * @param trial What is tried.
+     * @param attempt What there is to know about it.
+     * @return How it went, as the rules call it.
+     */
+    private String roll(
+            @NonNull Stage stage,
+            @NonNull String reply,
+            @NonNull Dialog.Trial<Formula> trial,
+            @NonNull ToClient.Attempt attempt) {
+        final Happenings.Fall fall =
+                happenings.roll(state.getPacks().rules().skills().check(), new Skills.Try(attempt));
+        final List<ToClient.Value> values = new ArrayList<>();
+        values.add(new ToClient.Value(MessageIds.WHO, surroundings.id(stage.who).toString()));
+        values.add(new ToClient.Value(MessageIds.THING, stage.with.toString()));
+        values.add(new ToClient.Value(MessageIds.SKILL, trial.check()));
+        values.addAll(fall.values());
+        party.tellSaid(
+                listeners(stage.who),
+                ToClient.Told.at(MessageIds.TALK_ROLLED, values, party.time()));
+        if (trial.isSettledBy(fall.degree())) {
+            stories.settle(stage.heard(reply));
+        }
+        return fall.degree();
     }
 
     /**
@@ -434,13 +539,29 @@ final class Conversations {
     private ToClient.Talk told(long who) {
         final Talk talk = state.get(Parts.TALK, who);
         final long with = state.find(talk.with()).orElse(Names.NOBODY);
-        final List<ToClient.Offer> offers =
+        return new ToClient.Talk(
+                surroundings.id(who),
+                talk.with(),
+                talk.dialog(),
+                talk.number(),
                 with == Names.NOBODY
                         ? List.of()
-                        : runner.offers(talk.place(), new Stage(talk.dialog(), who, with)).stream()
-                                .map(one -> new ToClient.Offer(one.reply(), one.locked()))
-                                .toList();
-        return new ToClient.Talk(
-                surroundings.id(who), talk.with(), talk.dialog(), talk.number(), offers);
+                        : offers(talk, new Stage(talk.dialog(), who, with)),
+                isWaitingForDice(who) ? talk.picked() : null);
+    }
+
+    private List<ToClient.Offer> offers(@NonNull Talk talk, @NonNull Stage stage) {
+        final Map<String, Dialog.Reply<Formula, Consequence>> replies =
+                state.getPacks().talks().dialogs().get(talk.dialog()).replies();
+        return runner.offers(talk.place(), stage).stream()
+                .map(
+                        one -> {
+                            final Dialog.Trial<Formula> trial = replies.get(one.reply()).trial();
+                            return new ToClient.Offer(
+                                    one.reply(),
+                                    one.locked(),
+                                    trial == null ? null : attempt(stage, trial));
+                        })
+                .toList();
     }
 }

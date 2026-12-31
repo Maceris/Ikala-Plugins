@@ -10,9 +10,11 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -64,6 +66,16 @@ public final class DialogReader<T, E> {
     private static final String KEY_TEST = "test";
     private static final String KEY_SAY = "say";
     private static final String KEY_TODO = "todo";
+    private static final String KEY_CHECK = "check";
+    private static final String KEY_DIFFICULTY = "difficulty";
+    private static final String KEY_HELPS = "helps";
+    private static final String KEY_HURTS = "hurts";
+    private static final String KEY_RETRY = "retry";
+    private static final String KEY_THEN = "then";
+
+    /** What only means something with a check. */
+    private static final List<String> TRIAL =
+            List.of(KEY_DIFFICULTY, KEY_HELPS, KEY_HURTS, KEY_RETRY, KEY_THEN);
 
     /** What roles, lines and replies can be called. */
     private static final String NAME_FORMAT = "[a-z][a-z0-9_]*";
@@ -98,12 +110,7 @@ public final class DialogReader<T, E> {
                                 whether,
                                 Field.text(KEY_GO, null, "The line").asRequired()),
                         "A line, if something is true");
-        final Field go =
-                Field.union(
-                        KEY_GO,
-                        "Where it leads",
-                        Field.text("line", null, "A line"),
-                        Field.list("ways", branch, "The first that fits"));
+        final Field go = go(KEY_GO, branch);
         return Schema.of(
                 "a dialog",
                 Field.text(KEY_PARENT, null, "The dialog whose lines and replies it also has"),
@@ -144,28 +151,48 @@ public final class DialogReader<T, E> {
                                         whether,
                                         Field.textList(KEY_WITH, null, "Who has to be there"),
                                         Field.flag(KEY_ONCE, false, "Gone once it is picked"),
-                                        Field.list(
-                                                KEY_NEEDS,
-                                                Field.object(
-                                                        "need",
-                                                        Schema.of(
-                                                                "something it needs",
-                                                                Field.text(KEY_TEST, null, "What")
-                                                                        .asRequired(),
-                                                                Field.text(
-                                                                                KEY_SAY,
-                                                                                null,
-                                                                                "What to say if"
-                                                                                        + " not")
-                                                                        .asRequired()),
-                                                        "One thing"),
-                                                "What it takes to pick it"),
+                                        needs(KEY_NEEDS, "What it takes to pick it", "if not"),
+                                        Field.text(KEY_CHECK, null, "What is tried"),
+                                        Field.union(
+                                                KEY_DIFFICULTY,
+                                                "How hard that is",
+                                                Field.number("number", 0, 0, 1000, "It"),
+                                                Field.text("formula", null, "How to work it out")),
+                                        needs(KEY_HELPS, "What makes it easier", "then"),
+                                        needs(KEY_HURTS, "What makes it harder", "then"),
+                                        Field.flag(KEY_RETRY, false, "Can be tried again"),
+                                        Field.map(
+                                                KEY_THEN,
+                                                go("result", branch),
+                                                "Where each way it can go leads"),
                                         does,
                                         go,
                                         todo),
                                 "A reply"),
                         "What the player can say"),
                 todo);
+    }
+
+    private static Field go(@NonNull String key, @NonNull Field branch) {
+        return Field.union(
+                key,
+                "Where it leads",
+                Field.text("line", null, "A line"),
+                Field.list("ways", branch, "The first that fits"));
+    }
+
+    private static Field needs(
+            @NonNull String key, @NonNull String description, @NonNull String when) {
+        return Field.list(
+                key,
+                Field.object(
+                        "one",
+                        Schema.of(
+                                "something that matters",
+                                Field.text(KEY_TEST, null, "What").asRequired(),
+                                Field.text(KEY_SAY, null, "What to say " + when).asRequired()),
+                        "One thing"),
+                description);
     }
 
     private static Field oneOrMany(
@@ -267,16 +294,6 @@ public final class DialogReader<T, E> {
     private Dialog.Reply<T, E> reply(
             @NonNull String name, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
         final String field = KEY_REPLIES + "." + name + ".";
-        final List<Dialog.Need<T>> needs = new ArrayList<>();
-        final List<?> all = oneOrMore(given.get(KEY_NEEDS));
-        for (int i = 0; i < all.size(); ++i) {
-            final Map<String, Object> need = fields(all.get(i));
-            final T test =
-                    test(field + KEY_NEEDS + "[" + i + "]." + KEY_TEST, need.get(KEY_TEST), roles);
-            if (test != null) {
-                needs.add(new Dialog.Need<>(test, within.apply(String.valueOf(need.get(KEY_SAY)))));
-            }
-        }
         return new Dialog.Reply<>(
                 id,
                 test(field + KEY_IF, given.get(KEY_IF), roles),
@@ -284,10 +301,96 @@ public final class DialogReader<T, E> {
                         .filter(role -> isRole(field + KEY_WITH, role, roles))
                         .toList(),
                 Boolean.TRUE.equals(given.get(KEY_ONCE)),
-                needs,
+                needs(field + KEY_NEEDS, given.get(KEY_NEEDS), roles),
+                trial(field, given, roles),
                 effects(field, given, roles),
                 branches(field + KEY_GO, given.get(KEY_GO), roles),
                 (String) given.get(KEY_TODO));
+    }
+
+    private List<Dialog.Need<T>> needs(
+            @NonNull String field, Object given, @NonNull Set<String> roles) {
+        final List<Dialog.Need<T>> out = new ArrayList<>();
+        final List<?> all = oneOrMore(given);
+        for (int i = 0; i < all.size(); ++i) {
+            final Map<String, Object> need = fields(all.get(i));
+            final T test = test(field + "[" + i + "]." + KEY_TEST, need.get(KEY_TEST), roles);
+            if (test != null) {
+                out.add(new Dialog.Need<>(test, within.apply(String.valueOf(need.get(KEY_SAY)))));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Read what is tried by a reply.
+     *
+     * @param field What goes before the names of its fields.
+     * @param given What the file says about the reply.
+     * @param roles Whom conditions can be about.
+     * @return It, or null if it is nothing, or is no good, which is noted.
+     */
+    private Dialog.Trial<T> trial(
+            @NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
+        final String check = (String) given.get(KEY_CHECK);
+        if (check == null) {
+            for (String key : TRIAL) {
+                if (given.get(key) != null && !Boolean.FALSE.equals(given.get(key))) {
+                    told.error(id, field + key, "TRIAL_NO_CHECK");
+                }
+            }
+            return null;
+        }
+        if (given.get(KEY_GO) != null) {
+            told.error(id, field + KEY_GO, "TRIAL_AND_GO");
+        }
+        if (given.get(KEY_DIFFICULTY) == null) {
+            told.error(id, field + KEY_DIFFICULTY, "TRIAL_NO_DIFFICULTY");
+        }
+        final Object hard = given.get(KEY_DIFFICULTY);
+        final T difficulty =
+                test(
+                        field + KEY_DIFFICULTY,
+                        hard instanceof Number number
+                                ? BigDecimal.valueOf(number.doubleValue())
+                                        .stripTrailingZeros()
+                                        .toPlainString()
+                                : hard,
+                        roles);
+        final List<String> results = game.check(field + KEY_CHECK, check);
+        final Map<String, Object> ways = fields(given.get(KEY_THEN));
+        if (results.isEmpty()) {
+            return null;
+        }
+        final SequencedMap<String, List<Dialog.Branch<T>>> then = new LinkedHashMap<>();
+        for (String result : results) {
+            if (ways.get(result) == null) {
+                told.error(id, field + KEY_THEN, "THEN_MISSING", result);
+            }
+            then.put(result, branches(field + KEY_THEN + "." + result, ways.get(result), roles));
+        }
+        for (String result : ways.keySet()) {
+            if (!results.contains(result)) {
+                told.error(
+                        id,
+                        field + KEY_THEN + "." + result,
+                        "THEN_UNKNOWN",
+                        result,
+                        String.join(", ", results));
+            }
+        }
+        if (then.size() > 1 && new HashSet<>(then.values()).size() == 1) {
+            told.warn(id, field + KEY_THEN, "THEN_SAME");
+        }
+        return difficulty == null
+                ? null
+                : new Dialog.Trial<>(
+                        check,
+                        difficulty,
+                        needs(field + KEY_HELPS, given.get(KEY_HELPS), roles),
+                        needs(field + KEY_HURTS, given.get(KEY_HURTS), roles),
+                        Boolean.TRUE.equals(given.get(KEY_RETRY)),
+                        then);
     }
 
     private boolean isRole(
@@ -454,13 +557,22 @@ public final class DialogReader<T, E> {
                         });
         dialog.replies()
                 .forEach(
-                        (name, reply) ->
-                                checkWays(
-                                        dialog,
-                                        KEY_REPLIES + "." + name + "." + KEY_GO,
-                                        reply.next(),
-                                        all,
-                                        told));
+                        (name, reply) -> {
+                            final String field = KEY_REPLIES + "." + name + ".";
+                            checkWays(dialog, field + KEY_GO, reply.next(), all, told);
+                            if (reply.trial() != null) {
+                                reply.trial()
+                                        .then()
+                                        .forEach(
+                                                (result, ways) ->
+                                                        checkWays(
+                                                                dialog,
+                                                                field + KEY_THEN + "." + result,
+                                                                ways,
+                                                                all,
+                                                                told));
+                            }
+                        });
         if (dialog.start().isEmpty()) {
             told.error(dialog.id(), KEY_START, "START_MISSING");
         }

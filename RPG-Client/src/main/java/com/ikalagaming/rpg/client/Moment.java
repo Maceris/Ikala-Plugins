@@ -85,6 +85,21 @@ public record Moment(
     }
 
     /**
+     * The conversation of a character.
+     *
+     * @param who The character.
+     * @return It, or null if they don't talk.
+     */
+    public Conversation talkOf(@NonNull ThingId who) {
+        for (Conversation one : talks) {
+            if (one.who().equals(who)) {
+                return one;
+            }
+        }
+        return null;
+    }
+
+    /**
      * What the player knows of the character they play.
      *
      * @return It.

@@ -50,6 +50,15 @@ public final class DialogRunner<T, E> {
          * @return True if so.
          */
         boolean wasPicked(@NonNull String reply);
+
+        /**
+         * Whether what is tried by a reply is {@link Dialog.Trial#isSettledBy settled}, whoever
+         * tried it.
+         *
+         * @param reply The name of the reply.
+         * @return True if so.
+         */
+        boolean isSettled(@NonNull String reply);
     }
 
     /**
@@ -160,10 +169,28 @@ public final class DialogRunner<T, E> {
         return first(place.dialog(), reply.next(), stage);
     }
 
+    /**
+     * Go on from a reply where something was tried.
+     *
+     * @param place Where the conversation was when it was picked.
+     * @param trial What was tried.
+     * @param result How it went.
+     * @param stage How things are, after what the reply did.
+     * @return What is said next, or null if the conversation is over.
+     */
+    public Place after(
+            @NonNull Place place,
+            @NonNull Dialog.Trial<T> trial,
+            @NonNull String result,
+            @NonNull Stage<T> stage) {
+        return first(place.dialog(), trial.then().get(result), stage);
+    }
+
     private boolean isOffered(
             @NonNull String name, @NonNull Dialog.Reply<T, E> reply, @NonNull Stage<T> stage) {
         return (reply.test() == null || stage.isTrue(reply.test()))
                 && reply.with().stream().allMatch(stage::isThere)
+                && (reply.trial() == null || !stage.isSettled(name))
                 && !(reply.isOnce() && stage.wasPicked(name));
     }
 

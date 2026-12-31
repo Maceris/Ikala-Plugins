@@ -23,7 +23,8 @@ record Talk(
         int number,
         long at,
         boolean isAgain,
-        String picked) {
+        String picked,
+        boolean isRolled) {
 
     /**
      * Where the conversation is.
@@ -41,6 +42,15 @@ record Talk(
      * @return The conversation.
      */
     Talk pick(String reply) {
-        return new Talk(with, dialog, line, number, at, isAgain, reply);
+        return new Talk(with, dialog, line, number, at, isAgain, reply, false);
+    }
+
+    /**
+     * This with the dice thrown for the reply that was picked.
+     *
+     * @return The conversation.
+     */
+    Talk roll() {
+        return new Talk(with, dialog, line, number, at, isAgain, picked, true);
     }
 }

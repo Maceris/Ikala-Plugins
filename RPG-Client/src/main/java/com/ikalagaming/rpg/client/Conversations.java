@@ -3,6 +3,7 @@ package com.ikalagaming.rpg.client;
 import com.ikalagaming.dialog.Dialog;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.language.Known;
+import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.language.Narration;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ToClient;
@@ -63,10 +64,22 @@ final class Conversations {
         final Conversation before = all.get(said.who());
         final Conversation now =
                 before == null || before.isOver() || !before.with().equals(said.with())
-                        ? new Conversation(said.who(), said.with(), 0, List.of(), List.of(), false)
+                        ? new Conversation(
+                                said.who(), said.with(), 0, List.of(), List.of(), null, false)
                         : before;
         all.put(said.who(), now.with(out.stream().map(Line::text).toList()));
         return out;
+    }
+
+    /**
+     * Take in how something went that was tried by answering.
+     *
+     * @param who The character who tried it.
+     * @param text What to write about it.
+     */
+    void add(@NonNull ThingId who, @NonNull String text) {
+        all.computeIfPresent(who, (id, one) -> one.with(List.of(text)));
+        answered.remove(who);
     }
 
     private Line line(
@@ -109,6 +122,7 @@ final class Conversations {
                             talk.number(),
                             before == null ? List.of() : before.said(),
                             answers,
+                            talk.rolling(),
                             false);
             all.put(talk.who(), now);
             if (own.contains(talk.who())
@@ -124,16 +138,57 @@ final class Conversations {
 
     private Conversation.Answer answer(
             @NonNull ToClient.Talk talk, @NonNull ToClient.Offer offer, @NonNull Known known) {
+        final String text = narration.pick(talk.dialog(), offer.reply());
         return new Conversation.Answer(
                 offer.reply(),
-                narration.pick(talk.dialog(), offer.reply()),
+                text,
                 narration.alsoPicked(talk.dialog(), offer.reply()),
-                offer.locked() == null
-                        ? null
+                offer.locked() == null ? null : reason(offer.locked(), talk, known),
+                offer.attempt() == null ? null : check(talk, offer.attempt(), text, known));
+    }
+
+    private String reason(
+            @NonNull String message, @NonNull ToClient.Talk talk, @NonNull Known known) {
+        return narration.say(
+                message, known, Map.of(MessageIds.WHO, talk.who(), MessageIds.THING, talk.with()));
+    }
+
+    private Conversation.Check check(
+            @NonNull ToClient.Talk talk,
+            @NonNull ToClient.Attempt attempt,
+            @NonNull String text,
+            @NonNull Known known) {
+        final KnownWorld.Trial trial = KnownWorld.trial(packs, attempt);
+        final String skill = narration.skill(attempt.skill());
+        final List<String> notes = new ArrayList<>();
+        attempt.helps().forEach(one -> notes.add(note(MessageIds.TALK_EASIER, one, talk, known)));
+        attempt.hurts().forEach(one -> notes.add(note(MessageIds.TALK_HARDER, one, talk, known)));
+        return new Conversation.Check(
+                skill,
+                trial == null || trial.chance() == null
+                        ? text
                         : narration.say(
-                                offer.locked(),
+                                MessageIds.TALK_CHECK,
                                 known,
-                                Map.of(MessageIds.WHO, talk.who(), MessageIds.THING, talk.with())));
+                                Map.of(
+                                        MessageIds.WORDS,
+                                        text,
+                                        MessageIds.SKILL,
+                                        skill,
+                                        MessageIds.AGAINST,
+                                        (int) trial.chance().against(),
+                                        MessageIds.CHANCE,
+                                        trial.chance().percent())),
+                notes,
+                trial);
+    }
+
+    private String note(
+            @NonNull String message,
+            @NonNull String why,
+            @NonNull ToClient.Talk talk,
+            @NonNull Known known) {
+        return narration.say(message, known, Map.of(MessageIds.REASON, reason(why, talk, known)));
     }
 
     /**
@@ -148,9 +203,10 @@ final class Conversations {
         for (int i = 0; i < about.answers().size(); ++i) {
             final Conversation.Answer answer = about.answers().get(i);
             out.append(i == 0 ? "  " : "\n  ").append(i + 1).append(". ");
+            final Conversation.Check check = answer.check();
             out.append(
                     answer.reason() == null
-                            ? answer.text()
+                            ? check == null ? answer.text() : check.text()
                             : narration.say(
                                     MessageIds.TALK_LOCKED,
                                     known,
@@ -159,6 +215,9 @@ final class Conversations {
                                             answer.text(),
                                             MessageIds.REASON,
                                             answer.reason())));
+            if (answer.reason() == null && check != null) {
+                check.notes().forEach(note -> out.append("\n     ").append(note));
+            }
         }
         return out.toString();
     }

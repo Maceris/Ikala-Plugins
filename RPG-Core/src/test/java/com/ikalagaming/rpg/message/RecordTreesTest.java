@@ -106,8 +106,17 @@ class RecordTreesTest {
                                         "a:geese",
                                         3,
                                         List.of(
-                                                new ToClient.Offer("honk", null),
-                                                new ToClient.Offer("hiss", "a:too_shy"))))),
+                                                new ToClient.Offer(
+                                                        "honk",
+                                                        null,
+                                                        new ToClient.Attempt(
+                                                                "charm",
+                                                                -1,
+                                                                12,
+                                                                List.of("a:shiny"),
+                                                                List.of())),
+                                                new ToClient.Offer("hiss", "a:too_shy", null)),
+                                        "honk"))),
                 new ToClient.Introduced(List.of(GOOSE)),
                 new ToClient.Quests(
                         List.of(

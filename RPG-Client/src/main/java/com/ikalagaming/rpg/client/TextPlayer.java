@@ -17,7 +17,7 @@ import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
-import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
@@ -263,6 +263,10 @@ public final class TextPlayer {
      * @param answer Which of the answers, from 0.
      */
     private void pick(@NonNull Conversation talk, int answer) {
+        if (isHeldByDice(talk.who())) {
+            say(MessageIds.ROLL_FIRST, Map.of());
+            return;
+        }
         final Conversation.Answer picked = talk.answers().get(answer);
         asked = null;
         if (picked.reason() != null) {
@@ -288,6 +292,21 @@ public final class TextPlayer {
                             && answer >= 0
                             && answer < talk.answers().size()) {
                         pick(talk, answer);
+                    }
+                });
+    }
+
+    /**
+     * Take back an answer that waits for dice.
+     *
+     * @param who The character who talks.
+     */
+    public void takeBack(@NonNull ThingId who) {
+        whenReady(
+                () -> {
+                    final Conversation talk = talks.of(who);
+                    if (talk != null && talk.rolling() != null) {
+                        surface.send(new ToServer.Answer(who, talk.number(), null));
                     }
                 });
     }
@@ -373,6 +392,8 @@ public final class TextPlayer {
         final Conversation talk = talks.of(who);
         return talk != null
                 && !talk.isOver()
+                // Without anyone to ask, the dice are on their way
+                && (surface.asksForRolls() || !member(who).rolling())
                 && new Step.Talk(talk.with()).equals(plan.steps().getFirst());
     }
 
@@ -448,7 +469,11 @@ public final class TextPlayer {
         if (values.containsKey(MessageIds.DICE) && values.containsKey(MessageIds.WHO)) {
             tellRoll(ThingId.parse(values.get(MessageIds.WHO)), values);
         }
-        surface.print(new Line(narration.tell(told, known()), Line.Kind.TOLD, about, detail));
+        final String text = narration.tell(told, known());
+        if (MessageIds.TALK_ROLLED.equals(told.message())) {
+            talks.add(ThingId.parse(values.get(MessageIds.WHO)), text);
+        }
+        surface.print(new Line(text, Line.Kind.TOLD, about, detail));
         if (values.containsKey(MessageIds.DEGREE) && !about.isEmpty()) {
             narration
                     .degree(values.get(MessageIds.DEGREE))
@@ -463,18 +488,15 @@ public final class TextPlayer {
      * @param values What was told about it.
      */
     private void tellRoll(@NonNull ThingId who, @NonNull Map<String, String> values) {
-        final ToClient.Plan plan = plans.get(who);
         final ToClient.Member member = member(who);
+        final Check check =
+                values.containsKey(MessageIds.SKILL)
+                        ? packs.rules().skills().check()
+                        : checkOf(plans.get(who));
         // They are how they were before the roll
-        if (member == null
-                || !member.rolling()
-                || !own().contains(who)
-                || plan == null
-                || plan.steps().isEmpty()
-                || !(plan.steps().getFirst() instanceof Step.Act act)) {
+        if (member == null || !member.rolling() || !own().contains(who) || check == null) {
             return;
         }
-        final ActionKind kind = packs.rules().actions().get(act.action());
         final String degree = values.get(MessageIds.DEGREE);
         surface.show(
                 new Rolled(
@@ -486,14 +508,19 @@ public final class TextPlayer {
                                 .toList(),
                         values.get(MessageIds.TOTAL),
                         values.get(MessageIds.AGAINST),
-                        packs.rules()
-                                .checks()
-                                .get(kind.check())
-                                .degrees()
-                                .getFirst()
-                                .name()
-                                .equals(degree),
+                        check.degrees().getFirst().name().equals(degree),
                         narration.degree(degree).orElse("")));
+    }
+
+    /** The check for what a character is about to do, or null if it does nothing with one. */
+    private Check checkOf(ToClient.Plan plan) {
+        if (plan == null
+                || plan.steps().isEmpty()
+                || !(plan.steps().getFirst() instanceof Step.Act act)) {
+            return null;
+        }
+        final String check = packs.rules().actions().get(act.action()).check();
+        return check == null ? null : packs.rules().checks().get(check);
     }
 
     /**
@@ -822,6 +849,10 @@ public final class TextPlayer {
      */
     private void begin(
             @NonNull ThingId who, @NonNull List<Deed> deeds, boolean then, boolean isTold) {
+        if (!then && deeds.stream().anyMatch(this::isKeptFromRolling) && isHeldByDice(who)) {
+            say(MessageIds.ROLL_FIRST, Map.of());
+            return;
+        }
         if (then && waiting != null && waiting.who().equals(who)) {
             final List<Deed> all = new ArrayList<>(waiting.deeds());
             all.addAll(deeds);
@@ -836,6 +867,21 @@ public final class TextPlayer {
             setOut(who, step);
         }
         carryOut(who, deeds, then);
+    }
+
+    /** Whether a character's player has to roll or call that off before it does anything else. */
+    private boolean isHeldByDice(@NonNull ThingId who) {
+        return surface.asksForRolls() && member(who).rolling();
+    }
+
+    /** Whether something would drop what is about to be rolled for. */
+    private boolean isKeptFromRolling(@NonNull Deed deed) {
+        return switch (deed) {
+            case Deed.Do what -> true;
+            case Deed.Command command ->
+                    command.what() == GameCommand.END_TURN
+                            || command.what() == GameCommand.END_TURNS;
+        };
     }
 
     /**
@@ -964,9 +1010,14 @@ public final class TextPlayer {
             case PLAY_AS -> playAs(thing);
             case STOP -> {
                 waiting = null;
+                final Conversation talk = talks.of(who);
+                if (talk != null && talk.rolling() != null) {
+                    // Only what is rolled for is called off, like with the button for it
+                    surface.send(new ToServer.Answer(who, talk.number(), null));
+                    return;
+                }
                 stops.merge(who, 1, Integer::sum);
                 surface.send(new ToServer.Stop(who));
-                final Conversation talk = talks.of(who);
                 if (talk != null && !talk.isOver()) {
                     surface.send(new ToServer.EndTalk(who));
                 }
@@ -1174,7 +1225,7 @@ public final class TextPlayer {
     public void follow(@NonNull ThingId who, ThingId whom) {
         whenReady(
                 () -> {
-                    if (own().contains(who)) {
+                    if (own().contains(who) && !isHeldByDice(who)) {
                         surface.send(
                                 whom == null
                                         ? new ToServer.Stop(who)

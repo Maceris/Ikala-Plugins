@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.client;
 
+import com.ikalagaming.rpg.language.KnownWorld;
 import com.ikalagaming.rpg.state.ThingId;
 
 import lombok.NonNull;
@@ -18,6 +19,8 @@ import java.util.stream.IntStream;
  * @param number How much has been said, as the server counts it.
  * @param said What was said, the oldest first.
  * @param answers What can be answered.
+ * @param rolling Which of the answers was picked and waits for dice, as the server calls it, or
+ *     null.
  * @param isOver Whether there is nothing more to it than reading what was said last.
  */
 public record Conversation(
@@ -26,6 +29,7 @@ public record Conversation(
         int number,
         @NonNull List<String> said,
         @NonNull List<Answer> answers,
+        String rolling,
         boolean isOver) {
 
     /** The most that is kept of what was said. */
@@ -46,16 +50,51 @@ public record Conversation(
      * @param text What the player reads.
      * @param also What else can be typed for it.
      * @param reason Why it can't be picked, or null if it can.
+     * @param check What is rolled for, or null if nothing can go wrong.
      */
     public record Answer(
             @NonNull String reply,
             @NonNull String text,
             @NonNull List<String> also,
-            String reason) {
+            String reason,
+            Check check) {
         /** Makes the list unchangeable. */
         public Answer {
             also = List.copyOf(also);
         }
+    }
+
+    /**
+     * What is rolled for when something is picked.
+     *
+     * @param skill What the skill for it is called.
+     * @param text What the player reads instead of only the answer.
+     * @param notes What makes it easier or harder.
+     * @param trial What is known about the roll, or null if that is nothing.
+     */
+    public record Check(
+            @NonNull String skill,
+            @NonNull String text,
+            @NonNull List<String> notes,
+            KnownWorld.Trial trial) {
+        /** Makes the list unchangeable. */
+        public Check {
+            notes = List.copyOf(notes);
+        }
+    }
+
+    /**
+     * The answer that waits for dice.
+     *
+     * @return It, or null if none does.
+     */
+    public Answer tried() {
+        for (Answer answer : answers) {
+            if (answer.reply().equals(rolling)) {
+                return answer;
+            }
+        }
+        return null;
     }
 
     /**
@@ -73,6 +112,7 @@ public record Conversation(
                 number,
                 all.subList(Math.max(0, all.size() - MOST), all.size()),
                 answers,
+                rolling,
                 isOver);
     }
 
@@ -82,7 +122,7 @@ public record Conversation(
      * @return The conversation.
      */
     Conversation over() {
-        return new Conversation(who, with, number, said, List.of(), true);
+        return new Conversation(who, with, number, said, List.of(), null, true);
     }
 
     /**

@@ -65,6 +65,9 @@ public final class Sayings {
     /** What is added to checks. */
     public static final String KEY_ADDS = "adds";
 
+    /** What skills are called. */
+    public static final String KEY_SKILLS = "skills";
+
     /** In the info, how to say each fact. */
     public static final String KEY_FACTS = "facts";
 
@@ -106,7 +109,8 @@ public final class Sayings {
                     Field.map(
                             KEY_ADDS,
                             Field.text("bonus", null, "Its name"),
-                            "What is added to checks"));
+                            "What is added to checks"),
+                    Field.map(KEY_SKILLS, Field.text("skill", null, "Its name"), "The skills"));
 
     /** What to say about a fact. */
     public static final Schema REMARK =
@@ -166,6 +170,9 @@ public final class Sayings {
 
     /** What is added to checks. */
     final Map<String, String> adds = new HashMap<>();
+
+    /** What skills are called. */
+    final Map<String, String> skills = new HashMap<>();
 
     /** What tags are called there. */
     final Map<String, Map<String, Object>> tags = new HashMap<>();
@@ -403,6 +410,8 @@ public final class Sayings {
         fields(all.get(KEY_DEGREES))
                 .forEach((degree, word) -> degrees.put(degree, String.valueOf(word)));
         fields(all.get(KEY_ADDS)).forEach((add, name) -> adds.put(add, String.valueOf(name)));
+        fields(all.get(KEY_SKILLS))
+                .forEach((skill, name) -> skills.put(skill, String.valueOf(name)));
     }
 
     private static Label label(Object given) {

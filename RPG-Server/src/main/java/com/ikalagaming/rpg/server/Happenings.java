@@ -16,9 +16,11 @@ import com.ikalagaming.rpg.rules.Effect;
 import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.Hands;
 import com.ikalagaming.rpg.rules.Info;
+import com.ikalagaming.rpg.rules.Odds;
 import com.ikalagaming.rpg.rules.Outcome;
 import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
 import com.ikalagaming.rpg.rules.Trigger;
 import com.ikalagaming.rpg.space.Layout;
@@ -274,6 +276,51 @@ final class Happenings {
         }
     }
 
+    /**
+     * How the dice for a check fell.
+     *
+     * @param total What it came to, in thousandths.
+     * @param against What that was compared with, in thousandths.
+     * @param degree How well it went.
+     * @param values What players are told about it.
+     */
+    record Fall(
+            long total,
+            long against,
+            @NonNull String degree,
+            @NonNull List<ToClient.Value> values) {}
+
+    /**
+     * Roll for a check.
+     *
+     * @param check The check.
+     * @param scope What the names in it stand for.
+     * @return How it went.
+     */
+    Fall roll(@NonNull Check check, @NonNull Scope scope) {
+        final List<String> dice = new ArrayList<>();
+        final long total =
+                check.total()
+                        .value(
+                                scope,
+                                sides -> {
+                                    final int side = roll(sides);
+                                    dice.add(Integer.toString(side));
+                                    return side;
+                                });
+        final long against = Odds.against(check, scope);
+        final String degree = Odds.degree(check, scope, total, against);
+        return new Fall(
+                total,
+                against,
+                degree,
+                List.of(
+                        new ToClient.Value(MessageIds.DICE, String.join(", ", dice)),
+                        new ToClient.Value(MessageIds.TOTAL, text(total)),
+                        new ToClient.Value(MessageIds.AGAINST, text(against)),
+                        new ToClient.Value(MessageIds.DEGREE, degree)));
+    }
+
     private boolean isThere(long entity) {
         return state.get(GameState.KIND, entity) != null;
     }
@@ -319,23 +366,10 @@ final class Happenings {
                             state,
                             scene::get,
                             Map.of(Check.DISTANCE, (long) distance, Check.NEAR, near));
-            final List<String> dice = new ArrayList<>();
-            final long total =
-                    check.total()
-                            .value(
-                                    names,
-                                    sides -> {
-                                        final int side = roll(sides);
-                                        dice.add(Integer.toString(side));
-                                        return side;
-                                    });
-            final long against = check.against().value(names, Dice.MOST);
-            locals = Map.of(Check.TOTAL, total, Check.AGAINST, against);
-            values.add(new ToClient.Value(MessageIds.DICE, String.join(", ", dice)));
-            degree = degree(check, new Names(state, scene::get, locals));
-            values.add(new ToClient.Value(MessageIds.TOTAL, text(total)));
-            values.add(new ToClient.Value(MessageIds.AGAINST, text(against)));
-            values.add(new ToClient.Value(MessageIds.DEGREE, degree));
+            final Fall fall = roll(check, names);
+            locals = Map.of(Check.TOTAL, fall.total(), Check.AGAINST, fall.against());
+            degree = fall.degree();
+            values.addAll(fall.values());
         }
         if (action.aim() != null && action.aim().lands()) {
             long root = patient;
@@ -594,14 +628,6 @@ final class Happenings {
         if (clocks != null) {
             state.attach(Parts.CLOCKS, entity, clocks.without(before.toString()));
         }
-    }
-
-    private static String degree(@NonNull Check check, @NonNull Names names) {
-        return check.degrees().stream()
-                .filter(one -> one.when() == null || one.when().isTrue(names))
-                .findFirst()
-                .orElseThrow()
-                .name();
     }
 
     /**

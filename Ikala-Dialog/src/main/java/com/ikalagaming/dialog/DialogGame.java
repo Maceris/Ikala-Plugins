@@ -2,6 +2,7 @@ package com.ikalagaming.dialog;
 
 import lombok.NonNull;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +24,19 @@ public interface DialogGame<T, E> {
      * @return The condition, or null if it is no good, which this has noted.
      */
     T test(@NonNull String field, @NonNull String text, @NonNull Set<String> roles);
+
+    /**
+     * Find a kind of check, for replies where something is tried. Games without any don't need
+     * this.
+     *
+     * @param field The field it is in.
+     * @param name What the file calls it.
+     * @return The ways it can go, as hoped first, or an empty list if there is no such check, which
+     *     this has noted.
+     */
+    default List<String> check(@NonNull String field, @NonNull String name) {
+        throw new UnsupportedOperationException("This game has no checks");
+    }
 
     /**
      * Read an effect.

@@ -430,8 +430,13 @@ public final class Narration {
                         .orElse(null);
         for (ToClient.Value value : told.values()) {
             switch (value.name()) {
-                case MessageIds.DEGREE, MessageIds.DICE ->
-                        out.put(value.name(), new Value.Text(value.value()));
+                case MessageIds.DEGREE ->
+                        out.put(
+                                value.name(),
+                                new Value.Text(degree(value.value()).orElse(value.value())));
+                case MessageIds.SKILL ->
+                        out.put(value.name(), new Value.Text(skill(value.value())));
+                case MessageIds.DICE -> out.put(value.name(), new Value.Text(value.value()));
                 case MessageIds.PLAYER -> out.put(value.name(), Value.proper(value.value()));
                 case MessageIds.TOTAL, MessageIds.AGAINST ->
                         out.put(value.name(), new Value.Number(new BigDecimal(value.value())));
@@ -1080,6 +1085,20 @@ public final class Narration {
                 .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(add);
+    }
+
+    /**
+     * What a skill is called.
+     *
+     * @param skill What the rules call it.
+     * @return Its name, or what the rules call it if no language has one.
+     */
+    public String skill(@NonNull String skill) {
+        return languages.stream()
+                .map(language -> language.skills.get(skill))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(skill);
     }
 
     /**

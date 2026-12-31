@@ -153,6 +153,20 @@ class DialogReaderTest {
                         + " lines: { a: { replies: [r] } }, replies: { r: { with: [y] } } }",
                 "replies.r.go | { cast: { x: x }, start: [{ go: a }],"
                         + " lines: { a: { replies: [r] } }, replies: { r: { go: b } } }",
+                "replies.r.difficulty | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { difficulty: 3 } } }",
+                "replies.r.then | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { then: { good: a } } } }",
+                "replies.r.difficulty | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { check: c, then: { good: a, bad: a } } } }",
+                "replies.r.go | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { check: c, difficulty: 3, go: a, then: { good: a, bad: a } } } }",
+                "replies.r.then | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { check: c, difficulty: 3, then: { good: a } } } }",
+                "replies.r.then.fair | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { check: c, difficulty: 3, then: { good: a, bad: a, fair: a } } } }",
+                "replies.r.then.bad | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { check: c, difficulty: 3, then: { good: a, bad: b } } } }",
                 "parent | { parent: nobody, cast: { x: x }, start: [{ go: a }], lines: { a: {} } }",
                 "parent | { parent: it, cast: { x: x }, start: [{ go: a }], lines: { a: {} } }",
             })

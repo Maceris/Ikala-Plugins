@@ -61,6 +61,11 @@ replies:                                  # what the player can say
 | `do` | both | What happens, one thing or a list |
 | `if`, `with`, `once` | replies | When it is offered: if something is true, if someone is there, or until it was picked |
 | `needs` | replies | What it takes to pick it, and the message for those who can't |
+| `check` | replies | What is tried by picking it, as the game calls it |
+| `difficulty` | replies | How hard that is, a number or a condition the game can work out |
+| `helps`, `hurts` | replies | What makes it easier or harder, and the message about it |
+| `then` | replies | Where each way it can go leads, instead of `go` |
+| `retry` | replies | Whether it can be tried again until it works |
 | `todo` | everything | What is still to be done |
 
 Whatever a dialog has itself takes the place of what its parent has by that name. The first of the parent's cast stands for

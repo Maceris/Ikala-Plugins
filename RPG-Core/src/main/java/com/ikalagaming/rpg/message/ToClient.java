@@ -165,8 +165,31 @@ public sealed interface ToClient {
      *
      * @param reply The name of the reply.
      * @param locked The ID of the message about why it can't be picked now, or null if it can.
+     * @param attempt What is tried by it, or null if nothing can go wrong.
      */
-    record Offer(@NonNull String reply, String locked) {}
+    record Offer(@NonNull String reply, String locked, Attempt attempt) {}
+
+    /**
+     * Something that can be tried, and may not work.
+     *
+     * @param skill What it takes.
+     * @param bonus How good the character is at that.
+     * @param difficulty How hard it is.
+     * @param helps The IDs of messages about what makes it easier.
+     * @param hurts The IDs of messages about what makes it harder.
+     */
+    record Attempt(
+            @NonNull String skill,
+            int bonus,
+            int difficulty,
+            @NonNull List<String> helps,
+            @NonNull List<String> hurts) {
+        /** Makes the lists unchangeable. */
+        public Attempt {
+            helps = List.copyOf(helps);
+            hurts = List.copyOf(hurts);
+        }
+    }
 
     /**
      * A conversation that goes on.
@@ -176,13 +199,16 @@ public sealed interface ToClient {
      * @param dialog The ID of the dialog.
      * @param number How much has been said, which goes up with each line.
      * @param offers What can be answered.
+     * @param rolling The name of the reply that was picked and waits for the player to roll, or
+     *     null.
      */
     record Talk(
             @NonNull ThingId who,
             @NonNull ThingId with,
             @NonNull String dialog,
             int number,
-            @NonNull List<Offer> offers) {
+            @NonNull List<Offer> offers,
+            String rolling) {
         /** Makes the list unchangeable. */
         public Talk {
             offers = List.copyOf(offers);

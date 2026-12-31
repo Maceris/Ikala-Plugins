@@ -57,7 +57,7 @@ public final class DialogChecker<T, E> {
         final List<String> out = new ArrayList<>();
         dialog.start().forEach(way -> out.add(way.go()));
         dialog.lines().values().forEach(line -> line.next().forEach(way -> out.add(way.go())));
-        dialog.replies().values().forEach(reply -> reply.next().forEach(way -> out.add(way.go())));
+        dialog.replies().values().forEach(reply -> reply.ways().forEach(way -> out.add(way.go())));
         return out;
     }
 
@@ -168,7 +168,7 @@ public final class DialogChecker<T, E> {
                 final Dialog.Reply<T, E> reply = dialog.replies().get(one);
                 final Set<String> after = new HashSet<>(here);
                 after.addAll(reply.with());
-                reply.next().forEach(way -> reach(dialog, way.go(), after, out, next));
+                reply.ways().forEach(way -> reach(dialog, way.go(), after, out, next));
             }
         }
         return out;

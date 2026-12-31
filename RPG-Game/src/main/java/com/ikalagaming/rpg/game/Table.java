@@ -128,10 +128,6 @@ final class Table implements Lobby.Stage, AutoCloseable {
     /** Remember what the player changed in the windows of the game. */
     private void keep() {
         arrangements.keep(game.id(), view.hotbar().arrangement());
-        if (options.isRollingByItself() != view.rolls().isAutomatic()) {
-            options.setRollingByItself(view.rolls().isAutomatic());
-            options.save();
-        }
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.check;
 
+import com.ikalagaming.dialog.Dialog;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.References;
@@ -21,8 +22,12 @@ import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Rule;
+import com.ikalagaming.rpg.rules.Skills;
+import com.ikalagaming.rpg.talk.Consequence;
+import com.ikalagaming.rpg.talk.Talks;
 import com.ikalagaming.textcommand.Line;
 import com.ikalagaming.textcommand.Wording;
 import com.ikalagaming.util.schema.Nested;
@@ -129,25 +134,12 @@ final class WordChecker {
                 checkSaid(rule.file(), rule.outcome().say(), written);
             }
         }
-        packs.talks()
-                .dialogs()
-                .forEach(
-                        (id, dialog) ->
-                                dialog.replies()
-                                        .values()
-                                        .forEach(
-                                                reply ->
-                                                        reply.needs()
-                                                                .forEach(
-                                                                        need ->
-                                                                                checkSaid(
-                                                                                        packs.talks()
-                                                                                                .files()
-                                                                                                .get(
-                                                                                                        reply
-                                                                                                                .from()),
-                                                                                        need.say(),
-                                                                                        written))));
+        for (Dialog<Formula, Consequence> dialog : packs.talks().dialogs().values()) {
+            for (Dialog.Reply<Formula, Consequence> reply : dialog.replies().values()) {
+                final PackFile file = packs.talks().files().get(reply.from());
+                Talks.messages(reply).forEach(said -> checkSaid(file, said, written));
+            }
+        }
         final Info.Health health = packs.rules().info().health();
         if (health != null) {
             checkSaid(source(Sayings.MESSAGES_FILE), health.say(), written);
@@ -530,6 +522,13 @@ final class WordChecker {
             }
             out.add(Sayings.KEY_ADDS + DOT + add);
         }
+        final Set<String> skills = skills();
+        for (String skill : Nested.fields(values.given().get(Sayings.KEY_SKILLS)).keySet()) {
+            if (!skills.contains(skill)) {
+                unusedLabel(file, Sayings.KEY_SKILLS, skill, skills);
+            }
+            out.add(Sayings.KEY_SKILLS + DOT + skill);
+        }
         return out;
     }
 
@@ -538,6 +537,11 @@ final class WordChecker {
         final Set<String> out = new TreeSet<>();
         packs.rules().checks().values().forEach(check -> out.addAll(check.adds().keySet()));
         return out;
+    }
+
+    private Set<String> skills() {
+        final Skills all = packs.rules().skills();
+        return all == null ? Set.of() : all.uses().keySet();
     }
 
     private void unusedLabel(
@@ -574,6 +578,7 @@ final class WordChecker {
             missing.add(command.getId());
         }
         adds().forEach(add -> missing.add(Sayings.KEY_ADDS + DOT + add));
+        skills().forEach(skill -> missing.add(Sayings.KEY_SKILLS + DOT + skill));
         missing.removeAll(written);
         if (!missing.isEmpty()) {
             problems.add(

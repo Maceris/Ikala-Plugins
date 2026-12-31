@@ -80,8 +80,8 @@ final class DiceWindow {
                     ClientStrings.format(
                             "ROLL_TITLE",
                             player.title(question.who()),
-                            player.label(question.act().action()).name(),
-                            player.title(question.act().patient()));
+                            question.name(),
+                            player.title(question.on()));
             lines = question.trial() == null ? List.of() : lines(question.trial());
         }
         IkGui.setNextWindowPos(
@@ -99,19 +99,14 @@ final class DiceWindow {
             IkGui.popTextWrapPos();
             drawDice(question.trial());
             drawResult();
-            rolls.setAutomatic(checked(ClientStrings.format("ROLL_ALWAYS"), rolls.isAutomatic()));
-            if (!rolls.isThrown()) {
-                IkGui.sameLine();
-                if (IkGui.smallButton(ClientStrings.format("ROLL_STOP"))) {
-                    rolls.giveUp();
-                }
+            // It stays there afterwards, so that nothing jumps
+            IkGui.beginDisabled(rolls.isThrown());
+            if (IkGui.button(ClientStrings.format("ROLL_CANCEL"))) {
+                rolls.giveUp();
             }
+            IkGui.endDisabled();
         }
         IkGui.end();
-    }
-
-    private static boolean checked(@NonNull String text, boolean isOn) {
-        return IkGui.checkbox(text, isOn) != isOn;
     }
 
     private List<String> lines(@NonNull KnownWorld.Trial trial) {

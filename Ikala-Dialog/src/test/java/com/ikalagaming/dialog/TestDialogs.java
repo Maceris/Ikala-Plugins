@@ -111,6 +111,15 @@ final class TestDialogs implements DialogGame<String, String> {
     }
 
     @Override
+    public List<String> check(@NonNull String field, @NonNull String name) {
+        if (NONSENSE.equals(name)) {
+            errors.add(field + " " + name);
+            return List.of();
+        }
+        return List.of("good", "bad");
+    }
+
+    @Override
     public String effect(
             @NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
         return "give " + given.get("give");

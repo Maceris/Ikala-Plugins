@@ -53,6 +53,9 @@ public final class MessageIds {
     /** There is nothing to roll for. */
     public static final String ROLL_NOTHING = "roll.nothing";
 
+    /** Something else has to wait until someone rolled or called that off. */
+    public static final String ROLL_FIRST = "roll.first";
+
     /** There is no such action. */
     public static final String ACTION_UNKNOWN = "action.unknown";
 
@@ -272,6 +275,24 @@ public final class MessageIds {
     /** Something that can be answered, but not now, with the reason. */
     public static final String TALK_LOCKED = "talk.locked";
 
+    /** Something that can be answered and may not work, with how likely it is to. */
+    public static final String TALK_CHECK = "talk.check";
+
+    /** What makes that easier. */
+    public static final String TALK_EASIER = "talk.easier";
+
+    /** What makes that harder. */
+    public static final String TALK_HARDER = "talk.harder";
+
+    /** How it went. */
+    public static final String TALK_ROLLED = "talk.rolled";
+
+    /** The value for what someone has to be good at. */
+    public static final String SKILL = "skill";
+
+    /** The value for how likely something is to go as hoped, from 0 to 100. */
+    public static final String CHANCE = "chance";
+
     /** The value for why something can't be. */
     public static final String REASON = "reason";
 
@@ -300,6 +321,7 @@ public final class MessageIds {
                         ORDER_NOT_YOURS,
                         ORDER_TOO_MANY,
                         ROLL_NOTHING,
+                        ROLL_FIRST,
                         ACTION_HELPLESS,
                         ACTION_OUT_OF_ACTIONS,
                         WALK_NO_WAY,
@@ -361,6 +383,10 @@ public final class MessageIds {
         out.put(TALK_SAID, Set.of(THING, WORDS));
         out.put(TALK_PICKED, Set.of(THING, WORDS));
         out.put(TALK_LOCKED, Set.of(WORDS, REASON));
+        out.put(TALK_CHECK, Set.of(WORDS, SKILL, CHANCE, AGAINST));
+        out.put(TALK_EASIER, Set.of(REASON));
+        out.put(TALK_HARDER, Set.of(REASON));
+        out.put(TALK_ROLLED, Set.of(WHO, THING, SKILL, TOTAL, AGAINST, DICE, DEGREE));
         out.put(QUEST_NEWS, Set.of(TITLE, WORDS));
         out.put(QUEST_NONE, Set.of());
         out.put(CHECK_DETAIL, Set.of(TOTAL, AGAINST, DICE));

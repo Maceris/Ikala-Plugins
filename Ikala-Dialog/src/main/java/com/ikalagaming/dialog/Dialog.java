@@ -102,6 +102,43 @@ public record Dialog<T, E>(
     public record Need<T>(@NonNull T test, @NonNull String say) {}
 
     /**
+     * Something that is tried by picking a reply, where the game decides how well it goes.
+     *
+     * @param check What the game calls the kind of check.
+     * @param difficulty How hard it is.
+     * @param helps What makes it easier if it is true, and what players are told about it.
+     * @param hurts What makes it harder if it is true, and what players are told about it.
+     * @param canRetry Whether it can be tried again after it didn't go as hoped.
+     * @param then Where each way it can go leads, as hoped first. The first way on that fits
+     *     counts, and without any, the conversation ends.
+     * @param <T> What conditions are.
+     */
+    public record Trial<T>(
+            @NonNull String check,
+            @NonNull T difficulty,
+            @NonNull List<Need<T>> helps,
+            @NonNull List<Need<T>> hurts,
+            boolean canRetry,
+            @NonNull SequencedMap<String, List<Branch<T>>> then) {
+        /** Makes the collections unchangeable. */
+        public Trial {
+            helps = List.copyOf(helps);
+            hurts = List.copyOf(hurts);
+            then = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(then));
+        }
+
+        /**
+         * Whether there is no trying again after it went some way.
+         *
+         * @param way How it went.
+         * @return True if so.
+         */
+        public boolean isSettledBy(@NonNull String way) {
+            return !canRetry || way.equals(then.firstEntry().getKey());
+        }
+    }
+
+    /**
      * Something the actor can answer.
      *
      * @param from The ID of the dialog it was written in, which is a parent's if it was inherited.
@@ -109,9 +146,10 @@ public record Dialog<T, E>(
      * @param with The roles of those who have to be there for it to be offered.
      * @param isOnce Whether it is offered only until it is picked.
      * @param needs What has to be true to pick it. The first that isn't is told.
+     * @param trial What is tried by it, or null if nothing can go wrong.
      * @param effects What happens when it is picked.
      * @param next Where it leads. The first that fits counts, and without any, the conversation
-     *     ends.
+     *     ends. Empty if there is a trial, which has its own ways on.
      * @param todo What is still to be done about it, or null.
      * @param <T> What conditions are.
      * @param <E> What effects are.
@@ -122,6 +160,7 @@ public record Dialog<T, E>(
             @NonNull List<String> with,
             boolean isOnce,
             @NonNull List<Need<T>> needs,
+            Trial<T> trial,
             @NonNull List<E> effects,
             @NonNull List<Branch<T>> next,
             String todo) {
@@ -139,7 +178,18 @@ public record Dialog<T, E>(
          * @return False if something could keep it back.
          */
         public boolean isAlways() {
-            return test == null && with.isEmpty() && !isOnce && needs.isEmpty();
+            return test == null && with.isEmpty() && !isOnce && needs.isEmpty() && trial == null;
+        }
+
+        /**
+         * Everywhere it can lead.
+         *
+         * @return The ways on, whatever has to be true for them.
+         */
+        public List<Branch<T>> ways() {
+            return trial == null
+                    ? next
+                    : trial.then().values().stream().flatMap(List::stream).toList();
         }
     }
 

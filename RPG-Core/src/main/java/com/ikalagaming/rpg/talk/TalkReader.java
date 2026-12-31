@@ -19,9 +19,11 @@ import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.RuleReader;
 import com.ikalagaming.rpg.rules.Rules;
+import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -382,6 +384,22 @@ public final class TalkReader {
         public Formula test(
                 @NonNull String field, @NonNull String text, @NonNull Set<String> roles) {
             return condition(file, field, text, roles);
+        }
+
+        @Override
+        public List<String> check(@NonNull String field, @NonNull String name) {
+            final Skills skills = rules.skills();
+            final Set<String> there = skills == null ? Set.of() : skills.uses().keySet();
+            if (there.contains(name)) {
+                return skills.check().degrees().stream().map(Check.Degree::name).toList();
+            }
+            problems.add(
+                    file,
+                    field,
+                    ProblemKind.SKILL_UNKNOWN,
+                    name,
+                    References.suggestion(name, there));
+            return List.of();
         }
 
         @Override

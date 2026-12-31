@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Rolling for a skill in a conversation, once for the whole party
 - Conversations, quests, whose names the party knows and what is remembered, in the game and in saves
 - Sending a guest away, holding time while someone who plays alone is in a menu, and an ID for each playthrough
 - Characters whose turns end one by one, which can be taken back, and rolls that wait for the player

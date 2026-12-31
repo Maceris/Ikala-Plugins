@@ -61,14 +61,15 @@ public sealed interface ToServer {
     record Roll(@NonNull ThingId who) implements ToServer {}
 
     /**
-     * Pick a reply in a conversation.
+     * Pick a reply in a conversation. One that waits for dice has to be taken back before another
+     * can be picked.
      *
      * @param who The character who talks.
      * @param number The {@link ToClient.Talk#number number} the conversation had when it was
      *     picked. If something else was said since, nothing happens.
-     * @param reply The name of the reply.
+     * @param reply The name of the reply, or null to take back the one that waits for dice.
      */
-    record Answer(@NonNull ThingId who, int number, @NonNull String reply) implements ToServer {}
+    record Answer(@NonNull ThingId who, int number, String reply) implements ToServer {}
 
     /**
      * Break off a conversation.

@@ -100,7 +100,10 @@ class BrokenPacksTest {
                 broken(ProblemKind.DIALOG_ODD, "thanks")
                         .change(TestPacks.DIALOG_WORDS_FILE, "thanks: Thanks.\n", ""),
                 broken(ProblemKind.DIALOG_ODD, "lines.hello.replies")
-                        .change(TestPacks.DIALOG_FILE, "agree, look, give, leave", "look, give"),
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "agree, look, flatter, give, leave",
+                                "look, give"),
                 broken(ProblemKind.DIALOG_TWICE, "cast.x")
                         .write(
                                 "inn/dialogs/second.yml",
@@ -123,6 +126,52 @@ class BrokenPacksTest {
                                 TestPacks.DIALOG_FILE,
                                 "carries(actor, rules:mug)",
                                 "carries(actor, rules:mgu)"),
+                broken(ProblemKind.SKILL_UNKNOWN, "replies.flatter.check")
+                        .change(TestPacks.DIALOG_FILE, "check: charm", "check: chram"),
+                broken(ProblemKind.DIALOG_BAD, "replies.flatter.then.great")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "good: thanks,",
+                                "good: thanks, great: hello,"),
+                broken(ProblemKind.FORMULA_NAME, "replies.flatter.difficulty")
+                        .change(TestPacks.DIALOG_FILE, "cook.passive_charm", "cook.passive_chram"),
+                broken(ProblemKind.ID_UNKNOWN, "replies.flatter.helps[0].test")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "helps: [{ test: \"remembers(actor, asked)",
+                                "helps: [{ test: \"remembers(actor, aksed)"),
+                broken(ProblemKind.MESSAGE_MISSING, "say")
+                        .change(TestPacks.DIALOG_FILE, "say: rules:missed", "say: rules:misst"),
+                broken(ProblemKind.SKILL_IS_STAT, "skills.grit")
+                        .change(
+                                TestPacks.SKILLS_FILE,
+                                "skills: {",
+                                "skills: { grit: { uses: grit },"),
+                broken(ProblemKind.STAT_UNKNOWN, "skills.wit.uses")
+                        .change(
+                                TestPacks.SKILLS_FILE,
+                                "skills: {",
+                                "skills: { wit: { uses: brain },"),
+                broken(ProblemKind.SKILLS_LACK, "passive")
+                        .change(TestPacks.SKILLS_FILE, "passive: 10 + bonus\n", ""),
+                broken(ProblemKind.FORMULA_NAME, "bonus")
+                        .change(TestPacks.SKILLS_FILE, "ability +", "abilty +"),
+                broken(ProblemKind.ID_UNKNOWN, "check")
+                        .change(TestPacks.SKILLS_FILE, "rules:skill", "rules:skil"),
+                broken(ProblemKind.SKILLS_CHECK, "check")
+                        .change(
+                                TestPacks.SKILL_CHECK_FILE,
+                                "against: difficulty",
+                                "against: patient.grit"),
+                broken(ProblemKind.ACTION_SKILL_CHECK, "check")
+                        .change("rules/actions/kick.yml", "rules:luck", "rules:skill"),
+                broken(ProblemKind.LABEL_UNUSED, "skills.chram")
+                        .change(
+                                TestPacks.ACTIONS_FILE,
+                                "charm: Charm",
+                                "charm: Charm, chram: Charm"),
+                broken(ProblemKind.LABEL_MISSING, "")
+                        .change(TestPacks.ACTIONS_FILE, "skills: { charm: Charm }", ""),
                 broken(ProblemKind.MESSAGE_MISSING, "say")
                         .change(TestPacks.DIALOG_FILE, "say: rules:refused", "say: rules:refusd"),
                 broken(ProblemKind.TALK_NAME, "Ask")

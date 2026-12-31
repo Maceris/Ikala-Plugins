@@ -276,13 +276,16 @@ final class GameWindow extends GuiWindow {
      * @param place Which, from 0.
      */
     void use(int place) {
-        if (!talks.use(place)) {
+        if (!rolls.isOpen() && !talks.use(place)) {
             bar.use(place, GameKeys.isAfterwards());
         }
     }
 
     /** Pick something to throw, and then where. */
     void aimThrow() {
+        if (rolls.isOpen()) {
+            return;
+        }
         packs.rules().actions().values().stream()
                 .filter(kind -> kind.bar() > 0 && kind.aim() != null && kind.instrument() != null)
                 .min(Comparator.comparingInt(ActionKind::bar))
@@ -479,7 +482,8 @@ final class GameWindow extends GuiWindow {
         drawMenuButton(screen);
         portraits.draw(now, screen);
         final float room = screen.size.x - (isLogShown ? logWidth() + EDGE : 0);
-        final float bottom = talks.draw(now, screen, bar.draw(now, screen, room), room);
+        final float bottom =
+                talks.draw(now, screen, bar.draw(now, screen, room), room, isTumbling());
         dice.draw(now, screen, bottom, seconds);
         panels.draw(now, screen);
         reading.pushSize();
@@ -505,6 +509,11 @@ final class GameWindow extends GuiWindow {
             pressedOn = null;
         }
         final boolean isHeld = isPressed && isDragging;
+        if (rolls.isOpen() && !isHeld) {
+            pointing.hover(null, null, false);
+            isPressed = false;
+            return;
+        }
         if (isHeld ? carrying.isOverWindow() : io.wantCaptureMouse || !IkGui.isMousePosValid()) {
             pointing.hover(null, null, false);
             if (isHeld && IkGui.isMouseClicked(MouseButton.RIGHT)) {

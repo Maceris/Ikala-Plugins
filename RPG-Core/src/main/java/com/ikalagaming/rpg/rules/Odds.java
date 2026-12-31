@@ -107,13 +107,29 @@ public final class Odds {
                         check.total(),
                         scope,
                         (chance, total) -> {
-                            final Scope with = new Compared(scope, total, against);
-                            check.degrees().stream()
-                                    .filter(one -> one.when() == null || one.when().isTrue(with))
-                                    .findFirst()
-                                    .ifPresent(one -> out.merge(one.name(), chance, Double::sum));
+                            final String degree = degree(check, scope, total, against);
+                            out.merge(degree, chance, Double::sum);
                         });
         return isWhole ? out : new LinkedHashMap<>();
+    }
+
+    /**
+     * How a check goes.
+     *
+     * @param check The check.
+     * @param scope What the names in it stand for.
+     * @param total What it came to, in thousandths.
+     * @param against What that is compared with, in thousandths.
+     * @return The name of the first degree that fits.
+     */
+    public static String degree(
+            @NonNull Check check, @NonNull Scope scope, long total, long against) {
+        final Scope with = new Compared(scope, total, against);
+        return check.degrees().stream()
+                .filter(one -> one.when() == null || one.when().isTrue(with))
+                .findFirst()
+                .orElseThrow()
+                .name();
     }
 
     /**

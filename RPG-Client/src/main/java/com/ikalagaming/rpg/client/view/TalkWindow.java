@@ -49,6 +49,9 @@ final class TalkWindow {
     private String title = "";
     private List<String> answers = List.of();
 
+    /** Whether it stays as it is, since what comes next would give away how dice fall. */
+    private boolean isHeld;
+
     /** Whether to go to what was said last. */
     private boolean isNew;
 
@@ -59,10 +62,17 @@ final class TalkWindow {
      * @param screen Where.
      * @param bottom How far down it may go, in pixels from the top of the screen.
      * @param room How far to the right it may go, in pixels from the left of the screen.
+     * @param isTumbling Whether dice are thrown and don't lie still yet.
      * @return How far down everything above it may go.
      */
-    float draw(@NonNull Moment now, @NonNull Viewport screen, float bottom, float room) {
-        final Conversation talk = now.talk();
+    float draw(
+            @NonNull Moment now,
+            @NonNull Viewport screen,
+            float bottom,
+            float room,
+            boolean isTumbling) {
+        isHeld = isTumbling && shown != null;
+        final Conversation talk = isHeld ? shown : now.talk();
         if (talk != shown) {
             isNew = talk != null;
             shown = talk;
@@ -110,9 +120,10 @@ final class TalkWindow {
                         "TALK_TITLE", player.title(shown.who()), player.title(shown.with()));
         final List<String> out = new ArrayList<>();
         for (Conversation.Answer answer : shown.answers()) {
+            final String free = answer.check() == null ? answer.text() : answer.check().text();
             final String text =
                     answer.reason() == null
-                            ? answer.text()
+                            ? free
                             : ClientStrings.format("TALK_LOCKED", answer.text(), answer.reason());
             out.add(isOwn ? out.size() + 1 + ". " + text : text);
         }
@@ -123,9 +134,19 @@ final class TalkWindow {
         IkGui.separator();
         for (int i = 0; i < answers.size(); ++i) {
             IkGui.pushID(i);
-            final boolean isPossible = isOwn && talk.answers().get(i).reason() == null;
-            if (IkGui.menuItem(answers.get(i), null, false, isPossible)) {
+            final Conversation.Answer answer = talk.answers().get(i);
+            final boolean isPossible =
+                    isOwn && !isHeld && talk.rolling() == null && answer.reason() == null;
+            final boolean isTried = answer.reply().equals(talk.rolling());
+            if (IkGui.menuItem(answers.get(i), null, isTried, isPossible)) {
                 player.reply(talk.who(), i);
+            }
+            if (answer.reason() == null && answer.check() != null) {
+                for (String note : answer.check().notes()) {
+                    IkGui.indent();
+                    IkGui.textColored(Tints.FAINT, note);
+                    IkGui.unindent();
+                }
             }
             IkGui.popID();
         }
@@ -147,6 +168,9 @@ final class TalkWindow {
     boolean use(int place) {
         if (shown == null || !isOwn) {
             return false;
+        }
+        if (isHeld || shown.rolling() != null) {
+            return true;
         }
         if (shown.isOver()) {
             return place == 0 && close();

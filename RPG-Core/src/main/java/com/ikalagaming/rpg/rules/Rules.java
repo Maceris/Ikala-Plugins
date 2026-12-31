@@ -38,7 +38,8 @@ public record Rules(
         @NonNull SortedMap<String, ActionKind> actions,
         @NonNull List<Rule> rules,
         @NonNull Info info,
-        Hands hands) {
+        Hands hands,
+        Skills skills) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -108,6 +109,7 @@ public record Rules(
                 Collections.emptySortedMap(),
                 List.of(),
                 Info.NONE,
+                null,
                 null);
     }
 

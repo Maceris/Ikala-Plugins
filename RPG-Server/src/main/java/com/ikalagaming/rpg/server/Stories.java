@@ -131,6 +131,25 @@ final class Stories {
     }
 
     /**
+     * Have what was tried in a conversation be over for the whole party.
+     *
+     * @param what The reply that was picked for it.
+     */
+    void settle(@NonNull Memory.Heard what) {
+        keep(Owner.PARTY, Names.NOBODY, memory(Owner.PARTY, Names.NOBODY).with(what));
+    }
+
+    /**
+     * Whether there is no more trying something in a conversation, whoever of the party did.
+     *
+     * @param what The reply for it.
+     * @return True if so.
+     */
+    boolean isSettled(@NonNull Memory.Heard what) {
+        return memory(Owner.PARTY, Names.NOBODY).heard().contains(what);
+    }
+
+    /**
      * Have something be remembered.
      *
      * @param who The one who talks, for what is a character's.

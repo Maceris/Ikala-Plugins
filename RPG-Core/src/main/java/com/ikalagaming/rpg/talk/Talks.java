@@ -9,11 +9,13 @@ import com.ikalagaming.rpg.rules.Formula;
 import lombok.NonNull;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * What people can talk about, as packs have it.
@@ -68,7 +70,7 @@ public record Talks(
     }
 
     /**
-     * What players are told when they can't pick a reply.
+     * What players are told when they can't pick a reply, or about what makes one easier or harder.
      *
      * @return The IDs of the messages.
      */
@@ -76,9 +78,27 @@ public record Talks(
         final Set<String> out = new TreeSet<>();
         for (Dialog<Formula, Consequence> dialog : dialogs.values()) {
             for (Dialog.Reply<Formula, Consequence> reply : dialog.replies().values()) {
-                reply.needs().forEach(need -> out.add(need.say()));
+                out.addAll(messages(reply));
             }
         }
         return out;
+    }
+
+    /**
+     * What players are told about whether they can pick a reply, and about what makes it easier or
+     * harder.
+     *
+     * @param reply The reply.
+     * @return The IDs of the messages.
+     */
+    public static List<String> messages(@NonNull Dialog.Reply<Formula, Consequence> reply) {
+        final Dialog.Trial<Formula> trial = reply.trial();
+        return Stream.of(
+                        reply.needs(),
+                        trial == null ? List.<Dialog.Need<Formula>>of() : trial.helps(),
+                        trial == null ? List.<Dialog.Need<Formula>>of() : trial.hurts())
+                .flatMap(List::stream)
+                .map(Dialog.Need::say)
+                .toList();
     }
 }

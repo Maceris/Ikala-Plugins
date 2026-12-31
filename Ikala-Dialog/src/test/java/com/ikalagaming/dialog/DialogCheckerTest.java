@@ -58,6 +58,11 @@ class DialogCheckerTest {
                         + " lines: { a: { replies: [r] } }, replies: { r: { if: late } } }",
                 "lines.a.replies | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
                         + " replies: { r: { needs: [{ test: strong, say: weak }] } } }",
+                "lines.a.replies | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] }, b: {} },"
+                        + " replies: { r: { check: c, difficulty: 3, then: { good: b, bad: [] } } } }",
+                "replies.r.then | { cast: { x: x }, start: [{ go: a }],"
+                        + " lines: { a: { replies: [r, s] }, b: {} }, replies: { s: {},"
+                        + " r: { check: c, difficulty: 3, then: { good: b, bad: b } } } }",
                 "replies.r | { cast: { x: x }, start: [{ go: a }], lines: { a: {} }, replies: { r: {} } }",
                 "lines.a | { cast: { x: x, y: { who: y, optional: true } }, start: [{ go: a }],"
                         + " lines: { a: { by: y } } }",

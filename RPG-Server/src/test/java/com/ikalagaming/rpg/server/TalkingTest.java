@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ikalagaming.rpg.content.Relation;
@@ -18,7 +19,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Talks to people, and has quests and memories come of it. */
 class TalkingTest extends GameFixture {
@@ -100,14 +103,15 @@ class TalkingTest extends GameFixture {
         talk();
         pick("ask");
         assertTrue(
-                offers().contains(new ToClient.Offer("show", "trip:empty")), () -> "" + offers());
+                offers().contains(new ToClient.Offer("show", "trip:empty", null)),
+                () -> "" + offers());
         final int before = ann.said.size();
         pick("show");
         assertEquals(before, ann.said.size());
         assertEquals("accepted", quest());
         giveMug();
         assertEquals("achieved", quest());
-        assertTrue(offers().contains(new ToClient.Offer("show", null)));
+        assertTrue(offers().contains(new ToClient.Offer("show", null, null)));
         pick("show");
         assertEquals("completed", quest());
         assertEquals("content", said().getLast());
@@ -183,6 +187,101 @@ class TalkingTest extends GameFixture {
         pick("leave");
         talk();
         assertFalse(replies().contains("annoy"));
+    }
+
+    private ToClient.Attempt attempt(String reply) {
+        return offers().stream()
+                .filter(one -> one.reply().equals(reply))
+                .findFirst()
+                .orElseThrow()
+                .attempt();
+    }
+
+    private void roll() {
+        ann.ask(new ToServer.Roll(mira));
+        tick(2);
+    }
+
+    /** Whoever tries something reads how hard that is and why, and the dice wait for the player. */
+    @Test
+    void whatIsTriedWaitsForTheDice() throws Exception {
+        talk();
+        pick("annoy");
+        // The goose is as hard to charm as it is charming, with 10 and its bonus of 1
+        assertEquals(
+                new ToClient.Attempt("charm", 1, 11, List.of(), List.of("trip:empty")),
+                attempt("coax"));
+        pick("ask");
+        assertEquals(List.of("trip:empty"), attempt("coax").helps());
+        final int before = ann.said.size();
+        pick("coax");
+        assertTrue(ann.member(mira).rolling());
+        assertEquals("coax", ann.talks.getFirst().rolling());
+        pick(null);
+        assertFalse(ann.member(mira).rolling());
+        assertNull(ann.talks.getFirst().rolling());
+        roll();
+        assertEquals(before, ann.said.size(), "There was nothing left to roll for");
+        pick("coax");
+        pick("boast");
+        assertEquals("coax", ann.talks.getFirst().rolling(), "It has to be taken back first");
+        pick(null);
+        pick("boast");
+        assertEquals("boast", ann.talks.getFirst().rolling());
+
+        final Path save = folder.resolve("save");
+        game.save(save);
+        load(save);
+        tick(2);
+        assertTrue(ann.member(mira).rolling());
+        ann.said.clear();
+        roll();
+        assertEquals(List.of("boast", "content"), said());
+        assertTrue(ann.told.contains(MessageIds.TALK_ROLLED));
+        assertFalse(ann.member(mira).rolling());
+        assertEquals(List.of(), ann.talks);
+    }
+
+    /** One try is all there is for the whole party, unless it failed and the pack allows more. */
+    @Test
+    void whatWasTriedIsOver() {
+        final ThingId gorm = game.enter(PERSON, "ann");
+        state.move(entity(gorm), at(14_000, 7000));
+        talk();
+        pick("annoy");
+        pick("plead");
+        roll();
+        assertEquals("honk", said().getLast(), "Nobody rolls that high");
+        assertTrue(replies().contains("plead"));
+        pick("boast");
+        roll();
+        assertEquals("content", said().getLast(), "Nobody rolls that low");
+
+        ann.talks = List.of();
+        ann.ask(new ToServer.Order(gorm, new Step.Talk(GOOSE), false));
+        until(() -> !ann.talks.isEmpty());
+        ann.ask(new ToServer.Answer(gorm, ann.talks.getFirst().number(), "annoy"));
+        tick(2);
+        assertTrue(replies().containsAll(List.of("plead", "coax")), () -> "" + replies());
+        assertFalse(replies().contains("boast"));
+    }
+
+    /** Both ways it can go lead somewhere, and the dice say which. */
+    @Test
+    void theDiceDecide() {
+        final Set<String> seen = new HashSet<>();
+        for (long seed = 1; seed < 20 && seen.size() < 2; ++seed) {
+            start(seed);
+            comeCloser();
+            talk();
+            pick("annoy");
+            pick("coax");
+            roll();
+            final String last = said().getLast();
+            assertEquals("content".equals(last), ann.talks.isEmpty());
+            seen.add(last);
+        }
+        assertEquals(Set.of("content", "honk"), seen);
     }
 
     @Test

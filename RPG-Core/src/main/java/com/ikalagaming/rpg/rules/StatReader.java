@@ -18,7 +18,6 @@ import com.ikalagaming.util.schema.Schema;
 
 import lombok.Getter;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -40,7 +39,6 @@ import java.util.TreeSet;
  * Reads the numbers things have from packs, and the formulas that use them. Whatever is wrong is
  * noted and left out.
  */
-@RequiredArgsConstructor
 final class StatReader {
 
     /** In what conversations and quests ask, everyone who plays together. */
@@ -75,6 +73,13 @@ final class StatReader {
     /** Told about whatever is wrong. */
     private final Problems problems;
 
+    /**
+     * Reads what people can be good at.
+     *
+     * @return It.
+     */
+    @Getter private final SkillReader skills;
+
     /** The numbers formulas can ask for. */
     private final SortedSet<String> numbers = new TreeSet<>(Rules.MEASURES);
 
@@ -90,6 +95,26 @@ final class StatReader {
      * @return The good ones by name.
      */
     @Getter private final SortedMap<String, Stat> stats = new TreeMap<>();
+
+    /**
+     * Create one.
+     *
+     * @param packs The packs.
+     * @param definitions What there is.
+     * @param reader What read the definitions.
+     * @param problems Told about whatever is wrong.
+     */
+    StatReader(
+            @NonNull PackSet packs,
+            @NonNull Definitions definitions,
+            @NonNull DefinitionReader reader,
+            @NonNull Problems problems) {
+        this.packs = packs;
+        this.definitions = definitions;
+        this.reader = reader;
+        this.problems = problems;
+        skills = new SkillReader(packs, problems);
+    }
 
     /**
      * A formula or a plain number.
@@ -197,6 +222,12 @@ final class StatReader {
                                 given.put(name, value);
                             });
         }
+        final Map<String, SkillReader.Given> fromSkills = skills.read(given);
+        fromSkills.forEach(
+                (name, one) -> {
+                    files.put(name, one.file());
+                    given.put(name, one.given());
+                });
         // Any stat can use any other, so all their names come first
         for (Map.Entry<String, PackFile> entry : files.entrySet()) {
             final String name = entry.getKey();
@@ -214,8 +245,16 @@ final class StatReader {
                 pools.add(name);
             }
         }
+        final Set<String> bad = new HashSet<>();
         for (String name : statNames) {
-            readStat(files.get(name), name, given.get(name));
+            final SkillReader.Given skill = fromSkills.get(name);
+            if (skill == null) {
+                readStat(files.get(name), name, name, given.get(name));
+            } else if (!bad.contains(skill.field())
+                    && !readStat(skill.file(), skill.field(), name, skill.given())) {
+                // All of them share it, and it is enough to hear about that once
+                bad.add(skill.field());
+            }
         }
         for (String name : List.copyOf(stats.keySet())) {
             if (needs(name, name, new HashSet<>())) {
@@ -229,18 +268,21 @@ final class StatReader {
      * Read one stat.
      *
      * @param file The file it is in.
+     * @param at The field it is in.
      * @param name What it is called.
      * @param given What the file says.
+     * @return Whether it is good.
      */
-    private void readStat(@NonNull PackFile file, @NonNull String name, Object given) {
+    private boolean readStat(
+            @NonNull PackFile file, @NonNull String at, @NonNull String name, Object given) {
         boolean pool = false;
-        String field = name;
+        String field = at;
         Object usual = given;
         if (given instanceof Map<?, ?>) {
             final Schema.Values values =
                     PackYaml.values(file, name + ".", fields(given), STAT, problems);
             if (!values.errors().isEmpty()) {
-                return;
+                return false;
             }
             pool = values.flag(KEY_POOL);
             field = name + "." + KEY_USUAL;
@@ -250,6 +292,7 @@ final class StatReader {
         if (formula != null) {
             stats.put(name, new Stat(name, pool, formula));
         }
+        return formula != null;
     }
 
     /**
@@ -315,10 +358,7 @@ final class StatReader {
             boolean isTalk) {
         final Formula out;
         try {
-            final String text =
-                    given instanceof Number number
-                            ? BigDecimal.valueOf(number.doubleValue()).toPlainString()
-                            : String.valueOf(given);
+            final String text = text(given);
             out = isTalk ? Formula.parse(text, file.pack()) : Formula.parse(text);
         } catch (IllegalArgumentException e) {
             problems.add(file, field, ProblemKind.FORMULA_BAD, given, e.getMessage());
@@ -365,6 +405,18 @@ final class StatReader {
             good &= !reader.knownTags(file, field, List.of(use.tag())).isEmpty();
         }
         return good ? out : null;
+    }
+
+    /**
+     * A formula as text.
+     *
+     * @param given What a file says, a text or a number.
+     * @return The text.
+     */
+    static String text(Object given) {
+        return given instanceof Number number
+                ? BigDecimal.valueOf(number.doubleValue()).toPlainString()
+                : String.valueOf(given);
     }
 
     private boolean isRole(

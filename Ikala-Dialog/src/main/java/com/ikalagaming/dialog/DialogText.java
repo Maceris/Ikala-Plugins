@@ -124,7 +124,9 @@ public final class DialogText<T, E> {
                         && depth < DEEPEST
                         && dialog.lines().containsKey(reply.next().getFirst().go())
                         && done.add(reply.next().getFirst().go());
-        if (!isNested) {
+        if (reply.trial() != null) {
+            reply.ways().forEach(way -> plan(way.go()));
+        } else if (!isNested) {
             head.append("  ")
                     .append(
                             reply.next().isEmpty()
@@ -136,6 +138,24 @@ public final class DialogText<T, E> {
         said(name, Dialog.ACTOR, indent + INDENT);
         does(reply.effects(), indent + INDENT);
         todo(reply.todo(), indent + INDENT);
+        if (reply.trial() != null) {
+            reply.trial()
+                    .then()
+                    .forEach(
+                            (result, ways) ->
+                                    out.add(
+                                            indent
+                                                    + INDENT
+                                                    + DialogStrings.format(
+                                                            "TEXT_RESULT",
+                                                            result,
+                                                            ways.isEmpty()
+                                                                    ? DialogStrings.format(
+                                                                            "TEXT_END")
+                                                                    : DialogStrings.format(
+                                                                            "TEXT_GO",
+                                                                            ways(ways)))));
+        }
         if (isNested) {
             line(reply.next().getFirst().go(), depth + 1);
         }
@@ -152,6 +172,17 @@ public final class DialogText<T, E> {
         reply.needs().forEach(need -> limits.add(DialogStrings.format("TEXT_NEEDS", need.test())));
         if (reply.isOnce()) {
             limits.add(DialogStrings.format("TEXT_ONCE"));
+        }
+        final Dialog.Trial<T> trial = reply.trial();
+        if (trial != null) {
+            limits.add(DialogStrings.format("TEXT_CHECK", trial.check(), trial.difficulty()));
+            trial.helps()
+                    .forEach(one -> limits.add(DialogStrings.format("TEXT_HELPS", one.test())));
+            trial.hurts()
+                    .forEach(one -> limits.add(DialogStrings.format("TEXT_HURTS", one.test())));
+            if (trial.canRetry()) {
+                limits.add(DialogStrings.format("TEXT_RETRY"));
+            }
         }
         return limits;
     }

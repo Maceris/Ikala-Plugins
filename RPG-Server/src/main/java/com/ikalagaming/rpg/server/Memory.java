@@ -16,7 +16,7 @@ import java.util.Set;
  *
  * @param quests How far the quests are that they have heard of, by ID, the oldest first.
  * @param facts The IDs of what packs have them remember, the oldest first.
- * @param heard What was said in their conversations.
+ * @param heard What was said in their conversations, or for the party which replies are settled.
  * @param introduced Whom they were introduced to, and so know by name.
  */
 record Memory(

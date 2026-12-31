@@ -49,6 +49,9 @@ class DialogTextTest {
                     - Ask his wife  [with wife]  -> hello if late, answer
                         ACTOR: "Hey."
                         WIFE: "Hey."
+                    - <haggle>  [check: talking against 12; easier if rich; can be tried again]
+                        good: -> sold
+                        bad: (ends)
                     - <leave>  (ends)
 
                 WIFE  answer
@@ -62,7 +65,7 @@ class DialogTextTest {
                         start: [{ if: at night, go: closed }, { go: hello }]
                         lines:
                           closed: {}
-                          hello: { replies: [buy, ask, leave] }
+                          hello: { replies: [buy, ask, haggle, leave] }
                           sold: { do: [{ give: nail }, { give: receipt }], go: hello, todo: Wrap it }
                           answer: { by: wife, replies: [leave] }
                           lost: {}
@@ -70,6 +73,12 @@ class DialogTextTest {
                           buy:
                             { if: rich, needs: [{ test: strong, say: weak }], once: true, do: { give: coin }, go: sold }
                           ask: { with: [wife], go: [{ if: late, go: hello }, { go: answer }] }
+                          haggle:
+                            check: talking
+                            difficulty: 12
+                            helps: [{ test: rich, say: looks_rich }]
+                            retry: true
+                            then: { good: sold, bad: [] }
                           leave: {}
                         """,
                         """

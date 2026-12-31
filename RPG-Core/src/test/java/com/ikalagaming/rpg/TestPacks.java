@@ -77,6 +77,15 @@ public final class TestPacks {
                 grit: { pool: true, usual: self.size.grit * self.toughness }
                 """);
         write(
+                SKILLS_FILE,
+                """
+                check: rules:skill
+                bonus: "ability + trained * 2"
+                passive: 10 + bonus
+                skills: { charm: { uses: toughness } }
+                """);
+        write(SKILL_CHECK_FILE, SKILL_CHECK);
+        write(
                 "rules/checks/luck.yml",
                 "{ total: 2d6, against: 7, degrees: { good: total >= against, bad: otherwise } }");
         write(
@@ -283,7 +292,7 @@ public final class TestPacks {
             cast: { cook: cook }
             start: [{ if: "quest(cup!completed)", go: thanks }, { go: hello }]
             lines:
-              hello: { do: { set_quest: cup!mentioned }, replies: [agree, look, give, leave] }
+              hello: { do: { set_quest: cup!mentioned }, replies: [agree, look, flatter, give, leave] }
               thanks: { do: { set_state: mood!calm, to: cook } }
             replies:
               agree: { do: [{ set_quest: cup!accepted }, { remember: asked }], go: thanks }
@@ -291,6 +300,12 @@ public final class TestPacks {
               give:
                 needs: [{ test: "carries(actor, rules:mug)", say: rules:refused }]
                 do: { set_quest: cup!completed }
+              flatter:
+                check: charm
+                difficulty: cook.passive_charm
+                helps: [{ test: "remembers(actor, asked)", say: rules:refused }]
+                hurts: [{ test: "is(cook, mood!angry)", say: rules:missed }]
+                then: { good: thanks, bad: [{ go: hello }] }
               leave: {}
             """;
 
@@ -304,6 +319,7 @@ public final class TestPacks {
             agree: { pick: Agree }
             look: { pick: Look around, lines: [Hm.] }
             give: { pick: Give the cup }
+            flatter: { pick: Praise the soup }
             leave: { pick: Leave }
             """;
 
@@ -353,7 +369,23 @@ public final class TestPacks {
               follow: { name: Follow, text: Follow them. }
               inspect: { name: Examine, text: Find out about it. }
             degrees: { bad: Missed }
-            adds: { toughness: Tough, luck: Good luck }
+            adds: { toughness: Tough, luck: Good luck, skill: Skill }
+            skills: { charm: Charm }
+            """;
+
+    /** The file with the skills. */
+    public static final String SKILLS_FILE = "rules/skills.yml";
+
+    /** The file with how they are rolled. */
+    public static final String SKILL_CHECK_FILE = "rules/checks/skill.yml";
+
+    private static final String SKILL_CHECK =
+            """
+            total: "if(helped and not hurt, max(1d20, 1d20), if(hurt and not helped, min(1d20, 1d20), 1d20))"
+            adds: { skill: bonus }
+            asked: true
+            against: difficulty
+            degrees: { good: total >= against, bad: otherwise }
             """;
 
     /** The file with how to say it. */
