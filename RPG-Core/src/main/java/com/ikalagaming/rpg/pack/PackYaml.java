@@ -1,5 +1,6 @@
 package com.ikalagaming.rpg.pack;
 
+import com.ikalagaming.content.yaml.PlainResolver;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
@@ -10,9 +11,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.MarkedYAMLException;
 import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
-import org.yaml.snakeyaml.resolver.Resolver;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -23,7 +22,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Reads the YAML files packs are written in. Plain words stay words: only {@code true} and {@code
@@ -37,19 +35,6 @@ public final class PackYaml {
 
     /** How deep lists and objects may nest. A list can hold itself, so this also stops those. */
     private static final int MAX_DEPTH = 32;
-
-    /** The few plain words that aren't text. */
-    private static final class PlainResolver extends Resolver {
-        @Override
-        protected void addImplicitResolvers() {
-            addImplicitResolver(Tag.BOOL, Pattern.compile("true|false"), "tf");
-            addImplicitResolver(Tag.INT, Pattern.compile("[-+]?(?:0|[1-9]\\d*)"), "-+0123456789");
-            addImplicitResolver(
-                    Tag.FLOAT, Pattern.compile("[-+]?(?:0|[1-9]\\d*)\\.\\d+"), "-+0123456789");
-            addImplicitResolver(Tag.NULL, Pattern.compile("~|null|"), "~n\0");
-            addImplicitResolver(Tag.NULL, Pattern.compile("^$"), null);
-        }
-    }
 
     /**
      * Read a file.

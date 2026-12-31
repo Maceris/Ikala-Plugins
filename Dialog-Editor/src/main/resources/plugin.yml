@@ -1,0 +1,7 @@
+---
+name: Dialog-Editor
+version: 0.0.1-alpha
+description: A window for writing conversations as scripts and playing them
+authors: [maceris]
+main-class: com.ikalagaming.dialog.editor.DialogEditorPlugin
+dependencies: [Ikala-Graphics, Ikala-Content, Ikala-Dialog]

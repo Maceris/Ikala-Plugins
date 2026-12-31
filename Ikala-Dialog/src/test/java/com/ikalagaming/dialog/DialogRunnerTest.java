@@ -105,6 +105,18 @@ class DialogRunnerTest {
         assertNull(runner.offers(HELLO, stage).getFirst().locked());
     }
 
+    /** Whoever writes a dialog can see what keeps a reply back. */
+    @Test
+    void tellsWhyNot() {
+        assertEquals(DialogRunner.Why.TEST, runner.whyNot(HELLO, "buy", stage));
+        assertEquals(DialogRunner.Why.ALONE, runner.whyNot(HELLO, "gossip", stage));
+        assertNull(runner.whyNot(HELLO, "ask", stage));
+        facts.addAll(List.of("has money", "wife", "picked ask"));
+        assertNull(runner.whyNot(HELLO, "buy", stage), "It is only locked");
+        assertNull(runner.whyNot(HELLO, "gossip", stage));
+        assertEquals(DialogRunner.Why.PICKED, runner.whyNot(HELLO, "ask", stage));
+    }
+
     /** What the game has against a reply counts once it has all it needs. */
     @Test
     void gamesCanBeInTheWay() {

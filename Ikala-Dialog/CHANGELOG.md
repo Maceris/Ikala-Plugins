@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Why a reply isn't offered (`DialogRunner.whyNot`), for tools that show it to whoever writes
 - Lines the game starts with by itself count when looking for lines nothing leads to
 - Pools of words that many lines share, and voices with someone's own version of them (`Pools`)
 - Replies in menus, and menus of what the game finds to say (`menu`, `use`)

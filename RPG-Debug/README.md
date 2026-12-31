@@ -24,6 +24,14 @@ If nothing comes of a sentence, it also shows what the player is told.
 Shows what there is to tell about a thing on the map: what looking at it says, which changes with each look, and its card, next to
 that of any kind of thing. "As if it were" puts it in another state, to see what the texts make of that.
 
+## Conversations
+
+The window of [Dialog-Editor](../Dialog-Editor/README.md) on the packs of this game (`dialogs`). It writes into their files. The
+people, quests, items, memories, checks and scripts to choose from are those of the packs, and new quests, memories and messages can
+be made in it. Playing uses the packs' rules for the chances of checks, prices and attitudes, without a server or a map.
+
+`bin/dialogs [conversation]` starts it.
+
 ## Starting
 
 In the RPG's repository, `bin/sentences [map] [text] [thing] [kind of thing]` starts it. The options are:
@@ -34,7 +42,8 @@ In the RPG's repository, `bin/sentences [map] [text] [thing] [kind of thing]` st
 | `rpg.debug.text` | What is typed to start with |
 | `rpg.debug.thing` | A thing on the map to show in the other window, such as `torch` |
 | `rpg.debug.compare` | A kind of thing to show next to it, such as `base:oil_lantern` |
-| `rpg.debug.pictures` | A folder to save pictures to, going through the window like someone with a mouse. The game stops afterwards |
+| `rpg.debug.dialogs` | The conversation to write, such as `test_world:nell`, or a pack to begin with any of its conversations |
+| `rpg.debug.pictures` | A folder to save pictures to, going through the window like someone with a mouse. Conversations are changed in a copy of the packs there. The game stops afterwards |
 
 With `-Dikala.headless=1920x1080`, pictures need no window.
 
@@ -44,4 +53,6 @@ The right mouse button turns the view, the middle one moves it, and the wheel zo
 
 - **`Sentences` knows no window and no graphics,** so tests can use it.
 - **The window only says what to mark** (`highlights`), and `MapScene` marks it, so that something else can draw the map.
+- **What Dialog-Editor offers comes from the loaded packs** (`Things`), and each kind of effect is written and read back in one
+  place (`Effects`). A new effect or question of `RPG-Core` needs an entry there.
 - **Reasons come from the parser and what is known** (`Explanation`, `KnownWorld.objections`). Nothing here works them out again.

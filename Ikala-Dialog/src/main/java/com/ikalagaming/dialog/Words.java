@@ -44,10 +44,18 @@ public record Words(
     /** In a file, what several people say one after the other. */
     public static final String KEY_SCRIPT = "script";
 
-    private static final String KEY_ALSO = "also";
-    private static final String KEY_NOTE = "note";
-    private static final String KEY_TEXT = "text";
-    private static final String KEY_TODO = "todo";
+    /** In a file, what else can be typed to pick it. */
+    public static final String KEY_ALSO = "also";
+
+    /** In a file, what translators should know. */
+    public static final String KEY_NOTE = "note";
+
+    /** In a file, what is said. */
+    public static final String KEY_TEXT = "text";
+
+    /** In a file, what is still to be done. */
+    public static final String KEY_TODO = "todo";
+
     private static final String KEY_ADD = "add";
 
     /** Makes the lists unchangeable. */

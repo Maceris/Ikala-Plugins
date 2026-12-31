@@ -37,6 +37,8 @@ game says so with `Stage.obstacle`. It also says which effects end the conversat
 What is in a menu is offered with the menu's name. A reply with `use` is such a menu too, and the game says what is in it
 (`Stage.found`). Of what was picked then, `DialogRunner.found` is what the game calls it, and `named` the reply.
 
+`DialogRunner.whyNot` says why a reply isn't offered at all. Players are never told, but whoever writes the dialog wants to know.
+
 `Pools` holds the words that many lines share, and everyone's own versions of them. The game says which file is whose.
 
 `Told` hears what is wrong, with the dialog, the field, and a message that says how to fix it.

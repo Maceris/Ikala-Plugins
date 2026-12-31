@@ -19,6 +19,7 @@ import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
+import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
@@ -33,23 +34,50 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /** Reads what comes of the lines and replies in one file. */
-@RequiredArgsConstructor
-final class ConsequenceReader {
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+public final class ConsequenceReader {
 
-    private static final String KEY_SET_QUEST = "set_quest";
-    private static final String KEY_REMEMBER = "remember";
-    private static final String KEY_INTRODUCE = "introduce";
-    private static final String KEY_SET_STATE = "set_state";
-    private static final String KEY_TO = "to";
-    private static final String KEY_GIVE = "give";
-    private static final String KEY_ATTITUDE = "attitude";
-    private static final String KEY_MOVE = "move";
-    private static final String KEY_PAY = "pay";
-    private static final String KEY_AMOUNT = "amount";
-    private static final String KEY_FROM = "from";
-    private static final String KEY_FIGHT = "fight";
-    private static final String KEY_TRADE = "trade";
-    private static final String KEY_RUN = "run";
+    /** The key of: A quest that goes on. */
+    public static final String KEY_SET_QUEST = "set_quest";
+
+    /** The key of: Something that is remembered. */
+    public static final String KEY_REMEMBER = "remember";
+
+    /** The key of: Whose name the party learns. */
+    public static final String KEY_INTRODUCE = "introduce";
+
+    /** The key of: A state to put someone into. */
+    public static final String KEY_SET_STATE = "set_state";
+
+    /** The key of: Whom something is for. */
+    public static final String KEY_TO = "to";
+
+    /** The key of: New things for someone. */
+    public static final String KEY_GIVE = "give";
+
+    /** The key of: Who thinks better or worse of the one who talks. */
+    public static final String KEY_ATTITUDE = "attitude";
+
+    /** The key of: Things that change hands. */
+    public static final String KEY_MOVE = "move";
+
+    /** The key of: A payment. */
+    public static final String KEY_PAY = "pay";
+
+    /** The key of: How much is paid. */
+    public static final String KEY_AMOUNT = "amount";
+
+    /** The key of: Who pays. */
+    public static final String KEY_FROM = "from";
+
+    /** The key of: Who attacks. */
+    public static final String KEY_FIGHT = "fight";
+
+    /** The key of: Whom to trade with. */
+    public static final String KEY_TRADE = "trade";
+
+    /** The key of: A script to run. */
+    public static final String KEY_RUN = "run";
 
     /** The most of a kind of thing that can be given at once. */
     private static final int MOST = 50;

@@ -198,7 +198,18 @@ public sealed interface Consequence {
     record Run(@NonNull String script, @NonNull String label) implements Consequence {
         @Override
         public String toString() {
-            return "run " + script + ScriptReader.EXTENSION + ScriptReader.LABEL + label;
+            return "run " + written(script, label);
+        }
+
+        /**
+         * How packs write it.
+         *
+         * @param script The ID of the script.
+         * @param label The label to start at.
+         * @return It.
+         */
+        public static String written(@NonNull String script, @NonNull String label) {
+            return script + ScriptReader.EXTENSION + ScriptReader.LABEL + label;
         }
     }
 }

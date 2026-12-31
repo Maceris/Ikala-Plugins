@@ -1,0 +1,11 @@
+rootProject.name = 'Dialog-Editor'
+include ':Ikala-Core'
+project(':Ikala-Core').projectDir = new File('../../Ikala-Core')
+include ':Ikala-Dialog'
+project(':Ikala-Dialog').projectDir = new File('../Ikala-Dialog')
+include ':Ikala-Content'
+project(':Ikala-Content').projectDir = new File('../Ikala-Content')
+include ':Random'
+project(':Random').projectDir = new File('../Random')
+include ':Ikala-Graphics'
+project(':Ikala-Graphics').projectDir = new File('../Ikala-Graphics')

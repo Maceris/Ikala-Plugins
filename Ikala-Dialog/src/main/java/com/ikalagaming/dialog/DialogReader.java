@@ -36,47 +36,113 @@ import java.util.function.UnaryOperator;
 public final class DialogReader<T, E> {
 
     /** In a file, the start. */
-    static final String KEY_START = "start";
+    public static final String KEY_START = "start";
 
     /** In a file, what the others say. */
-    static final String KEY_LINES = "lines";
+    public static final String KEY_LINES = "lines";
 
     /** In a file, what can be answered. */
-    static final String KEY_REPLIES = "replies";
+    public static final String KEY_REPLIES = "replies";
 
     /** In a file, who takes part. */
-    static final String KEY_CAST = "cast";
+    public static final String KEY_CAST = "cast";
 
     /** In a file, where something leads. */
-    static final String KEY_GO = "go";
+    public static final String KEY_GO = "go";
 
     /** In a file, the dialog whose entries it also has. */
-    static final String KEY_PARENT = "parent";
+    public static final String KEY_PARENT = "parent";
 
     /** In a file, who has to be there. */
-    static final String KEY_WITH = "with";
+    public static final String KEY_WITH = "with";
 
-    private static final String KEY_WHO = "who";
-    private static final String KEY_OPTIONAL = "optional";
-    private static final String KEY_BY = "by";
-    private static final String KEY_IF = "if";
-    private static final String KEY_DO = "do";
-    private static final String KEY_ONCE = "once";
-    private static final String KEY_NEEDS = "needs";
-    private static final String KEY_PRICE = "price";
-    private static final String KEY_TEST = "test";
-    private static final String KEY_SAY = "say";
-    private static final String KEY_TODO = "todo";
-    private static final String KEY_CHECK = "check";
-    private static final String KEY_DIFFICULTY = "difficulty";
-    private static final String KEY_HELPS = "helps";
-    private static final String KEY_HURTS = "hurts";
-    private static final String KEY_RETRY = "retry";
-    private static final String KEY_THEN = "then";
-    private static final String KEY_POOL = "pool";
-    private static final String KEY_FACTS = "facts";
-    private static final String KEY_USE = "use";
-    private static final String KEY_MENU = "menu";
+    /** In a file, who a role is. */
+    public static final String KEY_WHO = "who";
+
+    /** In a file, whether it goes on without someone. */
+    public static final String KEY_OPTIONAL = "optional";
+
+    /** In a file, who says a line. */
+    public static final String KEY_BY = "by";
+
+    /** In a file, what has to be true. */
+    public static final String KEY_IF = "if";
+
+    /** In a file, what happens. */
+    public static final String KEY_DO = "do";
+
+    /** In a file, whether a reply is gone once it is picked. */
+    public static final String KEY_ONCE = "once";
+
+    /** In a file, what it takes to pick a reply. */
+    public static final String KEY_NEEDS = "needs";
+
+    /** In a file, what a reply costs. */
+    public static final String KEY_PRICE = "price";
+
+    /** In a file, what matters. */
+    public static final String KEY_TEST = "test";
+
+    /** In a file, what is said about that. */
+    public static final String KEY_SAY = "say";
+
+    /** In a file, what is still to be done. */
+    public static final String KEY_TODO = "todo";
+
+    /** In a file, what is tried. */
+    public static final String KEY_CHECK = "check";
+
+    /** In a file, how hard that is. */
+    public static final String KEY_DIFFICULTY = "difficulty";
+
+    /** In a file, what makes it easier. */
+    public static final String KEY_HELPS = "helps";
+
+    /** In a file, what makes it harder. */
+    public static final String KEY_HURTS = "hurts";
+
+    /** In a file, whether it can be tried again. */
+    public static final String KEY_RETRY = "retry";
+
+    /** In a file, where each way it can go leads. */
+    public static final String KEY_THEN = "then";
+
+    /** In a file, the shared words. */
+    public static final String KEY_POOL = "pool";
+
+    /** In a file, what words can know besides what is so. */
+    public static final String KEY_FACTS = "facts";
+
+    /** In a file, what finds more to say. */
+    public static final String KEY_USE = "use";
+
+    /** In a file, the replies in a menu. */
+    public static final String KEY_MENU = "menu";
+
+    /** The fields of a line, in the order people read them best. */
+    public static final List<String> LINE_FIELDS =
+            List.of(KEY_BY, KEY_POOL, KEY_FACTS, KEY_DO, KEY_GO, KEY_REPLIES, KEY_TODO);
+
+    /** The fields of a reply, in the order people read them best. */
+    public static final List<String> REPLY_FIELDS =
+            List.of(
+                    KEY_IF,
+                    KEY_WITH,
+                    KEY_ONCE,
+                    KEY_NEEDS,
+                    KEY_PRICE,
+                    KEY_CHECK,
+                    KEY_DIFFICULTY,
+                    KEY_HELPS,
+                    KEY_HURTS,
+                    KEY_RETRY,
+                    KEY_THEN,
+                    KEY_MENU,
+                    KEY_USE,
+                    KEY_POOL,
+                    KEY_DO,
+                    KEY_GO,
+                    KEY_TODO);
 
     /** What only means something with a check. */
     private static final List<String> TRIAL =

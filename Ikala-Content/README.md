@@ -47,6 +47,20 @@ Properties are numbers, and products are what it turns into. What the names mean
 name parents. Games whose files aren't KVT parse them their own way, then use `TagFile.declarations` and
 `ContentLoader.addMaterials`.
 
+## YAML
+
+`YamlText` changes files that people write. It is given what the file should say, and writes only the entries that differ, so
+comments, the order and the layout of everything else stay:
+
+```java
+YamlText file = YamlText.of(text, 2);            // New entries get lines of their own down to this depth
+Map<String, Object> value = file.value();        // A copy, to change
+file = file.with(value).rename(List.of("lines", "hello"), "greeting");
+Files.writeString(path, file.text());
+```
+
+`PlainResolver` reads `yes`, `no`, `on` and `off` as the texts they are.
+
 ## KVT
 
 The `kvt` package reads and writes key value trees, as text for files people write and as bytes for saves and networks.

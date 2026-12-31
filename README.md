@@ -12,6 +12,7 @@ Each plugin will likely have it's own README, but below are high level descripti
 * `Factory-Client` - The client-side part of a factory game.
 * `Factory-Core` - The core of a factory game.
 * `Factory-Server` - The server-side part of a factory game.
+* `Dialog-Editor` - A window for writing the conversations of a game and playing them.
 * `Ikala-Audio` - Plays and mixes streams of audio.
 * `Ikala-Characters` - Character and animal design: body plans with swappable parts, sliders, palettes and FX, plus their animation.
 * `Ikala-Content` - Reads games' content folders, tags, materials and key value trees (KVT).

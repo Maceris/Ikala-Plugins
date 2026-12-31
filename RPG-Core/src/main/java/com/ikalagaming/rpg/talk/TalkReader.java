@@ -70,9 +70,16 @@ public final class TalkReader {
     private static final String KEY_BY = "by";
     private static final String KEY_MAP = "map";
     private static final String KEY_AREA = "area";
-    private static final String KEY_GO = "go";
-    private static final String KEY_OF = "of";
-    private static final String KEY_GIVER = "giver";
+
+    /** The key of the line a watch leads to. */
+    public static final String KEY_GO = "go";
+
+    /** The key of whose a quest or memory is. */
+    public static final String KEY_OF = "of";
+
+    /** The key of who gives a quest. */
+    public static final String KEY_GIVER = "giver";
+
     private static final String KEY_STEPS = "steps";
     private static final String KEY_INTRODUCES = "introduces";
     private static final String KEY_CAST = "cast";
@@ -606,12 +613,22 @@ public final class TalkReader {
 
         @Override
         public After after(@NonNull Consequence effect) {
-            return switch (effect) {
-                case Consequence.Fight fight -> After.NOTHING;
-                case Consequence.Trade trade -> After.NOTHING;
-                case Consequence.Run run -> After.CONVERSATION;
-                default -> After.ANYTHING;
-            };
+            return TalkReader.after(effect);
         }
+    }
+
+    /**
+     * What can come after an effect.
+     *
+     * @param effect The effect.
+     * @return What. A fight and the trade window end a conversation, and scripts take time.
+     */
+    public static DialogGame.After after(@NonNull Consequence effect) {
+        return switch (effect) {
+            case Consequence.Fight fight -> DialogGame.After.NOTHING;
+            case Consequence.Trade trade -> DialogGame.After.NOTHING;
+            case Consequence.Run run -> DialogGame.After.CONVERSATION;
+            default -> DialogGame.After.ANYTHING;
+        };
     }
 }

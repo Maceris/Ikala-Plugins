@@ -255,12 +255,47 @@ public final class DialogRunner<T, E> {
         return first(place.dialog(), trial.then().get(result), stage);
     }
 
+    /** Why a reply isn't offered. */
+    public enum Why {
+        /** Its condition isn't true. */
+        TEST,
+        /** Somebody isn't there. */
+        ALONE,
+        /** What is tried by it was settled before. */
+        SETTLED,
+        /** It was picked before, and can only be picked once. */
+        PICKED
+    }
+
+    /**
+     * Why something can't be answered now, which nobody who plays is told.
+     *
+     * @param place Where the conversation is.
+     * @param name The name of a reply of the line there, or of one in a menu.
+     * @param stage How things are.
+     * @return Why, or null if it is offered. For one in a menu, that is about itself alone.
+     */
+    public Why whyNot(@NonNull Place place, @NonNull String name, @NonNull Stage<T> stage) {
+        return whyNot(name, dialogs.get(place.dialog()).replies().get(name), stage);
+    }
+
+    private Why whyNot(
+            @NonNull String name, @NonNull Dialog.Reply<T, E> reply, @NonNull Stage<T> stage) {
+        if (reply.test() != null && !stage.isTrue(reply.test())) {
+            return Why.TEST;
+        }
+        if (!reply.with().stream().allMatch(stage::isThere)) {
+            return Why.ALONE;
+        }
+        if (reply.trial() != null && stage.isSettled(name)) {
+            return Why.SETTLED;
+        }
+        return reply.isOnce() && stage.wasPicked(name) ? Why.PICKED : null;
+    }
+
     private boolean isOffered(
             @NonNull String name, @NonNull Dialog.Reply<T, E> reply, @NonNull Stage<T> stage) {
-        return (reply.test() == null || stage.isTrue(reply.test()))
-                && reply.with().stream().allMatch(stage::isThere)
-                && (reply.trial() == null || !stage.isSettled(name))
-                && !(reply.isOnce() && stage.wasPicked(name));
+        return whyNot(name, reply, stage) == null;
     }
 
     private String locked(
