@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -107,7 +108,12 @@ final class Party {
         state.attach(Parts.ORDERS, who, state.get(Parts.ORDERS, who).hold());
     }
 
-    private long time() {
+    /**
+     * Which step of time it is.
+     *
+     * @return The step.
+     */
+    long time() {
         final Session session = state.shared(Parts.SESSION);
         return session == null ? 0 : session.time();
     }
@@ -149,6 +155,21 @@ final class Party {
     }
 
     /**
+     * Tell players what was said.
+     *
+     * @param listeners The characters who hear it.
+     * @param said What was said.
+     */
+    void tellSaid(@NonNull List<Long> listeners, @NonNull ToClient.Said said) {
+        listeners.stream()
+                .map(one -> state.get(Parts.CONTROL, one))
+                .filter(Objects::nonNull)
+                .map(Control::player)
+                .distinct()
+                .forEach(player -> narrator.tell(player, said));
+    }
+
+    /**
      * Tell every player who sees it that a thing lost some of what tells how well it is.
      *
      * @param thing The thing.
@@ -177,7 +198,14 @@ final class Party {
         return out;
     }
 
-    private boolean isWatching(long who, long thing) {
+    /**
+     * Whether a character sees something.
+     *
+     * @param who The character.
+     * @param thing The thing.
+     * @return True if so.
+     */
+    boolean isWatching(long who, long thing) {
         final ThingView view = state.get(Parts.KNOWLEDGE, who).view(surroundings.id(thing));
         return view != null && view.inSight();
     }

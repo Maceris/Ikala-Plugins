@@ -62,6 +62,9 @@ public final class TextPlayer {
     private final ReentrantLock lock = new ReentrantLock();
     private final LoadedPacks packs;
 
+    /** The conversations in earshot, and the quests. */
+    private final Conversations talks;
+
     /** The language the player types in. */
     private final PackLanguage language;
 
@@ -70,6 +73,9 @@ public final class TextPlayer {
 
     /** What the player knows of each thing. */
     private final Map<ThingId, ThingView> things = new HashMap<>();
+
+    /** Whose names the player knows, besides those of their own characters. */
+    private List<ThingId> introduced = List.of();
 
     /** The areas the player knows. */
     private final Set<ThingId> places = new LinkedHashSet<>();
@@ -162,6 +168,7 @@ public final class TextPlayer {
         this.surface = surface;
         language = languages.getFirst();
         narration = new Narration(packs, languages);
+        talks = new Conversations(packs, narration);
     }
 
     /**
@@ -195,6 +202,19 @@ public final class TextPlayer {
                 }
                 case ToClient.Told told -> tell(told);
                 case ToClient.Lost lost -> lose(lost);
+                case ToClient.Introduced now -> introduced = now.all();
+                case ToClient.Said said -> talks.hear(said, known()).forEach(surface::print);
+                case ToClient.Talking now -> converse(now);
+                case ToClient.Quests now ->
+                        talks.update(now.all())
+                                .forEach(
+                                        task ->
+                                                surface.print(
+                                                        new Line(
+                                                                talks.written(task, known()),
+                                                                Line.Kind.QUEST,
+                                                                List.of(),
+                                                                null)));
                 case ToClient.Checked now -> checked = now.number();
             }
             ++version;
@@ -202,6 +222,91 @@ public final class TextPlayer {
         } finally {
             lock.unlock();
         }
+    }
+
+    private void converse(@NonNull ToClient.Talking now) {
+        final Conversation before = talk();
+        for (Conversation talk : talks.update(now.all(), known(), own())) {
+            if (!surface.showsTalks()) {
+                surface.print(
+                        new Line(
+                                talks.written(talk, known()),
+                                Line.Kind.QUESTION,
+                                List.of(talk.with()),
+                                null));
+            }
+        }
+        final Conversation after = talk();
+        if (after != null && (before == null || before.number() != after.number())) {
+            // Numbers are for what was asked last
+            asked = null;
+        }
+    }
+
+    /** The conversation that typing can answer in, or null. */
+    private Conversation talk() {
+        final Conversation mine = self == null ? null : talks.of(self);
+        if (mine != null && !mine.isOver()) {
+            return mine;
+        }
+        return own().stream()
+                .map(talks::of)
+                .filter(talk -> talk != null && !talk.isOver())
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Pick something to answer in a conversation.
+     *
+     * @param talk The conversation.
+     * @param answer Which of the answers, from 0.
+     */
+    private void pick(@NonNull Conversation talk, int answer) {
+        final Conversation.Answer picked = talk.answers().get(answer);
+        asked = null;
+        if (picked.reason() != null) {
+            print(picked.reason());
+            return;
+        }
+        surface.send(new ToServer.Answer(talk.who(), talk.number(), picked.reply()));
+        check();
+    }
+
+    /**
+     * Pick something to answer in the conversation of one of the player's characters.
+     *
+     * @param who The character.
+     * @param answer Which of the answers, from 0. Nothing happens if there is no such answer.
+     */
+    public void reply(@NonNull ThingId who, int answer) {
+        whenReady(
+                () -> {
+                    final Conversation talk = talks.of(who);
+                    if (talk != null
+                            && own().contains(who)
+                            && answer >= 0
+                            && answer < talk.answers().size()) {
+                        pick(talk, answer);
+                    }
+                });
+    }
+
+    /**
+     * Be done with a conversation, whether it is over or not. One of someone else's characters is
+     * only no longer shown until something else is said in it.
+     *
+     * @param who The character who talks.
+     */
+    public void endTalk(@NonNull ThingId who) {
+        whenReady(
+                () -> {
+                    final Conversation talk = talks.of(who);
+                    if (talk != null && !talk.isOver() && own().contains(who)) {
+                        surface.send(new ToServer.EndTalk(who));
+                    }
+                    talks.forget(who);
+                });
     }
 
     /**
@@ -260,7 +365,15 @@ public final class TextPlayer {
             return false;
         }
         final ToClient.Plan plan = plans.get(who);
-        return isDone(who) || plan.held();
+        return isDone(who) || plan.held() || isTalking(who, plan);
+    }
+
+    /** Whether a character is in the middle of a conversation, and it is the player's turn. */
+    private boolean isTalking(@NonNull ThingId who, @NonNull ToClient.Plan plan) {
+        final Conversation talk = talks.of(who);
+        return talk != null
+                && !talk.isOver()
+                && new Step.Talk(talk.with()).equals(plan.steps().getFirst());
     }
 
     /**
@@ -292,7 +405,7 @@ public final class TextPlayer {
     }
 
     private Known known() {
-        return Known.of(things.values(), own());
+        return Known.of(things.values(), own()).introducedTo(introduced);
     }
 
     private void say(@NonNull String message, @NonNull Map<String, ?> values) {
@@ -318,6 +431,9 @@ public final class TextPlayer {
         }
         final Map<String, String> values = new HashMap<>();
         told.values().forEach(value -> values.put(value.name(), value.value()));
+        if (MessageIds.TALK_OVER.equals(told.message())) {
+            talks.forget(ThingId.parse(values.get(MessageIds.WHO)));
+        }
         final List<ThingId> about =
                 Stream.of(MessageIds.THING, MessageIds.WHO, MessageIds.INSTRUMENT)
                         .map(values::get)
@@ -526,23 +642,38 @@ public final class TextPlayer {
     }
 
     private KnownWorld world() {
-        return new KnownWorld(packs, self, own(), things.values()).with(places);
+        return new KnownWorld(packs, self, own(), things.values())
+                .introducedTo(introduced)
+                .with(places);
     }
 
     private void understand(@NonNull String text) {
+        final Conversation talk = talk();
+        if (talk != null) {
+            final int number = asked == null ? number(text) - 1 : -1;
+            final int called =
+                    number >= 0 && number < talk.answers().size() ? number : talk.called(text);
+            if (called >= 0) {
+                pick(talk, called);
+                return;
+            }
+        }
         final KnownWorld world = world();
         final Answer<ThingId> answer = language.understand(text, world, mentioned);
-        if (answer instanceof Answer.Understood<ThingId> || asked == null) {
-            answer(new Asked(text, mentioned), answer, world);
-            return;
+        if (!(answer instanceof Answer.Understood<ThingId>)) {
+            // Not a whole new thing to do, so it may be what was asked about
+            final Reply<ThingId> reply = asked == null ? null : reply(text, world);
+            if (reply != null) {
+                takeReply(reply, world);
+                return;
+            }
+            final int part = talk == null ? -1 : talk.partly(text);
+            if (part >= 0) {
+                pick(talk, part);
+                return;
+            }
         }
-        // Not a whole new thing to do, so it may be what was asked about
-        final Reply<ThingId> reply = reply(text, world);
-        if (reply == null) {
-            answer(new Asked(text, mentioned), answer, world);
-            return;
-        }
-        takeReply(reply, world);
+        answer(new Asked(text, mentioned), answer, world);
     }
 
     /**
@@ -717,6 +848,7 @@ public final class TextPlayer {
         final ThingId to =
                 switch (step) {
                     case Step.GoTo(ThingId thing) when isFar(who, thing) -> thing;
+                    case Step.Talk(ThingId whom) when isFar(who, whom) -> whom;
                     case Step.Act act when isFar(who, act.patient()) -> act.patient();
                     case Step.WalkInto(String map, String area) -> Places.area(map, area);
                     default -> null;
@@ -834,7 +966,12 @@ public final class TextPlayer {
                 waiting = null;
                 stops.merge(who, 1, Integer::sum);
                 surface.send(new ToServer.Stop(who));
+                final Conversation talk = talks.of(who);
+                if (talk != null && !talk.isOver()) {
+                    surface.send(new ToServer.EndTalk(who));
+                }
             }
+            case QUESTS -> tellQuests();
             case CARRY_ON ->
                     surface.send(
                             situation.paused()
@@ -862,9 +999,17 @@ public final class TextPlayer {
             case HELP -> say(MessageIds.HELP, Map.of());
             case SAVE -> surface.save();
             case QUIT -> surface.quit();
-            case GO_TO, LEAVE, FOLLOW ->
+            case GO_TO, LEAVE, FOLLOW, TALK ->
                     throw new IllegalArgumentException(command + " is for the server");
         }
+    }
+
+    private void tellQuests() {
+        final List<Task> left = talks.tasks().stream().filter(task -> !task.isOver()).toList();
+        if (left.isEmpty()) {
+            say(MessageIds.QUEST_NONE, Map.of());
+        }
+        left.forEach(task -> print(talks.written(task, known())));
     }
 
     /** Whoever else of the player's could act now, or null. */
@@ -966,6 +1111,8 @@ public final class TextPlayer {
                                 situation,
                                 plans,
                                 stops,
+                                talks.all(),
+                                talks.tasks(),
                                 asked == null
                                         ? null
                                         : new Moment.Question(

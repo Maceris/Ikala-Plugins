@@ -124,6 +124,9 @@ class NarrationTest {
         assertEquals(
                 "Ada misses.",
                 narration.tell(missed, Known.of(List.of(cook, goose), Set.of(COOK, GOOSE))));
+        assertEquals(
+                "Ada misses.",
+                narration.tell(missed, known(cook, goose).introducedTo(List.of(COOK))));
     }
 
     /**

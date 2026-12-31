@@ -272,6 +272,55 @@ public final class TestPacks {
                 links:
                   way_out: { area: gate, to: trip:field, arrive: edge }
                 """);
+        write("trip/blueprints/smith.yml", "{ tags: [creature], round: 0.3, height: 1.7 }");
+        write("trip/memory.yml", "{ saw_crumbs: { of: party }, was_bitten: { of: character } }");
+        write(
+                "trip/quests/crumbs.yml",
+                """
+                of: party
+                giver: rules:goose
+                introduces: [rules:goose]
+                steps: [asked_twice]
+                achieved: "carries(party, rules:mug)"
+                """);
+        write(
+                "trip/dialogs/goose.yml",
+                """
+                cast:
+                  goose: rules:goose
+                  smith: { who: smith, optional: true }
+                start:
+                  - { if: "quest(crumbs!completed)", go: content }
+                  - { go: honk }
+                lines:
+                  honk: { replies: [ask, ask_smith, annoy, show, leave] }
+                  wants_crumbs:
+                    do: { set_quest: crumbs!accepted }
+                    go: honk
+                  rumbles:
+                    by: smith
+                    do: [{ remember: saw_crumbs }, { set_quest: crumbs!asked_twice }, { introduce: smith }]
+                    go: honk
+                  bites:
+                    do: [{ remember: was_bitten }, { set_state: mood!angry }]
+                    go: honk
+                  thanks:
+                    do: { set_quest: crumbs!completed }
+                    go: content
+                  content: {}
+                replies:
+                  ask: { if: "quest(crumbs!unknown)", go: wants_crumbs }
+                  ask_smith:
+                    if: "quest(crumbs!accepted) and not remembers(party, saw_crumbs)"
+                    with: [smith]
+                    go: rumbles
+                  annoy: { once: true, go: bites }
+                  show:
+                    if: "quest(crumbs!active)"
+                    needs: [{ test: "carries(actor, rules:mug)", say: empty }]
+                    go: thanks
+                  leave: {}
+                """);
         write(
                 "trip/maps/field.yml",
                 """

@@ -11,6 +11,7 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.TalkWords;
 import com.ikalagaming.textcommand.LanguageReader;
 import com.ikalagaming.textcommand.Line;
 import com.ikalagaming.textcommand.Value;
@@ -184,6 +185,12 @@ public final class Sayings {
     /** How a number is written that is between two others. */
     private String range = "{least}-{most}";
 
+    /** What people say in conversations. */
+    final TalkWords talk;
+
+    /** What there is to read about quests, by their IDs and then their states. */
+    final Map<String, Map<String, String>> quests;
+
     /** The packs. */
     private final LoadedPacks packs;
 
@@ -237,6 +244,8 @@ public final class Sayings {
         this.packs = packs;
         this.names = names;
         this.wording = wording;
+        talk = TalkWords.read(packs.packs(), code, new Problems());
+        quests = TalkWords.quests(packs.packs(), code, new Problems());
         final Schema infoSchema = infoSchema(nameFields);
         for (PackManifest pack : packs.packs().packs()) {
             pack.find(PackLanguage.path(code, GAME_FILE)).ifPresent(this::readGame);

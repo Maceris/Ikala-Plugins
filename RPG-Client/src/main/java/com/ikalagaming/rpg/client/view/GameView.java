@@ -228,6 +228,11 @@ public final class GameView {
                             }
 
                             @Override
+                            public boolean showsTalks() {
+                                return true;
+                            }
+
+                            @Override
                             public boolean asksForRolls() {
                                 return true;
                             }

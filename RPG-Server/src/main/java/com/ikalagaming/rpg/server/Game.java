@@ -86,6 +86,12 @@ public final class Game {
     /** Works out what comes of things, and what happens by itself. */
     private final Happenings happenings;
 
+    /** Keeps quests and what is remembered. */
+    private final Stories stories;
+
+    /** Has characters talk to people. */
+    private final Conversations conversations;
+
     /** Has characters do things. */
     private final Actions actions;
 
@@ -135,7 +141,9 @@ public final class Game {
                         });
         turns = new Turns(state, surroundings, party, stepsPerRound);
         happenings = new Happenings(state, surroundings, party, stepsPerRound);
-        actions = new Actions(state, surroundings, party, happenings, stepsPerRound);
+        stories = new Stories(state, surroundings, party);
+        conversations = new Conversations(state, surroundings, party, happenings, stories);
+        actions = new Actions(state, surroundings, party, happenings, conversations, stepsPerRound);
         perception = new Perception(state, surroundings);
     }
 
@@ -438,7 +446,8 @@ public final class Game {
      * @param client The way to them.
      */
     public void join(@NonNull String player, @NonNull Client client) {
-        final Teller teller = new Teller(state, surroundings, party, player, client);
+        final Teller teller =
+                new Teller(state, surroundings, party, conversations, stories, player, client);
         final boolean isNew = players.put(player, teller) == null;
         teller.send(new ToClient.Welcome(player, session().host()));
         if (isNew) {
@@ -563,6 +572,18 @@ public final class Game {
                     state.attach(Parts.ROLLING, entity, new Rolling(rolling.step(), true));
                 }
             }
+            case ToServer.Answer(ThingId who, int number, String reply) -> {
+                final Long entity = own(player, who);
+                if (entity != null) {
+                    conversations.pick(entity, number, reply);
+                }
+            }
+            case ToServer.EndTalk(ThingId who) -> {
+                final Long entity = own(player, who);
+                if (entity != null) {
+                    conversations.end(entity, true);
+                }
+            }
             case ToServer.Pause(boolean on) -> pause(player, on);
             case ToServer.KeepPausing(boolean hostOnly) -> keepPausing(player, hostOnly);
             case ToServer.Give(ThingId who, String to) -> give(player, who, to);
@@ -614,6 +635,7 @@ public final class Game {
                 switch (step) {
                     case Step.GoTo(ThingId to) -> to;
                     case Step.Follow(ThingId whom) -> whom;
+                    case Step.Talk(ThingId whom) -> whom;
                     case Step.Act act -> act.patient();
                     case Step.ActAt act -> act.instrument();
                     case Step.WalkTo walk -> null;
@@ -762,6 +784,8 @@ public final class Game {
                         inside.getOrDefault(encounter.id(), List.of()));
             }
         }
+        stories.refresh();
+        conversations.pass();
         state.share(
                 Parts.SESSION,
                 new Session(now.host(), now.time() + 1, now.paused(), now.hostPauses()));

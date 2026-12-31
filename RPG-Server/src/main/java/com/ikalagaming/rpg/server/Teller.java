@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Tells one player what changed since they were last told, out of what their characters know. All
@@ -31,6 +32,12 @@ final class Teller {
     /** The party. */
     private final Party party;
 
+    /** Knows who talks. */
+    private final Conversations conversations;
+
+    /** Knows the quests. */
+    private final Stories stories;
+
     /** The player's ID. */
     private final String player;
 
@@ -43,6 +50,18 @@ final class Teller {
     /** What the player's characters have to do, as they were told. */
     private final Map<ThingId, ToClient.Plan> plans = new HashMap<>();
 
+    /** The conversations in earshot, as they were told, or null before that. */
+    private List<ToClient.Talk> talks;
+
+    /** How much was said in each, as far as the player heard, by who talks. */
+    private final Map<ThingId, Integer> heard = new HashMap<>();
+
+    /** Whose names the player knows, as they were told. */
+    private List<ThingId> introduced = List.of();
+
+    /** The quests, as they were told, or null before that. */
+    private List<ToClient.QuestState> quests;
+
     /** The party and the clock, as they were told, or null before that. */
     private ToClient.Situation situation;
 
@@ -52,7 +71,20 @@ final class Teller {
      * @param message The message.
      */
     void send(@NonNull ToClient message) {
+        if (message instanceof ToClient.Said said) {
+            heard.put(said.who(), said.number());
+            // The line before may have told whose this is
+            introduce();
+        }
         client.send(RecordTrees.toBytes(ToClient.class, message));
+    }
+
+    private void introduce() {
+        final List<ThingId> now = stories.introduced(player, things.values());
+        if (!now.equals(introduced)) {
+            introduced = now;
+            send(new ToClient.Introduced(now));
+        }
     }
 
     /**
@@ -92,6 +124,29 @@ final class Teller {
         news.forEach(this::send);
         plans.clear();
         plans.putAll(doing);
+
+        introduce();
+        final List<ToClient.QuestState> tasks = stories.known(player);
+        if (!tasks.equals(quests)) {
+            quests = tasks;
+            send(new ToClient.Quests(tasks));
+        }
+
+        final List<ToClient.Talk> talking = conversations.heardBy(player);
+        for (ToClient.Talk talk : talking) {
+            final ToClient.Said last =
+                    Objects.equals(heard.get(talk.who()), talk.number())
+                            ? null
+                            : conversations.last(talk.who());
+            if (last != null) {
+                send(last);
+            }
+        }
+        heard.keySet().removeIf(who -> talking.stream().noneMatch(talk -> talk.who().equals(who)));
+        if (!talking.equals(talks)) {
+            talks = talking;
+            send(new ToClient.Talking(talking));
+        }
     }
 
     /**

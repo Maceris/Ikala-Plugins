@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Going through a dialog: what is said next, what can be answered, and why not (`DialogRunner`)
 - Reading dialogs and their words from files, with conditions and effects that a game brings
 - Parents, whose lines and replies other dialogs can use
 - Finding mistakes in how dialogs go, and in their words

@@ -3,8 +3,8 @@
 Conversations kept as files that people can read: who says what, what can be answered, when, and what comes of it. The words
 are in files of their own, one for each language. This knows no game. A game brings what can be asked and what can happen.
 
-It reads the files, puts dialogs together with their parents, finds mistakes, and writes a dialog down as a script. It
-doesn't run conversations yet.
+It reads the files, puts dialogs together with their parents, finds mistakes, writes a dialog down as a script, and works out how
+a conversation goes on. The game keeps where it is, says the lines and carries out what comes of them.
 
 ## Using it
 
@@ -18,6 +18,17 @@ Dialog<Formula, Effect> own = new DialogReader<>(id, new Game(), this::fullId, t
 SortedMap<String, Dialog<Formula, Effect>> dialogs = DialogReader.join(all, told);   // with what parents bring
 new DialogChecker<>(dialogs, told).check();                                          // what is probably a mistake
 new DialogText<>(dialogs.get(id), words::get, Effect::describe).write();             // as a script
+```
+
+Running one takes a `Stage`, which says whether a condition is true, whether someone is there, and what was picked before:
+
+```java
+DialogRunner<Formula, Effect> runner = new DialogRunner<>(dialogs);
+Place place = runner.start(id, stage);                  // null if nothing fits
+List<Offer> offers = runner.offers(place, stage);       // what can be answered, and why something can't be
+Reply<Formula, Effect> reply = runner.pick(place, "ask", stage);   // null if it can't be picked
+place = reply == null ? place : runner.after(place, reply, stage); // null at the end
+place = runner.next(place, stage);                      // for a line that goes on by itself
 ```
 
 `Told` hears what is wrong, with the dialog, the field, and a message that says how to fix it.

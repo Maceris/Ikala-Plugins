@@ -59,6 +59,9 @@ final class Actions {
     /** Works out what comes of what they do. */
     private final Happenings happenings;
 
+    /** Has them talk. */
+    private final Conversations conversations;
+
     /** How many steps of time a round has. */
     private final int stepsPerRound;
 
@@ -102,6 +105,7 @@ final class Actions {
             case Step.WalkInto walk -> walkInto(who, walk, time);
             case Step.GoTo go -> goTo(who, go.thing(), time);
             case Step.Follow follow -> follow(who, follow.whom(), time);
+            case Step.Talk talk -> talk(who, talk.whom(), time);
             case Step.Act act -> act(who, act, time);
             case Step.ActAt act -> actAt(who, act, time);
             case Step.Leave leave -> leave(who, leave, time);
@@ -298,6 +302,23 @@ final class Actions {
     private void goTo(long who, @NonNull ThingId thing, long time) {
         if (reach(who, thing, time)) {
             finish(who);
+        }
+    }
+
+    /**
+     * Go on walking up to someone, and then talk to them until that is over.
+     *
+     * @param who The character.
+     * @param whom Whom to talk to.
+     * @param time Which step of time it is.
+     */
+    private void talk(long who, @NonNull ThingId whom, long time) {
+        if (conversations.isTalking(who, whom) || !reach(who, whom, time)) {
+            return;
+        }
+        final String obstacle = conversations.start(who, state.find(whom).orElseThrow());
+        if (obstacle != null) {
+            fail(who, obstacle, new ToClient.Value(MessageIds.THING, whom.toString()));
         }
     }
 

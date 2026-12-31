@@ -1,0 +1,129 @@
+package com.ikalagaming.dialog;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Tests going through dialogs. */
+class DialogRunnerTest {
+
+    private static final String SMITH =
+            """
+            cast: { smith: smith, wife: { who: wife, optional: true } }
+            start: [{ if: at night, go: closed }, { if: at day, go: hello }]
+            lines:
+              hello: { replies: [buy, gossip, ask, leave] }
+              closed: { go: [{ if: urgent, go: hello }] }
+              sold: { go: other/end }
+            replies:
+              buy:
+                if: has money
+                needs: [{ test: strong, say: too_weak }, { test: rich, say: too_poor }]
+                go: sold
+              gossip: { with: [wife], go: sold }
+              ask: { once: true, go: hello }
+              leave: {}
+            """;
+
+    private static final String OTHER =
+            "{ cast: { smith: smith }, start: [{ go: end }], lines: { end: {} } }";
+
+    private static final DialogRunner.Place HELLO = new DialogRunner.Place("town:smith", "hello");
+
+    /** Whatever is in here is so. */
+    private final Set<String> facts = new HashSet<>();
+
+    private final DialogRunner.Stage<String> stage =
+            new DialogRunner.Stage<>() {
+                @Override
+                public boolean isTrue(String test) {
+                    return facts.contains(test);
+                }
+
+                @Override
+                public boolean isThere(String role) {
+                    return facts.contains(role);
+                }
+
+                @Override
+                public boolean wasPicked(String reply) {
+                    return facts.contains("picked " + reply);
+                }
+            };
+
+    private final DialogRunner<String, String> runner =
+            new DialogRunner<>(
+                    new TestDialogs().with("town:smith", SMITH).with("town:other", OTHER).join());
+
+    /** The first way that fits is the one taken, and there may be none. */
+    @Test
+    void theFirstThatFitsIsTaken() {
+        assertNull(runner.start("town:smith", stage));
+        facts.add("at day");
+        assertEquals(HELLO, runner.start("town:smith", stage));
+        facts.add("at night");
+        final DialogRunner.Place closed = runner.start("town:smith", stage);
+        assertEquals("closed", closed.line());
+        assertNull(runner.next(closed, stage));
+        facts.add("urgent");
+        assertEquals(HELLO, runner.next(closed, stage));
+    }
+
+    /** Players are only told about replies that fit, and the first reason why one is locked. */
+    @Test
+    void repliesAreOfferedLockedOrLeftOut() {
+        assertEquals(List.of("ask", "leave"), offered());
+        facts.addAll(List.of("has money", "wife", "picked ask"));
+        assertEquals(List.of("buy", "gossip", "leave"), offered());
+        assertEquals("town:too_weak", runner.offers(HELLO, stage).getFirst().locked());
+        facts.add("strong");
+        assertEquals("town:too_poor", runner.offers(HELLO, stage).getFirst().locked());
+        facts.add("rich");
+        assertNull(runner.offers(HELLO, stage).getFirst().locked());
+    }
+
+    private List<String> offered() {
+        return runner.offers(HELLO, stage).stream().map(DialogRunner.Offer::reply).toList();
+    }
+
+    /** What is picked is looked at again, whatever was offered. */
+    @Test
+    void onlyWhatIsPossibleCanBePicked() {
+        assertNull(runner.pick(HELLO, "nonsense", stage));
+        assertNull(runner.pick(HELLO, "buy", stage));
+        facts.addAll(List.of("has money", "strong"));
+        assertNull(runner.pick(HELLO, "buy", stage));
+        facts.add("rich");
+        assertNotNull(runner.pick(HELLO, "buy", stage));
+        assertNull(runner.pick(new DialogRunner.Place("town:smith", "sold"), "leave", stage));
+    }
+
+    /** A reply leads on, into another dialog if it says so, or ends the conversation. */
+    @Test
+    void repliesLeadOn() {
+        final DialogRunner.Place sold =
+                runner.after(HELLO, runner.pick(HELLO, "ask", stage), stage);
+        assertEquals(HELLO, sold);
+        assertNull(runner.after(HELLO, runner.pick(HELLO, "leave", stage), stage));
+        final DialogRunner.Place end =
+                runner.next(new DialogRunner.Place("town:smith", "sold"), stage);
+        assertEquals(new DialogRunner.Place("town:other", "end"), end);
+        assertNull(runner.next(end, stage));
+    }
+
+    /** Saves can be about lines that are gone. */
+    @Test
+    void placesCanBeGone() {
+        assertTrue(runner.has(HELLO));
+        assertFalse(runner.has(new DialogRunner.Place("town:smith", "gone")));
+        assertFalse(runner.has(new DialogRunner.Place("town:gone", "hello")));
+    }
+}

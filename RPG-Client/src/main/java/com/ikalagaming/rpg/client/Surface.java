@@ -63,6 +63,15 @@ public interface Surface {
     }
 
     /**
+     * Whether conversations are shown with what can be answered. Otherwise that is printed.
+     *
+     * @return True if so.
+     */
+    default boolean showsTalks() {
+        return false;
+    }
+
+    /**
      * Whether the player wants to say when to roll. Otherwise, it is done as soon as it can be.
      *
      * @return True if they are asked.

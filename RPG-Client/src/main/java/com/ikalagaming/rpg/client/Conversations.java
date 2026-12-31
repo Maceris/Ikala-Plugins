@@ -1,0 +1,242 @@
+package com.ikalagaming.rpg.client;
+
+import com.ikalagaming.dialog.Dialog;
+import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.language.Known;
+import com.ikalagaming.rpg.language.Narration;
+import com.ikalagaming.rpg.message.MessageIds;
+import com.ikalagaming.rpg.message.ToClient;
+import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Quest;
+
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Puts the conversations in earshot and the quests into words. */
+@RequiredArgsConstructor
+final class Conversations {
+    private final LoadedPacks packs;
+    private final Narration narration;
+
+    /** The conversations by who talks. */
+    private final Map<ThingId, Conversation> all = new LinkedHashMap<>();
+
+    /** Those where the last word was the character's own, which leaves nothing to read. */
+    private final Set<ThingId> answered = new HashSet<>();
+
+    /** The quests, or null before the server said. */
+    private List<Task> tasks;
+
+    /**
+     * Take in something that was said.
+     *
+     * @param said What.
+     * @param known What the player knows.
+     * @return How to write it, each with whoever says it.
+     */
+    List<Line> hear(@NonNull ToClient.Said said, @NonNull Known known) {
+        final List<Line> out = new ArrayList<>();
+        final List<Narration.Speech> aloud = narration.speak(said, known);
+        for (Narration.Speech one : aloud) {
+            out.add(line(MessageIds.TALK_SAID, one.who(), one.text(), known));
+        }
+        final Dialog<?, ?> dialog = packs.talks().dialogs().get(said.dialog());
+        if (aloud.isEmpty() && dialog.replies().containsKey(said.name())) {
+            // Everyone who listens should know what the next line is the answer to
+            out.add(
+                    line(
+                            MessageIds.TALK_PICKED,
+                            said.who(),
+                            narration.pick(said.dialog(), said.name()),
+                            known));
+            answered.add(said.who());
+        } else {
+            answered.remove(said.who());
+        }
+        final Conversation before = all.get(said.who());
+        final Conversation now =
+                before == null || before.isOver() || !before.with().equals(said.with())
+                        ? new Conversation(said.who(), said.with(), 0, List.of(), List.of(), false)
+                        : before;
+        all.put(said.who(), now.with(out.stream().map(Line::text).toList()));
+        return out;
+    }
+
+    private Line line(
+            @NonNull String message, ThingId who, @NonNull String text, @NonNull Known known) {
+        final ThingId speaker = who == null ? new ThingId("", "") : who;
+        return new Line(
+                narration.say(
+                        message, known, Map.of(MessageIds.THING, speaker, MessageIds.WORDS, text)),
+                Line.Kind.SPEECH,
+                who == null ? List.of() : List.of(who),
+                null);
+    }
+
+    /**
+     * Take in which conversations there are.
+     *
+     * @param talks They, with what can be answered.
+     * @param known What the player knows.
+     * @param own The characters of the player.
+     * @return Those of the player's own characters where there is something new to answer.
+     */
+    List<Conversation> update(
+            @NonNull List<ToClient.Talk> talks, @NonNull Known known, @NonNull List<ThingId> own) {
+        final List<Conversation> out = new ArrayList<>();
+        final List<ThingId> going = talks.stream().map(ToClient.Talk::who).toList();
+        all.keySet()
+                .removeIf(
+                        who ->
+                                !going.contains(who)
+                                        && (!own.contains(who) || answered.contains(who)));
+        all.replaceAll((who, one) -> going.contains(who) || one.isOver() ? one : one.over());
+        for (ToClient.Talk talk : talks) {
+            final Conversation before = all.get(talk.who());
+            final List<Conversation.Answer> answers =
+                    talk.offers().stream().map(offer -> answer(talk, offer, known)).toList();
+            final Conversation now =
+                    new Conversation(
+                            talk.who(),
+                            talk.with(),
+                            talk.number(),
+                            before == null ? List.of() : before.said(),
+                            answers,
+                            false);
+            all.put(talk.who(), now);
+            if (own.contains(talk.who())
+                    && !answers.isEmpty()
+                    && (before == null
+                            || before.number() != now.number()
+                            || !before.answers().equals(answers))) {
+                out.add(now);
+            }
+        }
+        return out;
+    }
+
+    private Conversation.Answer answer(
+            @NonNull ToClient.Talk talk, @NonNull ToClient.Offer offer, @NonNull Known known) {
+        return new Conversation.Answer(
+                offer.reply(),
+                narration.pick(talk.dialog(), offer.reply()),
+                narration.alsoPicked(talk.dialog(), offer.reply()),
+                offer.locked() == null
+                        ? null
+                        : narration.say(
+                                offer.locked(),
+                                known,
+                                Map.of(MessageIds.WHO, talk.who(), MessageIds.THING, talk.with())));
+    }
+
+    /**
+     * The answers of a conversation as one text, with their numbers.
+     *
+     * @param about The conversation.
+     * @param known What the player knows.
+     * @return The text.
+     */
+    String written(@NonNull Conversation about, @NonNull Known known) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < about.answers().size(); ++i) {
+            final Conversation.Answer answer = about.answers().get(i);
+            out.append(i == 0 ? "  " : "\n  ").append(i + 1).append(". ");
+            out.append(
+                    answer.reason() == null
+                            ? answer.text()
+                            : narration.say(
+                                    MessageIds.TALK_LOCKED,
+                                    known,
+                                    Map.of(
+                                            MessageIds.WORDS,
+                                            answer.text(),
+                                            MessageIds.REASON,
+                                            answer.reason())));
+        }
+        return out.toString();
+    }
+
+    /**
+     * The conversation of a character, whether or not it is over.
+     *
+     * @param who The character.
+     * @return It, or null if there is none.
+     */
+    Conversation of(@NonNull ThingId who) {
+        return all.get(who);
+    }
+
+    /**
+     * Forget a conversation.
+     *
+     * @param who The character who talked.
+     */
+    void forget(@NonNull ThingId who) {
+        all.remove(who);
+    }
+
+    /**
+     * Every conversation there is something to read of.
+     *
+     * @return They.
+     */
+    List<Conversation> all() {
+        return List.copyOf(all.values());
+    }
+
+    /**
+     * Take in how far the quests are.
+     *
+     * @param quests The quests.
+     * @return Those with news. When the server tells them for the first time, that is none.
+     */
+    List<Task> update(@NonNull List<ToClient.QuestState> quests) {
+        final List<Task> before = tasks;
+        tasks =
+                quests.stream()
+                        .map(
+                                one ->
+                                        new Task(
+                                                one.quest(),
+                                                one.state(),
+                                                narration.quest(one.quest(), Quest.NAME),
+                                                narration.quest(one.quest(), one.state()),
+                                                one.of(),
+                                                Quest.COMPLETED.equals(one.state())
+                                                        || Quest.BOTCHED.equals(one.state())))
+                        .toList();
+        return before == null
+                ? List.of()
+                : tasks.stream().filter(task -> !before.contains(task)).toList();
+    }
+
+    /**
+     * What there is to say about a quest.
+     *
+     * @param task The quest.
+     * @param known What the player knows.
+     * @return The text.
+     */
+    String written(@NonNull Task task, @NonNull Known known) {
+        return narration.say(
+                MessageIds.QUEST_NEWS,
+                known,
+                Map.of(MessageIds.TITLE, task.title(), MessageIds.WORDS, task.text()));
+    }
+
+    /**
+     * The quests.
+     *
+     * @return They, in the order they came up.
+     */
+    List<Task> tasks() {
+        return tasks == null ? List.of() : tasks;
+    }
+}

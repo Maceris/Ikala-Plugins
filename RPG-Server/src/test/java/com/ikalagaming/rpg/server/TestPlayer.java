@@ -36,6 +36,18 @@ final class TestPlayer implements Client {
     /** What the player was told that things lost, in order. */
     final List<ToClient.Lost> lost = new ArrayList<>();
 
+    /** What was said in conversations, in order. */
+    final List<ToClient.Said> said = new ArrayList<>();
+
+    /** The conversations in earshot. */
+    List<ToClient.Talk> talks = List.of();
+
+    /** Whose names the player knows. */
+    List<ThingId> introduced = List.of();
+
+    /** The quests. */
+    List<ToClient.QuestState> quests = List.of();
+
     /** Every message, in order. */
     final List<ToClient> all = new ArrayList<>();
 
@@ -56,6 +68,9 @@ final class TestPlayer implements Client {
         game = other;
         things.clear();
         plans.clear();
+        talks = List.of();
+        quests = List.of();
+        introduced = List.of();
         game.join(name, this);
     }
 
@@ -74,6 +89,10 @@ final class TestPlayer implements Client {
             case ToClient.Plan plan -> plans.put(plan.who(), plan);
             case ToClient.Checked(int number) -> checked = number;
             case ToClient.Lost one -> lost.add(one);
+            case ToClient.Introduced(List<ThingId> all) -> introduced = all;
+            case ToClient.Said one -> said.add(one);
+            case ToClient.Talking(List<ToClient.Talk> all) -> talks = all;
+            case ToClient.Quests(List<ToClient.QuestState> all) -> quests = all;
             case ToClient.Told one -> told.add(one.message());
         }
     }

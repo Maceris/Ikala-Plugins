@@ -197,7 +197,8 @@ public final class DialogReader<T, E> {
                                                                 more.isEmpty()
                                                                         ? who
                                                                         : more.get(KEY_WHO))),
-                                                Boolean.TRUE.equals(more.get(KEY_OPTIONAL))));
+                                                Boolean.TRUE.equals(more.get(KEY_OPTIONAL)),
+                                                cast.isEmpty()));
                             }
                         });
         if (cast.isEmpty()) {
@@ -400,7 +401,7 @@ public final class DialogReader<T, E> {
                                 // The parent is about whoever this one is with
                                 cast.putIfAbsent(
                                         role,
-                                        role.equals(parent.partner()) && !dialog.cast().isEmpty()
+                                        member.isPartner() && !dialog.cast().isEmpty()
                                                 ? dialog.cast().firstEntry().getValue()
                                                 : member));
         // Its own names count for both, so that a reply can take the place of a parent's line

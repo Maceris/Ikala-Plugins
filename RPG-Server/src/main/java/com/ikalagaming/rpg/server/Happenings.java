@@ -19,7 +19,6 @@ import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Outcome;
 import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.rpg.rules.Rules;
-import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
 import com.ikalagaming.rpg.rules.Trigger;
 import com.ikalagaming.rpg.space.Layout;
@@ -143,81 +142,6 @@ final class Happenings {
     }
 
     /**
-     * What names stand for.
-     *
-     * @param scene Who and what is involved.
-     * @param locals The names that aren't anybody's.
-     */
-    private record Names(
-            @NonNull GameState state, @NonNull Scene scene, @NonNull Map<String, Long> locals)
-            implements Scope {
-        @Override
-        public long number(@NonNull Formula.Name name, @NonNull Dice dice) {
-            if (name.role() == null) {
-                return locals.getOrDefault(name.name(), 0L);
-            }
-            final long entity = scene.get(name.role());
-            return name.name().startsWith(Rules.CARRIED)
-                    ? carried(entity, name.name().substring(Rules.CARRIED.length()), dice)
-                    : own(entity, name.name(), dice);
-        }
-
-        /**
-         * A number of one thing.
-         *
-         * @param entity The thing.
-         * @param name The number.
-         * @param dice Rolls dice, if the number has any.
-         * @return The number, in thousandths.
-         */
-        private long own(long entity, @NonNull String name, @NonNull Dice dice) {
-            final Rules rules = state.getPacks().rules();
-            final long full = rules.number(state.blueprint(entity), name, dice);
-            return rules.isPool(name) ? full - state.get(GameState.LOST, entity).of(name) : full;
-        }
-
-        /**
-         * A number added up over everything that is on something.
-         *
-         * @param entity What it is on.
-         * @param name The number.
-         * @param dice Rolls dice, if the number has any.
-         * @return The sum, in thousandths.
-         */
-        private long carried(long entity, @NonNull String name, @NonNull Dice dice) {
-            long out = 0;
-            for (long thing : state.on(entity)) {
-                out += own(thing, name, dice) + carried(thing, name, dice);
-            }
-            return out;
-        }
-
-        @Override
-        public boolean has(@NonNull String role, @NonNull String tag) {
-            return state.blueprint(scene.get(role)).has(tag);
-        }
-
-        @Override
-        public boolean is(@NonNull String role, @NonNull String written) {
-            final State wanted = State.parse(written).orElseThrow();
-            return wanted.equals(state.get(GameState.STATES, scene.get(role)).of(wanted.group()));
-        }
-
-        @Override
-        public boolean carries(@NonNull String holder, @NonNull String role) {
-            return state.isOn(scene.get(role), scene.get(holder));
-        }
-
-        @Override
-        public boolean holds(@NonNull String holder, @NonNull String role) {
-            final Held held = state.get(GameState.HELD, scene.get(role));
-            return held != null
-                    && held.relation() == Relation.HELD_BY
-                    && held.holder() == scene.get(holder);
-        }
-    }
-
-    /**
      * Why something can't be done, before it costs anything.
      *
      * @param actor Who wants to.
@@ -228,7 +152,7 @@ final class Happenings {
      */
     String obstacle(long actor, @NonNull ActionKind action, long instrument, long patient) {
         final Scene scene = new Scene(actor, instrument, patient);
-        final Names names = new Names(state, scene, Map.of());
+        final Names names = new Names(state, scene::get, Map.of());
         for (ActionKind.Need need : action.needs()) {
             if (!need.test().isTrue(names)) {
                 return need.say();
@@ -393,7 +317,7 @@ final class Happenings {
             final Names names =
                     new Names(
                             state,
-                            scene,
+                            scene::get,
                             Map.of(Check.DISTANCE, (long) distance, Check.NEAR, near));
             final List<String> dice = new ArrayList<>();
             final long total =
@@ -408,7 +332,7 @@ final class Happenings {
             final long against = check.against().value(names, Dice.MOST);
             locals = Map.of(Check.TOTAL, total, Check.AGAINST, against);
             values.add(new ToClient.Value(MessageIds.DICE, String.join(", ", dice)));
-            degree = degree(check, new Names(state, scene, locals));
+            degree = degree(check, new Names(state, scene::get, locals));
             values.add(new ToClient.Value(MessageIds.TOTAL, text(total)));
             values.add(new ToClient.Value(MessageIds.AGAINST, text(against)));
             values.add(new ToClient.Value(MessageIds.DEGREE, degree));
@@ -497,7 +421,7 @@ final class Happenings {
      * @return How far.
      */
     Range range(long actor, @NonNull ActionKind action, long instrument) {
-        final Names names = new Names(state, new Scene(actor, instrument, actor), Map.of());
+        final Names names = new Names(state, new Scene(actor, instrument, actor)::get, Map.of());
         return new Range(
                 (int) action.aim().near().value(names, Dice.MOST),
                 (int) action.aim().far().value(names, Dice.MOST));
@@ -516,7 +440,7 @@ final class Happenings {
         if (action.takes() == null) {
             return 1;
         }
-        final Names names = new Names(state, new Scene(actor, instrument, patient), Map.of());
+        final Names names = new Names(state, new Scene(actor, instrument, patient)::get, Map.of());
         return (int)
                 Math.clamp(
                         Math.ceilDiv(action.takes().rounds().value(names, Dice.MOST), Formula.ONE),
@@ -703,7 +627,7 @@ final class Happenings {
             return;
         }
         final Rules rules = state.getPacks().rules();
-        final Names names = new Names(state, scene, locals);
+        final Names names = new Names(state, scene::get, locals);
         final List<Rule> fitting =
                 rules.rules().stream()
                         .filter(
@@ -734,6 +658,23 @@ final class Happenings {
     }
 
     /**
+     * Put someone into a state because of something said to them.
+     *
+     * @param actor Who said it.
+     * @param whom Who it is.
+     * @param now The state, which may be one they can't be in.
+     */
+    void set(long actor, long whom, @NonNull State now) {
+        isStopped = false;
+        depth = 0;
+        carryOut(
+                new Scene(actor, actor, whom),
+                new Outcome(List.of(new Effect.SetState(now)), null),
+                Map.of(),
+                List.of());
+    }
+
+    /**
      * Do what an outcome says. It is told first, while everyone can still see what it is about.
      *
      * @param scene Who and what is involved.
@@ -755,7 +696,7 @@ final class Happenings {
             values.addAll(more);
             party.tellAround(scene.actor(), scene.patient(), outcome.say(), values);
         }
-        final Names names = new Names(state, scene, locals);
+        final Names names = new Names(state, scene::get, locals);
         for (Effect effect : outcome.effects()) {
             if (effect instanceof Effect.Stop) {
                 isStopped = true;
@@ -766,7 +707,7 @@ final class Happenings {
                     && isThere(scene.instrument())) {
                 // What it was done with is still there to be done something to
                 final Scene left = new Scene(scene.actor(), scene.actor(), scene.instrument());
-                carryOut(left, what, new Names(state, left, locals));
+                carryOut(left, what, new Names(state, left::get, locals));
             }
         }
     }
@@ -809,7 +750,7 @@ final class Happenings {
                     for (long target : targets(scene, name)) {
                         if (isThere(target) && isThere(patient)) {
                             final Scene there = scene.at(target);
-                            carryOut(there, what, new Names(state, there, names.locals()));
+                            carryOut(there, what, new Names(state, there::get, names.getLocals()));
                         }
                     }
                 }

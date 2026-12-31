@@ -33,6 +33,18 @@ public sealed interface Consequence {
     }
 
     /**
+     * Have the whole party know from now on what someone is called.
+     *
+     * @param who Their role in the conversation.
+     */
+    record Introduce(@NonNull String who) implements Consequence {
+        @Override
+        public String toString() {
+            return "introduce " + who;
+        }
+    }
+
+    /**
      * Put someone into a state.
      *
      * @param who Their role in the conversation.

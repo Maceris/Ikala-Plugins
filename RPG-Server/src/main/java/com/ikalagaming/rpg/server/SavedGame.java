@@ -1,17 +1,22 @@
 package com.ikalagaming.rpg.server;
 
+import com.ikalagaming.dialog.DialogRunner;
 import com.ikalagaming.rpg.message.RecordTrees;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Quest;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
@@ -24,6 +29,8 @@ import java.util.TreeMap;
  * @param characters The characters that are in the party or have something to do.
  * @param clocks How long things have been in their states.
  * @param accounts Who has ever joined over a network.
+ * @param story What everyone remembers together, or null if that is nothing.
+ * @param memories What characters remember alone.
  */
 record SavedGame(
         @NonNull Session session,
@@ -31,14 +38,75 @@ record SavedGame(
         @NonNull Rolls rolls,
         @NonNull List<SavedCharacter> characters,
         @NonNull List<SavedClocks> clocks,
-        @NonNull List<Accounts.Account> accounts) {
+        @NonNull List<Accounts.Account> accounts,
+        SavedMemory story,
+        @NonNull List<SavedMemory> memories) {
 
     /** Makes the lists unchangeable. */
     SavedGame {
         characters = List.copyOf(characters);
         clocks = List.copyOf(clocks);
         accounts = List.copyOf(accounts);
+        memories = List.copyOf(memories);
     }
+
+    /**
+     * What is remembered.
+     *
+     * @param who The character, or null for everyone together.
+     * @param quests The quests.
+     * @param facts The IDs of what packs have them remember.
+     * @param heard What was said in their conversations.
+     * @param introduced Whom they know by name.
+     */
+    record SavedMemory(
+            ThingId who,
+            @NonNull List<SavedQuest> quests,
+            @NonNull List<String> facts,
+            @NonNull List<Memory.Heard> heard,
+            @NonNull List<ThingId> introduced) {
+        /** Makes the lists unchangeable. */
+        SavedMemory {
+            quests = List.copyOf(quests);
+            facts = List.copyOf(facts);
+            heard = List.copyOf(heard);
+            introduced = List.copyOf(introduced);
+        }
+
+        private static SavedMemory of(ThingId who, @NonNull Memory memory) {
+            return new SavedMemory(
+                    who,
+                    memory.quests().entrySet().stream()
+                            .map(one -> new SavedQuest(one.getKey(), one.getValue()))
+                            .toList(),
+                    List.copyOf(memory.facts()),
+                    List.copyOf(memory.heard()),
+                    List.copyOf(memory.introduced()));
+        }
+
+        /** This without what the packs no longer have. */
+        private Memory restore(@NonNull Talks talks) {
+            final Map<String, Memory.Progress> known = new LinkedHashMap<>();
+            for (SavedQuest one : quests) {
+                final Quest quest = talks.quests().get(one.quest());
+                if (quest != null && quest.states().contains(one.progress().state())) {
+                    known.put(one.quest(), one.progress());
+                }
+            }
+            final Set<String> remembered = new LinkedHashSet<>(facts);
+            remembered.retainAll(talks.memories().keySet());
+            return new Memory(
+                    known, remembered, new LinkedHashSet<>(heard), new LinkedHashSet<>(introduced));
+        }
+    }
+
+    /**
+     * How far a quest is.
+     *
+     * @param quest The ID of the quest.
+     * @param progress How far it is.
+     */
+    record SavedQuest(@NonNull String quest, @NonNull Memory.Progress progress) {}
 
     /**
      * How long a thing has been in its states.
@@ -71,6 +139,7 @@ record SavedGame(
      * @param rest For how many steps of time it can't do the next thing.
      * @param work What it has begun and not finished, or null.
      * @param known What it knows.
+     * @param talk The conversation it has, or null.
      */
     record SavedCharacter(
             @NonNull ThingId who,
@@ -79,7 +148,8 @@ record SavedGame(
             InTurns turns,
             int rest,
             Work work,
-            @NonNull List<Knowledge.Known> known) {
+            @NonNull List<Knowledge.Known> known,
+            Talk talk) {
         /** Makes the list unchangeable. */
         SavedCharacter {
             known = List.copyOf(known);
@@ -105,7 +175,8 @@ record SavedGame(
                             state.get(Parts.IN_TURNS, who),
                             rest == null ? 0 : rest.steps(),
                             state.get(Parts.WORK, who),
-                            List.copyOf(state.get(Parts.KNOWLEDGE, who).things().values())));
+                            List.copyOf(state.get(Parts.KNOWLEDGE, who).things().values()),
+                            state.get(Parts.TALK, who)));
         }
         final List<SavedClocks> clocks = new ArrayList<>();
         for (long thing : surroundings.sorted(state.having(Parts.CLOCKS))) {
@@ -116,13 +187,20 @@ record SavedGame(
                                     .map(one -> new SavedClock(one.getKey(), one.getValue()))
                                     .toList()));
         }
+        final List<SavedMemory> memories = new ArrayList<>();
+        for (long who : surroundings.sorted(state.having(Parts.MEMORY))) {
+            memories.add(SavedMemory.of(surroundings.id(who), state.get(Parts.MEMORY, who)));
+        }
+        final Memory story = state.shared(Parts.STORY);
         return new SavedGame(
                 state.shared(Parts.SESSION),
                 state.shared(Parts.ENCOUNTERS),
                 state.shared(Parts.ROLLS),
                 characters,
                 clocks,
-                state.shared(Parts.ACCOUNTS).all());
+                state.shared(Parts.ACCOUNTS).all(),
+                story == null ? null : SavedMemory.of(null, story),
+                memories);
     }
 
     /**
@@ -136,6 +214,14 @@ record SavedGame(
         state.share(Parts.ENCOUNTERS, encounters);
         state.share(Parts.ROLLS, rolls);
         state.share(Parts.ACCOUNTS, new Accounts(accounts));
+        final Talks talks = state.getPacks().talks();
+        if (story != null) {
+            state.share(Parts.STORY, story.restore(talks));
+        }
+        for (SavedMemory one : memories) {
+            state.find(one.who())
+                    .ifPresent(who -> state.attach(Parts.MEMORY, who, one.restore(talks)));
+        }
         for (SavedClocks one : clocks) {
             final SortedMap<String, Integer> steps = new TreeMap<>();
             one.states().forEach(clock -> steps.put(clock.state(), clock.steps()));
@@ -166,6 +252,10 @@ record SavedGame(
             }
             if (character.work() != null) {
                 state.attach(Parts.WORK, who, character.work());
+            }
+            if (character.talk() != null
+                    && new DialogRunner<>(talks.dialogs()).has(character.talk().place())) {
+                state.attach(Parts.TALK, who, character.talk());
             }
             if (character.control() != null) {
                 state.attach(Parts.CONTROL, who, character.control());

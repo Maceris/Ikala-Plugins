@@ -17,6 +17,8 @@ import java.util.Set;
  * @param of Whose it is.
  * @param giver The ID of whose wish it is, or null if it is nobody's.
  * @param steps How far it can have come between being accepted and achieved, in order.
+ * @param introduces The IDs of those it names. Whoever has heard of the quest knows what they are
+ *     called.
  * @param achieved What has to be true for it to be achieved, or null if only something that happens
  *     can say so.
  * @param botched What makes it impossible, or null if nothing does.
@@ -27,6 +29,7 @@ public record Quest(
         @NonNull Owner of,
         String giver,
         @NonNull List<String> steps,
+        @NonNull List<String> introduces,
         Formula achieved,
         Formula botched) {
 
@@ -55,12 +58,16 @@ public record Quest(
     static final Set<String> TAKEN =
             Set.of(UNKNOWN, MENTIONED, ACCEPTED, ACHIEVED, COMPLETED, BOTCHED, ACTIVE);
 
+    /** In the texts about it, what it is called. */
+    public static final String NAME = "name";
+
     /** In a condition, whose wish it is. */
     public static final String GIVER = "giver";
 
-    /** Makes the list unchangeable. */
+    /** Makes the lists unchangeable. */
     public Quest {
         steps = List.copyOf(steps);
+        introduces = List.copyOf(introduces);
     }
 
     /**

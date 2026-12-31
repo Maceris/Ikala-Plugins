@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Learning what people are called, from lines (`introduce`) and quests (`introduces`)
+- Commands for talking to someone and for telling the quests, and the messages of conversations
+- Putting conversations and quests into words
 - Conversations, quests and what can be remembered, as files (`dialogs`, `quests`, `memory.yml`), with checks and `packs talk` to show one
 - The folder with saves, which keeps the newest quick saves and automatic ones of a playthrough (`SaveFolder`)
 - Checks that wait for the player to roll (`asked`), named bonuses (`adds`), and what is in the hotbar (`bar`, `use`)

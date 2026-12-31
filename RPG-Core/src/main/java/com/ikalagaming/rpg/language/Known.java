@@ -19,13 +19,18 @@ import java.util.Set;
  *
  * @param things What they know about each thing.
  * @param characters The characters they are in charge of. If it is only one, that is "you".
+ * @param introduced Whose names they know besides those.
  */
-public record Known(@NonNull Map<ThingId, ThingView> things, @NonNull Set<ThingId> characters) {
+public record Known(
+        @NonNull Map<ThingId, ThingView> things,
+        @NonNull Set<ThingId> characters,
+        @NonNull Set<ThingId> introduced) {
 
     /** Makes the collections unchangeable. */
     public Known {
         things = Collections.unmodifiableMap(new LinkedHashMap<>(things));
         characters = Set.copyOf(characters);
+        introduced = Set.copyOf(introduced);
     }
 
     /**
@@ -39,7 +44,27 @@ public record Known(@NonNull Map<ThingId, ThingView> things, @NonNull Set<ThingI
             @NonNull Collection<ThingView> things, @NonNull Collection<ThingId> characters) {
         final Map<ThingId, ThingView> all = new LinkedHashMap<>();
         things.forEach(view -> all.put(view.id(), view));
-        return new Known(all, Set.copyOf(characters));
+        return new Known(all, Set.copyOf(characters), Set.of());
+    }
+
+    /**
+     * This with others whose names they know.
+     *
+     * @param others Who.
+     * @return What they know with that.
+     */
+    public Known introducedTo(@NonNull Collection<ThingId> others) {
+        return new Known(things, characters, Set.copyOf(others));
+    }
+
+    /**
+     * Whether they know what someone is called.
+     *
+     * @param thing Who.
+     * @return True if so.
+     */
+    boolean isByName(@NonNull ThingId thing) {
+        return characters.contains(thing) || introduced.contains(thing);
     }
 
     /**

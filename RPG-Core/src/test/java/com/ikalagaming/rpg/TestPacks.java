@@ -347,6 +347,7 @@ public final class TestPacks {
             commands:
               play_as: { name: Play, text: Play them. }
               leave: { name: Leave, text: Go there. }
+              talk: { name: Talk, text: Talk to them. }
               look_in: { name: Look inside, text: See what is in it. }
               go_to: { name: Go there, text: Walk to it. }
               follow: { name: Follow, text: Follow them. }

@@ -55,6 +55,8 @@ public final class TalkReader {
     private static final String KEY_OF = "of";
     private static final String KEY_GIVER = "giver";
     private static final String KEY_STEPS = "steps";
+    private static final String KEY_INTRODUCES = "introduces";
+    private static final String KEY_INTRODUCE = "introduce";
     private static final String KEY_CAST = "cast";
     private static final String KEY_SET_QUEST = "set_quest";
     private static final String KEY_REMEMBER = "remember";
@@ -70,6 +72,7 @@ public final class TalkReader {
                     Field.choice(KEY_OF, Owner.PARTY.key(), "Whose it is", Owner.keys()),
                     Field.text(KEY_GIVER, null, "Whose wish it is"),
                     Field.textList(KEY_STEPS, null, "How far it can have come"),
+                    Field.textList(KEY_INTRODUCES, null, "Whom its texts name"),
                     Field.text(Quest.ACHIEVED, null, "What has to be true for it to be done"),
                     Field.text(Quest.BOTCHED, null, "What makes it impossible"));
 
@@ -84,6 +87,7 @@ public final class TalkReader {
                             "an effect",
                             Field.text(KEY_SET_QUEST, null, "A quest and its new state"),
                             Field.text(KEY_REMEMBER, null, "What is remembered"),
+                            Field.text(KEY_INTRODUCE, null, "Whose name the party learns"),
                             Field.text(KEY_SET_STATE, null, "The state to put someone into"),
                             Field.text(KEY_TO, null, "Whom to put into it")));
 
@@ -227,9 +231,25 @@ public final class TalkReader {
                 giver = null;
             }
         }
+        final List<String> introduces = new ArrayList<>();
+        for (String who : values.texts(KEY_INTRODUCES)) {
+            final String kind = PackIds.within(file.pack(), who);
+            if (isSomeone(file, KEY_INTRODUCES, kind)) {
+                introduces.add(kind);
+            }
+        }
         givenQuests.put(id, values);
         quests.put(
-                id, new Quest(id, file, Owner.of(values.text(KEY_OF)), giver, steps, null, null));
+                id,
+                new Quest(
+                        id,
+                        file,
+                        Owner.of(values.text(KEY_OF)),
+                        giver,
+                        steps,
+                        introduces,
+                        null,
+                        null));
     }
 
     private Quest withConditions(@NonNull Quest quest, @NonNull Schema.Values given) {
@@ -241,6 +261,7 @@ public final class TalkReader {
                 quest.of(),
                 quest.giver(),
                 quest.steps(),
+                quest.introduces(),
                 condition(quest.file(), Quest.ACHIEVED, given.text(Quest.ACHIEVED), roles),
                 condition(quest.file(), Quest.BOTCHED, given.text(Quest.BOTCHED), roles));
     }
@@ -383,21 +404,27 @@ public final class TalkReader {
                     final String memory = PackIds.within(file.pack(), value);
                     yield isMemory(file, within, memory) ? new Consequence.Remember(memory) : null;
                 }
+                case KEY_INTRODUCE ->
+                        isRole(within, value, roles) ? new Consequence.Introduce(value) : null;
                 default -> {
                     final String who = to == null ? Rules.ACTOR : String.valueOf(to);
-                    if (!roles.contains(who)) {
-                        problems.add(
-                                file,
-                                field + "." + KEY_TO,
-                                ProblemKind.FORMULA_NAME,
-                                who,
-                                References.suggestion(who, roles));
+                    if (!isRole(field + "." + KEY_TO, who, roles)) {
                         yield null;
                     }
                     final State state = reader.state(file, within, value);
                     yield state == null ? null : new Consequence.SetState(who, state);
                 }
             };
+        }
+
+        private boolean isRole(
+                @NonNull String field, @NonNull String who, @NonNull Set<String> roles) {
+            if (roles.contains(who)) {
+                return true;
+            }
+            problems.add(
+                    file, field, ProblemKind.FORMULA_NAME, who, References.suggestion(who, roles));
+            return false;
         }
 
         private Consequence setQuest(@NonNull String field, @NonNull String value) {

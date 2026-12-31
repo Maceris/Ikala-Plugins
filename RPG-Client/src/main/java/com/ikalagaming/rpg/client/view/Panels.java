@@ -9,6 +9,7 @@ import com.ikalagaming.graphics.gui.flags.WindowFlags;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.client.ClientStrings;
 import com.ikalagaming.rpg.client.Moment;
+import com.ikalagaming.rpg.client.Task;
 import com.ikalagaming.rpg.client.TextPlayer;
 import com.ikalagaming.rpg.client.play.Belongings;
 import com.ikalagaming.rpg.client.play.Goal;
@@ -46,6 +47,9 @@ final class Panels {
     /** How wide the text about oneself in it is. */
     private static final float OWN_WIDTH = 220;
 
+    /** How wide the texts about quests are. */
+    private static final float QUESTS_WIDTH = 360;
+
     /** How far away something counts as near, in thousandths of a meter. */
     private static final long NEAR = 5000;
 
@@ -75,6 +79,7 @@ final class Panels {
 
     private final IkBoolean isSheetOpen = new IkBoolean(false);
     private final IkBoolean isNearbyOpen = new IkBoolean(false);
+    private final IkBoolean isQuestsOpen = new IkBoolean(false);
 
     /** What someone looks into, in the order it was opened. */
     private final List<Inside> containers = new ArrayList<>();
@@ -183,6 +188,11 @@ final class Panels {
         isNearbyOpen.set(!isNearbyOpen.get());
     }
 
+    /** Open the window with the quests, or close it. */
+    void toggleQuests() {
+        isQuestsOpen.set(!isQuestsOpen.get());
+    }
+
     /**
      * Open a window about a thing, or close it.
      *
@@ -225,6 +235,8 @@ final class Panels {
             examined.removeLast();
         } else if (!containers.isEmpty()) {
             containers.removeLast();
+        } else if (isQuestsOpen.get()) {
+            isQuestsOpen.set(false);
         } else if (isNearbyOpen.get()) {
             isNearbyOpen.set(false);
         } else if (isSheetOpen.get()) {
@@ -266,6 +278,15 @@ final class Panels {
             }
             IkGui.end();
         }
+        if (isQuestsOpen.get()) {
+            IkGui.setNextWindowPos(
+                    screen.position.x + screen.size.x / 2, top, Condition.APPEARING, 0.5f, 0);
+            if (IkGui.begin(title("TITLE_QUESTS", "quests"), isQuestsOpen, WINDOW)) {
+                carrying.cover();
+                drawQuests(now);
+            }
+            IkGui.end();
+        }
         containers.removeIf(inside -> !player.isNear(inside.who(), inside.thing()));
         for (Inside inside : List.copyOf(containers)) {
             drawInside(now, inside, screen);
@@ -285,6 +306,38 @@ final class Panels {
      */
     static String title(@NonNull String key, @NonNull String id) {
         return ClientStrings.format(key) + "###" + id;
+    }
+
+    /** What is left to do, and then what is over. */
+    private void drawQuests(@NonNull Moment now) {
+        IkGui.dummy(QUESTS_WIDTH, 0);
+        if (now.tasks().isEmpty()) {
+            IkGui.textColored(Tints.FAINT, ClientStrings.format("QUESTS_NONE"));
+            return;
+        }
+        IkGui.pushTextWrapPos(QUESTS_WIDTH);
+        for (Task task : now.tasks()) {
+            if (!task.isOver()) {
+                IkGui.separatorText(titleOf(task));
+                IkGui.textUnformatted(task.text());
+            }
+        }
+        if (now.tasks().stream().anyMatch(Task::isOver)
+                && IkGui.collapsingHeader(ClientStrings.format("QUESTS_OVER"))) {
+            for (Task task : now.tasks()) {
+                if (task.isOver()) {
+                    IkGui.separatorText(titleOf(task));
+                    IkGui.textColored(Tints.FAINT, task.text());
+                }
+            }
+        }
+        IkGui.popTextWrapPos();
+    }
+
+    private String titleOf(@NonNull Task task) {
+        return task.of() == null
+                ? task.title()
+                : ClientStrings.format("QUEST_OF", task.title(), player.title(task.of()));
     }
 
     private List<ThingView> near(@NonNull Moment now) {

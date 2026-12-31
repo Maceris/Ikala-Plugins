@@ -83,7 +83,10 @@ class KnownWorldTest {
     }
 
     private Answer<ThingId> understand(String text) throws PackException {
-        final KnownWorld world = world();
+        return understand(text, world());
+    }
+
+    private Answer<ThingId> understand(String text, KnownWorld world) {
         final Problems problems = new Problems();
         final PackLanguage english =
                 PackLanguage.read(packs, PackLanguage.SOURCE, problems).orElseThrow();
@@ -274,6 +277,19 @@ class KnownWorldTest {
         see(id("other"), "inn:cook", null, null);
         assertEquals(List.of(act("kick", COOK, null)), steps("kick Ada"));
         assertEquals(List.of(act("kick", id("other"), null)), steps("kick the cook"));
+    }
+
+    /** Others are known by name once one was introduced to them. */
+    @Test
+    void introducedPeopleAreKnownByName() throws PackException {
+        files.change("rules/lang/en/names.yml", "name: goose,", "name: goose, proper_name: Greta,");
+        see(GOOSE, "rules:goose", null, null);
+        assertTrue(understand("kick Greta") instanceof Answer.Unclear);
+        final KnownWorld now = world().introducedTo(List.of(GOOSE));
+        final Answer<ThingId> answer = understand("kick Greta", now);
+        assertEquals(
+                List.of(act("kick", GOOSE, null)),
+                now.steps(assertInstanceOf(Answer.Understood.class, answer)));
     }
 
     private static final String TOSS = "rules:toss";

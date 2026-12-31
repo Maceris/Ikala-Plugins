@@ -61,6 +61,23 @@ public sealed interface ToServer {
     record Roll(@NonNull ThingId who) implements ToServer {}
 
     /**
+     * Pick a reply in a conversation.
+     *
+     * @param who The character who talks.
+     * @param number The {@link ToClient.Talk#number number} the conversation had when it was
+     *     picked. If something else was said since, nothing happens.
+     * @param reply The name of the reply.
+     */
+    record Answer(@NonNull ThingId who, int number, @NonNull String reply) implements ToServer {}
+
+    /**
+     * Break off a conversation.
+     *
+     * @param who The character who talks.
+     */
+    record EndTalk(@NonNull ThingId who) implements ToServer {}
+
+    /**
      * Pause everything, or carry on.
      *
      * @param on Whether to pause.

@@ -33,9 +33,6 @@ import java.util.Set;
 /** Checks conversations and quests, and what each language has for them. */
 final class TalkChecker {
 
-    /** In the words of a quest, what it is called. */
-    private static final String KEY_NAME = "name";
-
     /** The packs. */
     private final LoadedPacks packs;
 
@@ -146,6 +143,22 @@ final class TalkChecker {
                             }
                         });
         checkQuests(code, isSource);
+        if (isSource && language != null) {
+            checkIntroduced(code, language);
+        }
+    }
+
+    /** Check that those whom quests introduce have a name to be known by. */
+    private void checkIntroduced(@NonNull String code, @NonNull PackLanguage language) {
+        final Narration narration = new Narration(packs, List.of(language));
+        for (Quest quest : talks.quests().values()) {
+            for (String who : quest.introduces()) {
+                if (!narration.hasProperName(who)) {
+                    problems.add(
+                            quest.file(), "introduces", ProblemKind.INTRODUCED_NAMELESS, who, code);
+                }
+            }
+        }
     }
 
     private void checkHoles(
@@ -211,7 +224,7 @@ final class TalkChecker {
                     file == null ? Map.of() : PackYaml.read(file, problems).orElse(Map.of());
             final List<String> known = new ArrayList<>(quest.states());
             known.remove(Quest.UNKNOWN);
-            known.addFirst(KEY_NAME);
+            known.addFirst(Quest.NAME);
             if (quest.botched() == null) {
                 known.remove(Quest.BOTCHED);
             }

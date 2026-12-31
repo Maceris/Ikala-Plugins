@@ -56,7 +56,7 @@ class DialogReaderTest {
                         .get("town:smith");
         assertEquals(List.of(), dialogs.errors);
         assertEquals("smith", smith.partner());
-        assertEquals(new Dialog.Member("town:wife", true), smith.cast().get("wife"));
+        assertEquals(new Dialog.Member("town:wife", true, false), smith.cast().get("wife"));
         assertEquals("at night", smith.start().getFirst().test());
         assertNull(smith.start().getLast().test());
         assertEquals("wife", smith.speaker(smith.lines().get("closed")));
@@ -85,6 +85,31 @@ class DialogReaderTest {
         assertEquals("town:smith", smith.cast().get("other").who());
         assertEquals("town:person", all.get("town:anyone").cast().get("other").who());
         assertEquals("town:anyone/shrug", smith.lines().get("sold").next().getFirst().go());
+    }
+
+    /** Whom a conversation is with has every role that is for them in what it builds on. */
+    @Test
+    void partnersHaveTheRolesOfTheirParents() {
+        final Dialog<String, String> smith =
+                dialogs.with("town:anyone", ANYONE)
+                        .with("town:worker", "{ parent: anyone, cast: { worker: worker } }")
+                        .with(
+                                "town:smith",
+                                "{ parent: worker, cast: { smith: smith, wife: wife } }")
+                        .join()
+                        .get("town:smith");
+        final Dialog.Member partner = new Dialog.Member("town:smith", false, true);
+        assertEquals(
+                Map.of(
+                        "smith",
+                        partner,
+                        "worker",
+                        partner,
+                        "other",
+                        partner,
+                        "wife",
+                        new Dialog.Member("town:wife", false, false)),
+                smith.cast());
     }
 
     /** Without a start of its own, a dialog starts like its parent. */

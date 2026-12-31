@@ -29,6 +29,7 @@ class RecordTreesTest {
                 new ToServer.Order(GOOSE, new Step.WalkInto("inn:room", "corner"), true),
                 new ToServer.Order(GOOSE, new Step.GoTo(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
+                new ToServer.Order(GOOSE, new Step.Talk(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
                 new ToServer.Order(
                         GOOSE,
@@ -41,6 +42,8 @@ class RecordTreesTest {
                 new ToServer.EndTurns(GOOSE),
                 new ToServer.EndTurn(GOOSE, true),
                 new ToServer.Roll(GOOSE),
+                new ToServer.Answer(GOOSE, 3, "honk"),
+                new ToServer.EndTalk(GOOSE),
                 new ToServer.Pause(false),
                 new ToServer.KeepPausing(true),
                 new ToServer.Give(GOOSE, "second"),
@@ -86,6 +89,30 @@ class RecordTreesTest {
                         GOOSE,
                         List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),
                         true),
+                new ToClient.Said(
+                        GOOSE,
+                        GOOSE,
+                        "a:geese",
+                        "honk",
+                        3,
+                        List.of(new ToClient.Part("goose", GOOSE)),
+                        List.of(ToClient.Said.AGAIN),
+                        7),
+                new ToClient.Talking(
+                        List.of(
+                                new ToClient.Talk(
+                                        GOOSE,
+                                        GOOSE,
+                                        "a:geese",
+                                        3,
+                                        List.of(
+                                                new ToClient.Offer("honk", null),
+                                                new ToClient.Offer("hiss", "a:too_shy"))))),
+                new ToClient.Introduced(List.of(GOOSE)),
+                new ToClient.Quests(
+                        List.of(
+                                new ToClient.QuestState("a:crumbs", "accepted", null),
+                                new ToClient.QuestState("a:pond", "completed", GOOSE))),
                 new ToClient.Checked(7),
                 new ToClient.Told(
                         "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString())), 7));

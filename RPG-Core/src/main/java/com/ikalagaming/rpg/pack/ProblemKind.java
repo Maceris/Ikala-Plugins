@@ -260,6 +260,8 @@ public enum ProblemKind {
     QUEST_UNSET(false),
     /** A quest without some of its texts. */
     QUEST_WORDS_MISSING(false),
+    /** Someone a quest introduces who has no name to be known by. */
+    INTRODUCED_NAMELESS(false),
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),
     /** An area without any floor. */

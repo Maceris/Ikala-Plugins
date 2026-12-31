@@ -1,5 +1,7 @@
 package com.ikalagaming.rpg.language;
 
+import com.ikalagaming.dialog.Dialog;
+import com.ikalagaming.dialog.Words;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
 import com.ikalagaming.rpg.content.Relation;
@@ -12,8 +14,11 @@ import com.ikalagaming.rpg.pack.PackFile;
 import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
+import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Consequence;
+import com.ikalagaming.rpg.talk.Quest;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.textcommand.LanguageReader;
@@ -41,6 +46,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -80,7 +86,7 @@ public final class Narration {
     public static final String GONE = "gone:";
 
     /** The fact that this was looked at before. */
-    public static final String AGAIN = "again";
+    public static final String AGAIN = ToClient.Said.AGAIN;
 
     /** The fact that something is worn, alone or with a tag after a colon. */
     public static final String WEARS = "wears";
@@ -96,6 +102,9 @@ public final class Narration {
 
     /** The value for the tag a fact is about. */
     public static final String TAG = "tag";
+
+    /** What goes before something that was said in a conversation. */
+    private static final String TALK = "talk ";
 
     /** How much a line counts for that needs something to be new or gone. */
     private static final int CHANGE = 3;
@@ -463,7 +472,7 @@ public final class Narration {
             traits.add(Value.YOU);
         }
         Map<String, Object> about = name(language, view.id(), view.blueprint());
-        if (known.characters().contains(view.id())
+        if (known.isByName(view.id())
                 && about.get(PackLanguage.KEY_PROPER_NAME) instanceof String proper) {
             about = language.wording.renamed(about, proper);
             traits.add(Value.PROPER);
@@ -1100,6 +1109,129 @@ public final class Narration {
      */
     public String title(@NonNull ThingId thing, @NonNull Known known) {
         return say(MessageIds.CARD_TITLE, known, Map.of(MessageIds.THING, thing));
+    }
+
+    /**
+     * What one person says.
+     *
+     * @param who Who, or null if that is somebody the player doesn't know of.
+     * @param text What they say.
+     */
+    public record Speech(ThingId who, @NonNull String text) {}
+
+    /**
+     * Put what was said in a conversation into words.
+     *
+     * @param said What was said.
+     * @param known Whom it is for.
+     * @return What is said, one after the other. For a reply that isn't said aloud, that is
+     *     nothing.
+     */
+    public List<Speech> speak(@NonNull ToClient.Said said, @NonNull Known known) {
+        final Dialog<Formula, Consequence> dialog = packs.talks().dialogs().get(said.dialog());
+        final Map<String, ThingId> cast = new HashMap<>();
+        said.cast().forEach(part -> cast.put(part.role(), part.who()));
+        final Dialog.Line<Formula, Consequence> line = dialog.lines().get(said.name());
+        final String by = line == null ? Dialog.ACTOR : dialog.speaker(line);
+        for (Sayings language : languages) {
+            final Words words = language.talk.find(packs.talks(), said.dialog(), said.name());
+            if (words == null) {
+                continue;
+            }
+            // What was written for coming back is the only right thing to say then. Which way to
+            // say
+            // it depends on the facts alone, so each is only a number here
+            final Set<String> facts = Set.copyOf(said.facts());
+            final List<Words.Way> all = words.ways();
+            final boolean isAgain =
+                    all.stream()
+                            .map(Words.Way::when)
+                            .anyMatch(when -> when.contains(AGAIN) && facts.containsAll(when));
+            final List<Line> ways =
+                    IntStream.range(0, all.size())
+                            .filter(i -> !isAgain || all.get(i).when().contains(AGAIN))
+                            .mapToObj(i -> new Line(all.get(i).when(), Integer.toString(i)))
+                            .toList();
+            final Line way =
+                    language.wording
+                            .choose(
+                                    ways,
+                                    facts,
+                                    Map.of(),
+                                    Narration::weight,
+                                    this.said.computeIfAbsent(
+                                            TALK + said.dialog() + Dialog.INTO + said.name(),
+                                            key -> new LinkedHashSet<>()),
+                                    said.roll())
+                            .orElse(null);
+            if (way == null) {
+                return List.of();
+            }
+            final Map<String, Value> values = new HashMap<>();
+            cast.forEach((role, who) -> values.put(role, value(language, who, known)));
+            return all.get(Integer.parseInt(way.text())).said().stream()
+                    .map(
+                            one ->
+                                    new Speech(
+                                            cast.get(one.who() == null ? by : one.who()),
+                                            language.wording.say(
+                                                    new Line(List.of(), one.text()), values, null)))
+                    .toList();
+        }
+        return List.of(new Speech(cast.get(by), said.name()));
+    }
+
+    /**
+     * What a menu calls a reply.
+     *
+     * @param dialog The ID of the dialog.
+     * @param reply The name of the reply.
+     * @return The text, or the name if nobody wrote one.
+     */
+    public String pick(@NonNull String dialog, @NonNull String reply) {
+        return languages.stream()
+                .map(language -> language.talk.find(packs.talks(), dialog, reply))
+                .filter(words -> words != null && words.pick() != null)
+                .map(Words::pick)
+                .findFirst()
+                .orElse(reply);
+    }
+
+    /**
+     * What else can be typed to pick a reply.
+     *
+     * @param dialog The ID of the dialog.
+     * @param reply The name of the reply.
+     * @return The texts, in the language that players type in.
+     */
+    public List<String> alsoPicked(@NonNull String dialog, @NonNull String reply) {
+        final Words words = languages.getFirst().talk.find(packs.talks(), dialog, reply);
+        return words == null ? List.of() : words.also();
+    }
+
+    /**
+     * Whether a kind of person has a name for those who know them.
+     *
+     * @param kind The ID of the kind.
+     * @return True if so.
+     */
+    public boolean hasProperName(@NonNull String kind) {
+        return name(languages.getFirst(), null, kind).get(PackLanguage.KEY_PROPER_NAME) != null;
+    }
+
+    /**
+     * What there is to read about a quest.
+     *
+     * @param quest The ID of the quest.
+     * @param state The state it is in, or {@link Quest#NAME} for what it is called.
+     * @return The text, or what was asked for if nobody wrote one.
+     */
+    public String quest(@NonNull String quest, @NonNull String state) {
+        return languages.stream()
+                .map(language -> language.quests.getOrDefault(quest, Map.of()).get(state))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(Quest.NAME.equals(state) ? quest : state);
     }
 
     /**

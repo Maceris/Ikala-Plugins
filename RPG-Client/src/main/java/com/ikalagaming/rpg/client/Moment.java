@@ -23,6 +23,8 @@ import java.util.Map;
  * @param situation The party and the clock.
  * @param plans What each of their characters has to do.
  * @param stops How often each of their characters was told to stop, which ends following others.
+ * @param talks The conversations in earshot, and those that were just over.
+ * @param tasks The quests.
  * @param question What was asked about something they typed, or null.
  */
 public record Moment(
@@ -34,6 +36,8 @@ public record Moment(
         @NonNull ToClient.Situation situation,
         @NonNull Map<ThingId, ToClient.Plan> plans,
         @NonNull Map<ThingId, Integer> stops,
+        @NonNull List<Conversation> talks,
+        @NonNull List<Task> tasks,
         Question question) {
 
     /**
@@ -57,6 +61,27 @@ public record Moment(
         own = List.copyOf(own);
         plans = Map.copyOf(plans);
         stops = Map.copyOf(stops);
+        talks = List.copyOf(talks);
+        tasks = List.copyOf(tasks);
+    }
+
+    /**
+     * The conversation that matters most: that of the character they play, or else of another of
+     * theirs, or else of anyone.
+     *
+     * @return It, or null if nobody talks.
+     */
+    public Conversation talk() {
+        Conversation out = null;
+        for (Conversation one : talks) {
+            if (one.who().equals(self)) {
+                return one;
+            }
+            if (out == null || own.contains(one.who()) && !own.contains(out.who())) {
+                out = one;
+            }
+        }
+        return out;
     }
 
     /**

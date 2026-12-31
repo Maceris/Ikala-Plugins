@@ -119,6 +119,123 @@ public sealed interface ToClient {
     }
 
     /**
+     * Who has a part in a conversation.
+     *
+     * @param role What the dialog calls them.
+     * @param who Who they are.
+     */
+    record Part(@NonNull String role, @NonNull ThingId who) {}
+
+    /**
+     * Something was said in a conversation in earshot, which each player reads in their own
+     * language.
+     *
+     * @param who The character who talks.
+     * @param with Whom they talk to.
+     * @param dialog The ID of the dialog.
+     * @param name The name of the line, or of the reply that was picked.
+     * @param number How much had been said with it, see {@link Talk#number}. A reply has that of
+     *     the line it answers.
+     * @param cast Who has which part, of those who are there.
+     * @param facts What is true, for the ways to say it that need something.
+     * @param roll Any number. It decides between ways to say it.
+     */
+    record Said(
+            @NonNull ThingId who,
+            @NonNull ThingId with,
+            @NonNull String dialog,
+            @NonNull String name,
+            int number,
+            @NonNull List<Part> cast,
+            @NonNull List<String> facts,
+            int roll)
+            implements ToClient {
+        /** Makes the lists unchangeable. */
+        public Said {
+            cast = List.copyOf(cast);
+            facts = List.copyOf(facts);
+        }
+
+        /** The fact that someone has heard it before, or has met whoever greets them. */
+        public static final String AGAIN = "again";
+    }
+
+    /**
+     * Something that can be answered.
+     *
+     * @param reply The name of the reply.
+     * @param locked The ID of the message about why it can't be picked now, or null if it can.
+     */
+    record Offer(@NonNull String reply, String locked) {}
+
+    /**
+     * A conversation that goes on.
+     *
+     * @param who The character who talks.
+     * @param with Whom they talk to.
+     * @param dialog The ID of the dialog.
+     * @param number How much has been said, which goes up with each line.
+     * @param offers What can be answered.
+     */
+    record Talk(
+            @NonNull ThingId who,
+            @NonNull ThingId with,
+            @NonNull String dialog,
+            int number,
+            @NonNull List<Offer> offers) {
+        /** Makes the list unchangeable. */
+        public Talk {
+            offers = List.copyOf(offers);
+        }
+    }
+
+    /**
+     * All the conversations in earshot, after one of them went on, started or ended.
+     *
+     * @param all The conversations.
+     */
+    record Talking(@NonNull List<Talk> all) implements ToClient {
+        /** Makes the list unchangeable. */
+        public Talking {
+            all = List.copyOf(all);
+        }
+    }
+
+    /**
+     * How far a quest is.
+     *
+     * @param quest The ID of the quest.
+     * @param state The state it is in.
+     * @param of The character whose it is, or null if it is everyone's.
+     */
+    record QuestState(@NonNull String quest, @NonNull String state, ThingId of) {}
+
+    /**
+     * Those the party was introduced to, of everything the player knows about, after that changed.
+     * Their own characters aren't in it.
+     *
+     * @param all Whose names they know.
+     */
+    record Introduced(@NonNull List<ThingId> all) implements ToClient {
+        /** Makes the list unchangeable. */
+        public Introduced {
+            all = List.copyOf(all);
+        }
+    }
+
+    /**
+     * Every quest the player's characters have heard of, after one of them changed.
+     *
+     * @param all The quests.
+     */
+    record Quests(@NonNull List<QuestState> all) implements ToClient {
+        /** Makes the list unchangeable. */
+        public Quests {
+            all = List.copyOf(all);
+        }
+    }
+
+    /**
      * Everything the player asked before their {@link ToServer.Check} was looked at, and they were
      * told what is new.
      *
@@ -158,8 +275,18 @@ public sealed interface ToClient {
          * @return It.
          */
         public static Told at(@NonNull String message, @NonNull List<Value> values, long time) {
-            // One step of time is far from the next, so that the ways to say it don't take turns
-            return new Told(message, values, Long.hashCode(time * 0x9E3779B97F4A7C15L) >>> 1);
+            return new Told(message, values, rollAt(time));
         }
+    }
+
+    /**
+     * What decides between ways to say something.
+     *
+     * @param time When it happened.
+     * @return A number that isn't negative.
+     */
+    static int rollAt(long time) {
+        // One step of time is far from the next, so that the ways to say it don't take turns
+        return Long.hashCode(time * 0x9E3779B97F4A7C15L) >>> 1;
     }
 }

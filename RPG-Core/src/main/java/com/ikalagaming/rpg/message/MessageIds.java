@@ -251,6 +251,39 @@ public final class MessageIds {
     /** What can be typed. */
     public static final String HELP = "help";
 
+    /** Someone has nothing to say to anyone. */
+    public static final String TALK_NOTHING = "talk.nothing";
+
+    /** Someone is talking to another character already. */
+    public static final String TALK_BUSY = "talk.busy";
+
+    /** Someone is in no state to talk, or somebody is missing for it. */
+    public static final String TALK_NOT_NOW = "talk.not_now";
+
+    /** A conversation was broken off. */
+    public static final String TALK_OVER = "talk.over";
+
+    /** What someone says, with who says it. */
+    public static final String TALK_SAID = "talk.said";
+
+    /** What someone answers without saying it aloud, with who does. */
+    public static final String TALK_PICKED = "talk.picked";
+
+    /** Something that can be answered, but not now, with the reason. */
+    public static final String TALK_LOCKED = "talk.locked";
+
+    /** The value for why something can't be. */
+    public static final String REASON = "reason";
+
+    /** What a quest is about now, after what it is called. */
+    public static final String QUEST_NEWS = "quest.news";
+
+    /** Nobody has heard of any quest. */
+    public static final String QUEST_NONE = "quest.none";
+
+    /** The value for what a quest is called. */
+    public static final String TITLE = "title";
+
     /** The game was saved. */
     public static final String SAVE_DONE = "save.done";
 
@@ -322,6 +355,14 @@ public final class MessageIds {
             out.put(id, Set.of(WHO, THINGS));
         }
         out.put(OPTION_AWAY, Set.of(THING, METERS));
+        for (String id : List.of(TALK_NOTHING, TALK_BUSY, TALK_NOT_NOW, TALK_OVER)) {
+            out.put(id, Set.of(WHO, THING));
+        }
+        out.put(TALK_SAID, Set.of(THING, WORDS));
+        out.put(TALK_PICKED, Set.of(THING, WORDS));
+        out.put(TALK_LOCKED, Set.of(WORDS, REASON));
+        out.put(QUEST_NEWS, Set.of(TITLE, WORDS));
+        out.put(QUEST_NONE, Set.of());
         out.put(CHECK_DETAIL, Set.of(TOTAL, AGAINST, DICE));
         out.put(LOOK_PLACES, Set.of(THINGS));
         out.put(TYPED_SUGGESTION, Set.of(OTHER));

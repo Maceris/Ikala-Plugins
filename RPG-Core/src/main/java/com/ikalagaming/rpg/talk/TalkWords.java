@@ -17,6 +17,7 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.SortedMap;
@@ -67,6 +68,29 @@ public record TalkWords(
                     dialogs.put(id, Collections.unmodifiableMap(all));
                 });
         return new TalkWords(files, dialogs);
+    }
+
+    /**
+     * Read what players read about quests in a language.
+     *
+     * @param packs The packs.
+     * @param code The language.
+     * @param problems Told about whatever is wrong.
+     * @return The texts of each quest by its states, and by {@link Quest#NAME} what it is called.
+     */
+    public static Map<String, Map<String, String>> quests(
+            @NonNull PackSet packs, @NonNull String code, @NonNull Problems problems) {
+        final Map<String, Map<String, String>> out = new HashMap<>();
+        PackFiles.list(packs, PackLanguage.path(code, TalkReader.QUESTS_FOLDER), problems)
+                .forEach(
+                        (id, file) -> {
+                            final Map<String, String> texts = new HashMap<>();
+                            PackYaml.read(file, problems)
+                                    .orElse(Map.of())
+                                    .forEach((name, text) -> texts.put(name, String.valueOf(text)));
+                            out.put(id, texts);
+                        });
+        return out;
     }
 
     /**

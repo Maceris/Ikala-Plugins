@@ -4,4 +4,4 @@ version: 0.0.1-alpha
 description: A player's side of the RPG, which shows them the world, understands what they type and tells them what happens
 authors: [maceris]
 main-class: com.ikalagaming.rpg.client.RpgClientPlugin
-dependencies: [RPG-Core, Text-Command, Ikala-Content, Ikala-Networking, Ikala-Graphics, EntityComponentSystem]
+dependencies: [RPG-Core, Text-Command, Ikala-Dialog, Ikala-Content, Ikala-Networking, Ikala-Graphics, EntityComponentSystem]

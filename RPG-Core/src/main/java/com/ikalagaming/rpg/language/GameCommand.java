@@ -31,6 +31,8 @@ public enum GameCommand {
     LEAVE("leave", true),
     /** Stay close to someone. */
     FOLLOW("follow", true),
+    /** Talk to someone. */
+    TALK("talk", true),
     /** Forget everything there is to do. */
     STOP("stop", false),
     /** Go on after a pause, or with what turns interrupted. */
@@ -51,6 +53,8 @@ public enum GameCommand {
     PAUSE("pause", false),
     /** Tell what the character has. */
     INVENTORY("inventory", false),
+    /** Tell what there is to do for whom. */
+    QUESTS("quests", false),
     /** Tell who is in the party. */
     PARTY("party", false),
     /** Have what is typed be for another character of the player's. */

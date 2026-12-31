@@ -25,6 +25,10 @@ public record Line(
         ANSWER,
         /** A question about what was typed, with its options. */
         QUESTION,
+        /** Someone said something in a conversation. */
+        SPEECH,
+        /** There is news about a quest. */
+        QUEST,
         /** A turn begins. */
         TURN,
         /** Numbers that only those want to know who read everything. */

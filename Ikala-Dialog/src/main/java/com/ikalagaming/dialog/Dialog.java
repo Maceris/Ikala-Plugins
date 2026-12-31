@@ -49,8 +49,10 @@ public record Dialog<T, E>(
      *
      * @param who The ID of who it is.
      * @param isOptional Whether the conversation can go on without them.
+     * @param isPartner Whether this is whom the conversation is with. Roles that come from a parent
+     *     can be the same person under another name.
      */
-    public record Member(@NonNull String who, boolean isOptional) {}
+    public record Member(@NonNull String who, boolean isOptional, boolean isPartner) {}
 
     /**
      * A way on.

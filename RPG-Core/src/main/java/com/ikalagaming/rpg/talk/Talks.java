@@ -1,6 +1,8 @@
 package com.ikalagaming.rpg.talk;
 
 import com.ikalagaming.dialog.Dialog;
+import com.ikalagaming.rpg.content.Blueprint;
+import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.pack.PackFile;
 import com.ikalagaming.rpg.rules.Formula;
 
@@ -41,6 +43,28 @@ public record Talks(
         files = Map.copyOf(files);
         quests = Collections.unmodifiableSortedMap(new TreeMap<>(quests));
         memories = Collections.unmodifiableSortedMap(new TreeMap<>(memories));
+    }
+
+    /**
+     * The conversation someone has: their own, or else that of the closest thing their blueprint
+     * builds on.
+     *
+     * @param who The ID of their blueprint.
+     * @param definitions What there is.
+     * @return The conversation, or null if they have nothing to say.
+     */
+    public Dialog<Formula, Consequence> of(@NonNull String who, @NonNull Definitions definitions) {
+        String id = who;
+        while (id != null) {
+            for (Dialog<Formula, Consequence> dialog : dialogs.values()) {
+                if (dialog.cast().firstEntry().getValue().who().equals(id)) {
+                    return dialog;
+                }
+            }
+            final Blueprint kind = definitions.blueprints().get(id);
+            id = kind == null ? null : kind.parent();
+        }
+        return null;
     }
 
     /**

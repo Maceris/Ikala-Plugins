@@ -135,6 +135,7 @@ final class GameWindow extends GuiWindow {
     private final TurnRow turns;
     @Getter private final Rolls rolls;
     private final DiceWindow dice;
+    private final TalkWindow talks;
 
     private Reading reading = Reading.USUAL;
 
@@ -260,6 +261,7 @@ final class GameWindow extends GuiWindow {
         turns = new TurnRow(packs, player, pointing, portraits, carrying, show);
         rolls = new Rolls(player);
         dice = new DiceWindow(player, rolls, carrying);
+        talks = new TalkWindow(player, carrying);
         visible = true;
     }
 
@@ -269,12 +271,14 @@ final class GameWindow extends GuiWindow {
     }
 
     /**
-     * Do what is in a place of the bar.
+     * Do what is in a place of the bar, or answer in a conversation.
      *
      * @param place Which, from 0.
      */
     void use(int place) {
-        bar.use(place, GameKeys.isAfterwards());
+        if (!talks.use(place)) {
+            bar.use(place, GameKeys.isAfterwards());
+        }
     }
 
     /** Pick something to throw, and then where. */
@@ -354,7 +358,7 @@ final class GameWindow extends GuiWindow {
             player.dropQuestion();
             return true;
         }
-        return rolls.giveUp() || panels.close();
+        return rolls.giveUp() || talks.close() || panels.close();
     }
 
     /**
@@ -388,6 +392,11 @@ final class GameWindow extends GuiWindow {
     /** Open the window with what is near, or close it. */
     void toggleNearby() {
         panels.toggleNearby();
+    }
+
+    /** Open the window with the quests, or close it. */
+    void toggleQuests() {
+        panels.toggleQuests();
     }
 
     /** Open the window about whoever is played, or close it. */
@@ -470,7 +479,7 @@ final class GameWindow extends GuiWindow {
         drawMenuButton(screen);
         portraits.draw(now, screen);
         final float room = screen.size.x - (isLogShown ? logWidth() + EDGE : 0);
-        final float bottom = bar.draw(now, screen, room);
+        final float bottom = talks.draw(now, screen, bar.draw(now, screen, room), room);
         dice.draw(now, screen, bottom, seconds);
         panels.draw(now, screen);
         reading.pushSize();
@@ -898,7 +907,8 @@ final class GameWindow extends GuiWindow {
         IkGui.pushStyleColor(
                 ColorType.TEXT,
                 switch (line.kind()) {
-                    case TOLD -> Tints.PLAIN;
+                    case TOLD, SPEECH -> Tints.PLAIN;
+                    case QUEST -> Tints.GOOD;
                     case ANSWER -> Tints.OWN;
                     case QUESTION, TURN -> Tints.ASKING;
                     case NUMBERS -> Tints.FAINT;

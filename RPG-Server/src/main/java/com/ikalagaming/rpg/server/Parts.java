@@ -44,6 +44,15 @@ final class Parts {
     static final ComponentType<Accounts> ACCOUNTS =
             ComponentType.simulated("rpg:accounts", Accounts.class);
 
+    /** What only one character remembers. */
+    static final ComponentType<Memory> MEMORY = ComponentType.simulated("rpg:memory", Memory.class);
+
+    /** What everyone remembers together. */
+    static final ComponentType<Memory> STORY = ComponentType.simulated("rpg:story", Memory.class);
+
+    /** The conversation a character has. */
+    static final ComponentType<Talk> TALK = ComponentType.simulated("rpg:talk", Talk.class);
+
     /** The encounters. */
     static final ComponentType<Encounters> ENCOUNTERS =
             ComponentType.simulated("rpg:encounters", Encounters.class);

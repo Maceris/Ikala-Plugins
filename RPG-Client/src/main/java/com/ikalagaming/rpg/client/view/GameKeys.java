@@ -37,6 +37,7 @@ final class GameKeys {
     private static final String SHEET = "rpg:game_sheet";
     private static final String EXAMINE = "rpg:game_examine";
     private static final String NEARBY = "rpg:game_nearby";
+    private static final String QUESTS = "rpg:game_quests";
     private static final String PREVIOUS = "rpg:game_previous";
     private static final String NEXT = "rpg:game_next";
 
@@ -123,6 +124,7 @@ final class GameKeys {
         register(graphics, GROUP, "g");
         register(graphics, EXAMINE, "t");
         register(graphics, NEARBY, "b");
+        register(graphics, QUESTS, "j");
         register(graphics, PREVIOUS, "left_bracket");
         register(graphics, NEXT, "right_bracket");
         register(graphics, END_TURN, "backspace");
@@ -206,6 +208,9 @@ final class GameKeys {
         }
         if (keys.wasPressed(NEARBY)) {
             window.toggleNearby();
+        }
+        if (keys.wasPressed(QUESTS)) {
+            window.toggleQuests();
         }
         if (keys.wasPressed(PAUSE)) {
             player.command(now.situation().paused() ? GameCommand.CARRY_ON : GameCommand.PAUSE);

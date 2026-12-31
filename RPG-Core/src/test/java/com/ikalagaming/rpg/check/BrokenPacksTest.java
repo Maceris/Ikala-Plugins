@@ -159,6 +159,13 @@ class BrokenPacksTest {
                                 TestPacks.DIALOG_FILE,
                                 "do: { set_quest: cup!found }",
                                 "once: true"),
+                broken(ProblemKind.FORMULA_NAME, "lines.hello.do[1].introduce")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "{ set_quest: cup!mentioned }",
+                                "[{ set_quest: cup!mentioned }, { introduce: cok }]"),
+                broken(ProblemKind.INTRODUCED_NAMELESS, "introduces")
+                        .change(TestPacks.QUEST_FILE, "steps:", "introduces: [cook]\nsteps:"),
                 broken(ProblemKind.QUEST_WORDS_MISSING, "")
                         .change(TestPacks.QUEST_WORDS_FILE, "completed: Done.\n", ""),
                 broken(ProblemKind.FIELD_UNKNOWN, "lost")

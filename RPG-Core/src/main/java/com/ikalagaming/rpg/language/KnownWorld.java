@@ -73,6 +73,7 @@ public final class KnownWorld implements World<ThingId> {
             Map.of(
                     GameCommand.PLAY_AS, 200,
                     GameCommand.LEAVE, 100,
+                    GameCommand.TALK, 90,
                     GameCommand.LOOK_IN, 25,
                     GameCommand.GO_TO, 1);
 
@@ -81,6 +82,7 @@ public final class KnownWorld implements World<ThingId> {
             List.of(
                     GameCommand.PLAY_AS,
                     GameCommand.LEAVE,
+                    GameCommand.TALK,
                     GameCommand.LOOK_IN,
                     GameCommand.GO_TO,
                     GameCommand.FOLLOW);
@@ -96,6 +98,9 @@ public final class KnownWorld implements World<ThingId> {
 
     /** Whom the player can tell what to do. */
     private final Set<ThingId> party;
+
+    /** Whose names the player knows besides those. */
+    private final Set<ThingId> introduced;
 
     /** What the player knows about each thing. */
     private final Map<ThingId, ThingView> things;
@@ -128,7 +133,26 @@ public final class KnownWorld implements World<ThingId> {
             ThingId self,
             @NonNull Collection<ThingId> party,
             @NonNull Collection<ThingView> things) {
-        this(packs, self, self, Set.copyOf(party), byId(things), Set.of(), taking(packs.rules()));
+        this(
+                packs,
+                self,
+                self,
+                Set.copyOf(party),
+                Set.of(),
+                byId(things),
+                Set.of(),
+                taking(packs.rules()));
+    }
+
+    /**
+     * This, with others whose names the player knows.
+     *
+     * @param others Who.
+     * @return What they know with that.
+     */
+    public KnownWorld introducedTo(@NonNull Collection<ThingId> others) {
+        return new KnownWorld(
+                packs, speaker, self, party, Set.copyOf(others), things, places, take);
     }
 
     /**
@@ -146,7 +170,7 @@ public final class KnownWorld implements World<ThingId> {
                 .sorted(Comparator.comparing(ThingId::id))
                 .forEach(now::add);
         now.addAll(Places.ways(packs, List.copyOf(now)));
-        return new KnownWorld(packs, speaker, self, party, things, now, take);
+        return new KnownWorld(packs, speaker, self, party, introduced, things, now, take);
     }
 
     private KnownWorld(
@@ -154,6 +178,7 @@ public final class KnownWorld implements World<ThingId> {
             ThingId speaker,
             ThingId self,
             Set<ThingId> party,
+            Set<ThingId> introduced,
             Map<ThingId, ThingView> things,
             Set<ThingId> places,
             ActionKind take) {
@@ -162,6 +187,7 @@ public final class KnownWorld implements World<ThingId> {
         this.self = self;
         this.places = Collections.unmodifiableSet(places);
         this.party = party;
+        this.introduced = introduced;
         this.things = Collections.unmodifiableMap(things);
         this.take = take;
     }
@@ -340,7 +366,8 @@ public final class KnownWorld implements World<ThingId> {
             case PackLanguage.MATERIAL -> what.equals(kind.material());
             case PackLanguage.TAG -> kind.has(what);
                 // Only those who know someone know what they are called
-            case PackLanguage.PROPER -> party.contains(thing) && fits(thing, what);
+            case PackLanguage.PROPER ->
+                    (party.contains(thing) || introduced.contains(thing)) && fits(thing, what);
             default ->
                     things.get(thing).states().stream()
                             .anyMatch(state -> what.equals(state.toString()));
@@ -594,6 +621,12 @@ public final class KnownWorld implements World<ThingId> {
                     case GO_TO -> isPlace || !isCarried(thing) && !thing.equals(self);
                     case LEAVE -> link(thing) != null;
                     case FOLLOW -> !isPlace && !thing.equals(self) && isCreature(thing);
+                    case TALK ->
+                            !isPlace
+                                    && !party.contains(thing)
+                                    && !thing.equals(self)
+                                    && packs.talks().of(kind(thing).id(), packs.definitions())
+                                            != null;
                     case PLAY_AS -> party.contains(thing);
                     case LOOK_IN -> !isPlace && kind(thing).has(Relation.IN.getHolderTag());
                     default -> !isPlace;
@@ -871,7 +904,7 @@ public final class KnownWorld implements World<ThingId> {
         for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
             apply(now, scene, effect);
         }
-        return new KnownWorld(packs, speaker, self, party, now, places, take);
+        return new KnownWorld(packs, speaker, self, party, introduced, now, places, take);
     }
 
     /**
@@ -951,7 +984,7 @@ public final class KnownWorld implements World<ThingId> {
     }
 
     private KnownWorld as(ThingId who, @NonNull Map<ThingId, ThingView> known) {
-        return new KnownWorld(packs, speaker, who, party, known, places, take);
+        return new KnownWorld(packs, speaker, who, party, introduced, known, places, take);
     }
 
     /**
@@ -1130,6 +1163,7 @@ public final class KnownWorld implements World<ThingId> {
                                         thing.map(), link == null ? thing.id() : link.id())));
             }
             case FOLLOW -> List.of(new Deed.Do(new Step.Follow(thing)));
+            case TALK -> List.of(new Deed.Do(new Step.Talk(thing)));
             case LOOK_IN ->
                     isCarried(thing) || Places.isPlace(thing)
                             ? List.of(new Deed.Command(command, thing))
@@ -1446,7 +1480,14 @@ public final class KnownWorld implements World<ThingId> {
         judge(command, thing, (weight, key, arguments) -> against[0] += weight);
         return against[0] == 0
                 && !(command == GameCommand.PLAY_AS && thing.equals(self))
-                && !(command == GameCommand.LOOK_IN && isClosed(thing));
+                && !(command == GameCommand.LOOK_IN && isClosed(thing))
+                && !(command == GameCommand.TALK && isHelpless(thing));
+    }
+
+    private boolean isHelpless(@NonNull ThingId thing) {
+        return packs.definitions().turns() != null
+                && packs.definitions().turns().helpless().stream()
+                        .anyMatch(state -> state.equals(state(thing, state.group())));
     }
 
     private boolean isClosed(@NonNull ThingId thing) {
