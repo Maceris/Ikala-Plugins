@@ -918,7 +918,7 @@ final class Actions {
         }
         final boolean isMoved = !at.equals(from.at());
         if (isMoved) {
-            state.move(who, new Position(from.map(), at, 0, from.turn()));
+            state.move(who, new Position(from.map(), at, 0, from.at().turnTo(at)));
             if (turns != null) {
                 state.attach(
                         Parts.IN_TURNS,

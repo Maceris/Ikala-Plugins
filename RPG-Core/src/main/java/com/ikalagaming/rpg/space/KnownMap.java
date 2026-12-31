@@ -8,6 +8,7 @@ import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
@@ -33,6 +34,12 @@ public final class KnownMap {
 
     /** How far apart the places are at which a way is tried, in thousandths of a meter. */
     private static final int STEP = 100;
+
+    /** How wide the pieces are in which it is worked out what someone sees, by their turn. */
+    private static final int PIECE = 4000;
+
+    /** How exactly it is worked out how far they see, in thousandths of a meter. */
+    private static final int CLOSE = 50;
 
     /** The packs. */
     private final LoadedPacks packs;
@@ -242,6 +249,52 @@ public final class KnownMap {
      */
     public boolean sees(@NonNull ThingView who, @NonNull Point from, @NonNull Point to) {
         return layout.sees(kind(who), new Position(id, from, 0, 0), to);
+    }
+
+    /**
+     * How far someone sees who could notice those who hide.
+     *
+     * @param who Who looks.
+     * @param hiding How far and how wide.
+     * @return The far edge of it, clockwise as seen from above. Walls cut it short.
+     */
+    public List<Point> front(@NonNull ThingView who, @NonNull Hiding hiding) {
+        final Point from = who.at().at();
+        final Sight sight = layout.sight();
+        final Sight.Spot eye = layout.eye(kind(who), who.at());
+        final int pieces = Math.max(1, Math.ceilDiv(hiding.angle(), PIECE));
+        final List<Point> out = new ArrayList<>();
+        for (int i = 0; i <= pieces; ++i) {
+            final int turn =
+                    who.at().turn()
+                            - hiding.angle() / 2
+                            + (int) ((long) hiding.angle() * i / pieces);
+            int clear = 0;
+            int blocked = hiding.reach();
+            if (isClear(sight, eye, from, turn, blocked)) {
+                clear = blocked;
+            }
+            while (blocked - clear > CLOSE) {
+                final int middle = (clear + blocked) / 2;
+                if (isClear(sight, eye, from, turn, middle)) {
+                    clear = middle;
+                } else {
+                    blocked = middle;
+                }
+            }
+            out.add(from.plus(new Point(0, clear).turned(turn)));
+        }
+        return out;
+    }
+
+    private static boolean isClear(
+            @NonNull Sight sight,
+            @NonNull Sight.Spot eye,
+            @NonNull Point from,
+            int turn,
+            int distance) {
+        return sight.isClear(
+                eye, new Sight.Spot(from.plus(new Point(0, distance).turned(turn)), eye.height()));
     }
 
     /**

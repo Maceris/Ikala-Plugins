@@ -50,6 +50,18 @@ record Orders(@NonNull List<Step> steps, @NonNull List<Point> path, boolean held
     }
 
     /**
+     * These with one more before all others.
+     *
+     * @param step What to do first.
+     * @return The orders.
+     */
+    Orders first(@NonNull Step step) {
+        final List<Step> all = new ArrayList<>(steps);
+        all.addFirst(step);
+        return new Orders(all, List.of(), false, 0);
+    }
+
+    /**
      * What is left after the current step.
      *
      * @return The orders.

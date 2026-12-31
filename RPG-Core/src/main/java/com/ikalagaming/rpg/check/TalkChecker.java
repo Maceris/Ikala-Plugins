@@ -23,6 +23,7 @@ import com.ikalagaming.rpg.talk.TalkReader;
 import com.ikalagaming.rpg.talk.TalkWords;
 import com.ikalagaming.rpg.talk.Talks;
 import com.ikalagaming.rpg.talk.Topic;
+import com.ikalagaming.rpg.talk.Watch;
 import com.ikalagaming.textcommand.Line;
 
 import lombok.NonNull;
@@ -67,10 +68,22 @@ final class TalkChecker {
      * @param languages The languages packs have words in, or null for those without a grammar.
      */
     void check(@NonNull Map<String, PackLanguage> languages) {
-        checker.check();
+        checker.check(entrances());
         checkTwice();
         checkSteps();
         languages.forEach(this::checkWords);
+    }
+
+    /** The lines people start with because of what they see. */
+    private Set<String> entrances() {
+        final Set<String> out = new HashSet<>();
+        for (Watch watch : talks.watches().values()) {
+            final Dialog<Formula, Consequence> dialog = talks.of(watch.by(), packs.definitions());
+            if (dialog != null) {
+                out.add(dialog.id() + Dialog.INTO + watch.go());
+            }
+        }
+        return out;
     }
 
     /** Check that nobody has two conversations of their own, since only one would be used. */

@@ -1,6 +1,5 @@
 package com.ikalagaming.rpg.server;
 
-import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.Manners;
 import com.ikalagaming.rpg.space.Layout;
@@ -105,6 +104,7 @@ final class Barks {
                 && state.get(Parts.FOE, who) == null
                 && !surroundings.isHelpless(who)
                 && !scripts.isIn(id)
+                && !Guard.isBusy(state.get(Parts.GUARD, who))
                 && state.having(Parts.TALK).stream()
                         .noneMatch(one -> state.get(Parts.TALK, one).with().equals(id))
                 && state.having(Parts.BARGAIN).stream()
@@ -129,7 +129,7 @@ final class Barks {
             if (patient == null) {
                 return;
             }
-        } else if (isIn(who, bark.state())) {
+        } else if (happenings.isIn(who, bark.state())) {
             patient = null;
         } else {
             return;
@@ -179,7 +179,7 @@ final class Barks {
         Long out = null;
         for (long thing : things) {
             if (thing == who
-                    || !isIn(thing, bark.state())
+                    || !happenings.isIn(thing, bark.state())
                     || !happenings.fits(bark.patient(), thing)) {
                 continue;
             }
@@ -194,10 +194,6 @@ final class Barks {
             state.attach(Parts.REMARKS, who, new Remarks(before.said(), now));
         }
         return out;
-    }
-
-    private boolean isIn(long thing, @NonNull State wanted) {
-        return wanted.equals(state.get(GameState.STATES, thing).of(wanted.group()));
     }
 
     private boolean sees(long who, long thing) {

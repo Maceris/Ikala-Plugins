@@ -34,6 +34,7 @@ import java.util.TreeMap;
  * @param money What those have who have more or less money than they started with.
  * @param attitudes What people think of each other.
  * @param remarks What people said without being spoken to.
+ * @param guards What those have noticed who mind the party being somewhere.
  * @param scripts The scripts that run, or null if none ever did.
  */
 record SavedGame(
@@ -48,6 +49,7 @@ record SavedGame(
         @NonNull List<SavedMoney> money,
         @NonNull List<SavedAttitude> attitudes,
         @NonNull List<SavedRemarks> remarks,
+        @NonNull List<SavedGuard> guards,
         Running.All scripts) {
 
     /** Makes the lists unchangeable. */
@@ -59,6 +61,7 @@ record SavedGame(
         money = List.copyOf(money);
         attitudes = List.copyOf(attitudes);
         remarks = List.copyOf(remarks);
+        guards = List.copyOf(guards);
     }
 
     /**
@@ -77,6 +80,14 @@ record SavedGame(
      * @param remarks What.
      */
     record SavedRemarks(@NonNull ThingId who, @NonNull Remarks remarks) {}
+
+    /**
+     * What someone has noticed who minds the party being somewhere.
+     *
+     * @param who Who.
+     * @param guard What.
+     */
+    record SavedGuard(@NonNull ThingId who, @NonNull Guard guard) {}
 
     /**
      * How much money someone has.
@@ -253,6 +264,10 @@ record SavedGame(
         for (long who : surroundings.sorted(state.having(Parts.REMARKS))) {
             remarks.add(new SavedRemarks(surroundings.id(who), state.get(Parts.REMARKS, who)));
         }
+        final List<SavedGuard> guards = new ArrayList<>();
+        for (long who : surroundings.sorted(state.having(Parts.GUARD))) {
+            guards.add(new SavedGuard(surroundings.id(who), state.get(Parts.GUARD, who)));
+        }
         final Memory story = state.shared(Parts.STORY);
         return new SavedGame(
                 state.shared(Parts.SESSION),
@@ -266,6 +281,7 @@ record SavedGame(
                 money,
                 attitudes,
                 remarks,
+                guards,
                 state.shared(Parts.SCRIPTS));
     }
 
@@ -306,6 +322,9 @@ record SavedGame(
         }
         for (SavedRemarks one : remarks) {
             state.find(one.who()).ifPresent(who -> state.attach(Parts.REMARKS, who, one.remarks()));
+        }
+        for (SavedGuard one : guards) {
+            state.find(one.who()).ifPresent(who -> state.attach(Parts.GUARD, who, one.guard()));
         }
         if (scripts != null) {
             state.share(Parts.SCRIPTS, scripts);

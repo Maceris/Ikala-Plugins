@@ -302,6 +302,8 @@ public enum ProblemKind {
     BARK_TRIGGER(true),
     /** A remark nobody wrote. */
     BARK_WORDLESS(false),
+    /** Someone minds something, but has no such line for it. */
+    WATCH_LINE(true),
     /** A script that can't be run. */
     SCRIPT_BAD(true),
     /** A script isn't written with a label. */

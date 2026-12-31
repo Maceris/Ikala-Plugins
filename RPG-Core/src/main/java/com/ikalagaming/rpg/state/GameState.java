@@ -207,6 +207,19 @@ public final class GameState {
     }
 
     /**
+     * Turn something on the spot.
+     *
+     * @param entity The thing, which is on a map itself.
+     * @param turn How far it is turned then, in thousandths of a degree.
+     */
+    public void turn(long entity, int turn) {
+        final Position at = whereIs(entity);
+        if (at.turn() != Units.withinTurn(turn)) {
+            move(entity, new Position(at.map(), at.at(), at.up(), turn));
+        }
+    }
+
+    /**
      * The states a thing on a map starts in.
      *
      * @param thing The thing.

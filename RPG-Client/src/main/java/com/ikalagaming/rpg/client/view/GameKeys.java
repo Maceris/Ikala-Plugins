@@ -48,6 +48,9 @@ final class GameKeys {
     private static final String THROW = "rpg:game_throw";
     private static final String HIDE = "rpg:game_hide";
 
+    private static final String SNEAK = "rpg:game_sneak";
+    private static final String SNEAK_ALL = "rpg:game_sneak_all";
+
     private static final String QUICK_SAVE = "rpg:game_quick_save";
     private static final String QUICK_LOAD = "rpg:game_quick_load";
 
@@ -129,6 +132,8 @@ final class GameKeys {
         register(graphics, NEXT, "right_bracket");
         register(graphics, END_TURN, "backspace");
         register(graphics, THROW, "x");
+        register(graphics, SNEAK, "c");
+        register(graphics, SNEAK_ALL, "shift+c");
         register(graphics, HIDE, "f10");
         register(graphics, QUICK_SAVE, "f5");
         register(graphics, QUICK_LOAD, "f8");
@@ -226,6 +231,12 @@ final class GameKeys {
         }
         if (keys.wasPressed(THROW)) {
             window.aimThrow();
+        }
+        if (keys.wasPressed(SNEAK)) {
+            window.sneak(false);
+        }
+        if (keys.wasPressed(SNEAK_ALL)) {
+            window.sneak(true);
         }
         if (keys.wasPressed(HIDE)) {
             window.toggleHidden();

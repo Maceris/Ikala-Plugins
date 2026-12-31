@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.pack.PackException;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 
@@ -82,6 +83,44 @@ class KnownMapTest {
                         null,
                         null,
                         new State("openness", state)));
+    }
+
+    /** What someone sees ends at walls and closed doors, and goes on through open ones. */
+    @Test
+    void whatSomeoneSeesEndsAtWalls() {
+        final Hiding hiding =
+                new Hiding(
+                        new State("mood", "sly"),
+                        new State("mood", "plain"),
+                        "rules:hide",
+                        "rules:stop",
+                        "rules:luck",
+                        "good",
+                        12_000,
+                        88_000);
+        // To the right, at the door
+        cook =
+                new ThingView(
+                        COOK,
+                        "inn:cook",
+                        new Position(HALL, new Point(1000, 4000), 0, 270_000),
+                        null,
+                        null,
+                        List.of(),
+                        ThingView.IN_SIGHT,
+                        true);
+        known.set(0, cook);
+        door("closed");
+        final List<Point> closed = map().front(cook, hiding);
+        assertTrue(closed.stream().allMatch(at -> at.x() <= 8050), closed::toString);
+        assertTrue(closed.stream().allMatch(at -> at.y() >= -50 && at.y() <= 8050));
+        assertTrue(closed.getFirst().y() < closed.getLast().y(), "Clockwise");
+        known.removeLast();
+        door("open");
+        final List<Point> open = map().front(cook, hiding);
+        assertEquals(closed.size(), open.size());
+        assertEquals(new Point(13_000, 4000), open.get(open.size() / 2));
+        assertEquals(closed.getFirst(), open.getFirst());
     }
 
     /** The way leads around what is known to stand there, and through doors known to be open. */

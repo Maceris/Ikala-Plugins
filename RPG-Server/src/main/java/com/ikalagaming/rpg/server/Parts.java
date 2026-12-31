@@ -68,6 +68,9 @@ final class Parts {
     /** How much money someone has, if that isn't what they started with. */
     static final ComponentType<Purse> MONEY = ComponentType.simulated("rpg:money", Purse.class);
 
+    /** What someone who minds the party being somewhere has noticed. */
+    static final ComponentType<Guard> GUARD = ComponentType.simulated("rpg:guard", Guard.class);
+
     /** That a creature attacks someone. */
     static final ComponentType<Foe> FOE = ComponentType.simulated("rpg:foe", Foe.class);
 

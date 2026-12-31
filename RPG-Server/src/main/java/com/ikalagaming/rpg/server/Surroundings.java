@@ -399,7 +399,8 @@ final class Surroundings {
                                                                 point, floor(from.map(), point)))))
                         .findFirst()
                         .orElse(kind.blocks() ? null : from.at());
-        return place == null ? null : new Position(from.map(), place, 0, from.turn());
+        // What was carried is put down straight, whichever way they look
+        return place == null ? null : new Position(from.map(), place, 0, 0);
     }
 
     /**

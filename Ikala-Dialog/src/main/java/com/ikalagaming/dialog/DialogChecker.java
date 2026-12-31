@@ -35,7 +35,17 @@ public final class DialogChecker<T, E> {
 
     /** Check how all of them go. */
     public void check() {
-        final Set<String> elsewhere = new HashSet<>();
+        check(Set.of());
+    }
+
+    /**
+     * Check how all of them go.
+     *
+     * @param entrances The lines the game starts with by itself, each with its dialog in front, as
+     *     in {@code pack:dialog/line}.
+     */
+    public void check(@NonNull Set<String> entrances) {
+        final Set<String> elsewhere = new HashSet<>(entrances);
         for (Dialog<T, E> dialog : dialogs.values()) {
             for (String go : targets(dialog)) {
                 if (Dialog.isElsewhere(go)) {

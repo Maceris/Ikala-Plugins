@@ -14,6 +14,7 @@ import static com.ikalagaming.util.schema.Nested.oneOrMoreTexts;
 import com.ikalagaming.rpg.content.DefinitionReader;
 import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.content.PackFiles;
+import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.GameMap;
@@ -129,6 +130,17 @@ public final class RuleReader {
     private static final String KEY_ASKS = "asks";
     private static final String KEY_GIVES = "gives";
     private static final String KEY_ATTITUDES = "attitudes";
+
+    /** The file with how creatures hide. */
+    public static final String HIDING_FILE = "hiding.yml";
+
+    private static final String KEY_SEEN = "seen";
+    private static final String KEY_START = "start";
+    private static final String KEY_STOP = "stop";
+    private static final String KEY_UNSEEN = "unseen";
+    private static final String KEY_REACH = "reach";
+    private static final String KEY_ANGLE = "angle";
+
     private static final String KEY_MANNERS = "manners";
     private static final String KEY_MANNER = "manner";
     private static final String KEY_IF = "if";
@@ -228,6 +240,20 @@ public final class RuleReader {
                                             Field.text(KEY_IF, null, "When it fits")),
                                     "One"),
                             "How people speak to each other, the first that fits"));
+
+    private static final Schema HIDING =
+            Schema.of(
+                    "hiding",
+                    Field.text(KEY_STATE, null, "What those are like who hide").asRequired(),
+                    Field.text(KEY_SEEN, null, "And once they are noticed").asRequired(),
+                    Field.text(KEY_START, null, "The action to hide").asRequired(),
+                    Field.text(KEY_STOP, null, "The action to stop that").asRequired(),
+                    Field.text(KEY_CHECK, null, "What is rolled in front of someone").asRequired(),
+                    Field.text(KEY_UNSEEN, null, "How that goes if they notice nothing")
+                            .asRequired(),
+                    Field.number(KEY_REACH, 9, 0, 1000, "How far away one is noticed, in meters"),
+                    Field.number(
+                            KEY_ANGLE, 120, 1, Hiding.AROUND, "How wide they see, in degrees"));
 
     /** An action. */
     private static final Schema ACTION =
@@ -418,7 +444,8 @@ public final class RuleReader {
                         readHands(),
                         skills,
                         info.money() == null ? null : readTrade(),
-                        readManners());
+                        readManners(),
+                        readHiding(actions.keySet(), checks));
         return all;
     }
 
@@ -581,6 +608,70 @@ public final class RuleReader {
             out = new Manners(attitudes, manners);
         }
         return out;
+    }
+
+    /**
+     * Read how creatures hide.
+     *
+     * @return It, or null if no pack says. The pack that loads last counts.
+     */
+    private Hiding readHiding(
+            @NonNull Set<String> actions, @NonNull SortedMap<String, Check> checks) {
+        Hiding out = null;
+        for (PackFile file : packs.files(HIDING_FILE)) {
+            final Schema.Values values = PackYaml.read(file, HIDING, problems).orElse(null);
+            if (values == null || !values.errors().isEmpty()) {
+                continue;
+            }
+            final State state = reader.state(file, KEY_STATE, values.text(KEY_STATE));
+            final State seen = reader.state(file, KEY_SEEN, values.text(KEY_SEEN));
+            final String start = PackIds.within(file.pack(), values.text(KEY_START));
+            final String stop = PackIds.within(file.pack(), values.text(KEY_STOP));
+            final String check = PackIds.within(file.pack(), values.text(KEY_CHECK));
+            final String unseen = values.text(KEY_UNSEEN);
+            final References known = reader.getReferences();
+            boolean isGood =
+                    known.check(file, KEY_START, start, actions, ACTIONS_FOLDER)
+                            & known.check(file, KEY_STOP, stop, actions, ACTIONS_FOLDER)
+                            & known.check(
+                                    file, KEY_CHECK, check, checkFiles.keySet(), CHECKS_FOLDER);
+            final List<String> degrees =
+                    checks.containsKey(check)
+                            ? checks.get(check).degrees().stream().map(Check.Degree::name).toList()
+                            : List.of(unseen);
+            if (!degrees.contains(unseen)) {
+                problems.add(
+                        file,
+                        KEY_UNSEEN,
+                        ProblemKind.DEGREE_UNKNOWN,
+                        check,
+                        unseen,
+                        String.join(", ", degrees));
+                isGood = false;
+            }
+            if (isGood && state != null && seen != null) {
+                out =
+                        new Hiding(
+                                state,
+                                seen,
+                                start,
+                                stop,
+                                check,
+                                unseen,
+                                (int) Math.rint(values.number(KEY_REACH) * Units.THOUSAND),
+                                (int) Math.rint(values.number(KEY_ANGLE) * Units.THOUSAND));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The maps there are.
+     *
+     * @return Them, by ID.
+     */
+    public Map<String, GameMap> maps() {
+        return maps;
     }
 
     private Formula ofSelf(

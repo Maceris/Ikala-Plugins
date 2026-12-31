@@ -29,6 +29,7 @@ import java.util.stream.Stream;
  * @param scripts The scripts by ID.
  * @param topics What anyone can be asked about by ID, in the order to offer it.
  * @param barks What people say without being spoken to, by ID.
+ * @param watches Where people mind the party being, by ID.
  */
 public record Talks(
         @NonNull SortedMap<String, Dialog<Formula, Consequence>> dialogs,
@@ -37,7 +38,8 @@ public record Talks(
         @NonNull SortedMap<String, Owner> memories,
         @NonNull SortedMap<String, Script> scripts,
         @NonNull SequencedMap<String, Topic> topics,
-        @NonNull SortedMap<String, Bark> barks) {
+        @NonNull SortedMap<String, Bark> barks,
+        @NonNull SortedMap<String, Watch> watches) {
 
     /** Nothing at all. */
     public static final Talks NONE =
@@ -48,6 +50,7 @@ public record Talks(
                     Collections.emptySortedMap(),
                     Collections.emptySortedMap(),
                     new LinkedHashMap<>(),
+                    Collections.emptySortedMap(),
                     Collections.emptySortedMap());
 
     /** Makes the maps unchangeable. */
@@ -59,6 +62,7 @@ public record Talks(
         scripts = Collections.unmodifiableSortedMap(new TreeMap<>(scripts));
         topics = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(topics));
         barks = Collections.unmodifiableSortedMap(new TreeMap<>(barks));
+        watches = Collections.unmodifiableSortedMap(new TreeMap<>(watches));
     }
 
     /**

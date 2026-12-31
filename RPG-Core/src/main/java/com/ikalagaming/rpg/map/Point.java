@@ -39,6 +39,19 @@ public record Point(int x, int y) {
     }
 
     /**
+     * How far someone here is turned who looks at another place. Those who aren't turned look down
+     * the map.
+     *
+     * @param other The place.
+     * @return The turn, in thousandths of a degree clockwise as seen from above.
+     */
+    public int turnTo(@NonNull Point other) {
+        final double angle = StrictMath.atan2((double) x - other.x, (double) other.y - y);
+        return Units.withinTurn(
+                (int) StrictMath.rint(StrictMath.toDegrees(angle) * Units.THOUSAND));
+    }
+
+    /**
      * This step turned around its start, the same on every computer.
      *
      * @param turn How far, in thousandths of a degree clockwise as seen from above.

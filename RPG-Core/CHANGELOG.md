@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Hiding (`hiding.yml`), people who mind someone being somewhere (`watches`), which way someone looks and how far they see, with checks
 - What people think of each other (`manners.yml`), which formulas about people can ask for
 - Shared words (`lang/*/pools`), a person's own (`lang/*/voices`), and facts that decide between them
 - What anyone can be asked about (`topics.yml`), and remarks people make unasked (`barks`), with checks

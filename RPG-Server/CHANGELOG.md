@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- People who notice characters where they shouldn't be, walk up to them and go back, and characters who hide from them
+- Creatures look where they walk, and at whom they talk to
 - What people think of characters, in conversations, prices and saves
 - Asking anyone about topics, and people who say something unasked
 - Trading with someone: what they sell, what they pay, and deals for things and money

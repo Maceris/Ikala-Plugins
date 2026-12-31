@@ -17,6 +17,7 @@ import com.ikalagaming.rpg.client.scene.RoomShapes;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.ThingView;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.space.Layout;
 import com.ikalagaming.rpg.state.ThingId;
 
@@ -45,6 +46,9 @@ final class MapMarks {
     private static final int REACH = Color.rgba(255, 255, 255, 170);
     private static final int REACH_FAR = Color.rgba(255, 180, 120, 130);
     private static final int NEAR = Color.rgba(140, 200, 250, 110);
+    private static final int SEEN = Color.rgba(240, 120, 100, 45);
+    private static final int SEEN_EDGE = Color.rgba(240, 120, 100, 120);
+    private static final int HIDDEN = Color.rgba(160, 150, 220, 230);
     private static final int SHADE = Color.rgba(0, 0, 0, 170);
     private static final int NAME = Color.rgba(242, 239, 230, 255);
 
@@ -106,6 +110,7 @@ final class MapMarks {
     private final Vector3d place = new Vector3d();
     private final Vector2f from = new Vector2f();
     private final Vector2f to = new Vector2f();
+    private final Vector2f middle = new Vector2f();
 
     /** Someone pointed at elsewhere on the screen, or null. */
     @Setter private ThingId pointed;
@@ -188,6 +193,7 @@ final class MapMarks {
         if (isFromAbove) {
             fromAbove(list, now);
         }
+        fronts(list, now, pointing);
         encounter(list, now);
         if (pointed != null) {
             outline(list, pointed, HOVERED);
@@ -241,6 +247,40 @@ final class MapMarks {
                 text(list, 1, from.x - IkGui.calcTextSize(name).x / 2, from.y, color, name);
             }
         }
+    }
+
+    /** Draw where whoever hides could be noticed, and who hides. */
+    private void fronts(@NonNull DrawList list, @NonNull Moment now, @NonNull Pointing pointing) {
+        final Hiding hiding = packs.rules().hiding();
+        if (hiding == null) {
+            return;
+        }
+        pointing.fronts(GameKeys.isWalking())
+                .forEach((who, edge) -> front(list, now.known().things().get(who).at().at(), edge));
+        for (ThingId who : now.own()) {
+            final ThingView view = now.known().things().get(who);
+            if (view != null
+                    && view.states().contains(hiding.state())
+                    && view.at().map().equals(map.id())) {
+                circle(
+                        list,
+                        view.at().at(),
+                        Layout.radius(packs.blueprint(view.blueprint())),
+                        HIDDEN);
+            }
+        }
+    }
+
+    private void front(@NonNull DrawList list, @NonNull Point eye, @NonNull List<Point> edge) {
+        Point last = eye;
+        for (Point next : edge) {
+            if (last != eye && project(eye, middle) && project(last, from) && project(next, to)) {
+                list.addTriangleFilled(middle.x, middle.y, from.x, from.y, to.x, to.y, SEEN);
+            }
+            line(list, last, next, SEEN_EDGE);
+            last = next;
+        }
+        line(list, last, eye, SEEN_EDGE);
     }
 
     /** Draw how close one gets to an encounter without being in it. */

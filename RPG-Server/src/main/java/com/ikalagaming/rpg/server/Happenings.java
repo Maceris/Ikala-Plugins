@@ -555,7 +555,14 @@ final class Happenings {
         }
     }
 
-    private boolean isIn(long entity, @NonNull State wanted) {
+    /**
+     * Whether something is in a state.
+     *
+     * @param entity The thing.
+     * @param wanted The state.
+     * @return True if so.
+     */
+    boolean isIn(long entity, @NonNull State wanted) {
         return wanted.equals(state.get(GameState.STATES, entity).of(wanted.group()));
     }
 

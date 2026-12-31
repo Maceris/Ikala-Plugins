@@ -84,6 +84,20 @@ class DialogCheckerTest {
         assertTrue(dialogs.warnings.getFirst().startsWith("town:it lines.more: "));
     }
 
+    /** The game can start with a line that nothing else leads to. */
+    @Test
+    void theGameCanStartAnywhere() {
+        final SortedMap<String, Dialog<String, String>> all =
+                dialogs.with(
+                                "town:it",
+                                "{ cast: { x: x }, start: [{ go: a }], lines: { a: {}, b: {} } }")
+                        .join();
+        new DialogChecker<>(all, dialogs.told).check(Set.of("town:it/b"));
+        assertEquals(List.of(), dialogs.warnings);
+        new DialogChecker<>(all, dialogs.told).check(Set.of("town:other/b"));
+        assertEquals(1, dialogs.warnings.size(), dialogs.warnings::toString);
+    }
+
     /** What is in a menu is offered like the rest, but there may be nothing else to pick. */
     @Test
     void menusLeadOn() {

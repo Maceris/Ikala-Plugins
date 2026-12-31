@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Effect;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.space.KnownMap;
 import com.ikalagaming.rpg.space.Layout;
@@ -24,9 +25,11 @@ import lombok.NonNull;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -35,6 +38,9 @@ import java.util.function.Predicate;
  * nothing that couldn't be typed. For one thread.
  */
 public final class Pointing {
+
+    /** The tag of those who can be hidden from. */
+    private static final String PERSON = "person";
 
     /** What isn't higher than this is as good as the floor, in thousandths of a meter. */
     private static final int FLAT = 20;
@@ -100,6 +106,9 @@ public final class Pointing {
     /** How much further what is dragged was turned, in thousandths of a degree. */
     private int turned;
 
+    /** What {@link #fronts} gave last, or null if it is out of date. */
+    private Map<ThingId, List<Point>> fronts;
+
     /** What {@link #preview} gave last, or null if it is out of date. */
     private Preview preview;
 
@@ -125,6 +134,7 @@ public final class Pointing {
         final boolean isOther = now != null && next != null && !now.self().equals(next.self());
         now = next;
         map = null;
+        fronts = null;
         isPreviewed = false;
         if (now == null || isOther) {
             cancel();
@@ -598,6 +608,59 @@ public final class Pointing {
                             now.known().things().values());
         }
         return map;
+    }
+
+    /**
+     * Where others would notice those of the player's characters who hide.
+     *
+     * @param isAsked Whether the player wants to see it although the character doesn't hide.
+     * @return For everyone in sight who isn't in the party, the far edge of what they see. Nothing
+     *     if it doesn't matter.
+     */
+    public Map<ThingId, List<Point>> fronts(boolean isAsked) {
+        final Hiding hiding = packs.rules().hiding();
+        if (now == null
+                || hiding == null
+                || !isAsked && !now.who().states().contains(hiding.state())) {
+            return Map.of();
+        }
+        if (fronts == null) {
+            fronts = new LinkedHashMap<>();
+            for (ThingView view : now.known().things().values()) {
+                if (view.inSight()
+                        && view.at().map().equals(now.who().at().map())
+                        && now.member(view.id()) == null
+                        && packs.blueprint(view.blueprint()).has(PERSON)
+                        && packs.definitions().turns().helpless().stream()
+                                .noneMatch(view.states()::contains)) {
+                    fronts.put(view.id(), map().front(view, hiding));
+                }
+            }
+        }
+        return fronts;
+    }
+
+    /**
+     * Have the character hide, or stop that, and everyone who stays with it.
+     *
+     * @param group Who stays together, with the character.
+     */
+    public void sneak(@NonNull Set<ThingId> group) {
+        final Hiding hiding = packs.rules().hiding();
+        if (now == null || hiding == null) {
+            return;
+        }
+        final boolean isHidden = now.who().states().contains(hiding.state());
+        for (ThingId who : group) {
+            final ThingView view = now.known().things().get(who);
+            if (view != null && view.states().contains(hiding.state()) == isHidden) {
+                player.act(
+                        who,
+                        isHidden ? hiding.stop() : hiding.start(),
+                        Map.of(Rules.PATIENT, who),
+                        false);
+            }
+        }
     }
 
     /**

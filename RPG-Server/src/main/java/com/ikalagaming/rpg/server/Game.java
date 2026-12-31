@@ -15,6 +15,7 @@ import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.ActionKind;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.space.Layout;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
@@ -95,6 +96,9 @@ public final class Game {
     /** Has people say things without being spoken to. */
     private final Barks barks;
 
+    /** Has people notice characters where they shouldn't be. */
+    private final Watches watches;
+
     /** Has characters trade with people. */
     private final Trades trades;
 
@@ -163,6 +167,18 @@ public final class Game {
                                 state, surroundings, party, happenings, stories, fights, turns),
                         happenings,
                         scripts);
+        watches =
+                new Watches(
+                        state,
+                        surroundings,
+                        party,
+                        happenings,
+                        stories,
+                        conversations,
+                        scripts,
+                        this::prepare,
+                        turns,
+                        stepsPerRound);
         barks =
                 new Barks(
                         state,
@@ -724,10 +740,23 @@ public final class Game {
             party.tell(who, MessageIds.ORDER_TOO_MANY);
             return;
         }
+        if (!then && !orders.held() && isHiding(step)) {
+            // That is no reason to stop
+            state.attach(Parts.ORDERS, who, orders.first(step));
+            return;
+        }
         state.attach(
                 Parts.ORDERS,
                 who,
                 then && !orders.steps().isEmpty() ? orders.then(step) : Orders.only(step));
+    }
+
+    /** Whether it is only about walking so as not to be seen, or upright again. */
+    private boolean isHiding(@NonNull Step step) {
+        final Hiding hiding = state.getPacks().rules().hiding();
+        return hiding != null
+                && step instanceof Step.Act act
+                && (act.action().equals(hiding.start()) || act.action().equals(hiding.stop()));
     }
 
     /**
@@ -849,6 +878,7 @@ public final class Game {
             }
         }
         stories.refresh();
+        watches.pass(now.time());
         conversations.pass();
         trades.pass();
         barks.pass(now.time());

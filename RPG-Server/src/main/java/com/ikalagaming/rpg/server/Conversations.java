@@ -2,11 +2,13 @@ package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.dialog.Dialog;
 import com.ikalagaming.dialog.DialogRunner;
+import com.ikalagaming.rpg.map.Point;
 import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.Step;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.Dice;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Hiding;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.rpg.state.GameState;
@@ -236,6 +238,20 @@ final class Conversations {
      * @return The ID of the message about why that can't be, or null if they talk.
      */
     String start(long who, long with) {
+        return Guard.isBusy(state.get(Parts.GUARD, with))
+                ? MessageIds.TALK_NOT_NOW
+                : start(who, with, null);
+    }
+
+    /**
+     * Have someone start a conversation with a character, or the other way around.
+     *
+     * @param who The character.
+     * @param with Who it is with.
+     * @param line The name of the line to begin with, or null for however it usually begins.
+     * @return The ID of the message about why that can't be, or null if they talk.
+     */
+    String start(long who, long with, String line) {
         final Talk before = state.get(Parts.TALK, who);
         final ThingId partner = surroundings.id(with);
         if (before != null && before.with().equals(partner)) {
@@ -268,15 +284,49 @@ final class Conversations {
             return MessageIds.TALK_BUSY;
         }
         final Stage stage = new Stage(dialog.id(), who, with);
-        final DialogRunner.Place place = stage.isComplete ? runner.start(dialog.id(), stage) : null;
-        if (place == null) {
+        final DialogRunner.Place place =
+                line == null
+                        ? runner.start(dialog.id(), stage)
+                        : new DialogRunner.Place(dialog.id(), line);
+        if (!stage.isComplete || place == null) {
             return MessageIds.TALK_NOT_NOW;
         }
         if (before != null) {
             end(who, true);
         }
+        if (line != null) {
+            state.attach(Parts.ORDERS, who, Orders.NONE);
+        }
+        final Hiding hiding = state.getPacks().rules().hiding();
+        if (hiding != null && happenings.isIn(who, hiding.state())) {
+            happenings.set(who, who, hiding.seen());
+        }
+        faceEachOther(who, with);
         go(who, with, place, 0);
         return null;
+    }
+
+    private void faceEachOther(long one, long other) {
+        final Point at = state.whereIs(one).at();
+        final Point there = state.whereIs(other).at();
+        if (!at.equals(there)) {
+            state.turn(one, at.turnTo(there));
+            state.turn(other, there.turnTo(at));
+        }
+    }
+
+    /**
+     * Who talks to someone.
+     *
+     * @param with Whom.
+     * @return The character, or {@link Names#NOBODY}.
+     */
+    long partnerOf(long with) {
+        final ThingId id = surroundings.id(with);
+        return state.having(Parts.TALK).stream()
+                .filter(one -> state.get(Parts.TALK, one).with().equals(id))
+                .findFirst()
+                .orElse(Names.NOBODY);
     }
 
     /**

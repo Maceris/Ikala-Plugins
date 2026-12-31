@@ -31,6 +31,7 @@ import java.util.TreeSet;
  * @param skills What people can be good at, or null if there is no such thing.
  * @param trade Who buys and sells, or null if nobody does.
  * @param manners What people think of each other, and how they speak.
+ * @param hiding How creatures go unnoticed, or null if they can't.
  */
 public record Rules(
         @NonNull Definitions definitions,
@@ -44,7 +45,8 @@ public record Rules(
         Hands hands,
         Skills skills,
         Trade trade,
-        @NonNull Manners manners) {
+        @NonNull Manners manners,
+        Hiding hiding) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -117,7 +119,8 @@ public record Rules(
                 null,
                 null,
                 null,
-                Manners.NONE);
+                Manners.NONE,
+                null);
     }
 
     /**

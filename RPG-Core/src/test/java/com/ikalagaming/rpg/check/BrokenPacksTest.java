@@ -53,6 +53,18 @@ class BrokenPacksTest {
                     ProblemKind.SAVE_POOL_GONE,
                     ProblemKind.SAVE_MAP_GONE);
 
+    private static final String HIDING_FILE = "rules/hiding.yml";
+
+    private static final String HIDING =
+            """
+            state: mood!angry
+            seen: mood!calm
+            start: grab
+            stop: kick
+            check: luck
+            unseen: good
+            """;
+
     @TempDir private Path folder;
 
     /** A way to break the packs, and what the check should say. */
@@ -307,6 +319,29 @@ class BrokenPacksTest {
                         .change(TestPacks.SCRIPT_FILE, "exit;\nstirs", "exit\nstirs"),
                 broken(ProblemKind.MESSAGE_MISSING, "say")
                         .change(TestPacks.SCRIPT_FILE, "rules:missed", "rules:mist"),
+                broken(ProblemKind.WATCH_LINE, "yard.go")
+                        .write(
+                                "inn/watches/cook.yml",
+                                "yard: { by: cook, map: room, area: corner, go: bye }"),
+                broken(ProblemKind.AREA_UNKNOWN, "yard.area")
+                        .write(
+                                "inn/watches/cook.yml",
+                                "yard: { by: cook, map: room, area: cellar, go: hi }"),
+                broken(ProblemKind.ID_UNKNOWN, "yard.map")
+                        .write(
+                                "inn/watches/cook.yml",
+                                "yard: { by: cook, map: loft, area: corner, go: hi }"),
+                broken(ProblemKind.FORMULA_NAME, "yard.if")
+                        .write(
+                                "inn/watches/cook.yml",
+                                "yard: { by: cook, map: room, area: corner, go: hi, if: \"is(cook,"
+                                        + " mood!calm)\" }"),
+                broken(ProblemKind.ID_UNKNOWN, "stop")
+                        .write(HIDING_FILE, HIDING.replace("stop: kick", "stop: kik")),
+                broken(ProblemKind.DEGREE_UNKNOWN, "unseen")
+                        .write(HIDING_FILE, HIDING.replace("unseen: good", "unseen: god")),
+                broken(ProblemKind.STATE_UNKNOWN, "state")
+                        .write(HIDING_FILE, HIDING.replace("mood!angry", "mood!hidden")),
                 broken(ProblemKind.SCRIPT_NOT_WRITTEN, "replies.wait.do.run")
                         .change(TestPacks.DIALOG_FILE, "cook.iks#stirs", "cook"),
                 broken(ProblemKind.SCRIPT_LABEL, "replies.wait.do.run")

@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Lines the game starts with by itself count when looking for lines nothing leads to
 - Pools of words that many lines share, and voices with someone's own version of them (`Pools`)
 - Replies in menus, and menus of what the game finds to say (`menu`, `use`)
 - Facts that only one line's words can ask for (`facts`)

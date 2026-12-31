@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -385,6 +386,18 @@ final class GameWindow extends GuiWindow {
     /** Have the group stay together, or everyone go alone. */
     void toggleGroup() {
         together.toggle();
+    }
+
+    /**
+     * Have the character keep out of sight, or stop that.
+     *
+     * @param all Whether everyone who stays with it does the same.
+     */
+    void sneak(boolean all) {
+        final Moment now = pointing.getNow();
+        if (now != null && !rolls.isOpen()) {
+            pointing.sneak(all ? together.groupOf(now.self()) : Set.of(now.self()));
+        }
     }
 
     /** Open the window with what whoever is played has, or close it. */

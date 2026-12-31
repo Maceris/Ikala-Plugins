@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.content.PackFiles;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.pack.PackFile;
 import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
@@ -63,6 +64,13 @@ public final class TalkReader {
     /** The folder with what people say without being spoken to. */
     public static final String BARKS_FOLDER = "barks";
 
+    /** The folder with where people mind the party being. */
+    public static final String WATCHES_FOLDER = "watches";
+
+    private static final String KEY_BY = "by";
+    private static final String KEY_MAP = "map";
+    private static final String KEY_AREA = "area";
+    private static final String KEY_GO = "go";
     private static final String KEY_OF = "of";
     private static final String KEY_GIVER = "giver";
     private static final String KEY_STEPS = "steps";
@@ -92,6 +100,15 @@ public final class TalkReader {
             Schema.of(
                     "something to ask about",
                     Field.text(KEY_IF, null, "What has to be true to ask about it"));
+
+    private static final Schema WATCH =
+            Schema.of(
+                    "something people mind",
+                    Field.text(KEY_BY, null, "Who minds").asRequired(),
+                    Field.text(KEY_MAP, null, "The map it is about").asRequired(),
+                    Field.text(KEY_AREA, null, "Where nobody should be").asRequired(),
+                    Field.text(KEY_IF, null, "What has to be true for them to mind"),
+                    Field.text(KEY_GO, null, "The line they say").asRequired());
 
     private static final Schema DIALOG = DialogReader.schema(ConsequenceReader.SCHEMA);
 
@@ -184,14 +201,93 @@ public final class TalkReader {
         }
         final boolean isWhole = own.size() == files.size();
         // With one missing, others would seem to lead nowhere
-        return new Talks(
-                isWhole ? DialogReader.join(own, told) : new TreeMap<>(),
-                files,
-                quests,
-                memories,
-                scripts,
-                topics,
-                barks);
+        final SortedMap<String, Watch> watches = new TreeMap<>();
+        PackFiles.list(packs, WATCHES_FOLDER, problems)
+                .forEach((id, file) -> readWatches(id, file, watches));
+        final Talks out =
+                new Talks(
+                        isWhole ? DialogReader.join(own, told) : new TreeMap<>(),
+                        files,
+                        quests,
+                        memories,
+                        scripts,
+                        topics,
+                        barks,
+                        watches);
+        if (isWhole) {
+            watches.values().forEach(watch -> checkLine(watch, out));
+        }
+        return out;
+    }
+
+    private void readWatches(
+            @NonNull String id, @NonNull PackFile file, @NonNull Map<String, Watch> out) {
+        PackYaml.read(file, problems)
+                .orElse(Map.of())
+                .forEach(
+                        (name, given) -> {
+                            if (!name.matches(NAME_FORMAT)) {
+                                problems.add(file, name, ProblemKind.TALK_NAME, name);
+                                return;
+                            }
+                            final Schema.Values values =
+                                    PackYaml.values(
+                                            file, name + ".", fields(given), WATCH, problems);
+                            if (values.errors().isEmpty()) {
+                                final Watch watch = watch(id + "/" + name, file, name, values);
+                                if (watch != null) {
+                                    out.put(watch.id(), watch);
+                                }
+                            }
+                        });
+    }
+
+    private Watch watch(
+            @NonNull String id,
+            @NonNull PackFile file,
+            @NonNull String name,
+            @NonNull Schema.Values values) {
+        final String by = PackIds.within(file.pack(), values.text(KEY_BY));
+        final String map = PackIds.within(file.pack(), values.text(KEY_MAP));
+        final String area = values.text(KEY_AREA);
+        final Map<String, GameMap> maps = rules.maps();
+        final Formula test =
+                condition(
+                        file,
+                        name + "." + KEY_IF,
+                        values.text(KEY_IF),
+                        Set.of(Rules.ACTOR, Topic.OTHER));
+        if (!isSomeone(file, name + "." + KEY_BY, by)
+                || !reader.getReferences()
+                        .check(file, name + "." + KEY_MAP, map, maps.keySet(), "maps")) {
+            return null;
+        }
+        final Set<String> areas = maps.get(map).areas().keySet();
+        if (!areas.contains(area)) {
+            problems.add(
+                    file,
+                    name + "." + KEY_AREA,
+                    ProblemKind.AREA_UNKNOWN,
+                    area,
+                    References.suggestion(area, areas));
+            return null;
+        }
+        return new Watch(id, file, by, map, area, test, values.text(KEY_GO));
+    }
+
+    /** Check that whoever minds something has a line about it. */
+    private void checkLine(@NonNull Watch watch, @NonNull Talks talks) {
+        final Dialog<Formula, Consequence> dialog = talks.of(watch.by(), definitions);
+        final Set<String> lines = dialog == null ? Set.of() : dialog.lines().keySet();
+        if (!lines.contains(watch.go())) {
+            problems.add(
+                    watch.file(),
+                    watch.id().substring(watch.id().lastIndexOf('/') + 1) + "." + KEY_GO,
+                    ProblemKind.WATCH_LINE,
+                    watch.by(),
+                    watch.go(),
+                    References.suggestion(watch.go(), lines));
+        }
     }
 
     /**

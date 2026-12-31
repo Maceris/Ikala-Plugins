@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Keys for hiding, alone and as a group, with what others can see on the floor and a mark for who hides
 - Menus in conversations, what a trader thinks of one, and what people say unasked
 - Trading, with a window to buy, sell and barter in, and by typing
 - Prices of answers, how much money one has, and what quests were about before

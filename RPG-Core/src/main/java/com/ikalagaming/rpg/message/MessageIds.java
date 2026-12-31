@@ -340,6 +340,12 @@ public final class MessageIds {
     /** Someone thinks worse of a character than before. */
     public static final String ATTITUDE_WORSE = "attitude.worse";
 
+    /** Someone went by without being noticed. */
+    public static final String HIDING_KEPT = "hiding.kept";
+
+    /** Someone who hid was noticed. */
+    public static final String HIDING_SEEN = "hiding.seen";
+
     /** Trading was broken off. */
     public static final String TRADE_OVER = "trade.over";
 
@@ -508,6 +514,9 @@ public final class MessageIds {
         out.put(TALK_EASIER, Set.of(REASON));
         out.put(TALK_HARDER, Set.of(REASON));
         out.put(TALK_ROLLED, Set.of(WHO, THING, SKILL, TOTAL, AGAINST, DICE, DEGREE));
+        for (String id : List.of(HIDING_KEPT, HIDING_SEEN)) {
+            out.put(id, Set.of(WHO, THING, TOTAL, AGAINST, DICE, DEGREE));
+        }
         out.put(TALK_PRICE, Set.of(WORDS, MONEY));
         out.put(PURSE, Set.of(MONEY));
         out.put(TRADE_GOT, Set.of(WHO, THINGS));
