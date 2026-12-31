@@ -6,7 +6,10 @@ import com.ikalagaming.rpg.rules.Formula;
 
 import lombok.NonNull;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /** What comes of something that is said. */
@@ -47,6 +50,28 @@ public sealed interface Consequence {
         public String toString() {
             return "introduce " + who;
         }
+    }
+
+    /**
+     * Have people think better or worse of the one who talks.
+     *
+     * @param changes By how much, by their roles in the conversation.
+     */
+    record Attitude(@NonNull SortedMap<String, Integer> changes) implements Consequence {
+        /** Makes the map unchangeable. */
+        public Attitude {
+            changes = Collections.unmodifiableSortedMap(new TreeMap<>(changes));
+        }
+
+        @Override
+        public String toString() {
+            return "attitude "
+                    + changes.entrySet().stream()
+                            .map(one -> one.getKey() + " " + SIGNED.formatted(one.getValue()))
+                            .collect(Collectors.joining(", "));
+        }
+
+        private static final String SIGNED = "%+d";
     }
 
     /**

@@ -541,6 +541,13 @@ final class WordChecker {
             }
             out.add(Sayings.KEY_SKILLS + DOT + skill);
         }
+        final Set<String> attitudes = packs.rules().manners().attitudes().keySet();
+        for (String one : Nested.fields(values.given().get(Sayings.KEY_ATTITUDES)).keySet()) {
+            if (!attitudes.contains(one)) {
+                unusedLabel(file, Sayings.KEY_ATTITUDES, one, attitudes);
+            }
+            out.add(Sayings.KEY_ATTITUDES + DOT + one);
+        }
         return out;
     }
 
@@ -591,6 +598,11 @@ final class WordChecker {
         }
         adds().forEach(add -> missing.add(Sayings.KEY_ADDS + DOT + add));
         skills().forEach(skill -> missing.add(Sayings.KEY_SKILLS + DOT + skill));
+        packs.rules()
+                .manners()
+                .attitudes()
+                .keySet()
+                .forEach(one -> missing.add(Sayings.KEY_ATTITUDES + DOT + one));
         missing.removeAll(written);
         if (!missing.isEmpty()) {
             problems.add(

@@ -97,6 +97,18 @@ final class TestDialogs implements DialogGame<String, String> {
         return out;
     }
 
+    /**
+     * Read the words of a pool.
+     *
+     * @param text What a file says about it.
+     * @return The words.
+     */
+    Words pool(@NonNull String text) {
+        final Schema.Values values = Words.poolSchema(Set.of("pool")).read(yaml("pool: " + text));
+        assertEquals(List.of(), values.errors());
+        return Words.read("town:it", "pool", Nested.fields(values.given()).get("pool"), told);
+    }
+
     private static Map<String, Object> yaml(@NonNull String text) {
         return new Yaml().load(text);
     }
@@ -117,6 +129,14 @@ final class TestDialogs implements DialogGame<String, String> {
             return List.of();
         }
         return List.of("good", "bad");
+    }
+
+    @Override
+    public boolean canFind(@NonNull String field, @NonNull String name) {
+        if (NONSENSE.equals(name)) {
+            errors.add(field + " " + name);
+        }
+        return !NONSENSE.equals(name);
     }
 
     @Override

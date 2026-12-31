@@ -14,24 +14,33 @@ import com.ikalagaming.rpg.pack.PackYaml;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Manners;
+import com.ikalagaming.rpg.talk.Bark;
 import com.ikalagaming.rpg.talk.Consequence;
 import com.ikalagaming.rpg.talk.Quest;
+import com.ikalagaming.rpg.talk.TalkFacts;
 import com.ikalagaming.rpg.talk.TalkReader;
 import com.ikalagaming.rpg.talk.TalkWords;
 import com.ikalagaming.rpg.talk.Talks;
+import com.ikalagaming.rpg.talk.Topic;
 import com.ikalagaming.textcommand.Line;
 
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Checks conversations and quests, and what each language has for them. */
 final class TalkChecker {
+
+    /** Who takes part in whatever is said to someone. */
+    private static final Set<String> BOTH = Set.of(Manners.SPEAKER, Manners.LISTENER);
 
     /** The packs. */
     private final LoadedPacks packs;
@@ -110,7 +119,8 @@ final class TalkChecker {
 
     private void checkWords(@NonNull String code, PackLanguage language) {
         final boolean isSource = PackLanguage.SOURCE.equals(code);
-        final TalkWords words = TalkWords.read(packs.packs(), code, problems);
+        final TalkWords words = TalkWords.read(packs, code, problems);
+        final Predicate<String> isFact = TalkFacts.known(packs);
         final Map<String, PackFile> files = new HashMap<>(words.files());
         words.files()
                 .forEach(
@@ -136,12 +146,14 @@ final class TalkChecker {
                                     own,
                                     name -> words.find(talks, id, name),
                                     isSource,
-                                    Narration.AGAIN::equals,
+                                    isFact,
                                     TalkReader.told(files, problems));
                             if (language != null) {
                                 checkHoles(files.get(id), dialog, own, language);
                             }
                         });
+        checkPools(code, words, isFact, language);
+        checkBarks(code, words, isFact, language);
         checkQuests(code, isSource);
         if (isSource && language != null) {
             checkIntroduced(code, language);
@@ -161,6 +173,123 @@ final class TalkChecker {
         }
     }
 
+    /** Check what many lines share, and people's own versions of it. */
+    private void checkPools(
+            @NonNull String code,
+            @NonNull TalkWords words,
+            @NonNull Predicate<String> isFact,
+            PackLanguage language) {
+        final Collection<String> names = words.pools().names();
+        for (TalkWords.Entry entry : words.entries()) {
+            if (entry.pools().stream().noneMatch(names::contains)) {
+                unknownPool(entry.file(), entry.name(), entry.name(), names);
+            }
+            checkPool(entry.file(), entry.name(), entry.words(), entry.isWhole(), BOTH, isFact);
+            if (language != null) {
+                checkHoles(entry.file(), entry.words(), BOTH, language);
+            }
+        }
+        for (Topic topic : talks.topics().values()) {
+            final Words about = words.pools().find(topic.id(), List.of());
+            if (about == null || about.pick() == null) {
+                final String name = PackIds.nameOf(topic.id());
+                problems.add(topic.file(), name, ProblemKind.TOPIC_NAMELESS, name, code);
+            }
+        }
+        if (!PackLanguage.SOURCE.equals(code)) {
+            return;
+        }
+        for (Dialog<Formula, Consequence> dialog : talks.dialogs().values()) {
+            final PackFile file = talks.files().get(dialog.id());
+            dialog.lines()
+                    .forEach(
+                            (name, line) -> {
+                                if (line.from().equals(dialog.id())
+                                        && line.pool() != null
+                                        && !names.contains(line.pool())) {
+                                    unknownPool(
+                                            file, "lines." + name + ".pool", line.pool(), names);
+                                }
+                            });
+            dialog.replies()
+                    .forEach(
+                            (name, reply) -> {
+                                if (reply.from().equals(dialog.id())
+                                        && reply.pool() != null
+                                        && !names.contains(reply.pool())) {
+                                    unknownPool(
+                                            file, "replies." + name + ".pool", reply.pool(), names);
+                                }
+                            });
+        }
+    }
+
+    private void unknownPool(
+            @NonNull PackFile file,
+            @NonNull String field,
+            @NonNull String name,
+            @NonNull Collection<String> there) {
+        problems.add(
+                file,
+                field,
+                ProblemKind.TALK_POOL_UNKNOWN,
+                name,
+                References.suggestion(name, there));
+    }
+
+    private void checkPool(
+            @NonNull PackFile file,
+            @NonNull String name,
+            @NonNull Words words,
+            boolean isWhole,
+            @NonNull Set<String> roles,
+            @NonNull Predicate<String> isFact) {
+        DialogChecker.checkPool(
+                name, name, words, isWhole, roles, isFact, TalkWords.told(file, problems));
+    }
+
+    /** Check what people say without being spoken to. */
+    private void checkBarks(
+            @NonNull String code,
+            @NonNull TalkWords words,
+            @NonNull Predicate<String> isFact,
+            PackLanguage language) {
+        words.barks()
+                .forEach(
+                        (id, said) -> {
+                            final int slash = id.lastIndexOf('/');
+                            final PackFile file = words.barkFiles().get(id.substring(0, slash));
+                            final String name = id.substring(slash + 1);
+                            final Bark bark = talks.barks().get(id);
+                            if (bark == null) {
+                                problems.add(
+                                        file,
+                                        name,
+                                        ProblemKind.TALK_UNUSED,
+                                        id,
+                                        References.suggestion(id, talks.barks().keySet()));
+                                return;
+                            }
+                            final Set<String> roles = new HashSet<>(bark.with().keySet());
+                            roles.add(Manners.SPEAKER);
+                            if (bark.isSeen()) {
+                                roles.add(Bark.PATIENT);
+                            }
+                            checkPool(file, name, said, true, roles, isFact);
+                            if (language != null) {
+                                checkHoles(file, said, roles, language);
+                            }
+                        });
+        if (PackLanguage.SOURCE.equals(code)) {
+            for (Bark bark : talks.barks().values()) {
+                if (!words.barks().containsKey(bark.id())) {
+                    final String name = bark.id().substring(bark.id().lastIndexOf('/') + 1);
+                    problems.add(bark.file(), name, ProblemKind.BARK_WORDLESS, bark.id(), code);
+                }
+            }
+        }
+    }
+
     private void checkHoles(
             @NonNull PackFile file,
             @NonNull Dialog<Formula, Consequence> dialog,
@@ -168,19 +297,23 @@ final class TalkChecker {
             @NonNull PackLanguage language) {
         final Set<String> values = new HashSet<>(dialog.cast().keySet());
         values.add(Dialog.ACTOR);
-        for (Words one : words.values()) {
-            for (Words.Way way : one.ways()) {
-                for (Words.Said said : way.said()) {
-                    language.getWording()
-                            .check(new Line(List.of(), said.text()), values, null)
-                            .forEach(
-                                    wrong ->
-                                            problems.add(
-                                                    file,
-                                                    way.field(),
-                                                    ProblemKind.LINE_HOLE,
-                                                    wrong));
-                }
+        values.addAll(BOTH);
+        words.values().forEach(one -> checkHoles(file, one, values, language));
+    }
+
+    private void checkHoles(
+            @NonNull PackFile file,
+            @NonNull Words one,
+            @NonNull Set<String> values,
+            @NonNull PackLanguage language) {
+        for (Words.Way way : one.ways()) {
+            for (Words.Said said : way.said()) {
+                language.getWording()
+                        .check(new Line(List.of(), said.text()), values, null)
+                        .forEach(
+                                wrong ->
+                                        problems.add(
+                                                file, way.field(), ProblemKind.LINE_HOLE, wrong));
             }
         }
     }

@@ -71,6 +71,17 @@ public final class DialogRunner<T, E> {
         default String obstacle(@NonNull Place place, @NonNull String reply) {
             return null;
         }
+
+        /**
+         * What there is to say of what the game finds by itself, for a reply that {@link
+         * Dialog.Reply#use uses} that.
+         *
+         * @param use What it uses.
+         * @return What the game calls each thing, in the order to show them.
+         */
+        default List<String> found(@NonNull String use) {
+            return List.of();
+        }
     }
 
     /**
@@ -84,10 +95,34 @@ public final class DialogRunner<T, E> {
     /**
      * Something that can be answered.
      *
-     * @param reply The name of the reply.
+     * @param reply The name of the reply. For something the game found, that is the name of the
+     *     reply that uses it, {@link Dialog#INTO} and what the game calls it.
+     * @param menu The name of the menu it is in, or null if it isn't in one.
      * @param locked The ID of what to say about why it can't be picked, or null if it can.
      */
-    public record Offer(@NonNull String reply, String locked) {}
+    public record Offer(@NonNull String reply, String menu, String locked) {}
+
+    /**
+     * What the game found that a reply is about.
+     *
+     * @param reply What was picked, as an {@link Offer} has it.
+     * @return What the game calls it, or null if this is a reply like any other.
+     */
+    public static String found(@NonNull String reply) {
+        final int into = reply.indexOf(Dialog.INTO);
+        return into < 0 ? null : reply.substring(into + 1);
+    }
+
+    /**
+     * The name of a reply in its dialog.
+     *
+     * @param reply What was picked, as an {@link Offer} has it.
+     * @return The name, without what the game found.
+     */
+    public static String named(@NonNull String reply) {
+        final int into = reply.indexOf(Dialog.INTO);
+        return into < 0 ? reply : reply.substring(0, into);
+    }
 
     /**
      * Whether there is still such a place, which there may not be after loading a save.
@@ -133,7 +168,8 @@ public final class DialogRunner<T, E> {
     }
 
     /**
-     * What can be answered to a line.
+     * What can be answered to a line. Menus themselves are left out, as what is in them says which
+     * one it is in. So a menu with nothing in it isn't there.
      *
      * @param place Where the conversation is.
      * @param stage How things are.
@@ -144,8 +180,28 @@ public final class DialogRunner<T, E> {
         final List<Offer> out = new ArrayList<>();
         for (String name : line(place).replies()) {
             final Dialog.Reply<T, E> reply = dialog.replies().get(name);
-            if (isOffered(name, reply, stage)) {
-                out.add(new Offer(name, locked(place, name, reply, stage)));
+            if (!isOffered(name, reply, stage)) {
+                continue;
+            }
+            if (!reply.isMenu()) {
+                out.add(new Offer(name, null, locked(place, name, reply, stage)));
+                continue;
+            }
+            // What it takes to open a menu, it takes for all that is in it
+            final String shut = locked(place, name, reply, stage);
+            for (String one : reply.menu()) {
+                final Dialog.Reply<T, E> inner = dialog.replies().get(one);
+                if (isOffered(one, inner, stage)) {
+                    out.add(
+                            new Offer(
+                                    one,
+                                    name,
+                                    shut == null ? locked(place, one, inner, stage) : shut));
+                }
+            }
+            if (reply.use() != null) {
+                stage.found(reply.use())
+                        .forEach(one -> out.add(new Offer(name + Dialog.INTO + one, name, shut)));
             }
         }
         return out;
@@ -155,19 +211,18 @@ public final class DialogRunner<T, E> {
      * Find a reply that is to be picked, looking again at whether it can be.
      *
      * @param place Where the conversation is.
-     * @param name The name of the reply, which may be anything.
+     * @param name What to pick, as an {@link Offer} has it. It may be anything.
      * @param stage How things are.
-     * @return The reply, or null if it can't be picked.
+     * @return The reply, or null if it can't be picked. For something the game found, it is the one
+     *     that uses it.
      */
     public Dialog.Reply<T, E> pick(
             @NonNull Place place, @NonNull String name, @NonNull Stage<T> stage) {
-        if (!line(place).replies().contains(name)) {
-            return null;
-        }
-        final Dialog.Reply<T, E> reply = dialogs.get(place.dialog()).replies().get(name);
-        return isOffered(name, reply, stage) && locked(place, name, reply, stage) == null
-                ? reply
-                : null;
+        return offers(place, stage).stream()
+                .filter(offer -> offer.reply().equals(name) && offer.locked() == null)
+                .map(offer -> dialogs.get(place.dialog()).replies().get(named(name)))
+                .findFirst()
+                .orElse(null);
     }
 
     /**

@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 
 /** Tests finding probable mistakes in dialogs, and mistakes in their words. */
@@ -81,6 +82,72 @@ class DialogCheckerTest {
         dialogs.with("town:it", GOOD.replace("leave: {}", "leave: { go: more }")).check();
         assertEquals(1, dialogs.warnings.size(), dialogs.warnings::toString);
         assertTrue(dialogs.warnings.getFirst().startsWith("town:it lines.more: "));
+    }
+
+    /** What is in a menu is offered like the rest, but there may be nothing else to pick. */
+    @Test
+    void menusLeadOn() {
+        final String menu =
+                GOOD.replace("[ask_wife, leave]", "[asks]")
+                        .replace("replies:\n", "replies:\n  asks: { menu: [ask_wife, leave] }\n");
+        dialogs.with("town:it", menu).check();
+        assertEquals(List.of(), dialogs.errors);
+        assertEquals(List.of(), dialogs.warnings);
+        dialogs.with("town:it", menu.replace("[ask_wife, leave]", "[ask_wife]")).check();
+        assertEquals(1, dialogs.warnings.size(), dialogs.warnings::toString);
+        assertTrue(dialogs.warnings.getFirst().startsWith("town:it lines.hello.replies: "));
+    }
+
+    /** A line with words from a pool needs none of its own. */
+    @Test
+    void poolsHaveWords() {
+        final SortedMap<String, Dialog<String, String>> all =
+                dialogs.with("town:it", GOOD.replace("by: wife,", "by: wife, pool: hm,")).join();
+        new DialogChecker<>(all, dialogs.told)
+                .checkWords(
+                        "town:it",
+                        dialogs.words(
+                                "town:it",
+                                "{ hello: Hi., ask_wife: { pick: Ask }, leave: { pick: Leave } }"),
+                        name -> null,
+                        true,
+                        "again"::equals,
+                        dialogs.told);
+        assertEquals(List.of(), dialogs.errors);
+        assertEquals(List.of(), dialogs.warnings);
+    }
+
+    /**
+     * Mistakes in a pool are noted once.
+     *
+     * @param field Where it is, or empty if nothing is wrong.
+     * @param text What the file says about the pool.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            emptyValue = "",
+            value = {
+                "'' | { note: Hi, lines: [Hi., { when: again, text: You. }] }",
+                "pool | { lines: [Hi.] }",
+                "pool | { note: Hi, lines: [{ when: again, text: You. }] }",
+                "pool.lines[1] | { note: Hi, lines: [Hi., { when: late, text: You. }] }",
+                "pool.lines[0] | { note: Hi, lines: [{ script: [{ x: Hi. }] }] }",
+            })
+    void poolsAreChecked(String field, String text) {
+        DialogChecker.checkPool(
+                "town:it",
+                "pool",
+                dialogs.pool(text),
+                true,
+                Set.of("speaker"),
+                "again"::equals,
+                dialogs.told);
+        dialogs.errors.addAll(dialogs.warnings);
+        assertEquals(field.isEmpty() ? 0 : 1, dialogs.errors.size(), dialogs.errors::toString);
+        assertTrue(
+                field.isEmpty() || dialogs.errors.getFirst().startsWith("town:it " + field + ": "),
+                dialogs.errors::toString);
     }
 
     /** What a parent doesn't use may be for those that have it as theirs, or for other dialogs. */

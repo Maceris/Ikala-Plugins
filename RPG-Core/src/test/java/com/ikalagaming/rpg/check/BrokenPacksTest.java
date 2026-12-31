@@ -95,6 +95,58 @@ class BrokenPacksTest {
         return Stream.of(
                 broken(ProblemKind.DIALOG_BAD, "start")
                         .change(TestPacks.DIALOG_FILE, "go: hello", "go: helo"),
+                broken(ProblemKind.ATTITUDE_ORDER, "attitudes.warm")
+                        .write("rules/manners.yml", "attitudes: { cold: -100, warm: -100 }"),
+                broken(ProblemKind.ATTITUDE_ORDER, "attitudes.cold")
+                        .write("rules/manners.yml", "attitudes: { cold: -90, warm: 1 }"),
+                broken(ProblemKind.MANNER_HIDES, "manners[0]")
+                        .write(
+                                "rules/manners.yml",
+                                "manners: [{ manner: plain }, { manner: rude, if: \"1 > 0\" }]"),
+                broken(ProblemKind.FORMULA_NAME, "manners[0].if")
+                        .write(
+                                "rules/manners.yml",
+                                "manners: [{ manner: rude, if: \"attitude(speaker, cook) > 0\" }]"),
+                broken(ProblemKind.VOICE_NOBODY, "").write("inn/lang/en/voices/cok.yml", "{}"),
+                broken(ProblemKind.TALK_POOL_UNKNOWN, "hi")
+                        .write("inn/lang/en/voices/cook.yml", "hi: { note: Hi., lines: [Hi.] }"),
+                broken(ProblemKind.TALK_POOL_UNKNOWN, "lines.thanks.pool")
+                        .change(TestPacks.DIALOG_FILE, "thanks: {", "thanks: { pool: thanks,")
+                        .change(TestPacks.DIALOG_WORDS_FILE, "thanks: Thanks.\n", ""),
+                broken(ProblemKind.DIALOG_BAD, "hi")
+                        .write(
+                                "inn/lang/en/pools/talk.yml",
+                                "hi: { note: Hi., lines: [{ when: again, text: Hi. }] }"),
+                broken(ProblemKind.LINE_HOLE, "hi.lines[0]")
+                        .write(
+                                "inn/lang/en/pools/talk.yml",
+                                "hi: { note: Hi., lines: [\"Hi {cook}.\"] }"),
+                broken(ProblemKind.TOPIC_NAMELESS, "soup").write("inn/topics.yml", "soup: {}"),
+                broken(ProblemKind.USE_UNKNOWN, "replies.look.use")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "do: { set_quest: cup!found }",
+                                "use: rumors"),
+                broken(ProblemKind.BARK_NOT_FIELDS, "hums").write("inn/barks/cook.yml", "hums: 3"),
+                broken(ProblemKind.BARK_TRIGGER, "hums.on")
+                        .write("inn/barks/cook.yml", "hums: { on: {}, by: {} }"),
+                broken(ProblemKind.BARK_WORDLESS, "hums")
+                        .write(
+                                "inn/barks/cook.yml",
+                                "hums: { on: { each_round: mood!calm }, by: { is: cook } }"),
+                broken(ProblemKind.ID_UNKNOWN, "hums.with.guest")
+                        .write(
+                                "inn/barks/cook.yml",
+                                "hums: { on: { each_round: mood!calm }, by: { is: cook },"
+                                        + " with: { guest: gest } }"),
+                broken(ProblemKind.TALK_UNUSED, "hums")
+                        .write("inn/barks/cook.yml", "{}")
+                        .write("inn/lang/en/barks/cook.yml", "hums: { note: Hm., lines: [Hm.] }"),
+                broken(ProblemKind.FORMULA_NAME, "lines.thanks.do.attitude.actor")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "{ set_state: mood!calm, to: cook }",
+                                "{ attitude: { actor: 3 } }"),
                 broken(ProblemKind.DIALOG_BAD, "hello.lines")
                         .change(
                                 TestPacks.DIALOG_WORDS_FILE,

@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Menus in conversations, what a trader thinks of one, and what people say unasked
 - Trading, with a window to buy, sell and barter in, and by typing
 - Prices of answers, how much money one has, and what quests were about before
 - Answers that take a skill, with how likely they are to work and why, and the window with the dice for them

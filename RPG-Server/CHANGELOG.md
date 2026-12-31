@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- What people think of characters, in conversations, prices and saves
+- Asking anyone about topics, and people who say something unasked
 - Trading with someone: what they sell, what they pay, and deals for things and money
 - Prices, simple fights and scripts that come of conversations, and what quests were about before
 - Rolling for a skill in a conversation, once for the whole party

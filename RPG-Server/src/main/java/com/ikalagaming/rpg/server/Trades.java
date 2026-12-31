@@ -243,6 +243,10 @@ final class Trades {
                         new ToClient.Trade(
                                 surroundings.id(who),
                                 bargain.with(),
+                                state.getPacks()
+                                        .rules()
+                                        .manners()
+                                        .attitude(stories.attitude(with, who)),
                                 Purse.of(state, with).amount(),
                                 priced(who, with, wares(with), true),
                                 priced(who, with, goods(who), false)));

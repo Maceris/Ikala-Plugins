@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.language;
 
 import com.ikalagaming.dialog.Dialog;
+import com.ikalagaming.dialog.DialogRunner;
 import com.ikalagaming.dialog.Words;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.content.Blueprint;
@@ -16,9 +17,12 @@ import com.ikalagaming.rpg.rules.ActionKind;
 import com.ikalagaming.rpg.rules.Fact;
 import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.Info;
+import com.ikalagaming.rpg.rules.Manners;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.rpg.talk.Consequence;
 import com.ikalagaming.rpg.talk.Quest;
+import com.ikalagaming.rpg.talk.TalkFacts;
+import com.ikalagaming.rpg.talk.TalkWords;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Language;
 import com.ikalagaming.textcommand.LanguageReader;
@@ -46,7 +50,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.IntStream;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -1183,53 +1187,137 @@ public final class Narration {
         final Map<String, ThingId> cast = new HashMap<>();
         said.cast().forEach(part -> cast.put(part.role(), part.who()));
         final Dialog.Line<Formula, Consequence> line = dialog.lines().get(said.name());
-        final String by = line == null ? Dialog.ACTOR : dialog.speaker(line);
+        // Everyone has the same to say about something, but in their own voice
+        final boolean isTopic = DialogRunner.found(said.name()) != null;
+        final String by =
+                isTopic ? dialog.partner() : line == null ? Dialog.ACTOR : dialog.speaker(line);
+        cast.put(Manners.SPEAKER, cast.get(by));
+        cast.put(
+                Manners.LISTENER,
+                cast.get(Dialog.ACTOR.equals(by) ? dialog.partner() : Dialog.ACTOR));
+        final Dialog.Member member = dialog.cast().get(by);
+        final ThingView view = cast.get(by) == null ? null : known.things().get(cast.get(by));
+        final List<String> kinds =
+                TalkWords.kinds(
+                        packs,
+                        view != null ? view.blueprint() : member == null ? null : member.who());
         for (Sayings language : languages) {
-            final Words words = language.talk.find(packs.talks(), said.dialog(), said.name());
-            if (words == null) {
-                continue;
+            final TalkWords.Said ways =
+                    language.talk.said(packs.talks(), said.dialog(), said.name(), kinds);
+            if (ways != null) {
+                return speeches(
+                        language,
+                        ways,
+                        new Moment(cast, Set.copyOf(said.facts()), by, said.roll()),
+                        known);
             }
-            // What was written for coming back is the only right thing to say then. Which way to
-            // say
-            // it depends on the facts alone, so each is only a number here
-            final Set<String> facts = Set.copyOf(said.facts());
-            final List<Words.Way> all = words.ways();
-            final boolean isAgain =
-                    all.stream()
-                            .map(Words.Way::when)
-                            .anyMatch(when -> when.contains(AGAIN) && facts.containsAll(when));
-            final List<Line> ways =
-                    IntStream.range(0, all.size())
-                            .filter(i -> !isAgain || all.get(i).when().contains(AGAIN))
-                            .mapToObj(i -> new Line(all.get(i).when(), Integer.toString(i)))
-                            .toList();
-            final Line way =
-                    language.wording
-                            .choose(
-                                    ways,
-                                    facts,
-                                    Map.of(),
-                                    Narration::weight,
-                                    this.said.computeIfAbsent(
-                                            TALK + said.dialog() + Dialog.INTO + said.name(),
-                                            key -> new LinkedHashSet<>()),
-                                    said.roll())
-                            .orElse(null);
-            if (way == null) {
-                return List.of();
-            }
-            final Map<String, Value> values = new HashMap<>();
-            cast.forEach((role, who) -> values.put(role, value(language, who, known)));
-            return all.get(Integer.parseInt(way.text())).said().stream()
-                    .map(
-                            one ->
-                                    new Speech(
-                                            cast.get(one.who() == null ? by : one.who()),
-                                            language.wording.say(
-                                                    new Line(List.of(), one.text()), values, null)))
-                    .toList();
         }
         return List.of(new Speech(cast.get(by), said.name()));
+    }
+
+    /**
+     * When something is said.
+     *
+     * @param cast Who takes part, by what the words call them.
+     * @param facts What is true.
+     * @param by Who says it, unless the words say so.
+     * @param roll Decides between ways to say it.
+     */
+    private record Moment(
+            @NonNull Map<String, ThingId> cast,
+            @NonNull Set<String> facts,
+            @NonNull String by,
+            int roll) {}
+
+    private List<Speech> speeches(
+            @NonNull Sayings language,
+            @NonNull TalkWords.Said from,
+            @NonNull Moment moment,
+            @NonNull Known known) {
+        // What was written for coming back is the only right thing to say then, and likewise what
+        // was written for people who can't stand each other
+        List<Words.Way> right =
+                from.ways().stream().filter(way -> moment.facts().containsAll(way.when())).toList();
+        for (Predicate<String> kind : TalkFacts.DECISIVE) {
+            final List<Words.Way> closer =
+                    right.stream().filter(way -> way.when().stream().anyMatch(kind)).toList();
+            right = closer.isEmpty() ? right : closer;
+        }
+        // Which way to say it depends on the facts alone, and which were said before on what they
+        // say, since not everyone can say all of them
+        final Map<String, Words.Way> ways = new LinkedHashMap<>();
+        right.forEach(way -> ways.put(way.when() + way.said().toString(), way));
+        final Line chosen =
+                language.wording
+                        .choose(
+                                ways.entrySet().stream()
+                                        .map(way -> new Line(way.getValue().when(), way.getKey()))
+                                        .toList(),
+                                moment.facts(),
+                                Map.of(),
+                                Narration::weight,
+                                said.computeIfAbsent(
+                                        TALK + from.from(), key -> new LinkedHashSet<>()),
+                                moment.roll())
+                        .orElse(null);
+        if (chosen == null) {
+            return List.of();
+        }
+        final Map<String, Value> values = new HashMap<>();
+        moment.cast()
+                .forEach(
+                        (role, who) -> {
+                            if (who != null) {
+                                values.put(role, value(language, who, known));
+                            }
+                        });
+        return ways.get(chosen.text()).said().stream()
+                .map(
+                        one ->
+                                new Speech(
+                                        moment.cast()
+                                                .get(one.who() == null ? moment.by() : one.who()),
+                                        language.wording.say(
+                                                new Line(List.of(), one.text()), values, null)))
+                .toList();
+    }
+
+    /**
+     * Put into words what someone says without being spoken to.
+     *
+     * @param barked What.
+     * @param known Whom it is for.
+     * @return What is said, one after the other.
+     */
+    public List<Speech> remark(@NonNull ToClient.Barked barked, @NonNull Known known) {
+        final Map<String, ThingId> cast = new HashMap<>();
+        barked.cast().forEach(part -> cast.put(part.role(), part.who()));
+        for (Sayings language : languages) {
+            final Words words = language.talk.barks().get(barked.bark());
+            if (words != null) {
+                return speeches(
+                        language,
+                        new TalkWords.Said(barked.bark(), words.ways()),
+                        new Moment(
+                                cast, Set.copyOf(barked.facts()), Manners.SPEAKER, barked.roll()),
+                        known);
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * What it is called that someone thinks of someone else.
+     *
+     * @param attitude What the rules call it.
+     * @return The word, or what the rules call it if nobody wrote one.
+     */
+    public String attitude(@NonNull String attitude) {
+        return languages.stream()
+                .map(language -> language.attitudes.get(attitude))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(attitude);
     }
 
     /**

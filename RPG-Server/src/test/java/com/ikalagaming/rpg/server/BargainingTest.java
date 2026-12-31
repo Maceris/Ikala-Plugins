@@ -93,6 +93,7 @@ class BargainingTest extends GameFixture {
                         new ToClient.Trade(
                                 mira,
                                 trader,
+                                null,
                                 20,
                                 List.of(new ToClient.Ware(mug, 4)),
                                 List.of(new ToClient.Ware(own, 2)))),

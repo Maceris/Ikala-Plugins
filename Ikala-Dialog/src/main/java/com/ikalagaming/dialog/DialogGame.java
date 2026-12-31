@@ -49,6 +49,18 @@ public interface DialogGame<T, E> {
     }
 
     /**
+     * Whether the game can find more to say by itself, such as what someone can be asked about. It
+     * is asked for it with {@link DialogRunner.Stage#found}. Games that can't don't need this.
+     *
+     * @param field The field it is in.
+     * @param name What the file calls it.
+     * @return True if so. If there is nothing of that name, this has noted that.
+     */
+    default boolean canFind(@NonNull String field, @NonNull String name) {
+        throw new UnsupportedOperationException("This game finds nothing to say");
+    }
+
+    /**
      * Read an effect.
      *
      * @param field The field it is in.

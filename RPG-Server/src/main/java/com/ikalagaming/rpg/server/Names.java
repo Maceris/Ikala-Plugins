@@ -89,6 +89,15 @@ class Names implements Scope {
     }
 
     @Override
+    public long attitude(@NonNull String who, @NonNull String whom) {
+        final long one = entity(who);
+        final long other = entity(whom);
+        final Attitudes out =
+                one == NOBODY || other == NOBODY ? null : state.get(Parts.ATTITUDES, one);
+        return out == null ? 0 : out.of(state.get(GameState.KIND, other).id()) * (long) Formula.ONE;
+    }
+
+    @Override
     public boolean has(@NonNull String role, @NonNull String tag) {
         final long entity = entity(role);
         return entity != NOBODY && state.blueprint(entity).has(tag);

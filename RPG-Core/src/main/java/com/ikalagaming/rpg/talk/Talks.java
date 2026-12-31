@@ -9,8 +9,10 @@ import com.ikalagaming.rpg.rules.Formula;
 import lombok.NonNull;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -25,13 +27,17 @@ import java.util.stream.Stream;
  * @param quests The quests by ID.
  * @param memories Whose each thing is that can be remembered, by its ID.
  * @param scripts The scripts by ID.
+ * @param topics What anyone can be asked about by ID, in the order to offer it.
+ * @param barks What people say without being spoken to, by ID.
  */
 public record Talks(
         @NonNull SortedMap<String, Dialog<Formula, Consequence>> dialogs,
         @NonNull Map<String, PackFile> files,
         @NonNull SortedMap<String, Quest> quests,
         @NonNull SortedMap<String, Owner> memories,
-        @NonNull SortedMap<String, Script> scripts) {
+        @NonNull SortedMap<String, Script> scripts,
+        @NonNull SequencedMap<String, Topic> topics,
+        @NonNull SortedMap<String, Bark> barks) {
 
     /** Nothing at all. */
     public static final Talks NONE =
@@ -40,6 +46,8 @@ public record Talks(
                     Map.of(),
                     Collections.emptySortedMap(),
                     Collections.emptySortedMap(),
+                    Collections.emptySortedMap(),
+                    new LinkedHashMap<>(),
                     Collections.emptySortedMap());
 
     /** Makes the maps unchangeable. */
@@ -49,6 +57,8 @@ public record Talks(
         quests = Collections.unmodifiableSortedMap(new TreeMap<>(quests));
         memories = Collections.unmodifiableSortedMap(new TreeMap<>(memories));
         scripts = Collections.unmodifiableSortedMap(new TreeMap<>(scripts));
+        topics = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(topics));
+        barks = Collections.unmodifiableSortedMap(new TreeMap<>(barks));
     }
 
     /**

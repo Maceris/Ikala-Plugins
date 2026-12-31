@@ -328,6 +328,18 @@ public final class MessageIds {
     /** Someone doesn't trade. */
     public static final String TRADE_NOTHING = "trade.nothing";
 
+    /** What closes a menu of answers again. */
+    public static final String TALK_BACK = "talk.back";
+
+    /** What someone thinks of the character who trades with them. */
+    public static final String TRADE_ATTITUDE = "trade.attitude";
+
+    /** Someone thinks better of a character than before. */
+    public static final String ATTITUDE_BETTER = "attitude.better";
+
+    /** Someone thinks worse of a character than before. */
+    public static final String ATTITUDE_WORSE = "attitude.worse";
+
     /** Trading was broken off. */
     public static final String TRADE_OVER = "trade.over";
 
@@ -509,6 +521,8 @@ public final class MessageIds {
                         TRADE_CANNOT,
                         TRADE_NOTHING,
                         TRADE_OVER,
+                        ATTITUDE_BETTER,
+                        ATTITUDE_WORSE,
                         TRADE_THEY_POOR,
                         TRADE_TOO_LITTLE)) {
             out.put(id, Set.of(WHO, THING));
@@ -517,6 +531,8 @@ public final class MessageIds {
         for (String id : List.of(TRADE_EMPTY, TRADE_NOBODY)) {
             out.put(id, Set.of());
         }
+        out.put(TALK_BACK, Set.of());
+        out.put(TRADE_ATTITUDE, Set.of(WHO, THING, WORDS));
         out.put(TRADE_NOT_WARE, Set.of(THING));
         out.put(TRADE_WARES_NONE, Set.of(THING));
         out.put(TRADE_BEGUN, Set.of(WHO, THING, MONEY));

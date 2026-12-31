@@ -37,7 +37,8 @@ class BargainTest {
     }
 
     private static ToClient.Trade trade(int money, List<ToClient.Ware> wares) {
-        return new ToClient.Trade(ANN, BEN, money, wares, List.of(ware(SACK, 12), ware(MUG, 2)));
+        return new ToClient.Trade(
+                ANN, BEN, null, money, wares, List.of(ware(SACK, 12), ware(MUG, 2)));
     }
 
     private Bargain toggle(Bargain bargain, ThingId... things) {

@@ -39,6 +39,9 @@ final class TestPlayer implements Client {
     /** What was said in conversations, in order. */
     final List<ToClient.Said> said = new ArrayList<>();
 
+    /** What people said without being spoken to, in order. */
+    final List<ToClient.Barked> barked = new ArrayList<>();
+
     /** The conversations in earshot. */
     List<ToClient.Talk> talks = List.of();
 
@@ -95,6 +98,7 @@ final class TestPlayer implements Client {
             case ToClient.Lost one -> lost.add(one);
             case ToClient.Introduced(List<ThingId> all) -> introduced = all;
             case ToClient.Said one -> said.add(one);
+            case ToClient.Barked one -> barked.add(one);
             case ToClient.Talking(List<ToClient.Talk> all) -> talks = all;
             case ToClient.Trades(List<ToClient.Trade> all) -> trades = all;
             case ToClient.Quests(List<ToClient.QuestState> all) -> quests = all;

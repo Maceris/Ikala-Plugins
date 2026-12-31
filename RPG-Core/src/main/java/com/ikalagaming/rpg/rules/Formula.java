@@ -82,7 +82,7 @@ public final class Formula {
      */
     public record CarryUse(@NonNull String holder, @NonNull String role) {}
 
-    /** What only conversations and quests can ask about. */
+    /** What only some formulas can ask about, mostly those of conversations and quests. */
     public enum Asked {
         /** Whether a quest is in a state. */
         QUEST,
@@ -91,15 +91,17 @@ public final class Formula {
         /** Whether someone has anything of a kind on them. */
         CARRIES_KIND,
         /** Whether someone has enough money. */
-        CAN_PAY
+        CAN_PAY,
+        /** What someone thinks of someone else. Prices and manners can ask that too. */
+        ATTITUDE
     }
 
     /**
-     * A question that only conversations and quests can ask.
+     * A question that only some formulas can ask.
      *
      * @param asked What it asks.
      * @param who Whom it is about, or null for a quest.
-     * @param what The ID of the quest, the memory or the kind of thing.
+     * @param what The ID of the quest, the memory or the kind of thing, or of whom someone thinks.
      * @param state The state the quest has to be in, or null.
      */
     public record Question(@NonNull Asked asked, String who, @NonNull String what, String state) {}
@@ -155,7 +157,18 @@ public final class Formula {
      * @throws IllegalArgumentException If it isn't one, with a message for the pack's author.
      */
     public static Formula parse(@NonNull String text) {
-        return new Parser(text, null).parse();
+        return new Parser(text, null, false).parse();
+    }
+
+    /**
+     * Read a formula about people, which can also ask what they think of each other.
+     *
+     * @param text What the pack says.
+     * @return The formula.
+     * @throws IllegalArgumentException If it isn't one, with a message for the pack's author.
+     */
+    public static Formula parseAboutPeople(@NonNull String text) {
+        return new Parser(text, null, true).parse();
     }
 
     /**
@@ -168,7 +181,7 @@ public final class Formula {
      * @throws IllegalArgumentException If it isn't one, with a message for the pack's author.
      */
     public static Formula parse(@NonNull String text, @NonNull String pack) {
-        return new Parser(text, pack).parse();
+        return new Parser(text, pack, true).parse();
     }
 
     /**
@@ -279,11 +292,15 @@ public final class Formula {
         /** The pack of a conversation or a quest, or null for anything else. */
         private final String pack;
 
+        /** Whether it can ask what people think of each other. */
+        private final boolean isAboutPeople;
+
         private int next;
 
-        private Parser(String text, String pack) {
+        private Parser(String text, String pack, boolean isAboutPeople) {
             this.text = text.strip();
             this.pack = pack;
+            this.isAboutPeople = isAboutPeople;
         }
 
         private Formula parse() {
@@ -513,6 +530,9 @@ public final class Formula {
             if (pack != null && "can_pay".equals(called)) {
                 return canPay();
             }
+            if (isAboutPeople && "attitude".equals(called)) {
+                return attitude();
+            }
             final List<Part> of = new ArrayList<>();
             do {
                 of.add(either());
@@ -617,6 +637,15 @@ public final class Formula {
             need(")");
             questions.add(new Question(Asked.CAN_PAY, who, "", null));
             return (scope, dice) -> truth(scope.canPay(who, amount.value(scope, dice)));
+        }
+
+        private Part attitude() {
+            final String who = word();
+            need(",");
+            final String whom = word();
+            need(")");
+            questions.add(new Question(Asked.ATTITUDE, who, whom, null));
+            return (scope, dice) -> clamp(scope.attitude(who, whom));
         }
 
         private String word() {

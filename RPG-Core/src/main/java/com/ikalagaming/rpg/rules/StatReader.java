@@ -318,6 +318,16 @@ final class StatReader {
                 .anyMatch(used -> used.equals(wanted) || needs(used, wanted, seen));
     }
 
+    /** What a formula can ask besides what every one can. */
+    enum Asking {
+        /** Nothing. */
+        NOTHING,
+        /** What people think of each other. */
+        ATTITUDES,
+        /** That, and what only conversations and quests can. */
+        STORIES
+    }
+
     /**
      * Read a formula and check that it only uses what there is.
      *
@@ -334,7 +344,7 @@ final class StatReader {
             Object given,
             @NonNull Set<String> roles,
             @NonNull Collection<String> locals) {
-        return formula(file, field, given, roles, locals, false);
+        return formula(file, field, given, roles, locals, Asking.NOTHING);
     }
 
     /**
@@ -345,8 +355,8 @@ final class StatReader {
      * @param given What the file says.
      * @param roles Whose numbers it can use.
      * @param locals The names it can use that aren't anybody's.
-     * @param isTalk Whether it can ask what only conversations and quests can. Whether there is
-     *     what it asks about isn't checked.
+     * @param asking What it can ask besides that. Whether there is what it asks about isn't
+     *     checked.
      * @return The formula, or null if it is no good, which is noted.
      */
     Formula formula(
@@ -355,11 +365,16 @@ final class StatReader {
             Object given,
             @NonNull Set<String> roles,
             @NonNull Collection<String> locals,
-            boolean isTalk) {
+            @NonNull Asking asking) {
         final Formula out;
         try {
             final String text = text(given);
-            out = isTalk ? Formula.parse(text, file.pack()) : Formula.parse(text);
+            out =
+                    switch (asking) {
+                        case NOTHING -> Formula.parse(text);
+                        case ATTITUDES -> Formula.parseAboutPeople(text);
+                        case STORIES -> Formula.parse(text, file.pack());
+                    };
         } catch (IllegalArgumentException e) {
             problems.add(file, field, ProblemKind.FORMULA_BAD, given, e.getMessage());
             return null;
@@ -398,7 +413,13 @@ final class StatReader {
                             && isRole(file, field, use.role(), present);
         }
         for (Formula.Question use : out.questions()) {
-            good &= use.who() == null || isRole(file, field, use.who(), askable);
+            if (use.asked() == Formula.Asked.ATTITUDE) {
+                good &=
+                        isRole(file, field, use.who(), roles)
+                                && isRole(file, field, use.what(), roles);
+            } else {
+                good &= use.who() == null || isRole(file, field, use.who(), askable);
+            }
         }
         for (Formula.TagUse use : out.tags()) {
             good &= isRole(file, field, use.role(), roles);

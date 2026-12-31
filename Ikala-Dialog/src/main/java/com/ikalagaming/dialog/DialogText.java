@@ -96,6 +96,7 @@ public final class DialogText<T, E> {
         final String speaker = dialog.speaker(line);
         out.add(indent + upper(speaker) + "  " + name);
         said(name, speaker, indent + INDENT);
+        pool(line.pool(), indent + INDENT);
         does(line.effects(), indent + INDENT);
         todo(line.todo(), indent + INDENT);
         if (!line.next().isEmpty()) {
@@ -106,6 +107,12 @@ public final class DialogText<T, E> {
         }
         for (String reply : line.replies()) {
             reply(reply, dialog.replies().get(reply), depth);
+        }
+    }
+
+    private void pool(String pool, @NonNull String indent) {
+        if (pool != null) {
+            out.add(indent + DialogStrings.format("TEXT_POOL", pool));
         }
     }
 
@@ -126,7 +133,7 @@ public final class DialogText<T, E> {
                         && done.add(reply.next().getFirst().go());
         if (reply.trial() != null) {
             reply.ways().forEach(way -> plan(way.go()));
-        } else if (!isNested) {
+        } else if (!isNested && reply.menu().isEmpty()) {
             head.append("  ")
                     .append(
                             reply.next().isEmpty()
@@ -136,6 +143,10 @@ public final class DialogText<T, E> {
         }
         out.add(head.toString());
         said(name, Dialog.ACTOR, indent + INDENT);
+        pool(reply.pool(), indent + INDENT);
+        for (String one : reply.menu()) {
+            reply(one, dialog.replies().get(one), depth + 1);
+        }
         does(reply.effects(), indent + INDENT);
         todo(reply.todo(), indent + INDENT);
         if (reply.trial() != null) {
@@ -172,6 +183,9 @@ public final class DialogText<T, E> {
         reply.needs().forEach(need -> limits.add(DialogStrings.format("TEXT_NEEDS", need.test())));
         if (reply.price() != null) {
             limits.add(DialogStrings.format("TEXT_PRICE", reply.price()));
+        }
+        if (reply.use() != null) {
+            limits.add(DialogStrings.format("TEXT_USE", reply.use()));
         }
         if (reply.isOnce()) {
             limits.add(DialogStrings.format("TEXT_ONCE"));

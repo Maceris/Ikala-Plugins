@@ -32,6 +32,8 @@ import java.util.TreeMap;
  * @param story What everyone remembers together, or null if that is nothing.
  * @param memories What characters remember alone.
  * @param money What those have who have more or less money than they started with.
+ * @param attitudes What people think of each other.
+ * @param remarks What people said without being spoken to.
  * @param scripts The scripts that run, or null if none ever did.
  */
 record SavedGame(
@@ -44,6 +46,8 @@ record SavedGame(
         SavedMemory story,
         @NonNull List<SavedMemory> memories,
         @NonNull List<SavedMoney> money,
+        @NonNull List<SavedAttitude> attitudes,
+        @NonNull List<SavedRemarks> remarks,
         Running.All scripts) {
 
     /** Makes the lists unchangeable. */
@@ -53,7 +57,26 @@ record SavedGame(
         accounts = List.copyOf(accounts);
         memories = List.copyOf(memories);
         money = List.copyOf(money);
+        attitudes = List.copyOf(attitudes);
+        remarks = List.copyOf(remarks);
     }
+
+    /**
+     * What someone thinks of someone else.
+     *
+     * @param who Who.
+     * @param whom Of whom.
+     * @param attitude The number for it.
+     */
+    record SavedAttitude(@NonNull ThingId who, @NonNull ThingId whom, int attitude) {}
+
+    /**
+     * What someone said without being spoken to.
+     *
+     * @param who Who.
+     * @param remarks What.
+     */
+    record SavedRemarks(@NonNull ThingId who, @NonNull Remarks remarks) {}
 
     /**
      * How much money someone has.
@@ -216,6 +239,20 @@ record SavedGame(
         for (long who : surroundings.sorted(state.having(Parts.MONEY))) {
             money.add(new SavedMoney(surroundings.id(who), state.get(Parts.MONEY, who).amount()));
         }
+        final List<SavedAttitude> attitudes = new ArrayList<>();
+        for (long who : surroundings.sorted(state.having(Parts.ATTITUDES))) {
+            state.get(Parts.ATTITUDES, who)
+                    .of()
+                    .forEach(
+                            (whom, attitude) ->
+                                    attitudes.add(
+                                            new SavedAttitude(
+                                                    surroundings.id(who), whom, attitude)));
+        }
+        final List<SavedRemarks> remarks = new ArrayList<>();
+        for (long who : surroundings.sorted(state.having(Parts.REMARKS))) {
+            remarks.add(new SavedRemarks(surroundings.id(who), state.get(Parts.REMARKS, who)));
+        }
         final Memory story = state.shared(Parts.STORY);
         return new SavedGame(
                 state.shared(Parts.SESSION),
@@ -227,6 +264,8 @@ record SavedGame(
                 story == null ? null : SavedMemory.of(null, story),
                 memories,
                 money,
+                attitudes,
+                remarks,
                 state.shared(Parts.SCRIPTS));
     }
 
@@ -252,6 +291,21 @@ record SavedGame(
         for (SavedMoney one : money) {
             state.find(one.who())
                     .ifPresent(who -> state.attach(Parts.MONEY, who, new Purse(one.amount())));
+        }
+        for (SavedAttitude one : attitudes) {
+            state.find(one.who())
+                    .ifPresent(
+                            who -> {
+                                final Attitudes before = state.get(Parts.ATTITUDES, who);
+                                state.attach(
+                                        Parts.ATTITUDES,
+                                        who,
+                                        (before == null ? Attitudes.NONE : before)
+                                                .with(one.whom(), one.attitude()));
+                            });
+        }
+        for (SavedRemarks one : remarks) {
+            state.find(one.who()).ifPresent(who -> state.attach(Parts.REMARKS, who, one.remarks()));
         }
         if (scripts != null) {
             state.share(Parts.SCRIPTS, scripts);

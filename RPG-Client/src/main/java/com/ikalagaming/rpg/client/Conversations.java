@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.client;
 
 import com.ikalagaming.dialog.Dialog;
+import com.ikalagaming.dialog.DialogRunner;
 import com.ikalagaming.rpg.LoadedPacks;
 import com.ikalagaming.rpg.language.Known;
 import com.ikalagaming.rpg.language.KnownWorld;
@@ -14,6 +15,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,18 +47,17 @@ final class Conversations {
     List<Line> hear(@NonNull ToClient.Said said, @NonNull Known known) {
         final List<Line> out = new ArrayList<>();
         final List<Narration.Speech> aloud = narration.speak(said, known);
+        if (DialogRunner.found(said.name()) != null) {
+            // What is said is the answer, so without this nobody would know the question
+            out.add(picked(said, known));
+        }
         for (Narration.Speech one : aloud) {
             out.add(line(MessageIds.TALK_SAID, one.who(), one.text(), known));
         }
         final Dialog<?, ?> dialog = packs.talks().dialogs().get(said.dialog());
         if (aloud.isEmpty() && dialog.replies().containsKey(said.name())) {
             // Everyone who listens should know what the next line is the answer to
-            out.add(
-                    line(
-                            MessageIds.TALK_PICKED,
-                            said.who(),
-                            narration.pick(said.dialog(), said.name()),
-                            known));
+            out.add(picked(said, known));
             answered.add(said.who());
         } else {
             answered.remove(said.who());
@@ -64,11 +65,18 @@ final class Conversations {
         final Conversation before = all.get(said.who());
         final Conversation now =
                 before == null || before.isOver() || !before.with().equals(said.with())
-                        ? new Conversation(
-                                said.who(), said.with(), 0, List.of(), List.of(), null, false)
+                        ? Conversation.begin(said.who(), said.with())
                         : before;
         all.put(said.who(), now.with(out.stream().map(Line::text).toList()));
         return out;
+    }
+
+    private Line picked(@NonNull ToClient.Said said, @NonNull Known known) {
+        return line(
+                MessageIds.TALK_PICKED,
+                said.who(),
+                narration.pick(said.dialog(), said.name()),
+                known);
     }
 
     /**
@@ -116,20 +124,16 @@ final class Conversations {
             final List<Conversation.Answer> answers =
                     talk.offers().stream().map(offer -> answer(talk, offer, known)).toList();
             final Conversation now =
-                    new Conversation(
-                            talk.who(),
-                            talk.with(),
-                            talk.number(),
-                            before == null ? List.of() : before.said(),
-                            answers,
-                            talk.rolling(),
-                            false);
+                    (before == null || !before.with().equals(talk.with())
+                                    ? Conversation.begin(talk.who(), talk.with())
+                                    : before)
+                            .answered(talk.number(), answers, menus(talk, known), talk.rolling());
             all.put(talk.who(), now);
             if (own.contains(talk.who())
                     && !answers.isEmpty()
                     && (before == null
                             || before.number() != now.number()
-                            || !before.answers().equals(answers))) {
+                            || !before.offered().equals(now.offered()))) {
                 out.add(now);
             }
         }
@@ -148,7 +152,63 @@ final class Conversations {
                 shown(text, offer.price(), reason, check, known),
                 narration.alsoPicked(talk.dialog(), offer.reply()),
                 reason,
-                check);
+                check,
+                offer.menu() == null ? Conversation.NO_MENU : offer.menu(),
+                false);
+    }
+
+    /** What opens the menus of a conversation, and what closes them. */
+    private Map<String, Conversation.Answer> menus(
+            @NonNull ToClient.Talk talk, @NonNull Known known) {
+        final Map<String, Conversation.Answer> out = new HashMap<>();
+        for (ToClient.Offer offer : talk.offers()) {
+            if (offer.menu() != null) {
+                out.computeIfAbsent(
+                        offer.menu(),
+                        name ->
+                                menu(
+                                        name,
+                                        narration.pick(talk.dialog(), name),
+                                        narration.alsoPicked(talk.dialog(), name)));
+            }
+        }
+        out.put(
+                Conversation.NO_MENU,
+                menu(
+                        Conversation.NO_MENU,
+                        narration.say(MessageIds.TALK_BACK, known, Map.of()),
+                        List.of()));
+        return out;
+    }
+
+    private static Conversation.Answer menu(
+            @NonNull String name, @NonNull String text, @NonNull List<String> also) {
+        return new Conversation.Answer(
+                name, text, text, also, null, null, Conversation.NO_MENU, true);
+    }
+
+    /**
+     * Open a menu of a conversation, or close the one that is open.
+     *
+     * @param who The character who talks.
+     * @param menu The name of the menu, or {@link Conversation#NO_MENU}.
+     * @return The conversation then.
+     */
+    Conversation open(@NonNull ThingId who, @NonNull String menu) {
+        return all.computeIfPresent(who, (id, one) -> one.open(menu));
+    }
+
+    /**
+     * Take in what someone said without being spoken to.
+     *
+     * @param barked What.
+     * @param known What the player knows.
+     * @return How to write it, each with whoever says it.
+     */
+    List<Line> hear(@NonNull ToClient.Barked barked, @NonNull Known known) {
+        return narration.remark(barked, known).stream()
+                .map(one -> line(MessageIds.TALK_SAID, one.who(), one.text(), known))
+                .toList();
     }
 
     private String shown(

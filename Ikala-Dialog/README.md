@@ -34,6 +34,11 @@ place = runner.next(place, stage);                      // for a line that goes 
 Something can be in the way of a reply besides its `needs`, such as a price that is too high or a gift nobody can carry. The
 game says so with `Stage.obstacle`. It also says which effects end the conversation or have to come last (`DialogGame.after`).
 
+What is in a menu is offered with the menu's name. A reply with `use` is such a menu too, and the game says what is in it
+(`Stage.found`). Of what was picked then, `DialogRunner.found` is what the game calls it, and `named` the reply.
+
+`Pools` holds the words that many lines share, and everyone's own versions of them. The game says which file is whose.
+
 `Told` hears what is wrong, with the dialog, the field, and a message that says how to fix it.
 
 ## A dialog
@@ -61,6 +66,8 @@ replies:                                  # what the player can say
 | `by` | lines | Who says it. Without it, the first of the cast |
 | `replies` | lines | What can be answered, in order |
 | `go` | both | The line that comes next, a list like `start`, or a line of another dialog (`town:wife/hello`). Without `go` and `replies` it ends |
+| `pool` | both | A shared [pool](#pools-and-voices) that has the words, instead of its own |
+| `facts` | lines | What its words can ask for that nobody would know otherwise |
 | `do` | both | What happens, one thing or a list |
 | `if`, `with`, `once` | replies | When it is offered: if something is true, if someone is there, or until it was picked |
 | `needs` | replies | What it takes to pick it, and the message for those who can't |
@@ -70,6 +77,8 @@ replies:                                  # what the player can say
 | `helps`, `hurts` | replies | What makes it easier or harder, and the message about it |
 | `then` | replies | Where each way it can go leads, instead of `go` |
 | `retry` | replies | Whether it can be tried again until it works |
+| `menu` | replies | Replies that are offered in a menu of their own, which this one names |
+| `use` | replies | The same for something the game finds by itself, such as news. Then it goes on with `go` |
 | `todo` | everything | What is still to be done |
 
 Whatever a dialog has itself takes the place of what its parent has by that name. The first of the parent's cast stands for
@@ -89,9 +98,27 @@ ask_wife:
     - script: [{ actor: "Is she well?" }, { wife: "She can hear you." }]
 ```
 
+## Pools and voices
+
+```yaml
+greeting:
+  note: Someone is spoken to.
+  lines:
+    - "Hello."
+    - when: [night]                       # what a whole group needs is written once
+      lines: ["It is late.", { when: again, text: "You again, at this hour?" }]
+```
+
+A pool is written like the words of a line. Someone's voice can have their own version of any pool. It is looked for in theirs, then in
+those of the kinds of people they are, and then among the shared ones, and the first there is counts. With `add: true`, its lines join
+those that would have been used without it.
+
+A line's own words count more than its pool, so a dialog can still give one it has from its parent words of its own.
+
 ## What is checked
 
 - **Errors:** names of lines, replies, roles and dialogs that don't exist, parents in a circle, lines that go on by
-  themselves forever, no start, a line without a way to say it that always fits.
+  themselves forever, no start, a line or pool without a way to say it that always fits,
+  menus in menus.
 - **Warnings:** lines nothing leads to, replies nobody offers, a line that may leave nothing to pick, a start or `go` that
   may fit nowhere, someone who may not be there to speak, and missing or unused words.

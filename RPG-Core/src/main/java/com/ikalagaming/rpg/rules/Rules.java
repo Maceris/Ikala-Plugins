@@ -30,6 +30,7 @@ import java.util.TreeSet;
  * @param hands How much creatures can hold, or null if there is no end to it.
  * @param skills What people can be good at, or null if there is no such thing.
  * @param trade Who buys and sells, or null if nobody does.
+ * @param manners What people think of each other, and how they speak.
  */
 public record Rules(
         @NonNull Definitions definitions,
@@ -42,7 +43,8 @@ public record Rules(
         @NonNull Info info,
         Hands hands,
         Skills skills,
-        Trade trade) {
+        Trade trade,
+        @NonNull Manners manners) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -114,7 +116,8 @@ public record Rules(
                 Info.NONE,
                 null,
                 null,
-                null);
+                null,
+                Manners.NONE);
     }
 
     /**

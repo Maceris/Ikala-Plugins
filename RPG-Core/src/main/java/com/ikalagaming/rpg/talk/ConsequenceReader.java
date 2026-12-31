@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.ProblemKind;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Manners;
 import com.ikalagaming.rpg.rules.RuleReader;
 import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.util.schema.Field;
@@ -26,6 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -40,6 +42,7 @@ final class ConsequenceReader {
     private static final String KEY_SET_STATE = "set_state";
     private static final String KEY_TO = "to";
     private static final String KEY_GIVE = "give";
+    private static final String KEY_ATTITUDE = "attitude";
     private static final String KEY_MOVE = "move";
     private static final String KEY_PAY = "pay";
     private static final String KEY_AMOUNT = "amount";
@@ -60,6 +63,15 @@ final class ConsequenceReader {
                     Field.text(KEY_SET_QUEST, null, "A quest and its new state"),
                     Field.text(KEY_REMEMBER, null, "What is remembered"),
                     Field.text(KEY_INTRODUCE, null, "Whose name the party learns"),
+                    Field.map(
+                            KEY_ATTITUDE,
+                            Field.integer(
+                                    "change",
+                                    0,
+                                    Manners.WORST - Manners.BEST,
+                                    Manners.BEST - Manners.WORST,
+                                    "By how much"),
+                            "Who thinks better or worse of the one who talks"),
                     Field.text(KEY_SET_STATE, null, "The state to put someone into"),
                     Field.text(KEY_TO, null, "Whom to put into it"),
                     Field.map(
@@ -126,6 +138,7 @@ final class ConsequenceReader {
             }
             case KEY_INTRODUCE ->
                     isRole(within, text, roles) ? new Consequence.Introduce(text) : null;
+            case KEY_ATTITUDE -> attitude(within, fields(value), roles);
             case KEY_GIVE -> give(within, fields(value), roles);
             case KEY_MOVE -> move(within, fields(value), roles);
             case KEY_PAY -> pay(within, fields(value), roles);
@@ -166,6 +179,19 @@ final class ConsequenceReader {
         return talk.isState(file, field, quest, state, false)
                 ? new Consequence.SetQuest(quest, state)
                 : null;
+    }
+
+    private Consequence attitude(
+            @NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
+        final Set<String> others = new TreeSet<>(roles);
+        others.remove(Rules.ACTOR);
+        final SortedMap<String, Integer> out = new TreeMap<>();
+        boolean isGood = !given.isEmpty();
+        for (Map.Entry<String, Object> one : given.entrySet()) {
+            isGood &= isRole(field + "." + one.getKey(), one.getKey(), others);
+            out.put(one.getKey(), ((Number) one.getValue()).intValue());
+        }
+        return isGood ? new Consequence.Attitude(out) : null;
     }
 
     private Consequence give(

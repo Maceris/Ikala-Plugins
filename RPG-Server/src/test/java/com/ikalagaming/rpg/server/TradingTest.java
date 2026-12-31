@@ -169,7 +169,7 @@ class TradingTest extends GameFixture {
 
     @Test
     void thingsCostWhatTheySay() {
-        assertEquals(new ToClient.Offer("buy", null, 4, null), offer("buy"));
+        assertEquals(new ToClient.Offer("buy", null, null, 4, null), offer("buy"));
         pick("buy");
         assertEquals(6, money(mira));
         assertEquals(6, ann.member(mira).money());

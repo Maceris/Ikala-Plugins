@@ -82,6 +82,10 @@ final class TradeWindow {
     private String title = "";
     private String ownMoney = "";
     private String otherMoney = "";
+
+    /** What the other thinks of the character, or nothing. */
+    private String attitude = "";
+
     private String offeredValue = "";
     private String wantedValue = "";
     private String pays = "";
@@ -187,7 +191,7 @@ final class TradeWindow {
             drawTop();
             final boolean isWide = screen.size.x >= WIDE;
             if (isWide) {
-                drawSomeone(now, shown.who(), ownMoney, height);
+                drawSomeone(now, shown.who(), ownMoney, "", height);
                 IkGui.sameLine();
             }
             final int columns = isBartering ? COLUMNS_BARTERING : COLUMNS;
@@ -202,7 +206,7 @@ final class TradeWindow {
             drawWares(now, columns, height, isWide);
             if (isWide) {
                 IkGui.sameLine();
-                drawSomeone(now, shown.with(), otherMoney, height);
+                drawSomeone(now, shown.with(), otherMoney, attitude, height);
             }
             drawBottom();
         }
@@ -228,6 +232,10 @@ final class TradeWindow {
         }
         ownMoney = player.money(shown.who());
         otherMoney = player.coins(shown.money());
+        attitude =
+                shown.attitude() == null
+                        ? ""
+                        : ClientStrings.format("TRADE_ATTITUDE", player.attitude(shown.attitude()));
         offeredValue =
                 ClientStrings.format(
                         "TRADE_OFFER", player.coins(shown.offeredValue() + shown.pays()));
@@ -272,11 +280,18 @@ final class TradeWindow {
     }
 
     private void drawSomeone(
-            @NonNull Moment now, @NonNull ThingId who, @NonNull String purse, float height) {
+            @NonNull Moment now,
+            @NonNull ThingId who,
+            @NonNull String purse,
+            @NonNull String note,
+            float height) {
         if (IkGui.beginChild("##of " + who, DRAWING_WIDTH, height, ChildFlags.NONE)) {
             IkGui.pushTextWrapPos(DRAWING_WIDTH);
             IkGui.textUnformatted(player.title(who));
             IkGui.textColored(Tints.ASKING, purse);
+            if (!note.isEmpty()) {
+                IkGui.textColored(Tints.FAINT, note);
+            }
             IkGui.popTextWrapPos();
             final ThingView view = now.known().things().get(who);
             if (view != null) {
@@ -329,6 +344,9 @@ final class TradeWindow {
                 ChildFlags.NONE)) {
             if (!isWide) {
                 IkGui.textColored(Tints.ASKING, otherMoney);
+                if (!attitude.isEmpty()) {
+                    IkGui.textColored(Tints.FAINT, attitude);
+                }
             }
             IkGui.textColored(Tints.FAINT, player.title(shown.with()));
             final List<ThingId> things =

@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- What people think of each other (`manners.yml`), which formulas about people can ask for
+- Shared words (`lang/*/pools`), a person's own (`lang/*/voices`), and facts that decide between them
+- What anyone can be asked about (`topics.yml`), and remarks people make unasked (`barks`), with checks
 - Trading by a ruleset's `trade.yml`, with commands for it, and conversations that lead to it (`trade`)
 - Money (`info.yml`), prices, giving, handing over, paying, starting fights and running scripts in conversations, with checks
 - Asking before packs from the player's Home may run scripts (`TrustedPacks`)

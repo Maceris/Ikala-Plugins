@@ -8,6 +8,7 @@ import static com.ikalagaming.rpg.rules.EffectReader.SAY;
 import static com.ikalagaming.rpg.rules.EffectReader.texts;
 import static com.ikalagaming.rpg.rules.StatReader.formula;
 import static com.ikalagaming.util.schema.Nested.fields;
+import static com.ikalagaming.util.schema.Nested.oneOrMore;
 import static com.ikalagaming.util.schema.Nested.oneOrMoreTexts;
 
 import com.ikalagaming.rpg.content.DefinitionReader;
@@ -66,6 +67,9 @@ public final class RuleReader {
     /** Who buys and sells, and for how much. */
     public static final String TRADE_FILE = "trade.yml";
 
+    /** What people think of each other, and how they speak. */
+    public static final String MANNERS_FILE = "manners.yml";
+
     /** The folder with checks. */
     public static final String CHECKS_FOLDER = "checks";
 
@@ -93,7 +97,10 @@ public final class RuleReader {
     private static final String KEY_TEST = "test";
     private static final String KEY_OVER = "over";
     private static final String KEY_THING = "thing";
-    private static final String KEY_IS = "is";
+
+    /** The kind of thing something has to be. */
+    public static final String KEY_IS = "is";
+
     private static final String KEY_TAG = "tag";
     private static final String KEY_STATE = "state";
     private static final String KEY_HAS_PRODUCT = "has_product";
@@ -121,6 +128,10 @@ public final class RuleReader {
     private static final String KEY_WITH = "with";
     private static final String KEY_ASKS = "asks";
     private static final String KEY_GIVES = "gives";
+    private static final String KEY_ATTITUDES = "attitudes";
+    private static final String KEY_MANNERS = "manners";
+    private static final String KEY_MANNER = "manner";
+    private static final String KEY_IF = "if";
     private static final String KEY_ROOM = "room";
     private static final String KEY_KEEP = "keep";
     private static final String KEY_APPLY = "apply";
@@ -170,7 +181,7 @@ public final class RuleReader {
                             .asRequired());
 
     /** Which things something is about. */
-    private static final Schema SELECTOR =
+    public static final Schema SELECTOR =
             Schema.of(
                     "what it is about",
                     Field.text(KEY_THING, null, "One thing on a map"),
@@ -198,6 +209,25 @@ public final class RuleReader {
                     Field.text(KEY_WITH, null, "Whether someone trades").asRequired(),
                     formula(KEY_ASKS, "What a trader wants for a thing").asRequired(),
                     formula(KEY_GIVES, "What a trader gives for a thing").asRequired());
+
+    /** What people think of each other, and how they speak. */
+    private static final Schema MANNERS =
+            Schema.of(
+                    "manners",
+                    Field.map(
+                            KEY_ATTITUDES,
+                            Field.integer("least", 0, Manners.WORST, Manners.BEST, "From where"),
+                            "What it is called that people think of each other"),
+                    Field.list(
+                            KEY_MANNERS,
+                            Field.object(
+                                    "one",
+                                    Schema.of(
+                                            "a manner",
+                                            Field.text(KEY_MANNER, null, "Its name").asRequired(),
+                                            Field.text(KEY_IF, null, "When it fits")),
+                                    "One"),
+                            "How people speak to each other, the first that fits"));
 
     /** An action. */
     private static final Schema ACTION =
@@ -387,7 +417,8 @@ public final class RuleReader {
                         info,
                         readHands(),
                         skills,
-                        info.money() == null ? null : readTrade());
+                        info.money() == null ? null : readTrade(),
+                        readManners());
         return all;
     }
 
@@ -438,7 +469,7 @@ public final class RuleReader {
             @NonNull String field,
             @NonNull String text,
             @NonNull Set<String> roles) {
-        return stats.formula(file, field, text, roles, Set.of(), true);
+        return stats.formula(file, field, text, roles, Set.of(), StatReader.Asking.STORIES);
     }
 
     /**
@@ -482,13 +513,72 @@ public final class RuleReader {
             }
             final Formula with =
                     stats.formula(file, KEY_WITH, values.get(KEY_WITH), Trade.PEOPLE, Set.of());
-            final Formula asks =
-                    stats.formula(file, KEY_ASKS, values.get(KEY_ASKS), Trade.PRICED, Set.of());
-            final Formula gives =
-                    stats.formula(file, KEY_GIVES, values.get(KEY_GIVES), Trade.PRICED, Set.of());
+            final Formula asks = price(file, KEY_ASKS, values);
+            final Formula gives = price(file, KEY_GIVES, values);
             if (with != null && asks != null && gives != null) {
                 out = new Trade(with, asks, gives);
             }
+        }
+        return out;
+    }
+
+    private Formula price(
+            @NonNull PackFile file, @NonNull String key, @NonNull Schema.Values values) {
+        return stats.formula(
+                file, key, values.get(key), Trade.PRICED, Set.of(), StatReader.Asking.ATTITUDES);
+    }
+
+    /**
+     * Read what people think of each other and how they speak.
+     *
+     * @return It. The pack that loads last counts.
+     */
+    private Manners readManners() {
+        Manners out = Manners.NONE;
+        for (PackFile file : packs.files(MANNERS_FILE)) {
+            final Schema.Values values = PackYaml.read(file, MANNERS, problems).orElse(null);
+            if (values == null || !values.errors().isEmpty()) {
+                continue;
+            }
+            final SequencedMap<String, Integer> attitudes = new LinkedHashMap<>();
+            int before = Manners.WORST - 1;
+            for (Map.Entry<String, Object> one : fields(values.get(KEY_ATTITUDES)).entrySet()) {
+                final int least = ((Number) one.getValue()).intValue();
+                final boolean isInOrder =
+                        attitudes.isEmpty() ? least == Manners.WORST : least > before;
+                if (!isInOrder || !one.getKey().matches(StatReader.NAME_FORMAT)) {
+                    problems.add(
+                            file,
+                            KEY_ATTITUDES + "." + one.getKey(),
+                            ProblemKind.ATTITUDE_ORDER,
+                            Manners.WORST);
+                }
+                before = least;
+                attitudes.put(one.getKey(), least);
+            }
+            final List<Manners.Manner> manners = new ArrayList<>();
+            final List<?> given = oneOrMore(values.get(KEY_MANNERS));
+            for (int i = 0; i < given.size(); ++i) {
+                final Map<String, Object> manner = fields(given.get(i));
+                final String field = KEY_MANNERS + "[" + i + "]";
+                final Object test = manner.get(KEY_IF);
+                if (test == null && i < given.size() - 1) {
+                    problems.add(file, field, ProblemKind.MANNER_HIDES);
+                }
+                manners.add(
+                        new Manners.Manner(
+                                String.valueOf(manner.get(KEY_MANNER)),
+                                test == null
+                                        ? null
+                                        : stats.formula(
+                                                file,
+                                                field + "." + KEY_IF,
+                                                test,
+                                                Manners.PEOPLE,
+                                                Set.of(),
+                                                StatReader.Asking.ATTITUDES)));
+            }
+            out = new Manners(attitudes, manners);
         }
         return out;
     }
@@ -1014,7 +1104,7 @@ public final class RuleReader {
      * @param raw What the file says, or null for anything.
      * @return Which things. What isn't good is noted and left out.
      */
-    private Selector selector(@NonNull PackFile file, @NonNull String field, Object raw) {
+    public Selector selector(@NonNull PackFile file, @NonNull String field, Object raw) {
         if (raw == null) {
             return Selector.ANY;
         }

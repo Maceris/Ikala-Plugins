@@ -163,14 +163,33 @@ public sealed interface ToClient {
     }
 
     /**
+     * Someone in earshot said something without being spoken to.
+     *
+     * @param bark The ID of what they said.
+     * @param cast Who says it, what they saw and who else takes part.
+     * @param facts What is true, for the ways to say it that need something.
+     * @param roll Any number. It decides between ways to say it.
+     */
+    record Barked(
+            @NonNull String bark, @NonNull List<Part> cast, @NonNull List<String> facts, int roll)
+            implements ToClient {
+        /** Makes the lists unchangeable. */
+        public Barked {
+            cast = List.copyOf(cast);
+            facts = List.copyOf(facts);
+        }
+    }
+
+    /**
      * Something that can be answered.
      *
      * @param reply The name of the reply.
+     * @param menu The name of the reply that is a menu with this in it, or null if it is in none.
      * @param locked The ID of the message about why it can't be picked now, or null if it can.
      * @param price What it costs, in the smallest coin, or 0 if nothing.
      * @param attempt What is tried by it, or null if nothing can go wrong.
      */
-    record Offer(@NonNull String reply, String locked, int price, Attempt attempt) {}
+    record Offer(@NonNull String reply, String menu, String locked, int price, Attempt attempt) {}
 
     /**
      * Something that can be tried, and may not work.
@@ -244,6 +263,7 @@ public sealed interface ToClient {
      *
      * @param who The character.
      * @param with Whom they trade with.
+     * @param attitude What the rules call what those think of the character, or null.
      * @param money How much money those have.
      * @param wares What those sell.
      * @param goods What the character could sell, and what the player's others close by could.
@@ -251,6 +271,7 @@ public sealed interface ToClient {
     record Trade(
             @NonNull ThingId who,
             @NonNull ThingId with,
+            String attitude,
             int money,
             @NonNull List<Ware> wares,
             @NonNull List<Ware> goods) {

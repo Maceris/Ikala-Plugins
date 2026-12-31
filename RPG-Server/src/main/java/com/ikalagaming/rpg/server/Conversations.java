@@ -13,6 +13,8 @@ import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.rpg.talk.Consequence;
+import com.ikalagaming.rpg.talk.TalkFacts;
+import com.ikalagaming.rpg.talk.Topic;
 
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -138,6 +140,25 @@ final class Conversations {
         }
 
         @Override
+        public List<String> found(@NonNull String use) {
+            // The only thing there is to find so far
+            final long partner = partner();
+            final Names asked =
+                    stories.names(
+                            who,
+                            role ->
+                                    switch (role) {
+                                        case Rules.ACTOR -> who;
+                                        case Topic.OTHER -> partner;
+                                        default -> Names.NOBODY;
+                                    });
+            return state.getPacks().talks().topics().values().stream()
+                    .filter(topic -> topic.test() == null || topic.test().isTrue(asked))
+                    .map(Topic::id)
+                    .toList();
+        }
+
+        @Override
         public boolean isThere(@NonNull String role) {
             return cast.containsKey(role);
         }
@@ -188,6 +209,17 @@ final class Conversations {
             out.sort(Comparator.comparing(ToClient.Part::role));
             return out;
         }
+    }
+
+    /**
+     * Whether two are close enough to hear each other.
+     *
+     * @param one One.
+     * @param other The other.
+     * @return True if so.
+     */
+    boolean isInEarshot(long one, long other) {
+        return isWithin(one, other, EARSHOT);
     }
 
     private boolean isWithin(long one, long other, int distance) {
@@ -282,7 +314,7 @@ final class Conversations {
             }
             final Dialog.Line<Formula, Consequence> line = runner.line(place);
             ++number;
-            final boolean isAgain = say(stage, place.line(), number, number == 1);
+            final List<String> facts = say(stage, place.line(), number, number == 1);
             state.attach(
                     Parts.TALK,
                     who,
@@ -292,7 +324,7 @@ final class Conversations {
                             place.line(),
                             number,
                             party.time(),
-                            isAgain,
+                            facts,
                             null,
                             false));
             stage.carryOut(line.effects());
@@ -410,7 +442,12 @@ final class Conversations {
     }
 
     private Dialog.Reply<Formula, Consequence> reply(@NonNull Talk talk) {
-        return state.getPacks().talks().dialogs().get(talk.dialog()).replies().get(talk.picked());
+        return state.getPacks()
+                .talks()
+                .dialogs()
+                .get(talk.dialog())
+                .replies()
+                .get(DialogRunner.named(talk.picked()));
     }
 
     /**
@@ -425,7 +462,12 @@ final class Conversations {
     private String obstacle(
             @NonNull Stage stage, @NonNull DialogRunner.Place place, @NonNull String name) {
         final Dialog.Reply<Formula, Consequence> reply =
-                state.getPacks().talks().dialogs().get(place.dialog()).replies().get(name);
+                state.getPacks()
+                        .talks()
+                        .dialogs()
+                        .get(place.dialog())
+                        .replies()
+                        .get(DialogRunner.named(name));
         final Consequences.People people = stage.people();
         final Consequences.Plan plan = consequences.new Plan();
         String out =
@@ -504,19 +546,47 @@ final class Conversations {
         return plan.finish(stage.people());
     }
 
-    private boolean say(@NonNull Stage stage, @NonNull String name, int number, boolean isFirst) {
+    private List<String> say(
+            @NonNull Stage stage, @NonNull String name, int number, boolean isFirst) {
         final Memory memory = stories.of(stage.who);
         final Memory.Heard heard = stage.heard(name);
         // Meeting someone again is enough for a greeting, whatever they said the last time
         final boolean isAgain =
                 memory.heard().contains(heard) || isFirst && memory.hasMet(stage.with);
-        party.tellSaid(listeners(stage.who), said(stage, name, number, party.time(), isAgain));
+        final List<String> facts = facts(stage, name, isFirst, isAgain);
+        party.tellSaid(listeners(stage.who), said(stage, name, number, party.time(), facts));
         stories.hear(stage.who, heard);
-        return isAgain;
+        return facts;
+    }
+
+    /** What is true of whoever says something, for the words that need it. */
+    private List<String> facts(
+            @NonNull Stage stage, @NonNull String name, boolean isFirst, boolean isAgain) {
+        final Dialog<Formula, Consequence> dialog =
+                state.getPacks().talks().dialogs().get(stage.dialog);
+        final Dialog.Line<Formula, Consequence> line = dialog.lines().get(name);
+        final List<String> out = new ArrayList<>();
+        if (isAgain) {
+            out.add(TalkFacts.AGAIN);
+        }
+        final long by;
+        if (line == null) {
+            by = DialogRunner.found(name) == null ? stage.who : stage.partner();
+        } else {
+            by = stage.cast.getOrDefault(dialog.speaker(line), stage.partner());
+            out.add(isFirst ? TalkFacts.FIRST : TalkFacts.LATER);
+            out.addAll(line.facts());
+        }
+        out.addAll(stories.facts(by, by == stage.who ? stage.partner() : stage.who));
+        return out;
     }
 
     private ToClient.Said said(
-            @NonNull Stage stage, @NonNull String name, int number, long time, boolean isAgain) {
+            @NonNull Stage stage,
+            @NonNull String name,
+            int number,
+            long time,
+            @NonNull List<String> facts) {
         return new ToClient.Said(
                 surroundings.id(stage.who),
                 stage.with,
@@ -524,7 +594,7 @@ final class Conversations {
                 name,
                 number,
                 stage.parts(),
-                isAgain ? List.of(ToClient.Said.AGAIN) : List.of(),
+                facts,
                 ToClient.rollAt(time));
     }
 
@@ -546,7 +616,7 @@ final class Conversations {
                         talk.line(),
                         talk.number(),
                         talk.at(),
-                        talk.isAgain());
+                        talk.facts());
     }
 
     /** Whether two can still talk, whatever has happened to them. */
@@ -623,8 +693,7 @@ final class Conversations {
         if (talk == null || talk.picked() == null || talk.isRolled()) {
             return false;
         }
-        final Dialog.Reply<Formula, Consequence> reply =
-                state.getPacks().talks().dialogs().get(talk.dialog()).replies().get(talk.picked());
+        final Dialog.Reply<Formula, Consequence> reply = reply(talk);
         return reply != null && reply.trial() != null;
     }
 
@@ -746,7 +815,7 @@ final class Conversations {
      * @param who The character.
      * @return Them, and the character.
      */
-    private List<Long> listeners(long who) {
+    List<Long> listeners(long who) {
         final List<Long> out = party.members();
         out.removeIf(
                 one ->
@@ -794,10 +863,11 @@ final class Conversations {
                 .map(
                         one -> {
                             final Dialog.Reply<Formula, Consequence> reply =
-                                    replies.get(one.reply());
+                                    replies.get(DialogRunner.named(one.reply()));
                             final Dialog.Trial<Formula> trial = reply.trial();
                             return new ToClient.Offer(
                                     one.reply(),
+                                    one.menu(),
                                     one.locked(),
                                     reply.price() == null
                                             ? 0

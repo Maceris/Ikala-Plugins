@@ -21,6 +21,7 @@ import java.util.function.BiPredicate;
  *
  * @param who The character.
  * @param with Whom they trade with.
+ * @param attitude What the rules call what those think of the character, or null.
  * @param money How much money those have.
  * @param wares What those sell, with what it costs.
  * @param goods What the player can sell, with what they get for it.
@@ -32,6 +33,7 @@ import java.util.function.BiPredicate;
 public record Bargain(
         @NonNull ThingId who,
         @NonNull ThingId with,
+        String attitude,
         int money,
         @NonNull Map<ThingId, Integer> wares,
         @NonNull Map<ThingId, Integer> goods,
@@ -58,6 +60,7 @@ public record Bargain(
         return new Bargain(
                 trade.who(),
                 trade.with(),
+                trade.attitude(),
                 trade.money(),
                 prices(trade.wares()),
                 prices(trade.goods()),
@@ -95,7 +98,7 @@ public record Bargain(
 
     private Bargain with(
             @NonNull List<ThingId> give, @NonNull List<ThingId> get, int paying, int earning) {
-        return new Bargain(who, with, money, wares, goods, give, get, paying, earning);
+        return new Bargain(who, with, attitude, money, wares, goods, give, get, paying, earning);
     }
 
     /**

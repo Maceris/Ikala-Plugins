@@ -6,10 +6,13 @@ import com.ikalagaming.rpg.state.ThingId;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * A conversation in earshot, in the player's language. It never changes.
@@ -18,7 +21,10 @@ import java.util.stream.IntStream;
  * @param with Whom they talk to.
  * @param number How much has been said, as the server counts it.
  * @param said What was said, the oldest first.
- * @param answers What can be answered.
+ * @param offered What can be answered, whatever menu it is in.
+ * @param menus What opens the menus, and what closes them, by their names.
+ * @param open The name of the menu that is open, or {@link #NO_MENU}.
+ * @param answers What the player chooses from now, some of which only opens or closes a menu.
  * @param rolling Which of the answers was picked and waits for dice, as the server calls it, or
  *     null.
  * @param isOver Whether there is nothing more to it than reading what was said last.
@@ -28,9 +34,15 @@ public record Conversation(
         @NonNull ThingId with,
         int number,
         @NonNull List<String> said,
+        @NonNull List<Answer> offered,
+        @NonNull Map<String, Answer> menus,
+        @NonNull String open,
         @NonNull List<Answer> answers,
         String rolling,
         boolean isOver) {
+
+    /** The name for no menu, and so of what closes one. */
+    public static final String NO_MENU = "";
 
     /** The most that is kept of what was said. */
     private static final int MOST = 60;
@@ -40,7 +52,66 @@ public record Conversation(
     /** Makes the lists unchangeable. */
     public Conversation {
         said = List.copyOf(said);
+        offered = List.copyOf(offered);
+        menus = Map.copyOf(menus);
         answers = List.copyOf(answers);
+    }
+
+    /**
+     * One where nothing was said yet.
+     *
+     * @param who The character who talks.
+     * @param with Whom they talk to.
+     * @return It.
+     */
+    static Conversation begin(@NonNull ThingId who, @NonNull ThingId with) {
+        return new Conversation(
+                who, with, 0, List.of(), List.of(), Map.of(), NO_MENU, List.of(), null, false);
+    }
+
+    /**
+     * This with other answers. A menu stays open as long as nothing more was said.
+     *
+     * @param now How much has been said.
+     * @param offers What can be answered.
+     * @param all What opens the menus those are in, and what closes them.
+     * @param waiting Which of the answers was picked and waits for dice, or null.
+     * @return The conversation.
+     */
+    Conversation answered(
+            int now,
+            @NonNull List<Answer> offers,
+            @NonNull Map<String, Answer> all,
+            String waiting) {
+        return new Conversation(
+                        who, with, now, said, offers, all, NO_MENU, List.of(), waiting, false)
+                .open(now == number ? open : NO_MENU);
+    }
+
+    /**
+     * This with a menu open.
+     *
+     * @param menu Its name, or {@link #NO_MENU} for the answers that are in none.
+     * @return The conversation.
+     */
+    Conversation open(@NonNull String menu) {
+        final List<Answer> out = new ArrayList<>();
+        final Set<String> there = new HashSet<>();
+        for (Answer one : offered) {
+            if (one.menu().equals(menu)) {
+                out.add(one);
+            } else if (NO_MENU.equals(menu) && there.add(one.menu())) {
+                out.add(menus.get(one.menu()));
+            }
+        }
+        if (out.isEmpty() && !NO_MENU.equals(menu)) {
+            return open(NO_MENU);
+        }
+        if (!NO_MENU.equals(menu)) {
+            out.add(menus.get(NO_MENU));
+        }
+        return new Conversation(
+                who, with, number, said, offered, menus, menu, out, rolling, isOver);
     }
 
     /**
@@ -53,6 +124,9 @@ public record Conversation(
      * @param also What else can be typed for it.
      * @param reason Why it can't be picked, or null if it can.
      * @param check What is rolled for, or null if nothing can go wrong.
+     * @param menu The name of the menu it is in, or {@link #NO_MENU}.
+     * @param isMenu Whether it only opens the menu it names as its reply, which the server doesn't
+     *     have to know.
      */
     public record Answer(
             @NonNull String reply,
@@ -60,7 +134,9 @@ public record Conversation(
             @NonNull String shown,
             @NonNull List<String> also,
             String reason,
-            Check check) {
+            Check check,
+            @NonNull String menu,
+            boolean isMenu) {
         /** Makes the list unchangeable. */
         public Answer {
             also = List.copyOf(also);
@@ -88,7 +164,7 @@ public record Conversation(
      * @return It, or null if none does.
      */
     public Answer tried() {
-        for (Answer answer : answers) {
+        for (Answer answer : offered) {
             if (answer.reply().equals(rolling)) {
                 return answer;
             }
@@ -110,6 +186,9 @@ public record Conversation(
                 with,
                 number,
                 all.subList(Math.max(0, all.size() - MOST), all.size()),
+                offered,
+                menus,
+                open,
                 answers,
                 rolling,
                 isOver);
@@ -121,43 +200,46 @@ public record Conversation(
      * @return The conversation.
      */
     Conversation over() {
-        return new Conversation(who, with, number, said, List.of(), null, true);
+        return new Conversation(
+                who, with, number, said, List.of(), Map.of(), NO_MENU, List.of(), null, true);
+    }
+
+    /** Everything that can be typed: what is shown first, and then what is in other menus. */
+    private Stream<Answer> all() {
+        return Stream.concat(answers.stream(), offered.stream()).distinct();
     }
 
     /**
      * Find the answer that someone typed: what a menu calls it, or something else that means the
-     * same.
+     * same. Those in menus can be typed without opening them.
      *
      * @param typed What they typed.
-     * @return Which answer, or -1 if it is none.
+     * @return The answer, or null if it is none.
      */
-    int called(@NonNull String typed) {
+    Answer called(@NonNull String typed) {
         final String wanted = plain(typed);
-        for (int i = 0; i < answers.size(); ++i) {
-            final Answer answer = answers.get(i);
-            if (plain(answer.text()).equals(wanted)
-                    || answer.also().stream().anyMatch(other -> plain(other).equals(wanted))) {
-                return i;
-            }
-        }
-        return -1;
+        return all().filter(
+                        answer ->
+                                plain(answer.text()).equals(wanted)
+                                        || answer.also().stream()
+                                                .anyMatch(other -> plain(other).equals(wanted)))
+                .findFirst()
+                .orElse(null);
     }
 
     /**
      * Find the answer that someone typed a part of, such as "show hat" for "Show her the hat".
      *
      * @param typed What they typed.
-     * @return Which answer, or -1 if it fits none or several.
+     * @return The answer, or null if it fits none or several.
      */
-    int partly(@NonNull String typed) {
+    Answer partly(@NonNull String typed) {
         final String part = plain(typed);
-        final int[] fitting =
+        final List<Answer> fitting =
                 part.isEmpty()
-                        ? new int[0]
-                        : IntStream.range(0, answers.size())
-                                .filter(i -> hasAll(plain(answers.get(i).text()), part))
-                                .toArray();
-        return fitting.length == 1 ? fitting[0] : -1;
+                        ? List.of()
+                        : all().filter(one -> hasAll(plain(one.text()), part)).toList();
+        return fitting.size() == 1 ? fitting.getFirst() : null;
     }
 
     private static boolean hasAll(@NonNull String text, @NonNull String part) {

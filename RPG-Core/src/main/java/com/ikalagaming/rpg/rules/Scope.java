@@ -62,6 +62,17 @@ public interface Scope {
     }
 
     /**
+     * What someone thinks of someone else. Only what is about people asks, see {@link Manners}.
+     *
+     * @param who Who, such as {@code trader}.
+     * @param whom Of whom.
+     * @return It, in thousandths.
+     */
+    default long attitude(@NonNull String who, @NonNull String whom) {
+        return 0;
+    }
+
+    /**
      * Whether a quest is in a state. Only conversations and quests ask.
      *
      * @param quest The ID of the quest.

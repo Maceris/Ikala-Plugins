@@ -10,9 +10,11 @@ import com.ikalagaming.util.schema.Schema;
 import lombok.NonNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * How one language words a line or a reply of a dialog.
@@ -46,6 +48,7 @@ public record Words(
     private static final String KEY_NOTE = "note";
     private static final String KEY_TEXT = "text";
     private static final String KEY_TODO = "todo";
+    private static final String KEY_ADD = "add";
 
     /** Makes the lists unchangeable. */
     public Words {
@@ -108,16 +111,30 @@ public record Words(
         return Field.object("way", Schema.of("a way to say it", all), "One way");
     }
 
+    private static final Field[] FIELDS = {
+        Field.text(KEY_PICK, null, "What a menu calls it"),
+        Field.textList(KEY_ALSO, null, "What else can be typed"),
+        Field.text(KEY_NOTE, null, "What translators should know"),
+        // A group's ways can't have groups again
+        ways(way(ways(way()))),
+        Field.text(KEY_TODO, null, "What is still to be done")
+    };
+
     /** The words of a line or a reply. */
-    private static final Schema SCHEMA =
+    private static final Schema SCHEMA = Schema.of("words", FIELDS);
+
+    /** The words of a pool. */
+    private static final Schema POOL =
             Schema.of(
-                    "words",
-                    Field.text(KEY_PICK, null, "What a menu calls it"),
-                    Field.textList(KEY_ALSO, null, "What else can be typed"),
-                    Field.text(KEY_NOTE, null, "What translators should know"),
-                    // A group's ways can't have groups again
-                    ways(way(ways(way()))),
-                    Field.text(KEY_TODO, null, "What is still to be done"));
+                    "a pool",
+                    Stream.concat(
+                                    Arrays.stream(FIELDS),
+                                    Stream.of(
+                                            Field.flag(
+                                                    KEY_ADD,
+                                                    false,
+                                                    "Joins the lines there are already")))
+                            .toArray(Field[]::new));
 
     /**
      * What a file with the words of a dialog can hold.
@@ -126,6 +143,20 @@ public record Words(
      * @return The schema.
      */
     public static Schema schema(@NonNull Collection<String> names) {
+        return schema(names, SCHEMA);
+    }
+
+    /**
+     * What a file with {@link Pools pools} can hold.
+     *
+     * @param names The names in it.
+     * @return The schema.
+     */
+    public static Schema poolSchema(@NonNull Collection<String> names) {
+        return schema(names, POOL);
+    }
+
+    private static Schema schema(@NonNull Collection<String> names, @NonNull Schema words) {
         return Schema.of(
                 "words",
                 names.stream()
@@ -135,7 +166,7 @@ public record Words(
                                                 name,
                                                 "The words of a line or reply",
                                                 Field.text("text", null, "The only way to say it"),
-                                                Field.object("words", SCHEMA, "Its words")))
+                                                Field.object("words", words, "Its words")))
                         .toArray(Field[]::new));
     }
 
@@ -167,6 +198,35 @@ public record Words(
                 (String) all.get(KEY_NOTE),
                 ways,
                 (String) all.get(KEY_TODO));
+    }
+
+    /**
+     * Whether what a file says about a pool only adds to the lines there are already.
+     *
+     * @param given What the file says, once {@link #poolSchema} has gone over it.
+     * @return True if so, rather than taking their place.
+     */
+    public static boolean isAdded(Object given) {
+        return Boolean.TRUE.equals(fields(given).get(KEY_ADD));
+    }
+
+    /**
+     * These with the ways of others too.
+     *
+     * @param others The others. Whatever these lack besides ways is also theirs.
+     * @return All of them.
+     */
+    public Words with(@NonNull Words others) {
+        final List<String> allAlso = new ArrayList<>(also);
+        allAlso.addAll(others.also);
+        final List<Way> allWays = new ArrayList<>(ways);
+        allWays.addAll(others.ways);
+        return new Words(
+                pick == null ? others.pick : pick,
+                allAlso,
+                note == null ? others.note : note,
+                allWays,
+                todo == null ? others.todo : todo);
     }
 
     /**

@@ -92,6 +92,9 @@ public final class Game {
     /** Has characters talk to people. */
     private final Conversations conversations;
 
+    /** Has people say things without being spoken to. */
+    private final Barks barks;
+
     /** Has characters trade with people. */
     private final Trades trades;
 
@@ -160,6 +163,16 @@ public final class Game {
                                 state, surroundings, party, happenings, stories, fights, turns),
                         happenings,
                         scripts);
+        barks =
+                new Barks(
+                        state,
+                        surroundings,
+                        party,
+                        happenings,
+                        stories,
+                        conversations,
+                        scripts,
+                        stepsPerRound);
         trades =
                 new Trades(state, surroundings, party, happenings, stories, conversations, scripts);
         actions =
@@ -838,6 +851,7 @@ public final class Game {
         stories.refresh();
         conversations.pass();
         trades.pass();
+        barks.pass(now.time());
         state.share(
                 Parts.SESSION,
                 new Session(now.host(), now.time() + 1, now.paused(), now.hostPauses()));

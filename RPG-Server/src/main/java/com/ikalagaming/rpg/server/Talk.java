@@ -2,8 +2,11 @@ package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.dialog.DialogRunner;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.TalkFacts;
 
 import lombok.NonNull;
+
+import java.util.List;
 
 /**
  * A conversation a character has.
@@ -13,7 +16,7 @@ import lombok.NonNull;
  * @param line The name of the line that was said last.
  * @param number How much has been said.
  * @param at When the last line was said.
- * @param isAgain Whether the character had heard it before.
+ * @param facts What was true then, see {@link TalkFacts}.
  * @param picked The name of the reply that the player picked, or null before that.
  */
 record Talk(
@@ -22,9 +25,14 @@ record Talk(
         @NonNull String line,
         int number,
         long at,
-        boolean isAgain,
+        @NonNull List<String> facts,
         String picked,
         boolean isRolled) {
+
+    /** Makes the list unchangeable. */
+    Talk {
+        facts = List.copyOf(facts);
+    }
 
     /**
      * Where the conversation is.
@@ -42,7 +50,7 @@ record Talk(
      * @return The conversation.
      */
     Talk pick(String reply) {
-        return new Talk(with, dialog, line, number, at, isAgain, reply, false);
+        return new Talk(with, dialog, line, number, at, facts, reply, false);
     }
 
     /**
@@ -51,6 +59,6 @@ record Talk(
      * @return The conversation.
      */
     Talk roll() {
-        return new Talk(with, dialog, line, number, at, isAgain, picked, true);
+        return new Talk(with, dialog, line, number, at, facts, picked, true);
     }
 }

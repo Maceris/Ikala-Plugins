@@ -173,6 +173,15 @@ class DialogReaderTest {
                         + " lines: { a: { replies: [r] } }, replies: { r: { with: [y] } } }",
                 "replies.r.go | { cast: { x: x }, start: [{ go: a }],"
                         + " lines: { a: { replies: [r] } }, replies: { r: { go: b } } }",
+                "replies.r.go | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { menu: [s], go: a }, s: {} } }",
+                "replies.r.do | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { use: news, do: { give: coin }, go: a } } }",
+                "replies.r.menu | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { menu: [s] } } }",
+                "replies.r.menu | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
+                        + " replies: { r: { menu: [s] }, s: { use: news } } }",
+                "lines.a.facts | { cast: { x: x }, start: [{ go: a }], lines: { a: { facts: ['by:x'] } } }",
                 "replies.r.difficulty | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"
                         + " replies: { r: { difficulty: 3 } } }",
                 "replies.r.then | { cast: { x: x }, start: [{ go: a }], lines: { a: { replies: [r] } },"

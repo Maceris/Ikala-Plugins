@@ -2,6 +2,7 @@ package com.ikalagaming.dialog;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,6 +70,8 @@ public record Dialog<T, E>(
      *
      * @param from The ID of the dialog it was written in, which is a parent's if it was inherited.
      * @param by The role of who says it, or null for whom the conversation is with.
+     * @param pool The ID of a shared pool that has the words for it, or null if it has its own.
+     * @param facts What the words can ask for that only this line knows.
      * @param effects What happens when it is said.
      * @param next Where it goes on by itself. The first that fits counts.
      * @param replies The names of what can be answered. Without these and {@code next}, the
@@ -80,12 +83,15 @@ public record Dialog<T, E>(
     public record Line<T, E>(
             @NonNull String from,
             String by,
+            String pool,
+            @NonNull List<String> facts,
             @NonNull List<E> effects,
             @NonNull List<Branch<T>> next,
             @NonNull List<String> replies,
             String todo) {
         /** Makes the lists unchangeable. */
         public Line {
+            facts = List.copyOf(facts);
             effects = List.copyOf(effects);
             next = List.copyOf(next);
             replies = List.copyOf(replies);
@@ -148,6 +154,11 @@ public record Dialog<T, E>(
      * @param needs What has to be true to pick it. The first that isn't is told.
      * @param price What it costs to pick it, or null if nothing.
      * @param trial What is tried by it, or null if nothing can go wrong.
+     * @param pool The ID of a shared pool that has the words for it, or null if it has its own.
+     * @param use What finds more to say when the game is played, or null. Each is offered in a menu
+     *     of this name, and then it goes on from here.
+     * @param menu The names of the replies in a menu, of which this is only the name. Empty for
+     *     other replies.
      * @param effects What happens when it is picked.
      * @param next Where it leads. The first that fits counts, and without any, the conversation
      *     ends. Empty if there is a trial, which has its own ways on.
@@ -163,6 +174,9 @@ public record Dialog<T, E>(
             @NonNull List<Need<T>> needs,
             T price,
             Trial<T> trial,
+            String pool,
+            String use,
+            @NonNull List<String> menu,
             @NonNull List<E> effects,
             @NonNull List<Branch<T>> next,
             String todo) {
@@ -170,12 +184,22 @@ public record Dialog<T, E>(
         public Reply {
             with = List.copyOf(with);
             needs = List.copyOf(needs);
+            menu = List.copyOf(menu);
             effects = List.copyOf(effects);
             next = List.copyOf(next);
         }
 
         /**
-         * Whether it can always be picked by whoever is offered its line.
+         * Whether this is only the name of a menu, so that something in it is picked instead.
+         *
+         * @return True if so.
+         */
+        public boolean isMenu() {
+            return use != null || !menu.isEmpty();
+        }
+
+        /**
+         * Whether it is always there for whoever is offered its line. A menu could still be empty.
          *
          * @return False if something could keep it back.
          */
@@ -185,6 +209,7 @@ public record Dialog<T, E>(
                     && !isOnce
                     && needs.isEmpty()
                     && price == null
+                    && use == null
                     && trial == null;
         }
 
@@ -217,6 +242,23 @@ public record Dialog<T, E>(
      */
     public String speaker(@NonNull Line<T, E> line) {
         return line.by() == null ? partner() : line.by();
+    }
+
+    /**
+     * Everything that can be answered to a line, with what is in menus after the menu.
+     *
+     * @param line The line, which is one of this dialog's.
+     * @return The names of the replies.
+     */
+    public List<String> answers(@NonNull Line<T, E> line) {
+        final List<String> out = new ArrayList<>();
+        for (String name : line.replies()) {
+            out.add(name);
+            if (replies.containsKey(name)) {
+                out.addAll(replies.get(name).menu());
+            }
+        }
+        return out;
     }
 
     /**

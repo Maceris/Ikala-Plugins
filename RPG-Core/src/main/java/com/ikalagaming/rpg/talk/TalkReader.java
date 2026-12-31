@@ -21,6 +21,7 @@ import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.RuleReader;
+import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
@@ -32,8 +33,10 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -54,11 +57,18 @@ public final class TalkReader {
     /** The file with what can be remembered. */
     public static final String MEMORY_FILE = "memory.yml";
 
+    /** The file with what anyone can be asked about. */
+    public static final String TOPICS_FILE = "topics.yml";
+
+    /** The folder with what people say without being spoken to. */
+    public static final String BARKS_FOLDER = "barks";
+
     private static final String KEY_OF = "of";
     private static final String KEY_GIVER = "giver";
     private static final String KEY_STEPS = "steps";
     private static final String KEY_INTRODUCES = "introduces";
     private static final String KEY_CAST = "cast";
+    private static final String KEY_IF = "if";
 
     /** What memories and steps can be called. */
     private static final String NAME_FORMAT = "[a-z][a-z0-9_]*";
@@ -77,6 +87,11 @@ public final class TalkReader {
             Schema.of(
                     "something to remember",
                     Field.choice(KEY_OF, Owner.CHARACTER.key(), "Whose it is", Owner.keys()));
+
+    private static final Schema TOPIC =
+            Schema.of(
+                    "something to ask about",
+                    Field.text(KEY_IF, null, "What has to be true to ask about it"));
 
     private static final Schema DIALOG = DialogReader.schema(ConsequenceReader.SCHEMA);
 
@@ -128,6 +143,12 @@ public final class TalkReader {
         questFiles.forEach(this::readQuest);
         // They can ask about each other, so all have to be known first
         quests.replaceAll((id, quest) -> withConditions(quest, givenQuests.get(id)));
+        final SequencedMap<String, Topic> topics = new LinkedHashMap<>();
+        packs.files(TOPICS_FILE).forEach(file -> readTopics(file, topics));
+        final SortedMap<String, Bark> barks = new TreeMap<>();
+        final BarkReader barkReader = new BarkReader(this, problems);
+        PackFiles.list(packs, BARKS_FOLDER, problems)
+                .forEach((id, file) -> barkReader.read(id, file, barks));
         files.putAll(PackFiles.list(packs, DIALOGS_FOLDER, problems));
         final Map<String, Dialog<Formula, Consequence>> own = new TreeMap<>();
         final Told told = told(files, problems);
@@ -168,7 +189,9 @@ public final class TalkReader {
                 files,
                 quests,
                 memories,
-                scripts);
+                scripts,
+                topics,
+                barks);
     }
 
     /**
@@ -185,6 +208,35 @@ public final class TalkReader {
                         field,
                         isError ? ProblemKind.DIALOG_BAD : ProblemKind.DIALOG_ODD,
                         message);
+    }
+
+    private void readTopics(@NonNull PackFile file, @NonNull Map<String, Topic> out) {
+        PackYaml.read(file, problems)
+                .orElse(Map.of())
+                .forEach(
+                        (name, given) -> {
+                            if (!name.matches(NAME_FORMAT)) {
+                                problems.add(file, name, ProblemKind.TALK_NAME, name);
+                                return;
+                            }
+                            final Schema.Values values =
+                                    PackYaml.values(
+                                            file, name + ".", fields(given), TOPIC, problems);
+                            if (values.errors().isEmpty()) {
+                                final String id = PackIds.within(file.pack(), name);
+                                final String field = name + "." + KEY_IF;
+                                out.put(
+                                        id,
+                                        new Topic(
+                                                id,
+                                                file,
+                                                condition(
+                                                        file,
+                                                        field,
+                                                        values.text(KEY_IF),
+                                                        Set.of(Rules.ACTOR, Topic.OTHER))));
+                            }
+                        });
     }
 
     private void readMemories(@NonNull PackFile file) {
@@ -266,7 +318,15 @@ public final class TalkReader {
                 condition(quest.file(), Quest.BOTCHED, given.text(Quest.BOTCHED), roles));
     }
 
-    private boolean isSomeone(@NonNull PackFile file, @NonNull String field, @NonNull String who) {
+    /**
+     * Whether something is somebody who can talk.
+     *
+     * @param file The file that names them.
+     * @param field The field that does.
+     * @param who The ID of their blueprint.
+     * @return True if so. Otherwise, that is noted.
+     */
+    boolean isSomeone(@NonNull PackFile file, @NonNull String field, @NonNull String who) {
         if (!reader.getReferences()
                 .check(file, field, who, reader.blueprintIds(), DefinitionReader.PEOPLE_FOLDER)) {
             return false;
@@ -316,6 +376,7 @@ public final class TalkReader {
                                 hasMoney(file, field)
                                         && !isEveryone(file, field, question, Owner.PARTY)
                                         && !isEveryone(file, field, question, Owner.WORLD);
+                        case ATTITUDE -> true;
                         case CARRIES_KIND -> {
                             if (isEveryone(file, field, question, Owner.WORLD)) {
                                 yield false;
@@ -428,6 +489,15 @@ public final class TalkReader {
                     name,
                     References.suggestion(name, there));
             return List.of();
+        }
+
+        @Override
+        public boolean canFind(@NonNull String field, @NonNull String name) {
+            if (Topic.TOPICS.equals(name)) {
+                return true;
+            }
+            problems.add(file, field, ProblemKind.USE_UNKNOWN, name, Topic.TOPICS);
+            return false;
         }
 
         @Override

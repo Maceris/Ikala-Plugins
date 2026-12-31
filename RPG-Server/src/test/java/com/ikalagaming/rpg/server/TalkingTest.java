@@ -14,6 +14,7 @@ import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.TalkFacts;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,8 +95,10 @@ class TalkingTest extends GameFixture {
     void whatWasHeardBeforeIsToldFromWhatIsNew() {
         talk();
         pick("ask");
-        assertEquals(List.of(), ann.said.getFirst().facts());
-        assertEquals(List.of(ToClient.Said.AGAIN), ann.said.getLast().facts());
+        assertFalse(ann.said.getFirst().facts().contains(TalkFacts.AGAIN));
+        assertTrue(ann.said.getFirst().facts().contains(TalkFacts.FIRST));
+        assertTrue(
+                ann.said.getLast().facts().containsAll(List.of(TalkFacts.AGAIN, TalkFacts.LATER)));
     }
 
     @Test
@@ -103,7 +106,7 @@ class TalkingTest extends GameFixture {
         talk();
         pick("ask");
         assertTrue(
-                offers().contains(new ToClient.Offer("show", "trip:empty", 0, null)),
+                offers().contains(new ToClient.Offer("show", null, "trip:empty", 0, null)),
                 () -> "" + offers());
         final int before = ann.said.size();
         pick("show");
@@ -111,7 +114,7 @@ class TalkingTest extends GameFixture {
         assertEquals("accepted", quest());
         giveMug();
         assertEquals("achieved", quest());
-        assertTrue(offers().contains(new ToClient.Offer("show", null, 0, null)));
+        assertTrue(offers().contains(new ToClient.Offer("show", null, null, 0, null)));
         pick("show");
         assertEquals("completed", quest());
         assertEquals("content", said().getLast());
@@ -361,6 +364,6 @@ class TalkingTest extends GameFixture {
         ann.ask(new ToServer.Order(mira, new Step.Talk(GOOSE), false));
         until(() -> !ann.said.isEmpty());
         assertEquals("content", ann.said.getFirst().name());
-        assertEquals(List.of(ToClient.Said.AGAIN), ann.said.getFirst().facts());
+        assertTrue(ann.said.getFirst().facts().contains(TalkFacts.AGAIN));
     }
 }

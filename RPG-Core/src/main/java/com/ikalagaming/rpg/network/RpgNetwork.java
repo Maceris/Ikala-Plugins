@@ -17,7 +17,7 @@ public final class RpgNetwork {
     public static final GameName GAME = new GameName("rpg");
 
     /** Goes up whenever a game with older messages could no longer play along. */
-    public static final int PROTOCOL = 9;
+    public static final int PROTOCOL = 10;
 
     /** The UDP port that games are hosted on unless told otherwise. */
     public static final int DEFAULT_PORT = 25_740;

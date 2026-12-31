@@ -284,6 +284,24 @@ public enum ProblemKind {
     FIGHT_NO_ATTACK(true),
     /** A conversation opens a trade, but nobody trades. */
     TRADE_NONE(true),
+    /** The words for what people think of each other aren't in order. */
+    ATTITUDE_ORDER(true),
+    /** A manner that comes after one that always fits. */
+    MANNER_HIDES(false),
+    /** A voice for someone there isn't. */
+    VOICE_NOBODY(false),
+    /** A pool there isn't. */
+    TALK_POOL_UNKNOWN(false),
+    /** Something people can be asked about that a menu can't name. */
+    TOPIC_NAMELESS(false),
+    /** Something to remark on that isn't written as fields. */
+    BARK_NOT_FIELDS(true),
+    /** The game can't find that to talk about. */
+    USE_UNKNOWN(true),
+    /** What sets off a remark isn't one thing. */
+    BARK_TRIGGER(true),
+    /** A remark nobody wrote. */
+    BARK_WORDLESS(false),
     /** A script that can't be run. */
     SCRIPT_BAD(true),
     /** A script isn't written with a label. */

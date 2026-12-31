@@ -64,6 +64,11 @@ class DialogRunnerTest {
                 }
 
                 @Override
+                public List<String> found(String use) {
+                    return facts.contains("news") ? List.of(use + "_1", use + "_2") : List.of();
+                }
+
+                @Override
                 public String obstacle(DialogRunner.Place place, String reply) {
                     return facts.contains("no way to " + reply) ? "town:cannot" : null;
                 }
@@ -111,6 +116,53 @@ class DialogRunnerTest {
         assertNull(runner.pick(HELLO, "buy", stage));
         facts.remove("no way to buy");
         assertNotNull(runner.pick(HELLO, "buy", stage));
+    }
+
+    /** What is in a menu is offered with its name, and a menu with nothing in it isn't there. */
+    @Test
+    void menusAreOfferedByWhatIsInThem() {
+        final DialogRunner<String, String> menus =
+                new DialogRunner<>(
+                        new TestDialogs()
+                                .with(
+                                        "town:smith",
+                                        """
+                                        cast: { smith: smith }
+                                        start: [{ go: hello }]
+                                        lines: { hello: { replies: [goods, ask, leave] }, sold: {} }
+                                        replies:
+                                          goods:
+                                            menu: [nail, hammer]
+                                            needs: [{ test: is open, say: closed }]
+                                          nail: { go: sold }
+                                          hammer: { if: rich, go: sold }
+                                          ask: { use: rumor, go: hello }
+                                          leave: {}
+                                        """)
+                                .join());
+        final DialogRunner.Offer leave = new DialogRunner.Offer("leave", null, null);
+        assertEquals(
+                List.of(new DialogRunner.Offer("nail", "goods", "town:closed"), leave),
+                menus.offers(HELLO, stage));
+        assertNull(menus.pick(HELLO, "nail", stage));
+        facts.addAll(List.of("is open", "rich", "news"));
+        assertEquals(
+                List.of(
+                        new DialogRunner.Offer("nail", "goods", null),
+                        new DialogRunner.Offer("hammer", "goods", null),
+                        new DialogRunner.Offer("ask/rumor_1", "ask", null),
+                        new DialogRunner.Offer("ask/rumor_2", "ask", null),
+                        leave),
+                menus.offers(HELLO, stage));
+        assertNotNull(menus.pick(HELLO, "nail", stage));
+        assertNull(menus.pick(HELLO, "goods", stage));
+        assertNull(menus.pick(HELLO, "ask", stage));
+        assertNull(menus.pick(HELLO, "ask/rumor_3", stage));
+        assertEquals(HELLO, menus.after(HELLO, menus.pick(HELLO, "ask/rumor_2", stage), stage));
+        assertEquals("rumor_2", DialogRunner.found("ask/rumor_2"));
+        assertEquals("ask", DialogRunner.named("ask/rumor_2"));
+        assertNull(DialogRunner.found("leave"));
+        assertEquals("leave", DialogRunner.named("leave"));
     }
 
     private List<String> offered() {

@@ -73,10 +73,18 @@ public final class DialogReader<T, E> {
     private static final String KEY_HURTS = "hurts";
     private static final String KEY_RETRY = "retry";
     private static final String KEY_THEN = "then";
+    private static final String KEY_POOL = "pool";
+    private static final String KEY_FACTS = "facts";
+    private static final String KEY_USE = "use";
+    private static final String KEY_MENU = "menu";
 
     /** What only means something with a check. */
     private static final List<String> TRIAL =
             List.of(KEY_DIFFICULTY, KEY_HELPS, KEY_HURTS, KEY_RETRY, KEY_THEN);
+
+    /** What means nothing for a menu, where something else is picked instead. */
+    private static final List<String> PICKED =
+            List.of(KEY_USE, KEY_POOL, KEY_ONCE, KEY_PRICE, KEY_CHECK, KEY_DO, KEY_GO);
 
     /** The most a number can be. */
     private static final int MOST = 1_000_000;
@@ -115,6 +123,7 @@ public final class DialogReader<T, E> {
                                 Field.text(KEY_GO, null, "The line").asRequired()),
                         "A line, if something is true");
         final Field go = go(KEY_GO, branch);
+        final Field pool = Field.text(KEY_POOL, null, "A shared pool with the words for it");
         return Schema.of(
                 "a dialog",
                 Field.text(KEY_PARENT, null, "The dialog whose lines and replies it also has"),
@@ -140,6 +149,8 @@ public final class DialogReader<T, E> {
                                 Schema.of(
                                         "a line",
                                         Field.text(KEY_BY, null, "Who says it"),
+                                        pool,
+                                        Field.textList(KEY_FACTS, null, "What the words can know"),
                                         does,
                                         go,
                                         Field.textList(KEY_REPLIES, null, "What can be answered"),
@@ -166,6 +177,9 @@ public final class DialogReader<T, E> {
                                                 KEY_THEN,
                                                 go("result", branch),
                                                 "Where each way it can go leads"),
+                                        pool,
+                                        Field.text(KEY_USE, null, "What finds more to say"),
+                                        Field.textList(KEY_MENU, null, "Replies in a menu"),
                                         does,
                                         go,
                                         todo),
@@ -313,15 +327,47 @@ public final class DialogReader<T, E> {
         return new Dialog.Line<>(
                 id,
                 isGood ? by : null,
+                pool(given),
+                oneOrMoreTexts(given.get(KEY_FACTS)).stream()
+                        .filter(fact -> isName(field + KEY_FACTS, fact))
+                        .toList(),
                 effects(field, given, roles),
                 next,
                 replies,
                 (String) given.get(KEY_TODO));
     }
 
+    private String pool(@NonNull Map<String, Object> given) {
+        final String pool = (String) given.get(KEY_POOL);
+        return pool == null ? null : within.apply(pool);
+    }
+
+    /**
+     * Read what is in a menu.
+     *
+     * @param field What goes before the names of the reply's fields.
+     * @param given What the file says about the reply.
+     * @return The names of the replies in it, none if it isn't one.
+     */
+    private List<String> menu(@NonNull String field, @NonNull Map<String, Object> given) {
+        final List<String> out = oneOrMoreTexts(given.get(KEY_MENU));
+        final String used = out.isEmpty() ? KEY_USE : KEY_MENU;
+        if (given.get(used) == null) {
+            return List.of();
+        }
+        for (String key : PICKED) {
+            final boolean isFine = KEY_USE.equals(used) && List.of(KEY_USE, KEY_GO).contains(key);
+            if (!isFine && given.get(key) != null && !Boolean.FALSE.equals(given.get(key))) {
+                told.error(id, field + key, "MENU_NOT_PICKED", used);
+            }
+        }
+        return out;
+    }
+
     private Dialog.Reply<T, E> reply(
             @NonNull String name, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
         final String field = KEY_REPLIES + "." + name + ".";
+        final String use = (String) given.get(KEY_USE);
         return new Dialog.Reply<>(
                 id,
                 test(field + KEY_IF, given.get(KEY_IF), roles),
@@ -332,6 +378,9 @@ public final class DialogReader<T, E> {
                 needs(field + KEY_NEEDS, given.get(KEY_NEEDS), roles),
                 number(field + KEY_PRICE, given.get(KEY_PRICE), roles),
                 trial(field, given, roles),
+                pool(given),
+                use != null && game.canFind(field + KEY_USE, use) ? use : null,
+                menu(field, given),
                 effects(field, given, roles),
                 branches(field + KEY_GO, given.get(KEY_GO), roles),
                 (String) given.get(KEY_TODO));
@@ -596,6 +645,7 @@ public final class DialogReader<T, E> {
                         (name, reply) -> {
                             final String field = KEY_REPLIES + "." + name + ".";
                             checkWays(dialog, field + KEY_GO, reply.next(), all, told);
+                            checkMenu(dialog, field + KEY_MENU, reply, told);
                             if (reply.trial() != null) {
                                 reply.trial()
                                         .then()
@@ -615,6 +665,26 @@ public final class DialogReader<T, E> {
         final Set<String> safe = new LinkedHashSet<>();
         for (String name : dialog.lines().keySet()) {
             checkLoop(dialog, name, new LinkedHashSet<>(), safe, told);
+        }
+    }
+
+    private static <T, E> void checkMenu(
+            @NonNull Dialog<T, E> dialog,
+            @NonNull String field,
+            @NonNull Dialog.Reply<T, E> menu,
+            @NonNull Told told) {
+        for (String name : menu.menu()) {
+            final Dialog.Reply<T, E> reply = dialog.replies().get(name);
+            if (reply == null) {
+                told.error(
+                        dialog.id(),
+                        field,
+                        "REPLY_UNKNOWN",
+                        name,
+                        names(dialog.replies().keySet()));
+            } else if (reply.isMenu()) {
+                told.error(dialog.id(), field, "MENU_NESTED", name);
+            }
         }
     }
 

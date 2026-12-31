@@ -68,6 +68,9 @@ public final class Sayings {
     /** What skills are called. */
     public static final String KEY_SKILLS = "skills";
 
+    /** What it is called that people think of each other. */
+    public static final String KEY_ATTITUDES = "attitudes";
+
     /** In the info, how to say each fact. */
     public static final String KEY_FACTS = "facts";
 
@@ -110,7 +113,11 @@ public final class Sayings {
                             KEY_ADDS,
                             Field.text("bonus", null, "Its name"),
                             "What is added to checks"),
-                    Field.map(KEY_SKILLS, Field.text("skill", null, "Its name"), "The skills"));
+                    Field.map(KEY_SKILLS, Field.text("skill", null, "Its name"), "The skills"),
+                    Field.map(
+                            KEY_ATTITUDES,
+                            Field.text("attitude", null, "Its name"),
+                            "What people think of each other"));
 
     /** What to say about a fact. */
     public static final Schema REMARK =
@@ -173,6 +180,9 @@ public final class Sayings {
 
     /** What skills are called. */
     final Map<String, String> skills = new HashMap<>();
+
+    /** What it is called that people think of each other. */
+    final Map<String, String> attitudes = new HashMap<>();
 
     /** What tags are called there. */
     final Map<String, Map<String, Object>> tags = new HashMap<>();
@@ -251,7 +261,7 @@ public final class Sayings {
         this.packs = packs;
         this.names = names;
         this.wording = wording;
-        talk = TalkWords.read(packs.packs(), code, new Problems());
+        talk = TalkWords.read(packs, code, new Problems());
         quests = TalkWords.quests(packs.packs(), code, new Problems());
         final Schema infoSchema = infoSchema(nameFields);
         for (PackManifest pack : packs.packs().packs()) {
@@ -412,6 +422,8 @@ public final class Sayings {
         fields(all.get(KEY_ADDS)).forEach((add, name) -> adds.put(add, String.valueOf(name)));
         fields(all.get(KEY_SKILLS))
                 .forEach((skill, name) -> skills.put(skill, String.valueOf(name)));
+        fields(all.get(KEY_ATTITUDES))
+                .forEach((one, name) -> attitudes.put(one, String.valueOf(name)));
     }
 
     private static Label label(Object given) {

@@ -1,13 +1,18 @@
 package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.rpg.content.Blueprint;
+import com.ikalagaming.rpg.content.Definitions;
+import com.ikalagaming.rpg.content.Relation;
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.rules.Formula;
+import com.ikalagaming.rpg.rules.Manners;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.rpg.talk.Owner;
 import com.ikalagaming.rpg.talk.Quest;
+import com.ikalagaming.rpg.talk.TalkFacts;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.ToLongFunction;
 
 /** Keeps quests, and what characters and the party remember. */
@@ -117,6 +123,97 @@ final class Stories {
     Memory of(long who) {
         final Memory out = state.get(Parts.MEMORY, who);
         return out == null ? Memory.NONE : out;
+    }
+
+    /**
+     * What someone thinks of someone else.
+     *
+     * @param who Who.
+     * @param whom Of whom.
+     * @return The number for it, see {@link Manners}.
+     */
+    int attitude(long who, long whom) {
+        final Attitudes out = state.get(Parts.ATTITUDES, who);
+        return out == null ? 0 : out.of(surroundings.id(whom));
+    }
+
+    /**
+     * Have someone think better or worse of someone else, and tell their player.
+     *
+     * @param who Who.
+     * @param whom Of whom.
+     * @param change By how much.
+     */
+    void please(long who, long whom, int change) {
+        final int before = attitude(who, whom);
+        final int now = Manners.clamp(before + change);
+        if (now == before) {
+            return;
+        }
+        final Attitudes all = state.get(Parts.ATTITUDES, who);
+        state.attach(
+                Parts.ATTITUDES,
+                who,
+                (all == null ? Attitudes.NONE : all).with(surroundings.id(whom), now));
+        party.tell(
+                whom,
+                now > before ? MessageIds.ATTITUDE_BETTER : MessageIds.ATTITUDE_WORSE,
+                new ToClient.Value(MessageIds.THING, surroundings.id(who).toString()));
+    }
+
+    /**
+     * What is true of someone who says something, as {@link TalkFacts} calls it.
+     *
+     * @param by Who says it.
+     * @param to Whom they say it to, or {@link Names#NOBODY} if that is nobody.
+     * @return The facts.
+     */
+    List<String> facts(long by, long to) {
+        final Definitions definitions = state.getPacks().definitions();
+        final List<String> out = new ArrayList<>();
+        definitions
+                .withParents(state.blueprint(by).tags())
+                .forEach(tag -> out.add(TalkFacts.BY + tag));
+        state.get(GameState.STATES, by).values().forEach(one -> out.add(one.toString()));
+        if (to == Names.NOBODY) {
+            return out;
+        }
+        definitions
+                .withParents(state.blueprint(to).tags())
+                .forEach(tag -> out.add(TalkFacts.TO + tag));
+        final Set<String> has = new TreeSet<>();
+        for (long thing : state.on(to)) {
+            final Relation relation = state.get(GameState.HELD, thing).relation();
+            final String before =
+                    relation == Relation.HELD_BY
+                            ? TalkFacts.HOLDS
+                            : relation == Relation.WORN_BY ? TalkFacts.WEARS : null;
+            if (before != null) {
+                definitions
+                        .withParents(state.blueprint(thing).tags())
+                        .forEach(tag -> has.add(before + tag));
+            }
+        }
+        out.addAll(has);
+        final Manners manners = state.getPacks().rules().manners();
+        final String attitude = manners.attitude(attitude(by, to));
+        if (attitude != null) {
+            out.add(TalkFacts.ATTITUDE + attitude);
+        }
+        final String manner =
+                manners.manner(
+                        names(
+                                Names.NOBODY,
+                                role ->
+                                        switch (role) {
+                                            case Manners.SPEAKER -> by;
+                                            case Manners.LISTENER -> to;
+                                            default -> Names.NOBODY;
+                                        }));
+        if (manner != null) {
+            out.add(TalkFacts.MANNER + manner);
+        }
+        return out;
     }
 
     private void keep(@NonNull Owner owner, long who, @NonNull Memory memory) {

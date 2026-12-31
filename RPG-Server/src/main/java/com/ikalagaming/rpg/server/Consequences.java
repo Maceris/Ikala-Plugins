@@ -256,6 +256,13 @@ final class Consequences {
                     stories.introduce(names.entity(role));
                 }
             }
+            case Consequence.Attitude(var changes) ->
+                    changes.forEach(
+                            (role, change) -> {
+                                if (names.entity(role) != Names.NOBODY) {
+                                    stories.please(names.entity(role), who, change);
+                                }
+                            });
             case Consequence.SetState(String role, var now) -> {
                 if (names.entity(role) != Names.NOBODY) {
                     happenings.set(who, names.entity(role), now);

@@ -52,9 +52,15 @@ class DialogTextTest {
                     - <haggle>  [check: talking against 12; easier if rich; can be tried again]
                         good: -> sold
                         bad: (ends)
+                    - Ask about  [a menu of news]  -> hello
                     - <leave>  (ends)
 
                 WIFE  answer
+                    (any of the pool town:sigh)
+                    - More
+                            - Buy a nail  [if rich; needs strong; costs 5; once]  -> sold
+                                "One nail, please."
+                                does: give coin
                     - <leave>  (ends)
 
                 SMITH  lost
@@ -65,9 +71,9 @@ class DialogTextTest {
                         start: [{ if: at night, go: closed }, { go: hello }]
                         lines:
                           closed: {}
-                          hello: { replies: [buy, ask, haggle, leave] }
+                          hello: { replies: [buy, ask, haggle, news, leave] }
                           sold: { do: [{ give: nail }, { give: receipt }], go: hello, todo: Wrap it }
-                          answer: { by: wife, replies: [leave] }
+                          answer: { by: wife, pool: sigh, replies: [more, leave] }
                           lost: {}
                         replies:
                           buy:
@@ -79,11 +85,15 @@ class DialogTextTest {
                             helps: [{ test: rich, say: looks_rich }]
                             retry: true
                             then: { good: sold, bad: [] }
+                          news: { use: news, go: hello }
+                          more: { menu: [buy] }
                           leave: {}
                         """,
                         """
                         hello: { lines: [Hello., { when: again, text: "What is it?" }] }
                         buy: { pick: Buy a nail, lines: ["One nail, please."] }
+                        news: { pick: Ask about }
+                        more: { pick: More }
                         ask: { pick: Ask his wife, lines: [{ script: [{ actor: Hey. }, { wife: Hey. }] }] }
                         """));
     }

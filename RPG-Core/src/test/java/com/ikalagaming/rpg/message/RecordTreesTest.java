@@ -101,6 +101,11 @@ class RecordTreesTest {
                         List.of(new ToClient.Part("goose", GOOSE)),
                         List.of(ToClient.Said.AGAIN),
                         7),
+                new ToClient.Barked(
+                        "a:geese/honk",
+                        List.of(new ToClient.Part("speaker", GOOSE)),
+                        List.of("by:a:goose"),
+                        7),
                 new ToClient.Talking(
                         List.of(
                                 new ToClient.Talk(
@@ -111,6 +116,7 @@ class RecordTreesTest {
                                         List.of(
                                                 new ToClient.Offer(
                                                         "honk",
+                                                        "sounds",
                                                         null,
                                                         5,
                                                         new ToClient.Attempt(
@@ -119,13 +125,15 @@ class RecordTreesTest {
                                                                 12,
                                                                 List.of("a:shiny"),
                                                                 List.of())),
-                                                new ToClient.Offer("hiss", "a:too_shy", 0, null)),
+                                                new ToClient.Offer(
+                                                        "hiss", null, "a:too_shy", 0, null)),
                                         "honk"))),
                 new ToClient.Trades(
                         List.of(
                                 new ToClient.Trade(
                                         GOOSE,
                                         GOOSE,
+                                        "friendly",
                                         20,
                                         List.of(new ToClient.Ware(GOOSE, 4)),
                                         List.of()))),

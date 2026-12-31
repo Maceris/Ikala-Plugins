@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Pools of words that many lines share, and voices with someone's own version of them (`Pools`)
+- Replies in menus, and menus of what the game finds to say (`menu`, `use`)
+- Facts that only one line's words can ask for (`facts`)
 - Replies that cost something (`price`), and other things that can be in the way of one
 - Effects that have to come last, or end the conversation
 - Replies where something is tried, with a way on for each way it can go (`check`)

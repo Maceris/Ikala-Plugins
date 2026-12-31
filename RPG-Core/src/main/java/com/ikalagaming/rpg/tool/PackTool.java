@@ -402,10 +402,11 @@ public final class PackTool {
     private int talk(@NonNull PackSet set) {
         final String id = options.getWords().get(1);
         final Problems problems = new Problems();
-        final Talks talks = LoadedPacks.read(set, problems).talks();
+        final LoadedPacks packs = LoadedPacks.read(set, problems);
+        final Talks talks = packs.talks();
         // One with mistakes in it is still worth reading
-        final TalkWords words = TalkWords.read(set, options.getLanguage(), problems);
-        final TalkWords source = TalkWords.read(set, PackLanguage.SOURCE, problems);
+        final TalkWords words = TalkWords.read(packs, options.getLanguage(), problems);
+        final TalkWords source = TalkWords.read(packs, PackLanguage.SOURCE, problems);
         report(problems.all());
         if (!talks.dialogs().containsKey(id)) {
             err.println(

@@ -209,6 +209,7 @@ public final class TextPlayer {
                 case ToClient.Lost lost -> lose(lost);
                 case ToClient.Introduced now -> introduced = now.all();
                 case ToClient.Said said -> talks.hear(said, known()).forEach(surface::print);
+                case ToClient.Barked barked -> talks.hear(barked, known()).forEach(surface::print);
                 case ToClient.Talking now -> converse(now);
                 case ToClient.Trades now -> trade(now);
                 case ToClient.Quests now ->
@@ -230,17 +231,22 @@ public final class TextPlayer {
         }
     }
 
+    /** Write what can be answered, unless the player sees it. */
+    private void tellAnswers(@NonNull Conversation talk) {
+        if (!surface.showsTalks()) {
+            surface.print(
+                    new Line(
+                            talks.written(talk, known()),
+                            Line.Kind.QUESTION,
+                            List.of(talk.with()),
+                            null));
+        }
+    }
+
     private void converse(@NonNull ToClient.Talking now) {
         final Conversation before = talk();
         for (Conversation talk : talks.update(now.all(), known(), own())) {
-            if (!surface.showsTalks()) {
-                surface.print(
-                        new Line(
-                                talks.written(talk, known()),
-                                Line.Kind.QUESTION,
-                                List.of(talk.with()),
-                                null));
-            }
+            tellAnswers(talk);
         }
         final Conversation after = talk();
         if (after != null && (before == null || before.number() != after.number())) {
@@ -272,6 +278,17 @@ public final class TextPlayer {
                                 trade.with(),
                                 MessageIds.MONEY,
                                 new Narration.Money(trade.money())));
+                if (trade.attitude() != null) {
+                    say(
+                            MessageIds.TRADE_ATTITUDE,
+                            Map.of(
+                                    MessageIds.WHO,
+                                    trade.who(),
+                                    MessageIds.THING,
+                                    trade.with(),
+                                    MessageIds.WORDS,
+                                    narration.attitude(trade.attitude())));
+                }
                 print(wares(begun));
             }
         }
@@ -497,15 +514,18 @@ public final class TextPlayer {
      * Pick something to answer in a conversation.
      *
      * @param talk The conversation.
-     * @param answer Which of the answers, from 0.
+     * @param picked Which of the answers.
      */
-    private void pick(@NonNull Conversation talk, int answer) {
+    private void pick(@NonNull Conversation talk, @NonNull Conversation.Answer picked) {
         if (isHeldByDice(talk.who())) {
             say(MessageIds.ROLL_FIRST, Map.of());
             return;
         }
-        final Conversation.Answer picked = talk.answers().get(answer);
         asked = null;
+        if (picked.isMenu()) {
+            tellAnswers(talks.open(talk.who(), picked.reply()));
+            return;
+        }
         if (picked.reason() != null) {
             print(picked.reason());
             return;
@@ -528,7 +548,7 @@ public final class TextPlayer {
                             && own().contains(who)
                             && answer >= 0
                             && answer < talk.answers().size()) {
-                        pick(talk, answer);
+                        pick(talk, talk.answers().get(answer));
                     }
                 });
     }
@@ -930,9 +950,11 @@ public final class TextPlayer {
         final Conversation talk = talk();
         if (talk != null) {
             final int number = asked == null ? number(text) - 1 : -1;
-            final int called =
-                    number >= 0 && number < talk.answers().size() ? number : talk.called(text);
-            if (called >= 0) {
+            final Conversation.Answer called =
+                    number >= 0 && number < talk.answers().size()
+                            ? talk.answers().get(number)
+                            : talk.called(text);
+            if (called != null) {
                 pick(talk, called);
                 return;
             }
@@ -946,8 +968,8 @@ public final class TextPlayer {
                 takeReply(reply, world);
                 return;
             }
-            final int part = talk == null ? -1 : talk.partly(text);
-            if (part >= 0) {
+            final Conversation.Answer part = talk == null ? null : talk.partly(text);
+            if (part != null) {
                 pick(talk, part);
                 return;
             }
@@ -1760,6 +1782,16 @@ public final class TextPlayer {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * What it is called that someone thinks of someone.
+     *
+     * @param attitude What the rules call it, or null if they have no word for it.
+     * @return The word, or nothing.
+     */
+    public String attitude(String attitude) {
+        return attitude == null ? "" : narration.attitude(attitude);
     }
 
     /**
