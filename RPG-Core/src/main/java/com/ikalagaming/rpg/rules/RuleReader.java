@@ -63,6 +63,9 @@ public final class RuleReader {
     /** The file with how much creatures can hold. */
     public static final String HANDS_FILE = "hands.yml";
 
+    /** Who buys and sells, and for how much. */
+    public static final String TRADE_FILE = "trade.yml";
+
     /** The folder with checks. */
     public static final String CHECKS_FOLDER = "checks";
 
@@ -115,6 +118,9 @@ public final class RuleReader {
 
     private static final String KEY_OFFERED = "offered";
     private static final String KEY_IN_HAND = "in_hand";
+    private static final String KEY_WITH = "with";
+    private static final String KEY_ASKS = "asks";
+    private static final String KEY_GIVES = "gives";
     private static final String KEY_ROOM = "room";
     private static final String KEY_KEEP = "keep";
     private static final String KEY_APPLY = "apply";
@@ -184,6 +190,14 @@ public final class RuleReader {
                     Field.text(KEY_APPLY, null, "What is done to what is put away"),
                     formula(KEY_WEIGHS, "How much a thing adds to what someone carries"),
                     formula(KEY_MOST, "How much of that someone can carry"));
+
+    /** Who buys and sells. */
+    private static final Schema TRADE =
+            Schema.of(
+                    "trade",
+                    Field.text(KEY_WITH, null, "Whether someone trades").asRequired(),
+                    formula(KEY_ASKS, "What a trader wants for a thing").asRequired(),
+                    formula(KEY_GIVES, "What a trader gives for a thing").asRequired());
 
     /** An action. */
     private static final Schema ACTION =
@@ -319,6 +333,9 @@ public final class RuleReader {
     /** What people can be good at, or null. */
     private Skills skills;
 
+    /** All of it, once it is read. */
+    private Rules all;
+
     /**
      * Reads the rules of some packs.
      *
@@ -356,18 +373,45 @@ public final class RuleReader {
         skills = stats.getSkills().skills(checkFiles.keySet(), checks, reader);
         final SortedMap<String, ActionKind> actions = readActions(checks);
         final List<Rule> rules = readRules();
+        checkAttack(actions.keySet());
         final Info info = new InfoReader(packs, reader, stats, problems).read();
-        return new Rules(
-                definitions,
-                stats.getStats(),
-                sizes,
-                properties,
-                checks,
-                actions,
-                rules,
-                info,
-                readHands(),
-                skills);
+        all =
+                new Rules(
+                        definitions,
+                        stats.getStats(),
+                        sizes,
+                        properties,
+                        checks,
+                        actions,
+                        rules,
+                        info,
+                        readHands(),
+                        skills,
+                        info.money() == null ? null : readTrade());
+        return all;
+    }
+
+    /** Check that fighting is something one can do. */
+    private void checkAttack(@NonNull Set<String> actions) {
+        if (definitions.turns() == null || definitions.turns().attack() == null) {
+            return;
+        }
+        reader.getReferences()
+                .check(
+                        packs.files(DefinitionReader.TURNS_FILE).getLast(),
+                        DefinitionReader.KEY_ATTACK,
+                        definitions.turns().attack(),
+                        actions,
+                        ACTIONS_FOLDER);
+    }
+
+    /**
+     * What was read.
+     *
+     * @return The rules, once {@link #read} is done.
+     */
+    public Rules rules() {
+        return all;
     }
 
     /**
@@ -419,6 +463,31 @@ public final class RuleReader {
                 problems.add(file, KEY_APPLY, ProblemKind.TRIGGER_BAD);
             } else if (room != null && takes != null) {
                 out = new Hands(room, takes, keep, apply, weighs, most);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Read who buys and sells, and for how much.
+     *
+     * @return It, or null if no pack says. The pack that loads last counts.
+     */
+    private Trade readTrade() {
+        Trade out = null;
+        for (PackFile file : packs.files(TRADE_FILE)) {
+            final Schema.Values values = PackYaml.read(file, TRADE, problems).orElse(null);
+            if (values == null || !values.errors().isEmpty()) {
+                continue;
+            }
+            final Formula with =
+                    stats.formula(file, KEY_WITH, values.get(KEY_WITH), Trade.PEOPLE, Set.of());
+            final Formula asks =
+                    stats.formula(file, KEY_ASKS, values.get(KEY_ASKS), Trade.PRICED, Set.of());
+            final Formula gives =
+                    stats.formula(file, KEY_GIVES, values.get(KEY_GIVES), Trade.PRICED, Set.of());
+            if (with != null && asks != null && gives != null) {
+                out = new Trade(with, asks, gives);
             }
         }
         return out;

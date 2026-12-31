@@ -1,9 +1,14 @@
 package com.ikalagaming.rpg.message;
 
+import lombok.NonNull;
+
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** What {@link ToClient.Told} can say, and what its values are called. */
 public final class MessageIds {
@@ -296,6 +301,81 @@ public final class MessageIds {
     /** The value for why something can't be. */
     public static final String REASON = "reason";
 
+    /** Something that can be answered and costs something. */
+    public static final String TALK_PRICE = "talk.price";
+
+    /** Someone got something in a conversation. */
+    public static final String TRADE_GOT = "trade.got";
+
+    /** Someone paid. */
+    public static final String TRADE_PAID = "trade.paid";
+
+    /** Someone got money. */
+    public static final String TRADE_EARNED = "trade.earned";
+
+    /** Why something can't be answered: there isn't enough money. */
+    public static final String TRADE_TOO_POOR = "trade.too_poor";
+
+    /** Why something can't be answered: one would have too much to carry. */
+    public static final String TRADE_TOO_HEAVY = "trade.too_heavy";
+
+    /** Why something can't be answered: someone lacks what it takes. */
+    public static final String TRADE_CANNOT = "trade.cannot";
+
+    /** Someone gave things to whom they trade with. */
+    public static final String TRADE_GAVE = "trade.gave";
+
+    /** Someone doesn't trade. */
+    public static final String TRADE_NOTHING = "trade.nothing";
+
+    /** Trading was broken off. */
+    public static final String TRADE_OVER = "trade.over";
+
+    /** Why a trade can't be: the other has too little money. */
+    public static final String TRADE_THEY_POOR = "trade.they_poor";
+
+    /** Why a trade can't be: the other wants more for it. */
+    public static final String TRADE_TOO_LITTLE = "trade.too_little";
+
+    /** Why a trade can't be: there is nothing in it. */
+    public static final String TRADE_EMPTY = "trade.empty";
+
+    /** Something typed takes someone to trade with, and there is nobody. */
+    public static final String TRADE_NOBODY = "trade.nobody";
+
+    /** Something typed can't be bought or sold here. */
+    public static final String TRADE_NOT_WARE = "trade.not_ware";
+
+    /** A character trades with someone, who has some money. */
+    public static final String TRADE_BEGUN = "trade.begun";
+
+    /** Something for sale, or several things that cost the same each. */
+    public static final String TRADE_WARE = "trade.ware";
+
+    /** Someone has nothing to sell. */
+    public static final String TRADE_WARES_NONE = "trade.wares_none";
+
+    /** What a character offers, and what it is worth. */
+    public static final String TRADE_OFFERED = "trade.offered";
+
+    /** What a character wants for that, and what it is worth. */
+    public static final String TRADE_WANTED = "trade.wanted";
+
+    /** How much money is offered with that. */
+    public static final String TRADE_OFFERED_MONEY = "trade.offered_money";
+
+    /** How much money is wanted with that. */
+    public static final String TRADE_WANTED_MONEY = "trade.wanted_money";
+
+    /** How much money someone has. */
+    public static final String CARRY_MONEY = "carry.money";
+
+    /** How much money someone has, where there is little room and it is clear whose it is. */
+    public static final String PURSE = "purse";
+
+    /** The value for how much money something is about, in the smallest coin. */
+    public static final String MONEY = "money";
+
     /** What a quest is about now, after what it is called. */
     public static final String QUEST_NEWS = "quest.news";
 
@@ -313,6 +393,35 @@ public final class MessageIds {
 
     /** What the game itself says, whatever the packs, with the values each message has. */
     public static final Map<String, Set<String>> GAME = game();
+
+    /**
+     * New things as the value {@link #THINGS} of a message.
+     *
+     * @param kinds How many of each kind, by the ID of the blueprint.
+     * @return The value.
+     */
+    public static ToClient.Value goods(@NonNull Map<String, Integer> kinds) {
+        return new ToClient.Value(
+                THINGS,
+                kinds.entrySet().stream()
+                        .map(one -> one.getValue() + " " + one.getKey())
+                        .collect(Collectors.joining(",")));
+    }
+
+    /**
+     * Read what {@link #goods} made.
+     *
+     * @param value The value.
+     * @return How many of each kind, by the ID of the blueprint.
+     */
+    public static SequencedMap<String, Integer> goods(@NonNull String value) {
+        final SequencedMap<String, Integer> out = new LinkedHashMap<>();
+        for (String one : value.split(",")) {
+            final int split = one.indexOf(' ');
+            out.put(one.substring(split + 1), Integer.valueOf(one.substring(0, split)));
+        }
+        return out;
+    }
 
     private static Map<String, Set<String>> game() {
         final Map<String, Set<String>> out = new HashMap<>();
@@ -387,6 +496,36 @@ public final class MessageIds {
         out.put(TALK_EASIER, Set.of(REASON));
         out.put(TALK_HARDER, Set.of(REASON));
         out.put(TALK_ROLLED, Set.of(WHO, THING, SKILL, TOTAL, AGAINST, DICE, DEGREE));
+        out.put(TALK_PRICE, Set.of(WORDS, MONEY));
+        out.put(PURSE, Set.of(MONEY));
+        out.put(TRADE_GOT, Set.of(WHO, THINGS));
+        for (String id : List.of(TRADE_PAID, TRADE_EARNED, CARRY_MONEY)) {
+            out.put(id, Set.of(WHO, MONEY));
+        }
+        for (String id :
+                List.of(
+                        TRADE_TOO_POOR,
+                        TRADE_TOO_HEAVY,
+                        TRADE_CANNOT,
+                        TRADE_NOTHING,
+                        TRADE_OVER,
+                        TRADE_THEY_POOR,
+                        TRADE_TOO_LITTLE)) {
+            out.put(id, Set.of(WHO, THING));
+        }
+        out.put(TRADE_GAVE, Set.of(WHO, THING, THINGS));
+        for (String id : List.of(TRADE_EMPTY, TRADE_NOBODY)) {
+            out.put(id, Set.of());
+        }
+        out.put(TRADE_NOT_WARE, Set.of(THING));
+        out.put(TRADE_WARES_NONE, Set.of(THING));
+        out.put(TRADE_BEGUN, Set.of(WHO, THING, MONEY));
+        for (String id : List.of(TRADE_WARE, TRADE_OFFERED, TRADE_WANTED)) {
+            out.put(id, Set.of(THINGS, MONEY));
+        }
+        for (String id : List.of(TRADE_OFFERED_MONEY, TRADE_WANTED_MONEY)) {
+            out.put(id, Set.of(MONEY));
+        }
         out.put(QUEST_NEWS, Set.of(TITLE, WORDS));
         out.put(QUEST_NONE, Set.of());
         out.put(CHECK_DETAIL, Set.of(TOTAL, AGAINST, DICE));

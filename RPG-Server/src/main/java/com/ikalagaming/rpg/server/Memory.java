@@ -5,9 +5,11 @@ import com.ikalagaming.rpg.talk.Quest;
 
 import lombok.NonNull;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,8 +43,40 @@ record Memory(
      *
      * @param state The last state that something put it into.
      * @param isAchieved Whether what it is about is done right now, which it can stop being.
+     * @param past The states it was shown as before, the first one first.
      */
-    record Progress(@NonNull String state, boolean isAchieved) {
+    record Progress(@NonNull String state, boolean isAchieved, @NonNull List<String> past) {
+
+        /** Makes the list unchangeable. */
+        Progress {
+            past = List.copyOf(past);
+        }
+
+        /**
+         * This in a later state.
+         *
+         * @param to The state.
+         * @param isAchievedThen Whether what it is about is done right then.
+         * @return How far it is then.
+         */
+        Progress next(@NonNull String to, boolean isAchievedThen) {
+            final List<String> out = new ArrayList<>(past);
+            out.add(state);
+            if (isAchieved && !isAchievedThen) {
+                out.add(Quest.ACHIEVED);
+            }
+            return new Progress(to, isAchievedThen, out);
+        }
+
+        /**
+         * This with what it is about done or not.
+         *
+         * @param isAchievedNow Whether it is.
+         * @return How far it is.
+         */
+        Progress achieved(boolean isAchievedNow) {
+            return new Progress(state, isAchievedNow, past);
+        }
 
         /**
          * The state the quest counts as being in.

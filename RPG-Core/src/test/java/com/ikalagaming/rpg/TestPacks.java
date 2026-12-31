@@ -74,6 +74,7 @@ public final class TestPacks {
                 "rules/stats.yml",
                 """
                 toughness: 1
+                purse: 0
                 grit: { pool: true, usual: self.size.grit * self.toughness }
                 """);
         write(
@@ -143,7 +144,7 @@ public final class TestPacks {
         write(ACTIONS_FILE, ACTIONS);
         write("rules/terrain/boards.yml", "material: wood");
         write("rules/terrain/grass.yml", "");
-        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4 }");
+        write("rules/turns.yml", "{ round: 6, move: 9, climb: 0.25, near: 4, attack: kick }");
         write("rules/walls/planks.yml", "{ material: wood, height: 2.5, thick: 0.2 }");
         write("rules/walls/bricks.yml", "{ material: stone, height: 2.5, thick: 0.2 }");
         write("rules/ceilings/beams.yml", "material: wood");
@@ -213,7 +214,9 @@ public final class TestPacks {
         write("rules/looks/ceilings/beams.yml", "{ paint: rules:boards, beams: rules:boards }");
         write(LOOK_FILE, LOOK);
         write("inn/looks/things/cook.yml", "drawing: inn:cook");
-        write("inn/people/cook.yml", "{ tags: [creature], round: 0.3, height: 1.7 }");
+        write(
+                "inn/people/cook.yml",
+                "{ tags: [creature], round: 0.3, height: 1.7, properties: { purse: 100 } }");
         write(
                 "inn/lang/en/names.yml",
                 """
@@ -227,6 +230,7 @@ public final class TestPacks {
         write(MEMORY_FILE, "{ asked: { of: character }, told: { of: party } }");
         write(QUEST_FILE, QUEST);
         write(DIALOG_FILE, DIALOG);
+        write(SCRIPT_FILE, SCRIPT);
         write(QUEST_WORDS_FILE, QUEST_WORDS);
         write(DIALOG_WORDS_FILE, DIALOG_WORDS);
 
@@ -292,7 +296,7 @@ public final class TestPacks {
             cast: { cook: cook }
             start: [{ if: "quest(cup!completed)", go: thanks }, { go: hello }]
             lines:
-              hello: { do: { set_quest: cup!mentioned }, replies: [agree, look, flatter, give, leave] }
+              hello: { do: { set_quest: cup!mentioned }, replies: [agree, look, flatter, give, buy, sell, wait, insult, leave] }
               thanks: { do: { set_state: mood!calm, to: cook } }
             replies:
               agree: { do: [{ set_quest: cup!accepted }, { remember: asked }], go: thanks }
@@ -306,7 +310,26 @@ public final class TestPacks {
                 helps: [{ test: "remembers(actor, asked)", say: rules:refused }]
                 hurts: [{ test: "is(cook, mood!angry)", say: rules:missed }]
                 then: { good: thanks, bad: [{ go: hello }] }
+              buy: { price: "if(is(cook, mood!angry), 24, 12)", do: { give: { actor: { rules:mug: 2 } } } }
+              sell:
+                if: "can_pay(cook, 5)"
+                do: [{ move: { rules:mug: { held_by: cook } } }, { pay: { from: cook, to: actor, amount: 5 } }]
+              wait: { do: { run: "cook.iks#stirs" }, go: thanks }
+              insult: { if: "is(cook, mood!angry)", do: { fight: [cook] } }
               leave: {}
+            """;
+
+    /** The file with a script. */
+    public static final String SCRIPT_FILE = "inn/scripts/cook.iks";
+
+    private static final String SCRIPT =
+            """
+            // What the cook does while people wait
+            exit;
+            stirs:
+            await(game.seconds(2));
+            game.say("cook", "rules:missed");
+            exit;
             """;
 
     /** The file with what is said in it. */
@@ -320,6 +343,10 @@ public final class TestPacks {
             look: { pick: Look around, lines: [Hm.] }
             give: { pick: Give the cup }
             flatter: { pick: Praise the soup }
+            buy: { pick: Buy two cups }
+            sell: { pick: Sell a cup }
+            wait: { pick: Wait for the soup }
+            insult: { pick: Call it dishwater }
             leave: { pick: Leave }
             """;
 
@@ -347,6 +374,7 @@ public final class TestPacks {
               description: { needed: true, remarks: true }
               smell: { remarks: true }
               flavor_text: { style: flavor }
+            money: { number: purse, units: { dozen: 12, bit: 1 } }
             facts:
               sort: { place: subtitle, tag: sort, otherwise: plain }
               grit: { place: footer, numbers: { grit: { number: grit, units: { dozen: 12, bit: 1 } } } }
@@ -364,6 +392,7 @@ public final class TestPacks {
               play_as: { name: Play, text: Play them. }
               leave: { name: Leave, text: Go there. }
               talk: { name: Talk, text: Talk to them. }
+              trade: { name: Trade, text: Trade with them. }
               look_in: { name: Look inside, text: See what is in it. }
               go_to: { name: Go there, text: Walk to it. }
               follow: { name: Follow, text: Follow them. }
@@ -442,7 +471,7 @@ public final class TestPacks {
             spaces: required
             then: [then]
             sentences: ["{verb} {object} {end} {others}"]
-            parts: { object: "…", tool: "with …" }
+            parts: { object: "…", tool: "with …", from: "from …", receiver: "to …" }
             names: ["{article}? {adjective}* {noun}"]
             places: { on: ["{name} on {place}"], carried: ["my {name}", "{place} 's {name}"] }
             article: [the, a]

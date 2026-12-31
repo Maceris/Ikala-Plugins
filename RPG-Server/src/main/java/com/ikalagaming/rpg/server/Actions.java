@@ -62,6 +62,9 @@ final class Actions {
     /** Has them talk. */
     private final Conversations conversations;
 
+    /** Has characters trade with people. */
+    private final Trades trades;
+
     /** How many steps of time a round has. */
     private final int stepsPerRound;
 
@@ -106,6 +109,7 @@ final class Actions {
             case Step.GoTo go -> goTo(who, go.thing(), time);
             case Step.Follow follow -> follow(who, follow.whom(), time);
             case Step.Talk talk -> talk(who, talk.whom(), time);
+            case Step.Trade trade -> trade(who, trade.whom(), time);
             case Step.Act act -> act(who, act, time);
             case Step.ActAt act -> actAt(who, act, time);
             case Step.Leave leave -> leave(who, leave, time);
@@ -317,6 +321,23 @@ final class Actions {
             return;
         }
         final String obstacle = conversations.start(who, state.find(whom).orElseThrow());
+        if (obstacle != null) {
+            fail(who, obstacle, new ToClient.Value(MessageIds.THING, whom.toString()));
+        }
+    }
+
+    /**
+     * Go on walking up to someone, and then trade with them until told otherwise.
+     *
+     * @param who The character.
+     * @param whom Whom to trade with.
+     * @param time Which step of time it is.
+     */
+    private void trade(long who, @NonNull ThingId whom, long time) {
+        if (trades.isTrading(who, whom) || !reach(who, whom, time)) {
+            return;
+        }
+        final String obstacle = trades.start(who, state.find(whom).orElseThrow());
         if (obstacle != null) {
             fail(who, obstacle, new ToClient.Value(MessageIds.THING, whom.toString()));
         }

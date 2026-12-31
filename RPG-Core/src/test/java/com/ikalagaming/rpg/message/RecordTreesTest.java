@@ -30,6 +30,7 @@ class RecordTreesTest {
                 new ToServer.Order(GOOSE, new Step.GoTo(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Follow(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Talk(GOOSE), false),
+                new ToServer.Order(GOOSE, new Step.Trade(GOOSE), false),
                 new ToServer.Order(GOOSE, new Step.Act("a:b", GOOSE, GOOSE), false),
                 new ToServer.Order(
                         GOOSE,
@@ -44,6 +45,7 @@ class RecordTreesTest {
                 new ToServer.Roll(GOOSE),
                 new ToServer.Answer(GOOSE, 3, "honk"),
                 new ToServer.EndTalk(GOOSE),
+                new ToServer.Deal(GOOSE, List.of(GOOSE), 5, List.of(), 0),
                 new ToServer.Pause(false),
                 new ToServer.KeepPausing(true),
                 new ToServer.Give(GOOSE, "second"),
@@ -84,7 +86,8 @@ class RecordTreesTest {
                                         900,
                                         1,
                                         true,
-                                        true))),
+                                        true,
+                                        250))),
                 new ToClient.Plan(
                         GOOSE,
                         List.of(new Step.GoTo(GOOSE), new Step.Act("a:b", GOOSE, null)),
@@ -109,19 +112,29 @@ class RecordTreesTest {
                                                 new ToClient.Offer(
                                                         "honk",
                                                         null,
+                                                        5,
                                                         new ToClient.Attempt(
                                                                 "charm",
                                                                 -1,
                                                                 12,
                                                                 List.of("a:shiny"),
                                                                 List.of())),
-                                                new ToClient.Offer("hiss", "a:too_shy", null)),
+                                                new ToClient.Offer("hiss", "a:too_shy", 0, null)),
                                         "honk"))),
+                new ToClient.Trades(
+                        List.of(
+                                new ToClient.Trade(
+                                        GOOSE,
+                                        GOOSE,
+                                        20,
+                                        List.of(new ToClient.Ware(GOOSE, 4)),
+                                        List.of()))),
                 new ToClient.Introduced(List.of(GOOSE)),
                 new ToClient.Quests(
                         List.of(
-                                new ToClient.QuestState("a:crumbs", "accepted", null),
-                                new ToClient.QuestState("a:pond", "completed", GOOSE))),
+                                new ToClient.QuestState("a:crumbs", "accepted", List.of(), null),
+                                new ToClient.QuestState(
+                                        "a:pond", "completed", List.of("accepted"), GOOSE))),
                 new ToClient.Checked(7),
                 new ToClient.Told(
                         "walk.blocked", List.of(new ToClient.Value("who", GOOSE.toString())), 7));

@@ -35,6 +35,9 @@ final class Teller {
     /** Knows who talks. */
     private final Conversations conversations;
 
+    /** Knows who trades. */
+    private final Trades trades;
+
     /** Knows the quests. */
     private final Stories stories;
 
@@ -55,6 +58,9 @@ final class Teller {
 
     /** How much was said in each, as far as the player heard, by who talks. */
     private final Map<ThingId, Integer> heard = new HashMap<>();
+
+    /** What their characters trade in, as they were told. */
+    private List<ToClient.Trade> traded = List.of();
 
     /** Whose names the player knows, as they were told. */
     private List<ThingId> introduced = List.of();
@@ -130,6 +136,12 @@ final class Teller {
         if (!tasks.equals(quests)) {
             quests = tasks;
             send(new ToClient.Quests(tasks));
+        }
+
+        final List<ToClient.Trade> trading = trades.of(player);
+        if (!trading.equals(traded)) {
+            traded = trading;
+            send(new ToClient.Trades(trading));
         }
 
         final List<ToClient.Talk> talking = conversations.heardBy(player);

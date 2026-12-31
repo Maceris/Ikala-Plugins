@@ -245,6 +245,39 @@ class KnownWorldTest {
                 deeds("kick the table then look at it"));
     }
 
+    /** What is bought and sold are the wares and one's own things, with whoever trades. */
+    @Test
+    void tradingIsAboutWares() throws PackException {
+        files.write(
+                "rules/trade.yml",
+                "{ with: \"not is(trader, mood!angry)\", asks: \"4\", gives: \"1\" }");
+        files.write(
+                TestPacks.COMMANDS_FILE,
+                "{ trade: [trade with], buy: [buy], sell: [sell], deal: [deal], wares: [wares] }");
+        see(GOOSE, "rules:goose", null, null);
+        see(MUG, "rules:mug", Relation.CARRIED_BY, GOOSE, UNLIT);
+        assertEquals(List.of(new Deed.Do(new Step.Trade(GOOSE))), deeds("trade with the goose"));
+        assertTrue(
+                world().choices(GOOSE).stream()
+                        .anyMatch(choice -> GameCommand.TRADE.getId().equals(choice.action())));
+        final KnownWorld trading =
+                world().trading(new KnownWorld.Stock(GOOSE, Set.of(MUG), Set.of(TABLE)));
+        assertEquals(
+                List.of(new Deed.Command(GameCommand.BUY, MUG)),
+                trading.deeds(
+                        assertInstanceOf(
+                                Answer.Understood.class, understand("buy the mug", trading))));
+        assertEquals(
+                List.of(new Deed.Command(GameCommand.SELL, TABLE)),
+                trading.deeds(
+                        assertInstanceOf(
+                                Answer.Understood.class, understand("sell the table", trading))));
+        assertEquals(0, trading.against("sell", Map.of("patient", TABLE, "instrument", GOOSE)));
+        assertTrue(trading.against("sell", Map.of("patient", TABLE, "instrument", COOK)) > 0);
+        assertTrue(trading.against("buy", Map.of("patient", TABLE)) > 0);
+        assertTrue(world().against("buy", Map.of("patient", MUG)) > 0, "Nobody trades");
+    }
+
     /** Places aren't things, whatever they are called. */
     @Test
     void placesAreNotThings() throws PackException {

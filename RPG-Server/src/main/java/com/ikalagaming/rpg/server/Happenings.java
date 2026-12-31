@@ -263,7 +263,7 @@ final class Happenings {
      * @param sides How many sides it has.
      * @return The side.
      */
-    private int roll(int sides) {
+    int roll(int sides) {
         while (true) {
             final Rolls rolls = state.shared(Parts.ROLLS).next();
             state.share(Parts.ROLLS, rolls);
@@ -814,6 +814,19 @@ final class Happenings {
             case Effect.Destroy destroy -> state.remove(patient);
             case Effect.Stop stop -> isStopped = true;
         }
+    }
+
+    /**
+     * Hand something to someone because of something said.
+     *
+     * @param what The thing.
+     * @param relation How it is to be on them.
+     * @param to Whom.
+     */
+    void hand(long what, @NonNull Relation relation, long to) {
+        isStopped = false;
+        depth = 0;
+        put(what, relation, to);
     }
 
     /**

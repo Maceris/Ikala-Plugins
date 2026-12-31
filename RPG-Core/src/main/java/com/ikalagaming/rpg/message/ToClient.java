@@ -77,6 +77,7 @@ public sealed interface ToClient {
      * @param actionsLeft How many actions it still has this turn.
      * @param ended Whether its player has ended the turn.
      * @param rolling Whether it is about to do something and its player has yet to roll for that.
+     * @param money How much money it has, in the smallest coin.
      */
     record Member(
             @NonNull ThingId who,
@@ -87,7 +88,8 @@ public sealed interface ToClient {
             int moveLeft,
             int actionsLeft,
             boolean ended,
-            boolean rolling) {}
+            boolean rolling,
+            int money) {}
 
     /**
      * The party and the clock.
@@ -165,9 +167,10 @@ public sealed interface ToClient {
      *
      * @param reply The name of the reply.
      * @param locked The ID of the message about why it can't be picked now, or null if it can.
+     * @param price What it costs, in the smallest coin, or 0 if nothing.
      * @param attempt What is tried by it, or null if nothing can go wrong.
      */
-    record Offer(@NonNull String reply, String locked, Attempt attempt) {}
+    record Offer(@NonNull String reply, String locked, int price, Attempt attempt) {}
 
     /**
      * Something that can be tried, and may not work.
@@ -228,13 +231,66 @@ public sealed interface ToClient {
     }
 
     /**
+     * Something that can be bought or sold.
+     *
+     * @param thing The thing.
+     * @param price What it costs, or what the other gives for it, in the smallest coin. That is
+     *     with everything in it.
+     */
+    record Ware(@NonNull ThingId thing, int price) {}
+
+    /**
+     * A character of the player's trades with someone.
+     *
+     * @param who The character.
+     * @param with Whom they trade with.
+     * @param money How much money those have.
+     * @param wares What those sell.
+     * @param goods What the character could sell, and what the player's others close by could.
+     */
+    record Trade(
+            @NonNull ThingId who,
+            @NonNull ThingId with,
+            int money,
+            @NonNull List<Ware> wares,
+            @NonNull List<Ware> goods) {
+        /** Makes the lists unchangeable. */
+        public Trade {
+            wares = List.copyOf(wares);
+            goods = List.copyOf(goods);
+        }
+    }
+
+    /**
+     * Everyone of the player's who trades, after any of that changed.
+     *
+     * @param all What they trade in.
+     */
+    record Trades(@NonNull List<Trade> all) implements ToClient {
+        /** Makes the list unchangeable. */
+        public Trades {
+            all = List.copyOf(all);
+        }
+    }
+
+    /**
      * How far a quest is.
      *
      * @param quest The ID of the quest.
      * @param state The state it is in.
+     * @param before The states it was in before that, the first one first.
      * @param of The character whose it is, or null if it is everyone's.
      */
-    record QuestState(@NonNull String quest, @NonNull String state, ThingId of) {}
+    record QuestState(
+            @NonNull String quest,
+            @NonNull String state,
+            @NonNull List<String> before,
+            ThingId of) {
+        /** Makes the list unchangeable. */
+        public QuestState {
+            before = List.copyOf(before);
+        }
+    }
 
     /**
      * Those the party was introduced to, of everything the player knows about, after that changed.

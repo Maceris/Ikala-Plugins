@@ -42,6 +42,9 @@ final class TestPlayer implements Client {
     /** The conversations in earshot. */
     List<ToClient.Talk> talks = List.of();
 
+    /** What the player's characters trade in. */
+    List<ToClient.Trade> trades = List.of();
+
     /** Whose names the player knows. */
     List<ThingId> introduced = List.of();
 
@@ -69,6 +72,7 @@ final class TestPlayer implements Client {
         things.clear();
         plans.clear();
         talks = List.of();
+        trades = List.of();
         quests = List.of();
         introduced = List.of();
         game.join(name, this);
@@ -92,6 +96,7 @@ final class TestPlayer implements Client {
             case ToClient.Introduced(List<ThingId> all) -> introduced = all;
             case ToClient.Said one -> said.add(one);
             case ToClient.Talking(List<ToClient.Talk> all) -> talks = all;
+            case ToClient.Trades(List<ToClient.Trade> all) -> trades = all;
             case ToClient.Quests(List<ToClient.QuestState> all) -> quests = all;
             case ToClient.Told one -> told.add(one.message());
         }

@@ -25,6 +25,7 @@ import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Scope;
 import com.ikalagaming.rpg.rules.Selector;
 import com.ikalagaming.rpg.rules.Skills;
+import com.ikalagaming.rpg.rules.Trade;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Held;
 import com.ikalagaming.rpg.state.Position;
@@ -85,6 +86,7 @@ public final class KnownWorld implements World<ThingId> {
                     GameCommand.PLAY_AS,
                     GameCommand.LEAVE,
                     GameCommand.TALK,
+                    GameCommand.TRADE,
                     GameCommand.LOOK_IN,
                     GameCommand.GO_TO,
                     GameCommand.FOLLOW);
@@ -110,8 +112,29 @@ public final class KnownWorld implements World<ThingId> {
     /** The areas the player knows on the map of whoever acts, and the ways from there. */
     private final Set<ThingId> places;
 
+    /** What can be bought and sold right now. */
+    private final Stock stock;
+
     /** How to get hold of something, or null if there is no way. */
     private final ActionKind take;
+
+    /**
+     * What can be bought and sold.
+     *
+     * @param with Who sells and buys it, or null if nobody does.
+     * @param wares What can be bought.
+     * @param goods What can be sold.
+     */
+    public record Stock(ThingId with, @NonNull Set<ThingId> wares, @NonNull Set<ThingId> goods) {
+        /** Nobody trades. */
+        public static final Stock NONE = new Stock(null, Set.of(), Set.of());
+
+        /** Makes the collections unchangeable. */
+        public Stock {
+            wares = Set.copyOf(wares);
+            goods = Set.copyOf(goods);
+        }
+    }
 
     /** Thrown when a formula asks what the player can't know. */
     private static final class UnknowableException extends RuntimeException {
@@ -143,6 +166,7 @@ public final class KnownWorld implements World<ThingId> {
                 Set.of(),
                 byId(things),
                 Set.of(),
+                Stock.NONE,
                 taking(packs.rules()));
     }
 
@@ -154,7 +178,18 @@ public final class KnownWorld implements World<ThingId> {
      */
     public KnownWorld introducedTo(@NonNull Collection<ThingId> others) {
         return new KnownWorld(
-                packs, speaker, self, party, Set.copyOf(others), things, places, take);
+                packs, speaker, self, party, Set.copyOf(others), things, places, stock, take);
+    }
+
+    /**
+     * This, while whoever acts trades with someone.
+     *
+     * @param traded What can be bought and sold.
+     * @return What they know with that.
+     */
+    public KnownWorld trading(@NonNull Stock traded) {
+        return new KnownWorld(
+                packs, speaker, self, party, introduced, things, places, traded, take);
     }
 
     /**
@@ -172,7 +207,7 @@ public final class KnownWorld implements World<ThingId> {
                 .sorted(Comparator.comparing(ThingId::id))
                 .forEach(now::add);
         now.addAll(Places.ways(packs, List.copyOf(now)));
-        return new KnownWorld(packs, speaker, self, party, introduced, things, now, take);
+        return new KnownWorld(packs, speaker, self, party, introduced, things, now, stock, take);
     }
 
     private KnownWorld(
@@ -183,6 +218,7 @@ public final class KnownWorld implements World<ThingId> {
             Set<ThingId> introduced,
             Map<ThingId, ThingView> things,
             Set<ThingId> places,
+            Stock stock,
             ActionKind take) {
         this.packs = packs;
         this.speaker = speaker;
@@ -191,6 +227,7 @@ public final class KnownWorld implements World<ThingId> {
         this.party = party;
         this.introduced = introduced;
         this.things = Collections.unmodifiableMap(things);
+        this.stock = stock;
         this.take = take;
     }
 
@@ -560,6 +597,10 @@ public final class KnownWorld implements World<ThingId> {
         final GameCommand command = GameCommand.of(action).orElse(null);
         if (command != null) {
             judge(command, involved.get(Rules.PATIENT), out);
+            final ThingId other = involved.get(Rules.INSTRUMENT);
+            if (other != null && !other.equals(stock.with())) {
+                out.add(1, "AGAINST_COMMAND", other.id());
+            }
             return;
         }
         final ActionKind kind = packs.rules().actions().get(action);
@@ -629,6 +670,9 @@ public final class KnownWorld implements World<ThingId> {
                                     && !thing.equals(self)
                                     && packs.talks().of(kind(thing).id(), packs.definitions())
                                             != null;
+                    case TRADE -> !isPlace && !thing.equals(self) && mayTrade(thing);
+                    case BUY, ASK_FOR -> stock.wares().contains(thing);
+                    case SELL, OFFER -> stock.goods().contains(thing);
                     case PLAY_AS -> party.contains(thing);
                     case LOOK_IN -> !isPlace && kind(thing).has(Relation.IN.getHolderTag());
                     default -> !isPlace;
@@ -643,6 +687,15 @@ public final class KnownWorld implements World<ThingId> {
                 && !things.get(thing).at().map().equals(things.get(self).at().map())) {
             out.add(1, "AGAINST_ELSEWHERE", thing.id());
         }
+    }
+
+    /** Whether someone trades, as far as the player can know. */
+    private boolean mayTrade(@NonNull ThingId whom) {
+        final Trade trade = packs.rules().trade();
+        return trade != null
+                && !party.contains(whom)
+                && isCreature(whom)
+                && new Scene(whom).mayBe(trade.with());
     }
 
     private boolean isCreature(@NonNull ThingId thing) {
@@ -723,6 +776,16 @@ public final class KnownWorld implements World<ThingId> {
         }
 
         /**
+         * Whom to trade with.
+         *
+         * @param whom Who.
+         */
+        private Scene(@NonNull ThingId whom) {
+            patient = whom;
+            instrument = null;
+        }
+
+        /**
          * Who or what has a role.
          *
          * @param role The role.
@@ -732,7 +795,7 @@ public final class KnownWorld implements World<ThingId> {
             final ThingId out =
                     switch (role) {
                         case Rules.ACTOR -> self;
-                        case Rules.PATIENT -> patient;
+                        case Rules.PATIENT, Trade.TRADER -> patient;
                         case Rules.INSTRUMENT -> instrument;
                         default -> null;
                     };
@@ -906,7 +969,7 @@ public final class KnownWorld implements World<ThingId> {
         for (Effect effect : kind.outcome(ActionKind.ALWAYS).effects()) {
             apply(now, scene, effect);
         }
-        return new KnownWorld(packs, speaker, self, party, introduced, now, places, take);
+        return new KnownWorld(packs, speaker, self, party, introduced, now, places, stock, take);
     }
 
     /**
@@ -986,7 +1049,7 @@ public final class KnownWorld implements World<ThingId> {
     }
 
     private KnownWorld as(ThingId who, @NonNull Map<ThingId, ThingView> known) {
-        return new KnownWorld(packs, speaker, who, party, introduced, known, places, take);
+        return new KnownWorld(packs, speaker, who, party, introduced, known, places, stock, take);
     }
 
     /**
@@ -1166,6 +1229,7 @@ public final class KnownWorld implements World<ThingId> {
             }
             case FOLLOW -> List.of(new Deed.Do(new Step.Follow(thing)));
             case TALK -> List.of(new Deed.Do(new Step.Talk(thing)));
+            case TRADE -> List.of(new Deed.Do(new Step.Trade(thing)));
             case LOOK_IN ->
                     isCarried(thing) || Places.isPlace(thing)
                             ? List.of(new Deed.Command(command, thing))
@@ -1483,7 +1547,8 @@ public final class KnownWorld implements World<ThingId> {
         return against[0] == 0
                 && !(command == GameCommand.PLAY_AS && thing.equals(self))
                 && !(command == GameCommand.LOOK_IN && isClosed(thing))
-                && !(command == GameCommand.TALK && isHelpless(thing));
+                && !((command == GameCommand.TALK || command == GameCommand.TRADE)
+                        && isHelpless(thing));
     }
 
     private boolean isHelpless(@NonNull ThingId thing) {

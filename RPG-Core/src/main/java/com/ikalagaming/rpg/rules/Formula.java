@@ -89,7 +89,9 @@ public final class Formula {
         /** Whether someone remembers something. */
         REMEMBERS,
         /** Whether someone has anything of a kind on them. */
-        CARRIES_KIND
+        CARRIES_KIND,
+        /** Whether someone has enough money. */
+        CAN_PAY
     }
 
     /**
@@ -508,6 +510,9 @@ public final class Formula {
             if (pack != null && "remembers".equals(called)) {
                 return remembers();
             }
+            if (pack != null && "can_pay".equals(called)) {
+                return canPay();
+            }
             final List<Part> of = new ArrayList<>();
             do {
                 of.add(either());
@@ -603,6 +608,15 @@ public final class Formula {
             need(")");
             questions.add(new Question(Asked.REMEMBERS, who, what, null));
             return (scope, dice) -> truth(scope.remembers(who, what));
+        }
+
+        private Part canPay() {
+            final String who = word();
+            need(",");
+            final Part amount = either();
+            need(")");
+            questions.add(new Question(Asked.CAN_PAY, who, "", null));
+            return (scope, dice) -> truth(scope.canPay(who, amount.value(scope, dice)));
         }
 
         private String word() {

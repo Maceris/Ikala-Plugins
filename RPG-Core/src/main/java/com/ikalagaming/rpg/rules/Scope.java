@@ -82,4 +82,15 @@ public interface Scope {
     default boolean remembers(@NonNull String who, @NonNull String memory) {
         return false;
     }
+
+    /**
+     * Whether someone has enough money. Only conversations and quests ask.
+     *
+     * @param who Who, such as {@code actor}.
+     * @param amount How much it has to be, in thousandths of the smallest coin.
+     * @return True if they do.
+     */
+    default boolean canPay(@NonNull String who, long amount) {
+        return false;
+    }
 }

@@ -38,6 +38,9 @@ final class ItemGrid {
 
     private static final float ROUNDING = 4;
 
+    /** How thick the frame of something picked is. */
+    private static final int MARKED = 3;
+
     /** How big the name of an item without a picture is written, as a part of other text. */
     private static final float SMALL = 0.8f;
 
@@ -68,6 +71,49 @@ final class ItemGrid {
         void menu(@NonNull ThingId thing);
     }
 
+    /** What the mouse does with a thing that is only to be picked, and not moved around. */
+    interface Picks {
+        /**
+         * Whether it is picked.
+         *
+         * @param thing The thing.
+         * @return True if so.
+         */
+        boolean isMarked(@NonNull ThingId thing);
+
+        /**
+         * What to tell about it besides its card.
+         *
+         * @param thing The thing.
+         * @return A line.
+         */
+        String note(@NonNull ThingId thing);
+
+        /**
+         * It was clicked.
+         *
+         * @param thing The thing.
+         */
+        void pick(@NonNull ThingId thing);
+
+        /**
+         * It was clicked twice.
+         *
+         * @param thing The thing.
+         */
+        void use(@NonNull ThingId thing);
+
+        /**
+         * It was clicked with the right button.
+         *
+         * @param thing The thing.
+         */
+        void menu(@NonNull ThingId thing);
+    }
+
+    /** What to tell about the thing under the mouse besides its card, or null. */
+    private String note;
+
     /**
      * The thing in a window under the mouse.
      *
@@ -87,6 +133,7 @@ final class ItemGrid {
     /** Forget what the mouse was over, before drawing everything again. */
     void begin() {
         hovered = null;
+        note = null;
     }
 
     /**
@@ -145,6 +192,61 @@ final class ItemGrid {
                         ROUNDING);
             }
             IkGui.popID();
+        }
+        if (things.isEmpty() && empty == 0) {
+            IkGui.dummy(SLOT, SLOT);
+        }
+    }
+
+    /**
+     * Draw items to pick from into the window that is open.
+     *
+     * @param things The things, in order.
+     * @param columns How many are in a row.
+     * @param empty How many empty places there are after them.
+     * @param picks Knows what is picked, and is told what else is.
+     */
+    void pick(@NonNull List<ThingId> things, int columns, int empty, @NonNull Picks picks) {
+        final Vector2f start = IkGui.getCursorScreenPos();
+        final float left = start.x;
+        final float top = start.y;
+        final DrawList on = IkGui.getWindowDrawList();
+        for (int i = 0; i < things.size() + empty; ++i) {
+            final float x = left + i % columns * HIGH;
+            final float y = top + i / columns * HIGH;
+            IkGui.setCursorScreenPos(x, y);
+            IkGui.pushID(i);
+            IkGui.invisibleButton("##pick", SLOT, SLOT);
+            final boolean isHovered = IkGui.isItemHovered();
+            IkGui.popID();
+            if (i >= things.size()) {
+                on.addRect(x, y, x + SLOT, y + SLOT, Tints.EDGE, ROUNDING);
+                continue;
+            }
+            final ThingId thing = things.get(i);
+            item(on, thing, x, y);
+            final boolean isMarked = picks.isMarked(thing);
+            if (isMarked || isHovered) {
+                on.addRect(
+                        x,
+                        y,
+                        x + SLOT,
+                        y + SLOT,
+                        isMarked ? Tints.ASKING : Tints.PLAIN,
+                        ROUNDING,
+                        isMarked ? MARKED : 1);
+            }
+            if (isHovered) {
+                hovered = thing;
+                note = picks.note(thing);
+                if (IkGui.isMouseDoubleClicked(MouseButton.LEFT)) {
+                    picks.use(thing);
+                } else if (IkGui.isMouseClicked(MouseButton.LEFT)) {
+                    picks.pick(thing);
+                } else if (IkGui.isMouseClicked(MouseButton.RIGHT)) {
+                    picks.menu(thing);
+                }
+            }
         }
         if (things.isEmpty() && empty == 0) {
             IkGui.dummy(SLOT, SLOT);
@@ -239,6 +341,9 @@ final class ItemGrid {
         IkGui.setNextWindowSize(0, 0);
         if (IkGui.beginTooltip()) {
             Cards.draw(card, pictures.get(card.picture()), inHand(now, card), false, Cards.WIDTH);
+            if (note != null) {
+                IkGui.textColored(Tints.ASKING, note);
+            }
             IkGui.textColored(Tints.FAINT, ClientStrings.format("CARD_HINT", GameKeys.examining()));
             IkGui.endTooltip();
         }

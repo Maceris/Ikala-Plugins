@@ -51,6 +51,7 @@ final class InfoReader {
     private static final String KEY_HEALTH = "health";
     private static final String KEY_DANGERS = "dangers";
     private static final String KEY_POOL = "pool";
+    private static final String KEY_MONEY = "money";
     private static final String KEY_COLORS = "colors";
 
     /** What starts a color. */
@@ -127,9 +128,8 @@ final class InfoReader {
                                             "Colors by what took it")),
                             "What everyone can see of everything"),
                     Field.textList(
-                            KEY_DANGERS,
-                            null,
-                            "The states of what it is better to stay away from"));
+                            KEY_DANGERS, null, "The states of what it is better to stay away from"),
+                    Field.object(KEY_MONEY, NUMBER, "What someone has to spend at first"));
 
     /** The packs. */
     private final PackSet packs;
@@ -146,6 +146,7 @@ final class InfoReader {
     private Formula items;
     private Formula listed;
     private Info.Health health;
+    private Info.Number money;
     private final Set<State> dangers = new HashSet<>();
     private final SequencedMap<String, Info.TextKind> texts = new LinkedHashMap<>();
     private final SequencedMap<String, Info.FactKind> facts = new LinkedHashMap<>();
@@ -176,7 +177,7 @@ final class InfoReader {
         for (PackFile file : packs.files(RuleReader.INFO_FILE)) {
             PackYaml.read(file, SCHEMA, problems).ifPresent(values -> read(file, values));
         }
-        return new Info(items, listed, texts, facts, health, dangers);
+        return new Info(items, listed, texts, facts, health, dangers, money);
     }
 
     private void read(@NonNull PackFile file, @NonNull Schema.Values values) {
@@ -207,6 +208,14 @@ final class InfoReader {
         }
         if (values.get(KEY_HEALTH) != null) {
             readHealth(file, fields(values.get(KEY_HEALTH)));
+        }
+        if (values.get(KEY_MONEY) != null) {
+            final Info.Number read = number(file, KEY_MONEY, values.get(KEY_MONEY));
+            if (read != null && read.units().lastEntry().getValue() != Units.THOUSAND) {
+                problems.add(file, KEY_MONEY + "." + KEY_UNITS, ProblemKind.MONEY_COINS);
+            } else if (read != null) {
+                money = read;
+            }
         }
         fields(values.get(KEY_FACTS))
                 .forEach((id, given) -> readFact(file, String.valueOf(id), fields(given)));
@@ -265,19 +274,12 @@ final class InfoReader {
         final SortedMap<String, Info.Number> numbers = new TreeMap<>();
         for (Map.Entry<?, ?> entry : fields(given.get(KEY_NUMBERS)).entrySet()) {
             final String name = String.valueOf(entry.getKey());
-            final Map<String, Object> more = fields(entry.getValue());
-            final String stat =
-                    String.valueOf(more.isEmpty() ? entry.getValue() : more.get(KEY_NUMBER));
-            if (!rules.numbers().contains(stat)) {
-                problems.add(
-                        file,
-                        prefix + KEY_NUMBERS + "." + name,
-                        ProblemKind.FORMULA_NAME,
-                        stat,
-                        References.suggestion(stat, rules.numbers()));
+            final Info.Number number =
+                    number(file, prefix + KEY_NUMBERS + "." + name, entry.getValue());
+            if (number == null) {
                 return;
             }
-            numbers.put(name, new Info.Number(stat, units(fields(more.get(KEY_UNITS)))));
+            numbers.put(name, number);
         }
         facts.put(
                 id,
@@ -288,6 +290,22 @@ final class InfoReader {
                         numbers,
                         (String) given.get(KEY_TAG),
                         (String) given.get(KEY_OTHERWISE)));
+    }
+
+    private Info.Number number(
+            @NonNull PackFile file, @NonNull String field, @NonNull Object given) {
+        final Map<String, Object> more = fields(given);
+        final String stat = String.valueOf(more.isEmpty() ? given : more.get(KEY_NUMBER));
+        if (!rules.numbers().contains(stat)) {
+            problems.add(
+                    file,
+                    field,
+                    ProblemKind.FORMULA_NAME,
+                    stat,
+                    References.suggestion(stat, rules.numbers()));
+            return null;
+        }
+        return new Info.Number(stat, units(fields(more.get(KEY_UNITS))));
     }
 
     private static SequencedMap<String, Long> units(@NonNull Map<?, ?> given) {

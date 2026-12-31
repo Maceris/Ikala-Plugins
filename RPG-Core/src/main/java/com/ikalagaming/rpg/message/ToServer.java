@@ -4,6 +4,8 @@ import com.ikalagaming.rpg.state.ThingId;
 
 import lombok.NonNull;
 
+import java.util.List;
+
 /** What a player asks for. The server decides whether it happens. */
 public sealed interface ToServer {
 
@@ -77,6 +79,30 @@ public sealed interface ToServer {
      * @param who The character who talks.
      */
     record EndTalk(@NonNull ThingId who) implements ToServer {}
+
+    /**
+     * Swap things and money with whomever a character trades with. All of it happens or none. The
+     * other only takes what is worth at least as much to them as what they give.
+     *
+     * @param who The character, which has to trade with someone.
+     * @param gives Things of the character, or of the player's others who are close by.
+     * @param pays How much money the character adds, in the smallest coin.
+     * @param gets Things of the other.
+     * @param earns How much money the other adds.
+     */
+    record Deal(
+            @NonNull ThingId who,
+            @NonNull List<ThingId> gives,
+            int pays,
+            @NonNull List<ThingId> gets,
+            int earns)
+            implements ToServer {
+        /** Makes the lists unchangeable. */
+        public Deal {
+            gives = List.copyOf(gives);
+            gets = List.copyOf(gets);
+        }
+    }
 
     /**
      * Pause everything, or carry on.

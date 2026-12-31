@@ -63,7 +63,8 @@ public interface Surface {
     }
 
     /**
-     * Whether conversations are shown with what can be answered. Otherwise that is printed.
+     * Whether conversations are shown with what can be answered, and trades with what is for sale.
+     * Otherwise that is printed.
      *
      * @return True if so.
      */

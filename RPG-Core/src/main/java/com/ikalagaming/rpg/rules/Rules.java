@@ -28,6 +28,8 @@ import java.util.TreeSet;
  * @param rules The rules, those of packs that load later last.
  * @param info What there is to tell about things.
  * @param hands How much creatures can hold, or null if there is no end to it.
+ * @param skills What people can be good at, or null if there is no such thing.
+ * @param trade Who buys and sells, or null if nobody does.
  */
 public record Rules(
         @NonNull Definitions definitions,
@@ -39,7 +41,8 @@ public record Rules(
         @NonNull List<Rule> rules,
         @NonNull Info info,
         Hands hands,
-        Skills skills) {
+        Skills skills,
+        Trade trade) {
 
     /** Who does something. */
     public static final String ACTOR = "actor";
@@ -109,6 +112,7 @@ public record Rules(
                 Collections.emptySortedMap(),
                 List.of(),
                 Info.NONE,
+                null,
                 null,
                 null);
     }

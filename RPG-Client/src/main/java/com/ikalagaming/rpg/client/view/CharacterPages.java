@@ -20,7 +20,9 @@ import org.joml.Vector2f;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Draws the parts of windows about characters: what they have in hand and packed, and the rest. */
 @RequiredArgsConstructor
@@ -39,6 +41,11 @@ final class CharacterPages {
     private final ItemGrid grid;
     private final Carrying carrying;
     private final Shelves shelves;
+
+    /** How much money everyone has, as it is written, for one version of what the player knows. */
+    private final Map<ThingId, String> purses = new HashMap<>();
+
+    private int version;
 
     /** What the mouse does with what belongs to the player. */
     private final ItemGrid.Clicks clicks;
@@ -119,6 +126,11 @@ final class CharacterPages {
     void pack(@NonNull Moment now, @NonNull ThingId who, int columns, float height) {
         final float width = ItemGrid.width(columns);
         IkGui.textColored(Tints.FAINT, ClientStrings.format("PACK"));
+        final String money = money(now, who);
+        if (!money.isEmpty()) {
+            IkGui.sameLine((int) Math.max(0, width - IkGui.calcTextSize(money).x));
+            IkGui.textUnformatted(money);
+        }
         final KnownWorld.Load load = now.world().load(who);
         final float high =
                 height
@@ -147,7 +159,21 @@ final class CharacterPages {
         }
     }
 
-    private static String kilograms(long thousandths) {
+    private String money(@NonNull Moment now, @NonNull ThingId who) {
+        if (version != now.version()) {
+            version = now.version();
+            purses.clear();
+        }
+        return purses.computeIfAbsent(who, player::money);
+    }
+
+    /**
+     * Write a weight down.
+     *
+     * @param thousandths The weight, in thousandths of a kilogram.
+     * @return It, in kilograms.
+     */
+    static String kilograms(long thousandths) {
         return BigDecimal.valueOf(thousandths, 3)
                 .setScale(1, RoundingMode.HALF_UP)
                 .stripTrailingZeros()

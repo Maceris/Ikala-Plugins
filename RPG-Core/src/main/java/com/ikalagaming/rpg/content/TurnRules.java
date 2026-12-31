@@ -20,6 +20,7 @@ import java.util.TreeMap;
  * @param slowed How much of the way a creature gets in some states, in thousandths, by the state as
  *     written.
  * @param helpless The states in which a creature can't do or notice anything.
+ * @param attack The ID of the action that those do who fight someone, or null if there is none.
  */
 public record TurnRules(
         int round,
@@ -28,7 +29,8 @@ public record TurnRules(
         int near,
         int actions,
         @NonNull SortedMap<String, Integer> slowed,
-        @NonNull List<State> helpless) {
+        @NonNull List<State> helpless,
+        String attack) {
 
     /** Makes the collections unchangeable. */
     public TurnRules {

@@ -15,11 +15,14 @@ import com.ikalagaming.rpg.network.RpgNetwork;
 import com.ikalagaming.rpg.pack.PackException;
 import com.ikalagaming.rpg.pack.PackKind;
 import com.ikalagaming.rpg.pack.PackLibrary;
+import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.pack.TrustedPacks;
 import com.ikalagaming.rpg.server.Game;
 import com.ikalagaming.rpg.server.GameHost;
 import com.ikalagaming.rpg.server.GameLoop;
+import com.ikalagaming.rpg.state.SaveFile;
 import com.ikalagaming.rpg.state.SaveFolder;
 import com.ikalagaming.rpg.tool.PackOptions;
 
@@ -76,6 +79,9 @@ final class Console {
     /** Lets others join. */
     private static final String HOST = "--host";
 
+    /** Lets the scripts of packs from the player's Home run. */
+    private static final String TRUST = "--trust";
+
     /** How often to see whether everything is done, in thousandths of a second. */
     private static final int GLANCE = 10;
 
@@ -89,7 +95,8 @@ final class Console {
     private final PrintStream err;
 
     /** What was asked. */
-    private final PackOptions options = new PackOptions(Set.of(WAIT, HOST), this::readOption);
+    private final PackOptions options =
+            new PackOptions(Set.of(WAIT, HOST, TRUST), this::readOption);
 
     private String load;
     private String blueprint;
@@ -237,6 +244,9 @@ final class Console {
                                         .collect(Collectors.joining(", "))));
                 return null;
             }
+            if (!mayRun(library, SaveFile.summary(save.file()).packs())) {
+                return null;
+            }
             final Game loaded = Game.load(save.file(), library);
             // Those the player didn't name aren't kept for good
             saveName =
@@ -272,6 +282,9 @@ final class Console {
         saveName = saves.unused(id);
         final List<String> ids = new ArrayList<>(List.of(id));
         ids.addAll(options.getWith());
+        if (!mayRun(library, ids)) {
+            return null;
+        }
         final String player = name == null ? PLAYER : called();
         final Game game = Game.start(LoadedPacks.load(PackSet.resolve(library, ids)), player);
         if (blueprint != null) {
@@ -281,6 +294,25 @@ final class Console {
             return null;
         }
         return game;
+    }
+
+    /** Whether the player allowed the scripts of all packs, now or before. */
+    private boolean mayRun(@NonNull PackLibrary library, @NonNull List<String> ids)
+            throws PackException {
+        final TrustedPacks trusted = TrustedPacks.ofHome();
+        final List<String> unknown =
+                trusted.unknown(PackSet.resolve(library, ids)).stream()
+                        .map(PackManifest::id)
+                        .toList();
+        if (unknown.isEmpty()) {
+            return true;
+        }
+        if (options.has(TRUST)) {
+            trusted.allow(unknown);
+            return true;
+        }
+        err.println(ConsoleStrings.format("SCRIPTS_UNKNOWN", String.join(", ", unknown)));
+        return false;
     }
 
     private String called() {

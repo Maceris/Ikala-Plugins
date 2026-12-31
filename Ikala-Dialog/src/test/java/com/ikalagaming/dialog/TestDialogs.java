@@ -124,4 +124,14 @@ final class TestDialogs implements DialogGame<String, String> {
             @NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
         return "give " + given.get("give");
     }
+
+    /** Giving everything away takes a while, and a slap is the end of it. */
+    @Override
+    public After after(@NonNull String effect) {
+        return switch (effect) {
+            case "give everything" -> After.CONVERSATION;
+            case "give slap" -> After.NOTHING;
+            default -> After.ANYTHING;
+        };
+    }
 }

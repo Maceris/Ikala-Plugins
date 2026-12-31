@@ -139,12 +139,57 @@ final class Conversations {
     private Conversation.Answer answer(
             @NonNull ToClient.Talk talk, @NonNull ToClient.Offer offer, @NonNull Known known) {
         final String text = narration.pick(talk.dialog(), offer.reply());
+        final String reason = offer.locked() == null ? null : reason(offer.locked(), talk, known);
+        final Conversation.Check check =
+                offer.attempt() == null ? null : check(talk, offer.attempt(), known);
         return new Conversation.Answer(
                 offer.reply(),
                 text,
+                shown(text, offer.price(), reason, check, known),
                 narration.alsoPicked(talk.dialog(), offer.reply()),
-                offer.locked() == null ? null : reason(offer.locked(), talk, known),
-                offer.attempt() == null ? null : check(talk, offer.attempt(), text, known));
+                reason,
+                check);
+    }
+
+    private String shown(
+            @NonNull String text,
+            int price,
+            String reason,
+            Conversation.Check check,
+            @NonNull Known known) {
+        String out = text;
+        if (price > 0) {
+            out =
+                    narration.say(
+                            MessageIds.TALK_PRICE,
+                            known,
+                            Map.of(
+                                    MessageIds.WORDS,
+                                    out,
+                                    MessageIds.MONEY,
+                                    new Narration.Money(price)));
+        }
+        if (reason != null) {
+            return narration.say(
+                    MessageIds.TALK_LOCKED,
+                    known,
+                    Map.of(MessageIds.WORDS, out, MessageIds.REASON, reason));
+        }
+        if (check == null || check.trial() == null || check.trial().chance() == null) {
+            return out;
+        }
+        return narration.say(
+                MessageIds.TALK_CHECK,
+                known,
+                Map.of(
+                        MessageIds.WORDS,
+                        out,
+                        MessageIds.SKILL,
+                        check.skill(),
+                        MessageIds.AGAINST,
+                        (int) check.trial().chance().against(),
+                        MessageIds.CHANCE,
+                        check.trial().chance().percent()));
     }
 
     private String reason(
@@ -154,33 +199,12 @@ final class Conversations {
     }
 
     private Conversation.Check check(
-            @NonNull ToClient.Talk talk,
-            @NonNull ToClient.Attempt attempt,
-            @NonNull String text,
-            @NonNull Known known) {
-        final KnownWorld.Trial trial = KnownWorld.trial(packs, attempt);
-        final String skill = narration.skill(attempt.skill());
+            @NonNull ToClient.Talk talk, @NonNull ToClient.Attempt attempt, @NonNull Known known) {
         final List<String> notes = new ArrayList<>();
         attempt.helps().forEach(one -> notes.add(note(MessageIds.TALK_EASIER, one, talk, known)));
         attempt.hurts().forEach(one -> notes.add(note(MessageIds.TALK_HARDER, one, talk, known)));
         return new Conversation.Check(
-                skill,
-                trial == null || trial.chance() == null
-                        ? text
-                        : narration.say(
-                                MessageIds.TALK_CHECK,
-                                known,
-                                Map.of(
-                                        MessageIds.WORDS,
-                                        text,
-                                        MessageIds.SKILL,
-                                        skill,
-                                        MessageIds.AGAINST,
-                                        (int) trial.chance().against(),
-                                        MessageIds.CHANCE,
-                                        trial.chance().percent())),
-                notes,
-                trial);
+                narration.skill(attempt.skill()), notes, KnownWorld.trial(packs, attempt));
     }
 
     private String note(
@@ -202,21 +226,9 @@ final class Conversations {
         final StringBuilder out = new StringBuilder();
         for (int i = 0; i < about.answers().size(); ++i) {
             final Conversation.Answer answer = about.answers().get(i);
-            out.append(i == 0 ? "  " : "\n  ").append(i + 1).append(". ");
-            final Conversation.Check check = answer.check();
-            out.append(
-                    answer.reason() == null
-                            ? check == null ? answer.text() : check.text()
-                            : narration.say(
-                                    MessageIds.TALK_LOCKED,
-                                    known,
-                                    Map.of(
-                                            MessageIds.WORDS,
-                                            answer.text(),
-                                            MessageIds.REASON,
-                                            answer.reason())));
-            if (answer.reason() == null && check != null) {
-                check.notes().forEach(note -> out.append("\n     ").append(note));
+            out.append(i == 0 ? "  " : "\n  ").append(i + 1).append(". ").append(answer.shown());
+            if (answer.reason() == null && answer.check() != null) {
+                answer.check().notes().forEach(note -> out.append("\n     ").append(note));
             }
         }
         return out.toString();
@@ -267,6 +279,12 @@ final class Conversations {
                                                 one.state(),
                                                 narration.quest(one.quest(), Quest.NAME),
                                                 narration.quest(one.quest(), one.state()),
+                                                one.before().stream()
+                                                        .map(
+                                                                state ->
+                                                                        narration.quest(
+                                                                                one.quest(), state))
+                                                        .toList(),
                                                 one.of(),
                                                 Quest.COMPLETED.equals(one.state())
                                                         || Quest.BOTCHED.equals(one.state())))
@@ -288,6 +306,22 @@ final class Conversations {
                 MessageIds.QUEST_NEWS,
                 known,
                 Map.of(MessageIds.TITLE, task.title(), MessageIds.WORDS, task.text()));
+    }
+
+    /**
+     * Everything there is to say about a quest, from when it began.
+     *
+     * @param task The quest.
+     * @param known What the player knows.
+     * @return The text.
+     */
+    String told(@NonNull Task task, @NonNull Known known) {
+        final List<String> all = new ArrayList<>(task.before());
+        all.add(task.text());
+        return narration.say(
+                MessageIds.QUEST_NEWS,
+                known,
+                Map.of(MessageIds.TITLE, task.title(), MessageIds.WORDS, String.join("\n  ", all)));
     }
 
     /**

@@ -27,6 +27,7 @@ import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.rules.Rule;
 import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.rpg.talk.Consequence;
+import com.ikalagaming.rpg.talk.Script;
 import com.ikalagaming.rpg.talk.Talks;
 import com.ikalagaming.textcommand.Line;
 import com.ikalagaming.textcommand.Wording;
@@ -133,6 +134,9 @@ final class WordChecker {
             if (rule.outcome().say() != null) {
                 checkSaid(rule.file(), rule.outcome().say(), written);
             }
+        }
+        for (Script script : packs.talks().scripts().values()) {
+            script.says().forEach(message -> checkSaid(script.file(), message, written));
         }
         for (Dialog<Formula, Consequence> dialog : packs.talks().dialogs().values()) {
             for (Dialog.Reply<Formula, Consequence> reply : dialog.replies().values()) {
@@ -455,13 +459,10 @@ final class WordChecker {
                     missing.add(Sayings.KEY_TAGS + DOT + tag);
                 }
             }
-            for (Info.Number number : fact.numbers().values()) {
-                for (String unit : number.units().keySet()) {
-                    if (!written.contains("$" + unit)) {
-                        missing.add(Sayings.KEY_UNITS + DOT + unit);
-                    }
-                }
-            }
+            fact.numbers().values().forEach(number -> addUnits(number, written, missing));
+        }
+        if (packs.rules().info().money() != null) {
+            addUnits(packs.rules().info().money(), written, missing);
         }
         if (!missing.isEmpty()) {
             problems.add(
@@ -469,6 +470,17 @@ final class WordChecker {
                     "",
                     ProblemKind.INFO_MISSING,
                     String.join(", ", missing));
+        }
+    }
+
+    private static void addUnits(
+            @NonNull Info.Number number,
+            @NonNull Set<String> written,
+            @NonNull Set<String> missing) {
+        for (String unit : number.units().keySet()) {
+            if (!written.contains("$" + unit)) {
+                missing.add(Sayings.KEY_UNITS + DOT + unit);
+            }
         }
     }
 

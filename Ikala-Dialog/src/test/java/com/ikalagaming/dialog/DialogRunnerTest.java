@@ -62,6 +62,11 @@ class DialogRunnerTest {
                 public boolean isSettled(String reply) {
                     return facts.contains("settled " + reply);
                 }
+
+                @Override
+                public String obstacle(DialogRunner.Place place, String reply) {
+                    return facts.contains("no way to " + reply) ? "town:cannot" : null;
+                }
             };
 
     private final DialogRunner<String, String> runner =
@@ -93,6 +98,19 @@ class DialogRunnerTest {
         assertEquals("town:too_poor", runner.offers(HELLO, stage).getFirst().locked());
         facts.add("rich");
         assertNull(runner.offers(HELLO, stage).getFirst().locked());
+    }
+
+    /** What the game has against a reply counts once it has all it needs. */
+    @Test
+    void gamesCanBeInTheWay() {
+        facts.addAll(List.of("has money", "strong", "no way to buy", "no way to leave"));
+        assertEquals("town:too_poor", runner.offers(HELLO, stage).getFirst().locked());
+        assertEquals("town:cannot", runner.offers(HELLO, stage).getLast().locked());
+        facts.add("rich");
+        assertEquals("town:cannot", runner.offers(HELLO, stage).getFirst().locked());
+        assertNull(runner.pick(HELLO, "buy", stage));
+        facts.remove("no way to buy");
+        assertNotNull(runner.pick(HELLO, "buy", stage));
     }
 
     private List<String> offered() {

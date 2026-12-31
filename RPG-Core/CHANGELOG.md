@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Trading by a ruleset's `trade.yml`, with commands for it, and conversations that lead to it (`trade`)
+- Money (`info.yml`), prices, giving, handing over, paying, starting fights and running scripts in conversations, with checks
+- Asking before packs from the player's Home may run scripts (`TrustedPacks`)
 - Skills (`skills.yml`), as stats and with one check for all of them, and replies in conversations that take one
 - Learning what people are called, from lines (`introduce`) and quests (`introduces`)
 - Commands for talking to someone and for telling the quests, and the messages of conversations

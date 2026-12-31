@@ -272,6 +272,24 @@ public enum ProblemKind {
     QUEST_WORDS_MISSING(false),
     /** Someone a quest introduces who has no name to be known by. */
     INTRODUCED_NAMELESS(false),
+    /** Something to give that isn't an item. */
+    GIVE_NOT_ITEM(true),
+    /** Something is to change hands, but not into anyone's. */
+    MOVE_WHERE(true),
+    /** There is no smallest coin. */
+    MONEY_COINS(true),
+    /** Money is asked for, but there is none. */
+    MONEY_NONE(true),
+    /** People are to fight, but nothing says how. */
+    FIGHT_NO_ATTACK(true),
+    /** A conversation opens a trade, but nobody trades. */
+    TRADE_NONE(true),
+    /** A script that can't be run. */
+    SCRIPT_BAD(true),
+    /** A script isn't written with a label. */
+    SCRIPT_NOT_WRITTEN(true),
+    /** A label a script doesn't have. */
+    SCRIPT_LABEL(true),
     /** A map nobody can get to. */
     MAP_UNREACHABLE(false),
     /** An area without any floor. */

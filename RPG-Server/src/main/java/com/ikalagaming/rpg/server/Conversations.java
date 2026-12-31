@@ -19,7 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,11 +48,17 @@ final class Conversations {
     /** Told what is said. */
     private final Party party;
 
-    /** Works out what comes of it. */
-    private final Happenings happenings;
-
     /** Keeps quests and what is remembered. */
     private final Stories stories;
+
+    /** Has come true what comes of it. */
+    private final Consequences consequences;
+
+    /** Rolls dice. */
+    private final Happenings happenings;
+
+    /** Runs what only scripts can do. */
+    private final Scripts scripts;
 
     /** Knows how conversations go. */
     private final DialogRunner<Formula, Consequence> runner;
@@ -61,13 +67,17 @@ final class Conversations {
             @NonNull GameState state,
             @NonNull Surroundings surroundings,
             @NonNull Party party,
+            @NonNull Stories stories,
+            @NonNull Consequences consequences,
             @NonNull Happenings happenings,
-            @NonNull Stories stories) {
+            @NonNull Scripts scripts) {
         this.state = state;
         this.surroundings = surroundings;
         this.party = party;
-        this.happenings = happenings;
         this.stories = stories;
+        this.consequences = consequences;
+        this.happenings = happenings;
+        this.scripts = scripts;
         runner = new DialogRunner<>(state.getPacks().talks().dialogs());
     }
 
@@ -77,8 +87,8 @@ final class Conversations {
         private final long who;
         private final ThingId with;
 
-        /** Those who are there, by role. */
-        private final Map<String, Long> cast = new HashMap<>();
+        /** Those who are there, by role, the one who talks first. */
+        private final Map<String, Long> cast = new LinkedHashMap<>();
 
         private final Names names;
 
@@ -142,8 +152,34 @@ final class Conversations {
             return stories.isSettled(heard(reply));
         }
 
+        @Override
+        public String obstacle(@NonNull DialogRunner.Place place, @NonNull String reply) {
+            return Conversations.this.obstacle(this, place, reply);
+        }
+
+        Consequences.People people() {
+            return new Consequences.People(names, List.copyOf(cast.values()));
+        }
+
+        /** Whom it is with, who is the first of the cast. */
+        long partner() {
+            return cast.getOrDefault(
+                    state.getPacks().talks().dialogs().get(dialog).partner(), Names.NOBODY);
+        }
+
         Memory.Heard heard(@NonNull String name) {
             return new Memory.Heard(with, dialog, name);
+        }
+
+        /** Have come true what does before anyone fights or trades or a script runs. */
+        void carryOut(@NonNull List<Consequence> effects) {
+            for (Consequence effect : effects) {
+                if (!(effect instanceof Consequence.Fight
+                        || effect instanceof Consequence.Trade
+                        || effect instanceof Consequence.Run)) {
+                    consequences.carryOut(people(), effect);
+                }
+            }
         }
 
         List<ToClient.Part> parts() {
@@ -182,8 +218,18 @@ final class Conversations {
         if (dialog == null) {
             return MessageIds.TALK_NOTHING;
         }
-        if (surroundings.isHelpless(with)) {
+        if (surroundings.isHelpless(with) || state.get(Parts.FOE, with) != null) {
             return MessageIds.TALK_NOT_NOW;
+        }
+        if (scripts.isIn(partner)
+                || state.having(Parts.BARGAIN).stream()
+                        .anyMatch(
+                                one ->
+                                        one != who
+                                                && state.get(Parts.BARGAIN, one)
+                                                        .with()
+                                                        .equals(partner))) {
+            return MessageIds.TALK_BUSY;
         }
         if (state.having(Parts.TALK).stream()
                 .anyMatch(one -> one != who && state.get(Parts.TALK, one).with().equals(partner))) {
@@ -249,17 +295,213 @@ final class Conversations {
                             isAgain,
                             null,
                             false));
-            line.effects().forEach(effect -> carryOut(stage, effect));
+            stage.carryOut(line.effects());
+            final boolean goesOn = !line.replies().isEmpty() || !line.next().isEmpty();
+            if (leaves(stage, line.effects(), number, null, goesOn)) {
+                return;
+            }
             if (!canGoOn(who, with)) {
                 end(who, true);
                 return;
             }
-            if (!line.replies().isEmpty() && !runner.offers(place, stage).isEmpty()) {
+            if (isAsking(place, stage)) {
                 return;
             }
             place = runner.next(place, stage);
         }
         end(who, false);
+    }
+
+    /** Whether there is anything to answer to a line. */
+    private boolean isAsking(@NonNull DialogRunner.Place place, @NonNull Stage stage) {
+        return !runner.line(place).replies().isEmpty() && !runner.offers(place, stage).isEmpty();
+    }
+
+    /**
+     * Fight, trade or run a script, if that is the last thing that comes of something said.
+     *
+     * @param stage Who is there.
+     * @param effects What comes of it.
+     * @param number How much was said.
+     * @param result How it went if something was tried, or null.
+     * @param goesOn Whether there is more to say after that.
+     * @return Whether the conversation is over, or has to wait. Otherwise there was no such thing.
+     */
+    private boolean leaves(
+            @NonNull Stage stage,
+            @NonNull List<Consequence> effects,
+            int number,
+            String result,
+            boolean goesOn) {
+        switch (effects.isEmpty() ? null : effects.getLast()) {
+            case Consequence.Fight fight -> {
+                end(stage.who, false);
+                consequences.carryOut(stage.people(), fight);
+                // Whoever else talks to them has to stop
+                for (long other : surroundings.sorted(state.having(Parts.TALK))) {
+                    final long with =
+                            state.find(state.get(Parts.TALK, other).with()).orElse(Names.NOBODY);
+                    if (with != Names.NOBODY && state.get(Parts.FOE, with) != null) {
+                        end(other, true);
+                    }
+                }
+                return true;
+            }
+            case Consequence.Trade trade -> {
+                end(stage.who, false);
+                consequences.carryOut(stage.people(), trade);
+                return true;
+            }
+            case Consequence.Run run -> {
+                scripts.start(
+                        run, surroundings.id(stage.who), stage.parts(), number, result, goesOn);
+                if (!goesOn) {
+                    end(stage.who, false);
+                }
+                return true;
+            }
+            case null, default -> {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Go on with a conversation after the script it waited for.
+     *
+     * @param running The script.
+     */
+    private void resume(@NonNull Running running) {
+        final Long who = running.isAwaited() ? party.find(running.who()) : null;
+        final Talk talk = who == null ? null : state.get(Parts.TALK, who);
+        if (talk == null || talk.number() != running.number()) {
+            return;
+        }
+        final long with = state.find(talk.with()).orElse(Names.NOBODY);
+        if (with == Names.NOBODY || !canGoOn(who, with)) {
+            end(who, true);
+            return;
+        }
+        final Stage stage = new Stage(talk.dialog(), who, with);
+        if (talk.picked() != null) {
+            goOn(stage, with, talk, running.result());
+        } else if (!isAsking(talk.place(), stage)) {
+            go(who, with, runner.next(talk.place(), stage), talk.number());
+        }
+    }
+
+    /**
+     * Go on after a reply.
+     *
+     * @param stage Who is there.
+     * @param with Whom it is with.
+     * @param talk The conversation, with the reply that was picked.
+     * @param result How it went if something was tried, or null.
+     */
+    private void goOn(@NonNull Stage stage, long with, @NonNull Talk talk, String result) {
+        final Dialog.Reply<Formula, Consequence> reply = reply(talk);
+        go(
+                stage.who,
+                with,
+                result == null
+                        ? runner.after(talk.place(), reply, stage)
+                        : runner.after(talk.place(), reply.trial(), result, stage),
+                talk.number());
+    }
+
+    private Dialog.Reply<Formula, Consequence> reply(@NonNull Talk talk) {
+        return state.getPacks().talks().dialogs().get(talk.dialog()).replies().get(talk.picked());
+    }
+
+    /**
+     * What is in the way of a reply: its price, or something that couldn't happen of all that comes
+     * of it before the player can choose again, however the dice fall.
+     *
+     * @param stage Who is there.
+     * @param place Where the conversation is.
+     * @param name The name of the reply.
+     * @return The ID of the message about it, or null if nothing is.
+     */
+    private String obstacle(
+            @NonNull Stage stage, @NonNull DialogRunner.Place place, @NonNull String name) {
+        final Dialog.Reply<Formula, Consequence> reply =
+                state.getPacks().talks().dialogs().get(place.dialog()).replies().get(name);
+        final Consequences.People people = stage.people();
+        final Consequences.Plan plan = consequences.new Plan();
+        String out =
+                reply.price() == null
+                        ? null
+                        : plan.pay(
+                                people,
+                                stage.who,
+                                stage.partner(),
+                                Consequences.amount(people, reply.price()));
+        for (Consequence effect : reply.effects()) {
+            out = out == null ? plan.add(people, effect) : out;
+        }
+        if (out != null) {
+            return out;
+        }
+        if (reply.trial() == null) {
+            return isUnclear(reply.effects(), reply.next())
+                    ? plan.finish(people)
+                    : ahead(plan, stage, runner.after(place, reply, stage), reply.effects());
+        }
+        for (Map.Entry<String, List<Dialog.Branch<Formula>>> way :
+                reply.trial().then().entrySet()) {
+            final Consequences.Plan one = plan.copy();
+            final String reason =
+                    isUnclear(reply.effects(), way.getValue())
+                            ? one.finish(people)
+                            : ahead(
+                                    one,
+                                    stage,
+                                    runner.after(place, reply.trial(), way.getKey(), stage),
+                                    reply.effects());
+            if (reason != null) {
+                return reason;
+            }
+        }
+        return null;
+    }
+
+    /** Whether nobody can tell yet how it goes on, since something happens first. */
+    private static boolean isUnclear(
+            @NonNull List<Consequence> before, @NonNull List<Dialog.Branch<Formula>> ways) {
+        return !before.isEmpty()
+                && (before.getLast() instanceof Consequence.Run
+                        || ways.stream().anyMatch(way -> way.test() != null));
+    }
+
+    private String ahead(
+            @NonNull Consequences.Plan plan,
+            @NonNull Stage stage,
+            DialogRunner.Place first,
+            @NonNull List<Consequence> before) {
+        final List<Consequence> all = new ArrayList<>(before);
+        DialogRunner.Place place = first;
+        for (int left = LONGEST; place != null && left > 0; --left) {
+            final Stage there =
+                    place.dialog().equals(stage.dialog)
+                            ? stage
+                            : new Stage(
+                                    place.dialog(),
+                                    stage.who,
+                                    state.find(stage.with).orElseThrow());
+            final Dialog.Line<Formula, Consequence> line = runner.line(place);
+            for (Consequence effect : line.effects()) {
+                final String reason = plan.add(there.people(), effect);
+                if (reason != null) {
+                    return reason;
+                }
+                all.add(effect);
+            }
+            if (!line.replies().isEmpty() || isUnclear(all, line.next())) {
+                break;
+            }
+            place = runner.next(place, there);
+        }
+        return plan.finish(stage.people());
     }
 
     private boolean say(@NonNull Stage stage, @NonNull String name, int number, boolean isFirst) {
@@ -307,27 +549,6 @@ final class Conversations {
                         talk.isAgain());
     }
 
-    private void carryOut(@NonNull Stage stage, @NonNull Consequence what) {
-        switch (what) {
-            case Consequence.SetQuest(String quest, String to) ->
-                    stories.move(stage.who, quest, to);
-            case Consequence.Remember(String memory) -> stories.remember(stage.who, memory);
-            case Consequence.Introduce(String role) -> {
-                final Long whom = stage.cast.get(role);
-                if (whom != null) {
-                    stories.introduce(whom);
-                }
-            }
-            case Consequence.SetState(String role, var now) -> {
-                final Long whom = stage.cast.get(role);
-                if (whom != null) {
-                    happenings.set(stage.who, whom, now);
-                    stories.refresh();
-                }
-            }
-        }
-    }
-
     /** Whether two can still talk, whatever has happened to them. */
     private boolean canGoOn(long who, long with) {
         return state.get(GameState.KIND, who) != null
@@ -372,7 +593,10 @@ final class Conversations {
      */
     void pick(long who, int number, String reply) {
         final Talk talk = state.get(Parts.TALK, who);
-        if (talk != null && talk.number() == number && (reply == null || !isWaitingForDice(who))) {
+        if (talk != null
+                && talk.number() == number
+                && (reply == null || !isWaitingForDice(who))
+                && !isWaitingForScript(who, talk)) {
             state.attach(Parts.TALK, who, talk.pick(reply));
         }
     }
@@ -404,11 +628,22 @@ final class Conversations {
         return reply != null && reply.trial() != null;
     }
 
-    /** Have every conversation go on, or end if those who talk are no longer close. */
+    private boolean isWaitingForScript(long who, @NonNull Talk talk) {
+        return scripts.isAwaited(surroundings.id(who), talk.number());
+    }
+
+    /**
+     * Have every script and conversation go on. One ends if those who talk are no longer close, but
+     * a script may have them walk around.
+     */
     void pass() {
+        scripts.pass(this::resume);
         for (long who : surroundings.sorted(state.having(Parts.TALK))) {
             final Talk talk = state.get(Parts.TALK, who);
             final long with = state.find(talk.with()).orElse(Names.NOBODY);
+            if (isWaitingForScript(who, talk)) {
+                continue;
+            }
             if (with == Names.NOBODY || !canGoOn(who, with)) {
                 end(who, true);
             } else if (talk.picked() != null) {
@@ -433,16 +668,18 @@ final class Conversations {
         // Before anything the reply does could change it
         final ToClient.Attempt attempt = trial == null ? null : attempt(stage, trial);
         say(stage, talk.picked(), talk.number(), false);
-        reply.effects().forEach(effect -> carryOut(stage, effect));
+        if (reply.price() != null) {
+            final Consequences.People people = stage.people();
+            consequences.pay(
+                    people, who, stage.partner(), Consequences.amount(people, reply.price()));
+        }
+        stage.carryOut(reply.effects());
         final String result = trial == null ? null : roll(stage, talk.picked(), trial, attempt);
+        if (leaves(stage, reply.effects(), talk.number(), result, !reply.ways().isEmpty())) {
+            return;
+        }
         if (canGoOn(who, with)) {
-            go(
-                    who,
-                    with,
-                    trial == null
-                            ? runner.after(talk.place(), reply, stage)
-                            : runner.after(talk.place(), trial, result, stage),
-                    talk.number());
+            goOn(stage, with, talk, result);
         } else {
             end(who, true);
         }
@@ -544,7 +781,7 @@ final class Conversations {
                 talk.with(),
                 talk.dialog(),
                 talk.number(),
-                with == Names.NOBODY
+                with == Names.NOBODY || isWaitingForScript(who, talk)
                         ? List.of()
                         : offers(talk, new Stage(talk.dialog(), who, with)),
                 isWaitingForDice(who) ? talk.picked() : null);
@@ -556,10 +793,15 @@ final class Conversations {
         return runner.offers(talk.place(), stage).stream()
                 .map(
                         one -> {
-                            final Dialog.Trial<Formula> trial = replies.get(one.reply()).trial();
+                            final Dialog.Reply<Formula, Consequence> reply =
+                                    replies.get(one.reply());
+                            final Dialog.Trial<Formula> trial = reply.trial();
                             return new ToClient.Offer(
                                     one.reply(),
                                     one.locked(),
+                                    reply.price() == null
+                                            ? 0
+                                            : Consequences.amount(stage.people(), reply.price()),
                                     trial == null ? null : attempt(stage, trial));
                         })
                 .toList();

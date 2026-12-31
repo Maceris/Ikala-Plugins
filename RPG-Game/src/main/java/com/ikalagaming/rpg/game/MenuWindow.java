@@ -207,6 +207,10 @@ final class MenuWindow extends GuiWindow {
             }
             return;
         }
+        if (lobby.getAsking() != null) {
+            drawAsking(lobby.getAsking());
+            return;
+        }
         final Lobby.Page page = lobby.page();
         if (page == null) {
             return;
@@ -223,6 +227,20 @@ final class MenuWindow extends GuiWindow {
             case GAME -> drawGame();
             case SAVE -> drawSave();
             case OTHERS -> drawOthers();
+        }
+    }
+
+    private void drawAsking(@NonNull Lobby.Asking asking) {
+        title("SCRIPTS_TITLE");
+        asking.packs().forEach(IkGui::bulletText);
+        wrapped(GameStrings.format("SCRIPTS_SURE"));
+        IkGui.spacing();
+        if (smallButton("SCRIPTS_ALLOW")) {
+            lobby.allow();
+        }
+        IkGui.sameLine();
+        if (smallButton("SCRIPTS_CANCEL")) {
+            lobby.back();
         }
     }
 

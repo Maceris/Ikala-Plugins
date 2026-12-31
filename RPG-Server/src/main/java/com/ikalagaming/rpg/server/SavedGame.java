@@ -31,6 +31,8 @@ import java.util.TreeMap;
  * @param accounts Who has ever joined over a network.
  * @param story What everyone remembers together, or null if that is nothing.
  * @param memories What characters remember alone.
+ * @param money What those have who have more or less money than they started with.
+ * @param scripts The scripts that run, or null if none ever did.
  */
 record SavedGame(
         @NonNull Session session,
@@ -40,7 +42,9 @@ record SavedGame(
         @NonNull List<SavedClocks> clocks,
         @NonNull List<Accounts.Account> accounts,
         SavedMemory story,
-        @NonNull List<SavedMemory> memories) {
+        @NonNull List<SavedMemory> memories,
+        @NonNull List<SavedMoney> money,
+        Running.All scripts) {
 
     /** Makes the lists unchangeable. */
     SavedGame {
@@ -48,7 +52,16 @@ record SavedGame(
         clocks = List.copyOf(clocks);
         accounts = List.copyOf(accounts);
         memories = List.copyOf(memories);
+        money = List.copyOf(money);
     }
+
+    /**
+     * How much money someone has.
+     *
+     * @param who What they are called.
+     * @param amount The amount, in the smallest coin.
+     */
+    record SavedMoney(@NonNull ThingId who, int amount) {}
 
     /**
      * What is remembered.
@@ -90,7 +103,12 @@ record SavedGame(
             for (SavedQuest one : quests) {
                 final Quest quest = talks.quests().get(one.quest());
                 if (quest != null && quest.states().contains(one.progress().state())) {
-                    known.put(one.quest(), one.progress());
+                    final List<String> past = new ArrayList<>(one.progress().past());
+                    past.retainAll(quest.states());
+                    known.put(
+                            one.quest(),
+                            new Memory.Progress(
+                                    one.progress().state(), one.progress().isAchieved(), past));
                 }
             }
             final Set<String> remembered = new LinkedHashSet<>(facts);
@@ -140,6 +158,7 @@ record SavedGame(
      * @param work What it has begun and not finished, or null.
      * @param known What it knows.
      * @param talk The conversation it has, or null.
+     * @param foe Whom it attacks, or null.
      */
     record SavedCharacter(
             @NonNull ThingId who,
@@ -149,7 +168,8 @@ record SavedGame(
             int rest,
             Work work,
             @NonNull List<Knowledge.Known> known,
-            Talk talk) {
+            Talk talk,
+            Foe foe) {
         /** Makes the list unchangeable. */
         SavedCharacter {
             known = List.copyOf(known);
@@ -176,7 +196,8 @@ record SavedGame(
                             rest == null ? 0 : rest.steps(),
                             state.get(Parts.WORK, who),
                             List.copyOf(state.get(Parts.KNOWLEDGE, who).things().values()),
-                            state.get(Parts.TALK, who)));
+                            state.get(Parts.TALK, who),
+                            state.get(Parts.FOE, who)));
         }
         final List<SavedClocks> clocks = new ArrayList<>();
         for (long thing : surroundings.sorted(state.having(Parts.CLOCKS))) {
@@ -191,6 +212,10 @@ record SavedGame(
         for (long who : surroundings.sorted(state.having(Parts.MEMORY))) {
             memories.add(SavedMemory.of(surroundings.id(who), state.get(Parts.MEMORY, who)));
         }
+        final List<SavedMoney> money = new ArrayList<>();
+        for (long who : surroundings.sorted(state.having(Parts.MONEY))) {
+            money.add(new SavedMoney(surroundings.id(who), state.get(Parts.MONEY, who).amount()));
+        }
         final Memory story = state.shared(Parts.STORY);
         return new SavedGame(
                 state.shared(Parts.SESSION),
@@ -200,7 +225,9 @@ record SavedGame(
                 clocks,
                 state.shared(Parts.ACCOUNTS).all(),
                 story == null ? null : SavedMemory.of(null, story),
-                memories);
+                memories,
+                money,
+                state.shared(Parts.SCRIPTS));
     }
 
     /**
@@ -221,6 +248,13 @@ record SavedGame(
         for (SavedMemory one : memories) {
             state.find(one.who())
                     .ifPresent(who -> state.attach(Parts.MEMORY, who, one.restore(talks)));
+        }
+        for (SavedMoney one : money) {
+            state.find(one.who())
+                    .ifPresent(who -> state.attach(Parts.MONEY, who, new Purse(one.amount())));
+        }
+        if (scripts != null) {
+            state.share(Parts.SCRIPTS, scripts);
         }
         for (SavedClocks one : clocks) {
             final SortedMap<String, Integer> steps = new TreeMap<>();
@@ -256,6 +290,9 @@ record SavedGame(
             if (character.talk() != null
                     && new DialogRunner<>(talks.dialogs()).has(character.talk().place())) {
                 state.attach(Parts.TALK, who, character.talk());
+            }
+            if (character.foe() != null) {
+                state.attach(Parts.FOE, who, character.foe());
             }
             if (character.control() != null) {
                 state.attach(Parts.CONTROL, who, character.control());

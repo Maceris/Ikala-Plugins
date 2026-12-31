@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.TestPacks;
 import com.ikalagaming.rpg.content.Relation;
 import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.message.MessageIds;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.pack.Problems;
@@ -30,8 +31,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.Set;
 
 /** Tests putting what happens and what there is into words. */
@@ -73,6 +77,41 @@ class NarrationTest {
             assertEquals(List.of(), problems.all());
         }
         return new Narration(packs, languages);
+    }
+
+    /** Money is told in the pack's coins, the biggest first, and things by their kinds. */
+    @Test
+    void moneyAndGoodsAreCounted() {
+        files.write(
+                TestPacks.GAME_FILE,
+                MessageIds.PURSE
+                        + ": \"{money}\"\n"
+                        + MessageIds.TRADE_GOT
+                        + ": \"{Who} got {a_things}.\"");
+        final Narration narration = narration("en");
+        for (Map.Entry<Integer, String> one :
+                Map.of(30, "2 dozen and 6 bits", 24, "2 dozen", 5, "5 bits", 0, "0 bits")
+                        .entrySet()) {
+            assertEquals(
+                    one.getValue(),
+                    narration.say(
+                            MessageIds.PURSE,
+                            known(),
+                            Map.of(MessageIds.MONEY, new Narration.Money(one.getKey()))));
+        }
+        final SequencedMap<String, Integer> kinds = new LinkedHashMap<>();
+        kinds.put("rules:mug", 1);
+        kinds.put("rules:goose", 2);
+        final ToClient.Value goods = MessageIds.goods(kinds);
+        assertEquals(kinds, MessageIds.goods(goods.value()));
+        assertEquals(
+                "The cook got a mug and 2 geese.",
+                narration.tell(
+                        new ToClient.Told(
+                                MessageIds.TRADE_GOT,
+                                List.of(new ToClient.Value(MessageIds.WHO, COOK.toString()), goods),
+                                0),
+                        known(view(COOK, "inn:cook"))));
     }
 
     private static ThingView view(ThingId id, String kind, String... states) {

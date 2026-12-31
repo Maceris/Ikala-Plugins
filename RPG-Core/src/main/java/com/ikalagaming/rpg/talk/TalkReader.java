@@ -12,7 +12,6 @@ import com.ikalagaming.rpg.content.Definitions;
 import com.ikalagaming.rpg.content.PackFiles;
 import com.ikalagaming.rpg.content.References;
 import com.ikalagaming.rpg.content.Relation;
-import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.pack.PackFile;
 import com.ikalagaming.rpg.pack.PackIds;
 import com.ikalagaming.rpg.pack.PackSet;
@@ -22,11 +21,12 @@ import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Formula;
 import com.ikalagaming.rpg.rules.RuleReader;
-import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.rules.Skills;
 import com.ikalagaming.util.schema.Field;
 import com.ikalagaming.util.schema.Schema;
 
+import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
@@ -58,12 +58,7 @@ public final class TalkReader {
     private static final String KEY_GIVER = "giver";
     private static final String KEY_STEPS = "steps";
     private static final String KEY_INTRODUCES = "introduces";
-    private static final String KEY_INTRODUCE = "introduce";
     private static final String KEY_CAST = "cast";
-    private static final String KEY_SET_QUEST = "set_quest";
-    private static final String KEY_REMEMBER = "remember";
-    private static final String KEY_SET_STATE = "set_state";
-    private static final String KEY_TO = "to";
 
     /** What memories and steps can be called. */
     private static final String NAME_FORMAT = "[a-z][a-z0-9_]*";
@@ -83,15 +78,7 @@ public final class TalkReader {
                     "something to remember",
                     Field.choice(KEY_OF, Owner.CHARACTER.key(), "Whose it is", Owner.keys()));
 
-    private static final Schema DIALOG =
-            DialogReader.schema(
-                    Schema.of(
-                            "an effect",
-                            Field.text(KEY_SET_QUEST, null, "A quest and its new state"),
-                            Field.text(KEY_REMEMBER, null, "What is remembered"),
-                            Field.text(KEY_INTRODUCE, null, "Whose name the party learns"),
-                            Field.text(KEY_SET_STATE, null, "The state to put someone into"),
-                            Field.text(KEY_TO, null, "Whom to put into it")));
+    private static final Schema DIALOG = DialogReader.schema(ConsequenceReader.SCHEMA);
 
     /** The packs. */
     private final PackSet packs;
@@ -100,13 +87,19 @@ public final class TalkReader {
     private final Definitions definitions;
 
     /** What read the definitions. */
+    @Getter(AccessLevel.PACKAGE)
     private final DefinitionReader reader;
 
     /** What read the rules. */
+    @Getter(AccessLevel.PACKAGE)
     private final RuleReader rules;
 
     /** Told about whatever is wrong. */
     private final Problems problems;
+
+    /** The scripts, where one that is no good is null. */
+    @Getter(AccessLevel.PACKAGE)
+    private final SortedMap<String, Script> scripts = new TreeMap<>();
 
     /** The files of conversations. */
     private final Map<String, PackFile> files = new HashMap<>();
@@ -129,6 +122,7 @@ public final class TalkReader {
      * @return What is good.
      */
     public Talks read() {
+        scripts.putAll(ScriptReader.read(packs, problems));
         packs.files(MEMORY_FILE).forEach(this::readMemories);
         questFiles.putAll(PackFiles.list(packs, QUESTS_FOLDER, problems));
         questFiles.forEach(this::readQuest);
@@ -170,7 +164,11 @@ public final class TalkReader {
         final boolean isWhole = own.size() == files.size();
         // With one missing, others would seem to lead nowhere
         return new Talks(
-                isWhole ? DialogReader.join(own, told) : new TreeMap<>(), files, quests, memories);
+                isWhole ? DialogReader.join(own, told) : new TreeMap<>(),
+                files,
+                quests,
+                memories,
+                scripts);
     }
 
     /**
@@ -296,7 +294,7 @@ public final class TalkReader {
      * @param roles Whom it can be about.
      * @return The condition, or null if there is none or it is no good, which is noted.
      */
-    private Formula condition(
+    Formula condition(
             @NonNull PackFile file,
             @NonNull String field,
             String text,
@@ -314,10 +312,12 @@ public final class TalkReader {
                     switch (question.asked()) {
                         case QUEST -> isState(file, field, question.what(), question.state(), true);
                         case REMEMBERS -> remembers(file, field, question);
+                        case CAN_PAY ->
+                                hasMoney(file, field)
+                                        && !isEveryone(file, field, question, Owner.PARTY)
+                                        && !isEveryone(file, field, question, Owner.WORLD);
                         case CARRIES_KIND -> {
-                            if (Owner.WORLD.key().equals(question.who())) {
-                                problems.add(
-                                        file, field, ProblemKind.FORMULA_NAME, question.who(), "");
+                            if (isEveryone(file, field, question, Owner.WORLD)) {
                                 yield false;
                             }
                             yield reader.getReferences()
@@ -331,6 +331,34 @@ public final class TalkReader {
                     };
         }
         return good ? out : null;
+    }
+
+    /** Whether a question is about everyone of some kind, which is noted. */
+    private boolean isEveryone(
+            @NonNull PackFile file,
+            @NonNull String field,
+            @NonNull Formula.Question question,
+            @NonNull Owner owner) {
+        if (!owner.key().equals(question.who())) {
+            return false;
+        }
+        problems.add(file, field, ProblemKind.FORMULA_NAME, question.who(), "");
+        return true;
+    }
+
+    /**
+     * Whether the rules have any money.
+     *
+     * @param file The file that needs it.
+     * @param field The field that does.
+     * @return True if so. Otherwise, that is noted.
+     */
+    boolean hasMoney(@NonNull PackFile file, @NonNull String field) {
+        if (rules.rules().info().money() == null) {
+            problems.add(file, field, ProblemKind.MONEY_NONE, RuleReader.INFO_FILE);
+            return false;
+        }
+        return true;
     }
 
     private boolean remembers(
@@ -349,11 +377,11 @@ public final class TalkReader {
         return true;
     }
 
-    private boolean isMemory(@NonNull PackFile file, @NonNull String field, @NonNull String id) {
+    boolean isMemory(@NonNull PackFile file, @NonNull String field, @NonNull String id) {
         return reader.getReferences().check(file, field, id, memories.keySet(), MEMORY_FILE);
     }
 
-    private boolean isState(
+    boolean isState(
             @NonNull PackFile file,
             @NonNull String field,
             @NonNull String quest,
@@ -407,59 +435,17 @@ public final class TalkReader {
                 @NonNull String field,
                 @NonNull Map<String, Object> given,
                 @NonNull Set<String> roles) {
-            final Map<String, Object> rest = new TreeMap<>(given);
-            final Object to = rest.remove(KEY_TO);
-            if (rest.size() != 1 || to != null && !rest.containsKey(KEY_SET_STATE)) {
-                problems.add(file, field, ProblemKind.EFFECT_ONE);
-                return null;
-            }
-            final String key = rest.keySet().iterator().next();
-            final String value = String.valueOf(rest.get(key));
-            final String within = field + "." + key;
-            return switch (key) {
-                case KEY_SET_QUEST -> setQuest(within, value);
-                case KEY_REMEMBER -> {
-                    final String memory = PackIds.within(file.pack(), value);
-                    yield isMemory(file, within, memory) ? new Consequence.Remember(memory) : null;
-                }
-                case KEY_INTRODUCE ->
-                        isRole(within, value, roles) ? new Consequence.Introduce(value) : null;
-                default -> {
-                    final String who = to == null ? Rules.ACTOR : String.valueOf(to);
-                    if (!isRole(field + "." + KEY_TO, who, roles)) {
-                        yield null;
-                    }
-                    final State state = reader.state(file, within, value);
-                    yield state == null ? null : new Consequence.SetState(who, state);
-                }
+            return new ConsequenceReader(TalkReader.this, file, problems).read(field, given, roles);
+        }
+
+        @Override
+        public After after(@NonNull Consequence effect) {
+            return switch (effect) {
+                case Consequence.Fight fight -> After.NOTHING;
+                case Consequence.Trade trade -> After.NOTHING;
+                case Consequence.Run run -> After.CONVERSATION;
+                default -> After.ANYTHING;
             };
-        }
-
-        private boolean isRole(
-                @NonNull String field, @NonNull String who, @NonNull Set<String> roles) {
-            if (roles.contains(who)) {
-                return true;
-            }
-            problems.add(
-                    file, field, ProblemKind.FORMULA_NAME, who, References.suggestion(who, roles));
-            return false;
-        }
-
-        private Consequence setQuest(@NonNull String field, @NonNull String value) {
-            final int split = value.indexOf('!');
-            if (split < 1) {
-                problems.add(file, field, ProblemKind.QUEST_NOT_WRITTEN, value);
-                return null;
-            }
-            final String quest = PackIds.within(file.pack(), value.substring(0, split));
-            final String state = value.substring(split + 1);
-            if (Quest.UNKNOWN.equals(state)) {
-                problems.add(file, field, ProblemKind.QUEST_BACK);
-                return null;
-            }
-            return isState(file, field, quest, state, false)
-                    ? new Consequence.SetQuest(quest, state)
-                    : null;
         }
     }
 }

@@ -87,6 +87,22 @@ class DialogReaderTest {
         assertEquals("town:anyone/shrug", smith.lines().get("sold").next().getFirst().go());
     }
 
+    @Test
+    void repliesCanCostSomething() {
+        final Map<String, Dialog.Reply<String, String>> replies =
+                dialogs.with(
+                                "town:smith",
+                                "{ cast: { smith: smith }, start: [{ go: a }], lines: { a: { replies: [buy, haggle] } },"
+                                        + " replies: { buy: { price: 5 }, haggle: { price: smith.greed * 2 } } }")
+                        .join()
+                        .get("town:smith")
+                        .replies();
+        assertEquals(List.of(), dialogs.errors);
+        assertEquals("5", replies.get("buy").price());
+        assertEquals("smith.greed * 2", replies.get("haggle").price());
+        assertFalse(replies.get("buy").isAlways());
+    }
+
     /** Whom a conversation is with has every role that is for them in what it builds on. */
     @Test
     void partnersHaveTheRolesOfTheirParents() {
@@ -136,6 +152,10 @@ class DialogReaderTest {
             delimiter = '|',
             value = {
                 "cast | { start: [{ go: a }], lines: { a: {} } }",
+                "lines.a.do[0] | { cast: { x: x }, start: [{ go: a }], lines: { a: { do: [{ give: everything }, { give: coin }] } } }",
+                "lines.a.do[0] | { cast: { x: x }, start: [{ go: a }], lines: { a: { do: [{ give: slap }, { give: coin }] } } }",
+                "lines.a.go | { cast: { x: x }, start: [{ go: a }], lines: { a: { do: { give: slap }, go: b }, b: {} } }",
+                "lines.a.replies | { cast: { x: x }, start: [{ go: a }], lines: { a: { do: { give: slap }, replies: [r] } }, replies: { r: {} } }",
                 "cast.actor | { cast: { x: x, actor: y }, start: [{ go: a }], lines: { a: {} } }",
                 "cast.x | { cast: { x: { who: x, optional: true } }, start: [{ go: a }], lines: { a: {} } }",
                 "start | { cast: { x: x }, lines: { a: {} } }",

@@ -120,12 +120,7 @@ final class TalkWindow {
                         "TALK_TITLE", player.title(shown.who()), player.title(shown.with()));
         final List<String> out = new ArrayList<>();
         for (Conversation.Answer answer : shown.answers()) {
-            final String free = answer.check() == null ? answer.text() : answer.check().text();
-            final String text =
-                    answer.reason() == null
-                            ? free
-                            : ClientStrings.format("TALK_LOCKED", answer.text(), answer.reason());
-            out.add(isOwn ? out.size() + 1 + ". " + text : text);
+            out.add(isOwn ? out.size() + 1 + ". " + answer.shown() : answer.shown());
         }
         answers = out;
     }

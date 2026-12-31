@@ -59,6 +59,18 @@ public final class DialogRunner<T, E> {
          * @return True if so.
          */
         boolean isSettled(@NonNull String reply);
+
+        /**
+         * What is in the way of a reply that has all it needs, such as its price or something that
+         * comes of it. Games without either don't need this.
+         *
+         * @param place Where the conversation is.
+         * @param reply The name of the reply.
+         * @return The ID of what to say about it, or null if nothing is.
+         */
+        default String obstacle(@NonNull Place place, @NonNull String reply) {
+            return null;
+        }
     }
 
     /**
@@ -133,7 +145,7 @@ public final class DialogRunner<T, E> {
         for (String name : line(place).replies()) {
             final Dialog.Reply<T, E> reply = dialog.replies().get(name);
             if (isOffered(name, reply, stage)) {
-                out.add(new Offer(name, locked(reply, stage)));
+                out.add(new Offer(name, locked(place, name, reply, stage)));
             }
         }
         return out;
@@ -153,7 +165,9 @@ public final class DialogRunner<T, E> {
             return null;
         }
         final Dialog.Reply<T, E> reply = dialogs.get(place.dialog()).replies().get(name);
-        return isOffered(name, reply, stage) && locked(reply, stage) == null ? reply : null;
+        return isOffered(name, reply, stage) && locked(place, name, reply, stage) == null
+                ? reply
+                : null;
     }
 
     /**
@@ -194,13 +208,17 @@ public final class DialogRunner<T, E> {
                 && !(reply.isOnce() && stage.wasPicked(name));
     }
 
-    private String locked(@NonNull Dialog.Reply<T, E> reply, @NonNull Stage<T> stage) {
+    private String locked(
+            @NonNull Place place,
+            @NonNull String name,
+            @NonNull Dialog.Reply<T, E> reply,
+            @NonNull Stage<T> stage) {
         for (Dialog.Need<T> need : reply.needs()) {
             if (!stage.isTrue(need.test())) {
                 return need.say();
             }
         }
-        return null;
+        return stage.obstacle(place, name);
     }
 
     private Place first(

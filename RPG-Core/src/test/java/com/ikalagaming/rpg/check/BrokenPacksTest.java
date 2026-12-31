@@ -11,6 +11,8 @@ import com.ikalagaming.rpg.pack.ProblemKind;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -26,6 +28,7 @@ import java.util.stream.Stream;
  * Breaks good packs in every way the check looks for, one at a time, and sees that it says so in
  * the right place.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class BrokenPacksTest {
 
     /** Problems that packs can't show here, which other tests or none cover. */
@@ -102,8 +105,8 @@ class BrokenPacksTest {
                 broken(ProblemKind.DIALOG_ODD, "lines.hello.replies")
                         .change(
                                 TestPacks.DIALOG_FILE,
-                                "agree, look, flatter, give, leave",
-                                "look, give"),
+                                "agree, look, flatter, give, buy, sell, wait, insult, leave",
+                                "look, give, flatter, buy, sell, insult"),
                 broken(ProblemKind.DIALOG_TWICE, "cast.x")
                         .write(
                                 "inn/dialogs/second.yml",
@@ -203,6 +206,61 @@ class BrokenPacksTest {
                         .change(TestPacks.DIALOG_FILE, "cup!completed)", "cup!complete)"),
                 broken(ProblemKind.QUEST_BACK, "lines.hello.do.set_quest")
                         .change(TestPacks.DIALOG_FILE, "cup!mentioned", "cup!unknown"),
+                broken(ProblemKind.GIVE_NOT_ITEM, "replies.buy.do.give.actor")
+                        .change(TestPacks.DIALOG_FILE, "rules:mug: 2", "rules:table: 2"),
+                broken(ProblemKind.ID_UNKNOWN, "replies.buy.do.give.actor")
+                        .change(TestPacks.DIALOG_FILE, "rules:mug: 2", "rules:mugg: 2"),
+                broken(ProblemKind.FORMULA_NAME, "replies.buy.do.give.actr")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "actor: { rules:mug: 2",
+                                "actr: { rules:mug: 2"),
+                broken(ProblemKind.MOVE_WHERE, "replies.sell.do[0].move.rules:mug")
+                        .change(TestPacks.DIALOG_FILE, "held_by: cook", "on: cook"),
+                broken(ProblemKind.MONEY_NONE, "replies.sell.do[1].pay")
+                        .change(TestPacks.DIALOG_FILE, "if: \"can_pay(cook, 5)\"", "")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "price: \"if(is(cook, mood!angry), 24, 12)\",",
+                                "")
+                        .change(TestPacks.INFO_FILE, "money: {", "#"),
+                broken(ProblemKind.MONEY_COINS, "money.units")
+                        .change(TestPacks.DIALOG_FILE, "if: \"can_pay(cook, 5)\"", "")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "price: \"if(is(cook, mood!angry), 24, 12)\",",
+                                "")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                ", { pay: { from: cook, to: actor, amount: 5 } }",
+                                "")
+                        .change(
+                                TestPacks.INFO_FILE,
+                                "dozen: 12, bit: 1 } }\nfacts",
+                                "dozen: 12, bit: 2 } }\nfacts"),
+                broken(ProblemKind.TRADE_NONE, "replies.insult.do.trade")
+                        .change(
+                                TestPacks.DIALOG_FILE,
+                                "do: { fight: [cook] }",
+                                "do: { trade: cook }"),
+                broken(ProblemKind.FORMULA_NAME, "gives")
+                        .write(
+                                "rules/trade.yml",
+                                "{ with: \"1\", asks: \"1\", gives: actr.worth }"),
+                broken(ProblemKind.FIGHT_NO_ATTACK, "replies.insult.do.fight")
+                        .change("rules/turns.yml", ", attack: kick", ""),
+                broken(ProblemKind.ID_UNKNOWN, "attack")
+                        .change("rules/turns.yml", "attack: kick", "attack: kik"),
+                broken(ProblemKind.SCRIPT_BAD, "Line 2, column 5")
+                        .change(TestPacks.SCRIPT_FILE, "exit;\nstirs", "exit\nstirs"),
+                broken(ProblemKind.MESSAGE_MISSING, "say")
+                        .change(TestPacks.SCRIPT_FILE, "rules:missed", "rules:mist"),
+                broken(ProblemKind.SCRIPT_NOT_WRITTEN, "replies.wait.do.run")
+                        .change(TestPacks.DIALOG_FILE, "cook.iks#stirs", "cook"),
+                broken(ProblemKind.SCRIPT_LABEL, "replies.wait.do.run")
+                        .change(TestPacks.DIALOG_FILE, "cook.iks#stirs", "cook.iks#naps"),
+                broken(ProblemKind.ID_UNKNOWN, "replies.wait.do.run")
+                        .change(TestPacks.DIALOG_FILE, "cook.iks#stirs", "waiter.iks#stirs"),
                 broken(ProblemKind.QUEST_UNSET, "")
                         .change(
                                 TestPacks.DIALOG_FILE,
@@ -339,7 +397,7 @@ class BrokenPacksTest {
                 broken(ProblemKind.STAT_BAD_NAME, "height")
                         .write(
                                 "rules/stats.yml",
-                                "{ height: 2, toughness: 1, grit: { pool: true, usual: 1 } }"),
+                                "{ height: 2, toughness: 1, purse: 0, grit: { pool: true, usual: 1 } }"),
                 broken(ProblemKind.STAT_BAD_NAME, "carried_toughness")
                         .change(
                                 "rules/stats.yml",

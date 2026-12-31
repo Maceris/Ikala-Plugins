@@ -3,6 +3,7 @@ package com.ikalagaming.rpg.rules;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import lombok.NonNull;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,10 @@ class FormulaTest {
                         new Formula.Question(Formula.Asked.CARRIES_KIND, "actor", "inn:mug", null)),
                 formula.questions());
         assertThrows(IllegalArgumentException.class, () -> Formula.parse(text));
+        final String money = "can_pay(actor, 2 * 3)";
+        assertThrows(IllegalArgumentException.class, () -> Formula.parse(money));
+        assertTrue(Formula.parse(money, "inn").value(purse(6000), Dice.MOST) > 0);
+        assertEquals(0, Formula.parse(money, "inn").value(purse(5999), Dice.MOST));
         assertNotEquals(
                 Formula.parse("quest(ring!accepted)", "inn"),
                 Formula.parse("quest(ring!accepted)", "road"));
@@ -39,6 +44,41 @@ class FormulaTest {
             assertThrows(
                     IllegalArgumentException.class, () -> Formula.parse(bad, "road"), () -> bad);
         }
+    }
+
+    /** Someone with so much money, in thousandths. */
+    private static Scope purse(long has) {
+        return new Scope() {
+            @Override
+            public long number(@NonNull Formula.Name name, @NonNull Dice dice) {
+                return 0;
+            }
+
+            @Override
+            public boolean has(@NonNull String role, @NonNull String tag) {
+                return false;
+            }
+
+            @Override
+            public boolean is(@NonNull String role, @NonNull String state) {
+                return false;
+            }
+
+            @Override
+            public boolean holds(@NonNull String holder, @NonNull String role) {
+                return false;
+            }
+
+            @Override
+            public boolean carries(@NonNull String holder, @NonNull String role) {
+                return false;
+            }
+
+            @Override
+            public boolean canPay(@NonNull String who, long amount) {
+                return "actor".equals(who) && amount <= has;
+            }
+        };
     }
 
     /** Everything is 2.5 and only flammable. */

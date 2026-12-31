@@ -26,6 +26,8 @@ import java.util.TreeMap;
  * @param facts What the rules can say about things, by ID, in the order it is shown.
  * @param health What tells how well a thing is, or null if nothing does.
  * @param dangers The states in which it is better to stay away from a thing.
+ * @param money How much money someone has at first and what coins there are, the smallest being 1,
+ *     or null if there is no money.
  */
 public record Info(
         Formula items,
@@ -33,11 +35,13 @@ public record Info(
         @NonNull SequencedMap<String, TextKind> texts,
         @NonNull SequencedMap<String, FactKind> facts,
         Health health,
-        @NonNull Set<State> dangers) {
+        @NonNull Set<State> dangers,
+        Number money) {
 
     /** Nothing to tell. */
     public static final Info NONE =
-            new Info(null, null, new LinkedHashMap<>(), new LinkedHashMap<>(), null, Set.of());
+            new Info(
+                    null, null, new LinkedHashMap<>(), new LinkedHashMap<>(), null, Set.of(), null);
 
     /** Makes the maps unchangeable. */
     public Info {
@@ -184,11 +188,29 @@ public record Info(
         return out;
     }
 
+    /**
+     * How much money is in coins.
+     *
+     * @param amount How much, in the smallest coin.
+     * @return How many of each coin that is, the biggest first. Empty if there is no money.
+     */
+    public List<Fact.Count> coins(int amount) {
+        return money == null ? List.of() : units(money, (long) amount * Formula.ONE);
+    }
+
     private static Fact.Amount amount(
             @NonNull Rules rules, @NonNull Blueprint kind, @NonNull Number number) {
         final long most = rules.number(kind, number.name(), Dice.MOST);
+        return new Fact.Amount(
+                rules.number(kind, number.name(), Dice.LEAST),
+                most,
+                rules.dice(kind, number.name()),
+                units(number, most));
+    }
+
+    private static List<Fact.Count> units(@NonNull Number number, long amount) {
         final List<Fact.Count> units = new ArrayList<>();
-        long left = most;
+        long left = amount;
         for (Map.Entry<String, Long> unit : number.units().entrySet()) {
             final long count = left / unit.getValue();
             left -= count * unit.getValue();
@@ -199,10 +221,6 @@ public record Info(
         if (units.isEmpty() && !number.units().isEmpty()) {
             units.add(new Fact.Count(number.units().lastEntry().getKey(), 0));
         }
-        return new Fact.Amount(
-                rules.number(kind, number.name(), Dice.LEAST),
-                most,
-                rules.dice(kind, number.name()),
-                units);
+        return units;
     }
 }

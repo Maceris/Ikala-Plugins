@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- A question before packs that aren't part of the game may run scripts
 - A start screen and a menu: continuing, new and saved games, hosting and joining, options, and credits with licenses
 - Quick saves, and saves the game makes by itself
 - Remembering how the hotbars are arranged

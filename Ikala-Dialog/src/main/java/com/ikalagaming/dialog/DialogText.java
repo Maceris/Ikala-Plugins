@@ -170,6 +170,9 @@ public final class DialogText<T, E> {
             limits.add(DialogStrings.format("TEXT_WITH", String.join(", ", reply.with())));
         }
         reply.needs().forEach(need -> limits.add(DialogStrings.format("TEXT_NEEDS", need.test())));
+        if (reply.price() != null) {
+            limits.add(DialogStrings.format("TEXT_PRICE", reply.price()));
+        }
         if (reply.isOnce()) {
             limits.add(DialogStrings.format("TEXT_ONCE"));
         }

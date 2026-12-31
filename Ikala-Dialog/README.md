@@ -31,6 +31,9 @@ place = reply == null ? place : runner.after(place, reply, stage); // null at th
 place = runner.next(place, stage);                      // for a line that goes on by itself
 ```
 
+Something can be in the way of a reply besides its `needs`, such as a price that is too high or a gift nobody can carry. The
+game says so with `Stage.obstacle`. It also says which effects end the conversation or have to come last (`DialogGame.after`).
+
 `Told` hears what is wrong, with the dialog, the field, and a message that says how to fix it.
 
 ## A dialog
@@ -61,6 +64,7 @@ replies:                                  # what the player can say
 | `do` | both | What happens, one thing or a list |
 | `if`, `with`, `once` | replies | When it is offered: if something is true, if someone is there, or until it was picked |
 | `needs` | replies | What it takes to pick it, and the message for those who can't |
+| `price` | replies | What it costs to pick it, a number or a condition the game can work out |
 | `check` | replies | What is tried by picking it, as the game calls it |
 | `difficulty` | replies | How hard that is, a number or a condition the game can work out |
 | `helps`, `hurts` | replies | What makes it easier or harder, and the message about it |

@@ -15,6 +15,16 @@ import java.util.Set;
  */
 public interface DialogGame<T, E> {
 
+    /** What can come after an effect. */
+    enum After {
+        /** More effects, and the rest of the conversation. */
+        ANYTHING,
+        /** The rest of the conversation, but no more effects of the same line or reply. */
+        CONVERSATION,
+        /** Nothing, since the conversation is over. */
+        NOTHING
+    }
+
     /**
      * Read a condition.
      *
@@ -47,4 +57,14 @@ public interface DialogGame<T, E> {
      * @return The effect, or null if it is no good, which this has noted.
      */
     E effect(@NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles);
+
+    /**
+     * What can come after an effect. Most don't need anything special.
+     *
+     * @param effect The effect.
+     * @return What.
+     */
+    default After after(@NonNull E effect) {
+        return After.ANYTHING;
+    }
 }

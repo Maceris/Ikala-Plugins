@@ -12,6 +12,7 @@ import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.PackManifest;
 import com.ikalagaming.rpg.pack.PackSet;
 import com.ikalagaming.rpg.pack.Problem;
+import com.ikalagaming.rpg.pack.TrustedPacks;
 import com.ikalagaming.rpg.state.SaveFile;
 import com.ikalagaming.rpg.state.SaveFolder;
 
@@ -128,8 +129,23 @@ final class Lobby implements AutoCloseable {
             @NonNull String campaign,
             @NonNull String time) {}
 
+    /**
+     * A question that has to be answered before a game can go on.
+     *
+     * @param packs The names of the packs whose scripts would run.
+     * @param ids Their IDs.
+     * @param then What the player wanted to do.
+     */
+    record Asking(@NonNull List<String> packs, @NonNull List<String> ids, @NonNull Runnable then) {}
+
+    /** Knows which packs a game needs before it is there. */
+    private interface Needs {
+        List<String> packs() throws IOException;
+    }
+
     /** Gets a game ready. */
     private interface Opening {
+        /** Gives null if something has to be decided first. */
         OpenGame open() throws IOException, PackException, PartingException, InterruptedException;
     }
 
@@ -144,6 +160,9 @@ final class Lobby implements AutoCloseable {
     private final Supplier<PackLibrary> packs;
 
     private final SaveFolder folder;
+
+    /** Whose scripts may run. */
+    private final TrustedPacks trusted;
 
     /** The thread for what takes long. */
     private final ExecutorService worker =
@@ -164,6 +183,9 @@ final class Lobby implements AutoCloseable {
 
     /** What the player has to know, like what went wrong. */
     @Getter private List<String> notes = List.of();
+
+    /** What the player has to decide first, or null if that is nothing. */
+    @Getter private Asking asking;
 
     /** What is being done, or null while nothing is. */
     @Getter private String busy;
@@ -238,6 +260,10 @@ final class Lobby implements AutoCloseable {
                 opening = null;
                 busy = null;
             }
+            return;
+        }
+        if (asking != null) {
+            asking = null;
             return;
         }
         notes = List.of();
@@ -326,8 +352,8 @@ final class Lobby implements AutoCloseable {
      * @param isKept Whether it saves itself.
      */
     void start(@NonNull String campaign, boolean isKept) {
-        open(
-                GameStrings.format("LOADING"),
+        openTrusted(
+                () -> List.of(campaign),
                 () ->
                         LocalGame.start(
                                 LoadedPacks.load(PackSet.resolve(packs.get(), List.of(campaign))),
@@ -347,7 +373,48 @@ final class Lobby implements AutoCloseable {
      * @param save The save.
      */
     void load(@NonNull SaveFolder.Save save) {
-        open(GameStrings.format("LOADING"), () -> LocalGame.load(save.file(), packs.get(), folder));
+        openTrusted(
+                () -> SaveFile.summary(save.file()).packs(),
+                () -> LocalGame.load(save.file(), packs.get(), folder));
+    }
+
+    /** Get a game ready that runs here, unless the player has to be asked about its packs first. */
+    private void openTrusted(@NonNull Needs needs, @NonNull Opening how) {
+        open(
+                GameStrings.format("LOADING"),
+                () -> {
+                    final List<PackManifest> unknown =
+                            trusted.unknown(PackSet.resolve(packs.get(), needs.packs()));
+                    if (unknown.isEmpty()) {
+                        return how.open();
+                    }
+                    final int number = begun;
+                    final Asking question =
+                            new Asking(
+                                    unknown.stream().map(Lobby::name).toList(),
+                                    unknown.stream().map(PackManifest::id).toList(),
+                                    () -> openTrusted(needs, how));
+                    waiting.add(() -> ask(number, question));
+                    return null;
+                });
+    }
+
+    private void ask(int number, @NonNull Asking question) {
+        if (number == begun) {
+            busy = null;
+            opening = null;
+            asking = question;
+        }
+    }
+
+    /** Let the scripts run that were asked about, and go on. */
+    void allow() {
+        if (asking != null) {
+            final Asking answered = asking;
+            asking = null;
+            trusted.allow(answered.ids());
+            answered.then().run();
+        }
     }
 
     /** Go back to the last quick save of the game that is played. */
@@ -488,7 +555,9 @@ final class Lobby implements AutoCloseable {
                         () -> {
                             try {
                                 final OpenGame next = how.open();
-                                waiting.add(() -> take(number, next));
+                                if (next != null) {
+                                    waiting.add(() -> take(number, next));
+                                }
                             } catch (InterruptedException e) {
                                 log.debug("Given up", e);
                             } catch (IOException

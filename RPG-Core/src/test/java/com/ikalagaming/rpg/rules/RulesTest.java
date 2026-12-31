@@ -99,7 +99,7 @@ class RulesTest {
         packs.write(
                 "rules/turns.yml",
                 "{ round: 6, move: 9, climb: 0.25, near: 4, slowed: { mood!angry: 0.5 },"
-                        + " helpless: [mood!angry] }");
+                        + " helpless: [mood!angry], attack: kick }");
         final Rules rules = packs.load("inn").rules();
         final Rule waits = rule(rules, "waits");
         assertEquals(new Trigger(Trigger.Kind.EACH_ROUND, "fire!burning"), waits.trigger());

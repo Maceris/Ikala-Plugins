@@ -25,6 +25,7 @@ import java.util.Map;
  * @param stops How often each of their characters was told to stop, which ends following others.
  * @param talks The conversations in earshot, and those that were just over.
  * @param tasks The quests.
+ * @param bargains What their characters trade in.
  * @param question What was asked about something they typed, or null.
  */
 public record Moment(
@@ -38,6 +39,7 @@ public record Moment(
         @NonNull Map<ThingId, Integer> stops,
         @NonNull List<Conversation> talks,
         @NonNull List<Task> tasks,
+        @NonNull List<Bargain> bargains,
         Question question) {
 
     /**
@@ -63,6 +65,21 @@ public record Moment(
         stops = Map.copyOf(stops);
         talks = List.copyOf(talks);
         tasks = List.copyOf(tasks);
+        bargains = List.copyOf(bargains);
+    }
+
+    /**
+     * The trade that matters most: that of the character they play, or else of another of theirs.
+     *
+     * @return It, or null if nobody trades.
+     */
+    public Bargain bargain() {
+        for (Bargain one : bargains) {
+            if (one.who().equals(self)) {
+                return one;
+            }
+        }
+        return bargains.isEmpty() ? null : bargains.getFirst();
     }
 
     /**

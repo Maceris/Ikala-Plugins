@@ -53,6 +53,20 @@ final class Parts {
     /** The conversation a character has. */
     static final ComponentType<Talk> TALK = ComponentType.simulated("rpg:talk", Talk.class);
 
+    /** Whom a character trades with. */
+    static final ComponentType<Bargain> BARGAIN =
+            ComponentType.simulated("rpg:bargain", Bargain.class);
+
+    /** How much money someone has, if that isn't what they started with. */
+    static final ComponentType<Purse> MONEY = ComponentType.simulated("rpg:money", Purse.class);
+
+    /** That a creature attacks someone. */
+    static final ComponentType<Foe> FOE = ComponentType.simulated("rpg:foe", Foe.class);
+
+    /** The scripts that run. */
+    static final ComponentType<Running.All> SCRIPTS =
+            ComponentType.simulated("rpg:scripts", Running.All.class);
+
     /** The encounters. */
     static final ComponentType<Encounters> ENCOUNTERS =
             ComponentType.simulated("rpg:encounters", Encounters.class);

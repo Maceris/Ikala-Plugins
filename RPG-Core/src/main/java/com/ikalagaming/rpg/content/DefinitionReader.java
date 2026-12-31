@@ -72,6 +72,10 @@ public final class DefinitionReader {
     private static final String KEY_ACTIONS = "actions";
     private static final String KEY_SLOWED = "slowed";
     private static final String KEY_HELPLESS = "helpless";
+
+    /** In the rules for turns, the action that is an attack. */
+    public static final String KEY_ATTACK = "attack";
+
     private static final String KEY_STATES = "states";
     private static final String KEY_MATERIAL = "material";
     private static final String KEY_HEIGHT = "height";
@@ -164,9 +168,8 @@ public final class DefinitionReader {
                             Field.number("share", 1, 0.001, 1, "How much of the way it gets"),
                             "The states that slow a creature down"),
                     Field.textList(
-                            KEY_HELPLESS,
-                            null,
-                            "The states in which a creature can't do anything"));
+                            KEY_HELPLESS, null, "The states in which a creature can't do anything"),
+                    Field.text(KEY_ATTACK, null, "What those do who fight someone"));
 
     /** The packs. */
     private final PackSet packs;
@@ -289,7 +292,10 @@ public final class DefinitionReader {
                             neededLength(file, values, KEY_NEAR),
                             (int) values.number(KEY_ACTIONS),
                             slowed,
-                            helpless);
+                            helpless,
+                            values.text(KEY_ATTACK) == null
+                                    ? null
+                                    : PackIds.within(file.pack(), values.text(KEY_ATTACK)));
         }
         return out;
     }

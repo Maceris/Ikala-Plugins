@@ -146,6 +146,7 @@ public record Dialog<T, E>(
      * @param with The roles of those who have to be there for it to be offered.
      * @param isOnce Whether it is offered only until it is picked.
      * @param needs What has to be true to pick it. The first that isn't is told.
+     * @param price What it costs to pick it, or null if nothing.
      * @param trial What is tried by it, or null if nothing can go wrong.
      * @param effects What happens when it is picked.
      * @param next Where it leads. The first that fits counts, and without any, the conversation
@@ -160,6 +161,7 @@ public record Dialog<T, E>(
             @NonNull List<String> with,
             boolean isOnce,
             @NonNull List<Need<T>> needs,
+            T price,
             Trial<T> trial,
             @NonNull List<E> effects,
             @NonNull List<Branch<T>> next,
@@ -178,7 +180,12 @@ public record Dialog<T, E>(
          * @return False if something could keep it back.
          */
         public boolean isAlways() {
-            return test == null && with.isEmpty() && !isOnce && needs.isEmpty() && trial == null;
+            return test == null
+                    && with.isEmpty()
+                    && !isOnce
+                    && needs.isEmpty()
+                    && price == null
+                    && trial == null;
         }
 
         /**

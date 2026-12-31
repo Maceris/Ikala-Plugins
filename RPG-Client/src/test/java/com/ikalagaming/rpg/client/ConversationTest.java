@@ -33,7 +33,7 @@ class ConversationTest {
                     false);
 
     private static Conversation.Answer answer(String text, String... also) {
-        return new Conversation.Answer(text, text, List.of(also), null, null);
+        return new Conversation.Answer(text, text, text, List.of(also), null, null);
     }
 
     /** The whole text of an answer, or another one for it, however it is written. */

@@ -376,7 +376,7 @@ public final class TestPacks {
      * @param file Where, from the folder with the packs.
      * @param text What to write.
      */
-    private void write(@NonNull String file, @NonNull String text) {
+    void write(@NonNull String file, @NonNull String text) {
         final Path path = folder.resolve(file);
         try {
             Files.createDirectories(path.getParent());

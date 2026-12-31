@@ -46,6 +46,13 @@ public sealed interface Step {
     record Talk(@NonNull ThingId whom) implements Step {}
 
     /**
+     * Walk up to someone and trade with them until told otherwise.
+     *
+     * @param whom Who, which the character has to know about.
+     */
+    record Trade(@NonNull ThingId whom) implements Step {}
+
+    /**
      * Walk up to something and do something to it, again and again if the action goes on.
      *
      * @param action The ID of the action.

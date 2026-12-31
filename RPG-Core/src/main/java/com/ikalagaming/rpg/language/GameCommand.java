@@ -33,6 +33,22 @@ public enum GameCommand {
     FOLLOW("follow", true),
     /** Talk to someone. */
     TALK("talk", true),
+    /** Trade with someone. */
+    TRADE("trade", true),
+    /** Buy something at once from whomever the character trades with. */
+    BUY("buy", Language.FROM),
+    /** Sell something at once. */
+    SELL("sell", GameCommand.RECEIVER),
+    /** Add something to what is offered, or take it back. */
+    OFFER("offer", GameCommand.RECEIVER),
+    /** Add something to what is wanted, or take it back. */
+    ASK_FOR("ask_for", Language.FROM),
+    /** Have money make up for what one side is short of. */
+    BALANCE("balance", false),
+    /** Swap what is offered for what is wanted. */
+    DEAL("deal", false),
+    /** Tell what is for sale, and what is offered and wanted. */
+    WARES("wares", false),
     /** Forget everything there is to do. */
     STOP("stop", false),
     /** Go on after a pause, or with what turns interrupted. */
@@ -73,6 +89,9 @@ public enum GameCommand {
      */
     @Getter private final String id;
 
+    /** The part of a sentence that says who gets something. */
+    private static final String RECEIVER = "receiver";
+
     /** How it is said. */
     private final Action action;
 
@@ -84,6 +103,22 @@ public enum GameCommand {
                         hasObject
                                 ? List.of(new Action.Role(Rules.PATIENT, Language.OBJECT, true))
                                 : List.of());
+    }
+
+    /**
+     * One about something that someone else takes part in.
+     *
+     * @param id What files call it.
+     * @param part The part of a sentence that says who, which can be left out.
+     */
+    GameCommand(@NonNull String id, @NonNull String part) {
+        this.id = id;
+        action =
+                new Action(
+                        id,
+                        List.of(
+                                new Action.Role(Rules.PATIENT, Language.OBJECT, true),
+                                new Action.Role(Rules.INSTRUMENT, part, false)));
     }
 
     /**

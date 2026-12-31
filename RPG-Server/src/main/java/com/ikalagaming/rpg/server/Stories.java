@@ -69,6 +69,13 @@ final class Stories {
                     .facts()
                     .contains(memory);
         }
+
+        @Override
+        public boolean canPay(@NonNull String who, long amount) {
+            final long one = entity(who);
+            return one != NOBODY
+                    && Purse.of(Stories.this.state, one).amount() * (long) Formula.ONE >= amount;
+        }
     }
 
     private Map<String, Quest> quests() {
@@ -217,7 +224,11 @@ final class Stories {
         keep(
                 quest.of(),
                 who,
-                memory.with(id, new Memory.Progress(to, before != null && before.isAchieved())));
+                memory.with(
+                        id,
+                        before == null
+                                ? new Memory.Progress(to, false, List.of())
+                                : before.next(to, before.isAchieved())));
         refresh();
     }
 
@@ -257,15 +268,14 @@ final class Stories {
     private Memory.Progress refreshed(
             @NonNull Quest quest, @NonNull Memory.Progress before, long who) {
         if (isOver(before.state())) {
-            return new Memory.Progress(before.state(), false);
+            return before.achieved(false);
         }
         final Names names = names(who, role -> giver(quest));
         if (quest.botched() != null && quest.botched().isTrue(names)) {
-            return new Memory.Progress(Quest.BOTCHED, false);
+            return before.next(Quest.BOTCHED, false);
         }
         final Formula achieved = quest.achieved();
-        return new Memory.Progress(
-                before.state(),
+        return before.achieved(
                 achieved != null && isActive(quest, before.state()) && achieved.isTrue(names));
     }
 
@@ -317,14 +327,19 @@ final class Stories {
                 .quests()
                 .forEach(
                         (id, progress) ->
-                                out.add(new ToClient.QuestState(id, progress.shown(), null)));
+                                out.add(
+                                        new ToClient.QuestState(
+                                                id, progress.shown(), progress.past(), null)));
         for (long who : party.of(player)) {
             of(who).quests()
                     .forEach(
                             (id, progress) ->
                                     out.add(
                                             new ToClient.QuestState(
-                                                    id, progress.shown(), surroundings.id(who))));
+                                                    id,
+                                                    progress.shown(),
+                                                    progress.past(),
+                                                    surroundings.id(who))));
         }
         return out;
     }

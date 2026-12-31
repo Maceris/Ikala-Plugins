@@ -47,7 +47,9 @@ public record Conversation(
      * Something that can be answered.
      *
      * @param reply What the server calls it.
-     * @param text What the player reads.
+     * @param text What it says.
+     * @param shown What the player reads, with what it costs, how likely it goes well and why it
+     *     can't be picked.
      * @param also What else can be typed for it.
      * @param reason Why it can't be picked, or null if it can.
      * @param check What is rolled for, or null if nothing can go wrong.
@@ -55,6 +57,7 @@ public record Conversation(
     public record Answer(
             @NonNull String reply,
             @NonNull String text,
+            @NonNull String shown,
             @NonNull List<String> also,
             String reason,
             Check check) {
@@ -68,15 +71,11 @@ public record Conversation(
      * What is rolled for when something is picked.
      *
      * @param skill What the skill for it is called.
-     * @param text What the player reads instead of only the answer.
      * @param notes What makes it easier or harder.
      * @param trial What is known about the roll, or null if that is nothing.
      */
     public record Check(
-            @NonNull String skill,
-            @NonNull String text,
-            @NonNull List<String> notes,
-            KnownWorld.Trial trial) {
+            @NonNull String skill, @NonNull List<String> notes, KnownWorld.Trial trial) {
         /** Makes the list unchangeable. */
         public Check {
             notes = List.copyOf(notes);

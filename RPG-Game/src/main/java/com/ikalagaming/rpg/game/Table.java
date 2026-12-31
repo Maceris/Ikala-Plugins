@@ -11,6 +11,7 @@ import com.ikalagaming.rpg.message.ToClient;
 import com.ikalagaming.rpg.message.ToServer;
 import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.Problems;
+import com.ikalagaming.rpg.pack.TrustedPacks;
 import com.ikalagaming.rpg.state.SaveFolder;
 
 import lombok.NonNull;
@@ -24,7 +25,8 @@ final class Table implements Lobby.Stage, AutoCloseable {
     private final GraphicsContext graphics;
     private final GameOptions options = GameOptions.ofHome();
     private final Arrangements arrangements = Arrangements.ofHome();
-    private final Lobby lobby = new Lobby(this, PackLibrary::ofGame, SaveFolder.ofHome());
+    private final Lobby lobby =
+            new Lobby(this, PackLibrary::ofGame, SaveFolder.ofHome(), TrustedPacks.ofHome());
     private final MenuWindow menu;
 
     /** The game that is shown, or null. */

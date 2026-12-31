@@ -73,6 +73,7 @@ final class Panels {
     private final Shelves shelves;
     private final CharacterPages parts;
     private final PartyView party;
+    private final TradeWindow trade;
 
     /** Whether there are windows about whoever is played. */
     private final IkBoolean isItemsOpen = new IkBoolean(false);
@@ -144,6 +145,7 @@ final class Panels {
                 new CharacterPages(
                         packs, player, belongings, pictures, grid, carrying, shelves, clicks);
         party = new PartyView(player, parts, shelves, carrying);
+        trade = new TradeWindow(player, parts, shelves, grid, carrying, this::show);
     }
 
     /** Open the window with what whoever is played has, or close it. */
@@ -204,6 +206,12 @@ final class Panels {
         }
     }
 
+    private void show(@NonNull ThingId thing) {
+        if (!isExamined(thing)) {
+            examine(thing);
+        }
+    }
+
     /**
      * Whether a thing has a window.
      *
@@ -233,6 +241,8 @@ final class Panels {
     boolean close() {
         if (!examined.isEmpty()) {
             examined.removeLast();
+        } else if (trade.close()) {
+            return true;
         } else if (!containers.isEmpty()) {
             containers.removeLast();
         } else if (isQuestsOpen.get()) {
@@ -267,6 +277,7 @@ final class Panels {
         final float top = screen.position.y + 84;
         party.draw(now, left, top);
         drawOwn(now, left, top);
+        trade.draw(now, screen);
         if (isNearbyOpen.get()) {
             IkGui.setNextWindowPos(
                     screen.position.x + screen.size.x / 2,
@@ -319,6 +330,7 @@ final class Panels {
         for (Task task : now.tasks()) {
             if (!task.isOver()) {
                 IkGui.separatorText(titleOf(task));
+                drawPast(task);
                 IkGui.textUnformatted(task.text());
             }
         }
@@ -327,11 +339,18 @@ final class Panels {
             for (Task task : now.tasks()) {
                 if (task.isOver()) {
                     IkGui.separatorText(titleOf(task));
+                    drawPast(task);
                     IkGui.textColored(Tints.FAINT, task.text());
                 }
             }
         }
         IkGui.popTextWrapPos();
+    }
+
+    private static void drawPast(@NonNull Task task) {
+        for (String text : task.before()) {
+            IkGui.textColored(Tints.FAINT, text);
+        }
     }
 
     private String titleOf(@NonNull Task task) {

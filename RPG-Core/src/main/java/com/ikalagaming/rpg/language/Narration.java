@@ -130,6 +130,13 @@ public final class Narration {
     private int looks;
 
     /**
+     * An amount of money, as a value for {@link #say}.
+     *
+     * @param amount How much, in the smallest coin.
+     */
+    public record Money(int amount) {}
+
+    /**
      * A question about what was typed.
      *
      * @param text The question.
@@ -256,8 +263,8 @@ public final class Narration {
      *
      * @param id The ID of the message.
      * @param known Whom it is for.
-     * @param values What it is about: things and places as their IDs, collections of those,
-     *     numbers, and anything else as it is written.
+     * @param values What it is about: things and places as their IDs, collections of those, {@link
+     *     Money}, numbers, and anything else as it is written.
      * @return The text, or the ID of the message if nobody wrote it.
      */
     public String say(@NonNull String id, @NonNull Known known, @NonNull Map<String, ?> values) {
@@ -293,6 +300,7 @@ public final class Narration {
                                     .map(known.things()::get)
                                     .filter(Objects::nonNull)
                                     .toList());
+            case Money(int amount) -> coins(language, amount);
             case BigDecimal number -> new Value.Number(number);
             case Integer number -> new Value.Number(BigDecimal.valueOf(number));
             case null, default -> new Value.Text(String.valueOf(value));
@@ -438,6 +446,10 @@ public final class Narration {
                         out.put(value.name(), new Value.Text(skill(value.value())));
                 case MessageIds.DICE -> out.put(value.name(), new Value.Text(value.value()));
                 case MessageIds.PLAYER -> out.put(value.name(), Value.proper(value.value()));
+                case MessageIds.THINGS ->
+                        out.put(value.name(), goods(language, MessageIds.goods(value.value())));
+                case MessageIds.MONEY ->
+                        out.put(value.name(), coins(language, Integer.parseInt(value.value())));
                 case MessageIds.TOTAL, MessageIds.AGAINST ->
                         out.put(value.name(), new Value.Number(new BigDecimal(value.value())));
                 default -> {
@@ -1011,26 +1023,46 @@ public final class Narration {
             @NonNull Value least,
             @NonNull Value most) {
         if (!amount.units().isEmpty()) {
-            return new Value.Several(
-                    amount.units().stream()
-                            .map(
-                                    unit ->
-                                            (Value)
-                                                    new Value.Named(
-                                                            language.units.getOrDefault(
-                                                                    unit.unit(),
-                                                                    Map.of(
-                                                                            LanguageReader.KEY_NAME,
-                                                                            unit.unit())),
-                                                            unit.count(),
-                                                            Set.of(Value.AMOUNT)))
-                            .toList());
+            return units(language, amount.units());
         }
         if (amount.isFixed()) {
             return most;
         }
         return new Value.Text(
                 amount.dice() == null ? language.range(least, most) : language.dice(amount.dice()));
+    }
+
+    private static Value units(@NonNull Sayings language, @NonNull List<Fact.Count> units) {
+        return new Value.Several(
+                units.stream()
+                        .map(
+                                unit ->
+                                        (Value)
+                                                new Value.Named(
+                                                        language.units.getOrDefault(
+                                                                unit.unit(),
+                                                                Map.of(
+                                                                        LanguageReader.KEY_NAME,
+                                                                        unit.unit())),
+                                                        unit.count(),
+                                                        Set.of(Value.AMOUNT)))
+                        .toList());
+    }
+
+    private Value coins(@NonNull Sayings language, int amount) {
+        return units(language, packs.rules().info().coins(amount));
+    }
+
+    private Value goods(@NonNull Sayings language, @NonNull Map<String, Integer> kinds) {
+        return new Value.Several(
+                kinds.entrySet().stream()
+                        .<Value>map(
+                                one ->
+                                        new Value.Named(
+                                                name(language, null, one.getKey()),
+                                                one.getValue(),
+                                                Set.of()))
+                        .toList());
     }
 
     private static Value number(long thousandths) {

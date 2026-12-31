@@ -30,6 +30,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -70,6 +72,9 @@ public final class TextPlayer {
 
     private final Narration narration;
     private final Surface surface;
+
+    /** What the player's characters trade in, by who does. */
+    private final Map<ThingId, Bargain> bargains = new LinkedHashMap<>();
 
     /** What the player knows of each thing. */
     private final Map<ThingId, ThingView> things = new HashMap<>();
@@ -205,6 +210,7 @@ public final class TextPlayer {
                 case ToClient.Introduced now -> introduced = now.all();
                 case ToClient.Said said -> talks.hear(said, known()).forEach(surface::print);
                 case ToClient.Talking now -> converse(now);
+                case ToClient.Trades now -> trade(now);
                 case ToClient.Quests now ->
                         talks.update(now.all())
                                 .forEach(
@@ -241,6 +247,237 @@ public final class TextPlayer {
             // Numbers are for what was asked last
             asked = null;
         }
+    }
+
+    private void trade(@NonNull ToClient.Trades now) {
+        bargains.keySet()
+                .removeIf(who -> now.all().stream().noneMatch(trade -> trade.who().equals(who)));
+        for (ToClient.Trade trade : now.all()) {
+            final Bargain before = bargains.get(trade.who());
+            if (before != null && before.with().equals(trade.with())) {
+                bargains.put(trade.who(), before.update(trade));
+                continue;
+            }
+            final Bargain begun = Bargain.of(trade);
+            bargains.put(trade.who(), begun);
+            // What was said before it is read by now
+            talks.forget(trade.who());
+            if (!surface.showsTalks()) {
+                say(
+                        MessageIds.TRADE_BEGUN,
+                        Map.of(
+                                MessageIds.WHO,
+                                trade.who(),
+                                MessageIds.THING,
+                                trade.with(),
+                                MessageIds.MONEY,
+                                new Narration.Money(trade.money())));
+                print(wares(begun));
+            }
+        }
+    }
+
+    /** Everything for sale, a line for each kind of thing and price. */
+    private String wares(@NonNull Bargain bargain) {
+        if (bargain.wares().isEmpty()) {
+            return narration.say(
+                    MessageIds.TRADE_WARES_NONE, known(), Map.of(MessageIds.THING, bargain.with()));
+        }
+        final Map<String, List<ThingId>> alike = new LinkedHashMap<>();
+        bargain.wares()
+                .forEach(
+                        (thing, price) ->
+                                alike.computeIfAbsent(
+                                                narration.title(thing, known()) + price,
+                                                kind -> new ArrayList<>())
+                                        .add(thing));
+        return alike.values().stream()
+                .map(
+                        same ->
+                                priced(
+                                        MessageIds.TRADE_WARE,
+                                        same,
+                                        bargain.wares().get(same.getFirst())))
+                .collect(Collectors.joining("\n"));
+    }
+
+    private String priced(@NonNull String message, @NonNull List<ThingId> all, long amount) {
+        return narration.say(
+                message,
+                known(),
+                Map.of(
+                        MessageIds.THINGS,
+                        all,
+                        MessageIds.MONEY,
+                        new Narration.Money((int) Math.min(amount, Integer.MAX_VALUE))));
+    }
+
+    /** Tell what is laid out in a trade. */
+    private String laidOut(@NonNull Bargain bargain) {
+        final List<String> out = new ArrayList<>();
+        if (!bargain.offered().isEmpty()) {
+            out.add(priced(MessageIds.TRADE_OFFERED, bargain.offered(), bargain.offeredValue()));
+        }
+        if (bargain.pays() > 0) {
+            out.add(
+                    narration.say(
+                            MessageIds.TRADE_OFFERED_MONEY,
+                            known(),
+                            Map.of(MessageIds.MONEY, new Narration.Money(bargain.pays()))));
+        }
+        if (!bargain.wanted().isEmpty()) {
+            out.add(priced(MessageIds.TRADE_WANTED, bargain.wanted(), bargain.wantedValue()));
+        }
+        if (bargain.earns() > 0) {
+            out.add(
+                    narration.say(
+                            MessageIds.TRADE_WANTED_MONEY,
+                            known(),
+                            Map.of(MessageIds.MONEY, new Narration.Money(bargain.earns()))));
+        }
+        return out.isEmpty()
+                ? narration.say(MessageIds.TRADE_EMPTY, known(), Map.of())
+                : String.join("\n", out);
+    }
+
+    /**
+     * Do something typed that is about a trade.
+     *
+     * @param who The character.
+     * @param command What.
+     * @param thing The thing it is about, or null.
+     */
+    private void trade(@NonNull ThingId who, @NonNull GameCommand command, ThingId thing) {
+        final Bargain bargain = bargains.get(who);
+        if (bargain == null) {
+            say(MessageIds.TRADE_NOBODY, Map.of());
+            return;
+        }
+        final boolean isBought = command == GameCommand.BUY || command == GameCommand.ASK_FOR;
+        if (thing != null && !(isBought ? bargain.wares() : bargain.goods()).containsKey(thing)) {
+            say(MessageIds.TRADE_NOT_WARE, Map.of(MessageIds.THING, thing));
+            return;
+        }
+        switch (command) {
+            case BUY, SELL -> deal(bargain.only(thing));
+            case OFFER, ASK_FOR -> layOut(bargain.toggle(thing, world()::isFrom));
+            case BALANCE -> layOut(bargain.balanced(member(who).money()));
+            case WARES -> print(wares(bargain) + "\n" + laidOut(bargain));
+            default -> deal(bargain);
+        }
+    }
+
+    private void layOut(@NonNull Bargain bargain) {
+        bargains.put(bargain.who(), bargain);
+        print(laidOut(bargain));
+    }
+
+    private void deal(@NonNull Bargain bargain) {
+        final String obstacle = bargain.obstacle(member(bargain.who()).money());
+        if (obstacle == null) {
+            surface.send(bargain.deal());
+            check();
+        } else {
+            print(why(obstacle, bargain));
+        }
+    }
+
+    private String why(@NonNull String obstacle, @NonNull Bargain bargain) {
+        return narration.say(
+                obstacle,
+                known(),
+                MessageIds.TRADE_EMPTY.equals(obstacle)
+                        ? Map.of()
+                        : Map.of(MessageIds.WHO, bargain.who(), MessageIds.THING, bargain.with()));
+    }
+
+    /**
+     * Why there can't be a deal.
+     *
+     * @param bargain What is laid out.
+     * @return It in words, or nothing if the player knows of no reason.
+     */
+    public String obstacle(@NonNull Bargain bargain) {
+        lock.lock();
+        try {
+            final ToClient.Member member = member(bargain.who());
+            final String out = member == null ? null : bargain.obstacle(member.money());
+            return out == null ? "" : why(out, bargain);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Change what is laid out in a trade.
+     *
+     * @param who The character who trades. Nothing happens if it doesn't.
+     * @param how What to do with it.
+     */
+    private void change(@NonNull ThingId who, @NonNull UnaryOperator<Bargain> how) {
+        whenReady(() -> bargains.computeIfPresent(who, (id, bargain) -> how.apply(bargain)));
+    }
+
+    /**
+     * Lay something out in a trade, or take it back.
+     *
+     * @param who The character who trades.
+     * @param thing The thing.
+     */
+    public void layOut(@NonNull ThingId who, @NonNull ThingId thing) {
+        change(who, bargain -> bargain.toggle(thing, world()::isFrom));
+    }
+
+    /**
+     * Lay out money in a trade.
+     *
+     * @param who The character who trades.
+     * @param pays How much is offered, in the smallest coin.
+     * @param earns How much is wanted.
+     */
+    public void layOutMoney(@NonNull ThingId who, int pays, int earns) {
+        change(who, bargain -> bargain.withMoney(pays, earns));
+    }
+
+    /**
+     * Lay out as much money in a trade as one side is short of.
+     *
+     * @param who The character who trades.
+     */
+    public void balance(@NonNull ThingId who) {
+        change(who, bargain -> bargain.balanced(member(who).money()));
+    }
+
+    /**
+     * Swap what is laid out in a trade.
+     *
+     * @param who The character who trades.
+     * @param isSettled Whether money makes up for the difference, whatever of it is laid out.
+     */
+    public void deal(@NonNull ThingId who, boolean isSettled) {
+        whenReady(
+                () -> {
+                    final Bargain bargain = bargains.get(who);
+                    if (bargain != null) {
+                        deal(isSettled ? bargain.settled() : bargain);
+                    }
+                });
+    }
+
+    /**
+     * Buy or sell one thing for money.
+     *
+     * @param who The character who trades.
+     * @param thing The thing.
+     */
+    public void dealIn(@NonNull ThingId who, @NonNull ThingId thing) {
+        whenReady(
+                () -> {
+                    final Bargain bargain = bargains.get(who);
+                    if (bargain != null) {
+                        deal(bargain.only(thing));
+                    }
+                });
     }
 
     /** The conversation that typing can answer in, or null. */
@@ -384,7 +621,12 @@ public final class TextPlayer {
             return false;
         }
         final ToClient.Plan plan = plans.get(who);
-        return isDone(who) || plan.held() || isTalking(who, plan);
+        return isDone(who) || plan.held() || isTalking(who, plan) || isTrading(who, plan);
+    }
+
+    private boolean isTrading(@NonNull ThingId who, @NonNull ToClient.Plan plan) {
+        final Bargain bargain = bargains.get(who);
+        return bargain != null && new Step.Trade(bargain.with()).equals(plan.steps().getFirst());
     }
 
     /** Whether a character is in the middle of a conversation, and it is the player's turn. */
@@ -392,6 +634,8 @@ public final class TextPlayer {
         final Conversation talk = talks.of(who);
         return talk != null
                 && !talk.isOver()
+                // Something else goes on before one can answer
+                && !talk.answers().isEmpty()
                 // Without anyone to ask, the dice are on their way
                 && (surface.asksForRolls() || !member(who).rolling())
                 && new Step.Talk(talk.with()).equals(plan.steps().getFirst());
@@ -669,9 +913,17 @@ public final class TextPlayer {
     }
 
     private KnownWorld world() {
+        final Bargain bargain = self == null ? null : bargains.get(self);
         return new KnownWorld(packs, self, own(), things.values())
                 .introducedTo(introduced)
-                .with(places);
+                .with(places)
+                .trading(
+                        bargain == null
+                                ? KnownWorld.Stock.NONE
+                                : new KnownWorld.Stock(
+                                        bargain.with(),
+                                        bargain.wares().keySet(),
+                                        bargain.goods().keySet()));
     }
 
     private void understand(@NonNull String text) {
@@ -895,6 +1147,7 @@ public final class TextPlayer {
                 switch (step) {
                     case Step.GoTo(ThingId thing) when isFar(who, thing) -> thing;
                     case Step.Talk(ThingId whom) when isFar(who, whom) -> whom;
+                    case Step.Trade(ThingId whom) when isFar(who, whom) -> whom;
                     case Step.Act act when isFar(who, act.patient()) -> act.patient();
                     case Step.WalkInto(String map, String area) -> Places.area(map, area);
                     default -> null;
@@ -1050,7 +1303,8 @@ public final class TextPlayer {
             case HELP -> say(MessageIds.HELP, Map.of());
             case SAVE -> surface.save();
             case QUIT -> surface.quit();
-            case GO_TO, LEAVE, FOLLOW, TALK ->
+            case BUY, SELL, OFFER, ASK_FOR, BALANCE, DEAL, WARES -> trade(who, command, thing);
+            case GO_TO, LEAVE, FOLLOW, TALK, TRADE ->
                     throw new IllegalArgumentException(command + " is for the server");
         }
     }
@@ -1060,7 +1314,7 @@ public final class TextPlayer {
         if (left.isEmpty()) {
             say(MessageIds.QUEST_NONE, Map.of());
         }
-        left.forEach(task -> print(talks.written(task, known())));
+        left.forEach(task -> print(talks.told(task, known())));
     }
 
     /** Whoever else of the player's could act now, or null. */
@@ -1099,11 +1353,11 @@ public final class TextPlayer {
         final List<ThingView> held = known.on(who, Relation.HELD_BY);
         final List<ThingView> worn = known.on(who, Relation.WORN_BY);
         final List<ThingView> packed = known.on(who, Relation.CARRIED_BY);
-        if (held.isEmpty() && worn.isEmpty() && packed.isEmpty()) {
-            say(MessageIds.CARRY_NOTHING, Map.of(MessageIds.WHO, who));
-            return;
-        }
+        final int money = member(who).money();
         final List<String> out = new ArrayList<>();
+        if (held.isEmpty() && worn.isEmpty() && packed.isEmpty()) {
+            out.add(narration.say(MessageIds.CARRY_NOTHING, known, Map.of(MessageIds.WHO, who)));
+        }
         list(MessageIds.CARRY_HELD, MessageIds.WHO, who, held, out);
         list(MessageIds.CARRY_WORN, MessageIds.WHO, who, worn, out);
         list(MessageIds.CARRY_PACKED, MessageIds.WHO, who, packed, out);
@@ -1117,6 +1371,17 @@ public final class TextPlayer {
                     thing.id(),
                     known.on(thing.id(), Relation.IN),
                     out);
+        }
+        if (money > 0) {
+            out.add(
+                    narration.say(
+                            MessageIds.CARRY_MONEY,
+                            known,
+                            Map.of(
+                                    MessageIds.WHO,
+                                    who,
+                                    MessageIds.MONEY,
+                                    new Narration.Money(money))));
         }
         print(String.join("\n", out));
     }
@@ -1164,6 +1429,7 @@ public final class TextPlayer {
                                 stops,
                                 talks.all(),
                                 talks.tasks(),
+                                List.copyOf(bargains.values()),
                                 asked == null
                                         ? null
                                         : new Moment.Question(
@@ -1491,6 +1757,41 @@ public final class TextPlayer {
         lock.lock();
         try {
             return narration.say(reason.message(), known(), reason.about());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * How much money someone of the party has.
+     *
+     * @param who Who.
+     * @return It in a few letters, or nothing if the packs know no money.
+     */
+    public String money(@NonNull ThingId who) {
+        lock.lock();
+        try {
+            return packs.rules().info().money() == null ? "" : coins(member(who).money());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * An amount of money.
+     *
+     * @param amount How much, in the smallest coin.
+     * @return It in a few letters.
+     */
+    public String coins(long amount) {
+        lock.lock();
+        try {
+            return narration.say(
+                    MessageIds.PURSE,
+                    known(),
+                    Map.of(
+                            MessageIds.MONEY,
+                            new Narration.Money((int) Math.min(amount, Integer.MAX_VALUE))));
         } finally {
             lock.unlock();
         }

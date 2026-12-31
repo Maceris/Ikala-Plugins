@@ -103,7 +103,7 @@ class TalkingTest extends GameFixture {
         talk();
         pick("ask");
         assertTrue(
-                offers().contains(new ToClient.Offer("show", "trip:empty", null)),
+                offers().contains(new ToClient.Offer("show", "trip:empty", 0, null)),
                 () -> "" + offers());
         final int before = ann.said.size();
         pick("show");
@@ -111,7 +111,7 @@ class TalkingTest extends GameFixture {
         assertEquals("accepted", quest());
         giveMug();
         assertEquals("achieved", quest());
-        assertTrue(offers().contains(new ToClient.Offer("show", null, null)));
+        assertTrue(offers().contains(new ToClient.Offer("show", null, 0, null)));
         pick("show");
         assertEquals("completed", quest());
         assertEquals("content", said().getLast());

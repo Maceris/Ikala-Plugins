@@ -177,7 +177,8 @@ class SaveFileTest {
         state.lose(find("table"), "grit", 2500);
         assertEquals(2500, reload().get(GameState.LOST, find("table")).of("grit"));
         SaveFile.save(state, file);
-        packs.write("rules/stats.yml", "{ toughness: 1, grit: 5 }").remove(TestPacks.RULES_FILE);
+        packs.write("rules/stats.yml", "{ toughness: 1, purse: 0, grit: 5 }")
+                .remove(TestPacks.RULES_FILE);
         assertEquals(List.of(ProblemKind.SAVE_POOL_GONE), notesAfterLoading());
     }
 

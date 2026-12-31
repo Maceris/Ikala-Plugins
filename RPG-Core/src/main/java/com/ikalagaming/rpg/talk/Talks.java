@@ -24,18 +24,21 @@ import java.util.stream.Stream;
  * @param files The file of each conversation.
  * @param quests The quests by ID.
  * @param memories Whose each thing is that can be remembered, by its ID.
+ * @param scripts The scripts by ID.
  */
 public record Talks(
         @NonNull SortedMap<String, Dialog<Formula, Consequence>> dialogs,
         @NonNull Map<String, PackFile> files,
         @NonNull SortedMap<String, Quest> quests,
-        @NonNull SortedMap<String, Owner> memories) {
+        @NonNull SortedMap<String, Owner> memories,
+        @NonNull SortedMap<String, Script> scripts) {
 
     /** Nothing at all. */
     public static final Talks NONE =
             new Talks(
                     Collections.emptySortedMap(),
                     Map.of(),
+                    Collections.emptySortedMap(),
                     Collections.emptySortedMap(),
                     Collections.emptySortedMap());
 
@@ -45,6 +48,7 @@ public record Talks(
         files = Map.copyOf(files);
         quests = Collections.unmodifiableSortedMap(new TreeMap<>(quests));
         memories = Collections.unmodifiableSortedMap(new TreeMap<>(memories));
+        scripts = Collections.unmodifiableSortedMap(new TreeMap<>(scripts));
     }
 
     /**
@@ -81,6 +85,7 @@ public record Talks(
                 out.addAll(messages(reply));
             }
         }
+        scripts.values().forEach(script -> out.addAll(script.says()));
         return out;
     }
 

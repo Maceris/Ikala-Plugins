@@ -109,6 +109,31 @@ final class Perception {
     }
 
     /**
+     * Have a character know of a thing without seeing it, and of whatever it is on or in.
+     *
+     * @param who The character.
+     * @param thing The thing.
+     * @param time What time it is.
+     */
+    void learn(long who, long thing, long time) {
+        final Set<Long> all = new LinkedHashSet<>();
+        long next = thing;
+        while (all.add(next) && state.get(GameState.HELD, next) != null) {
+            next = state.get(GameState.HELD, next).holder();
+        }
+        final Map<ThingId, Knowledge.Known> now =
+                new LinkedHashMap<>(state.get(Parts.KNOWLEDGE, who).things());
+        for (long one : all) {
+            final ThingView view = view(one, all).lost(time);
+            final Knowledge.Known known = now.get(view.id());
+            if (known == null || !known.view().inSight()) {
+                now.put(view.id(), new Knowledge.Known(view, false));
+            }
+        }
+        state.attach(Parts.KNOWLEDGE, who, new Knowledge(now));
+    }
+
+    /**
      * Whether something is a character, or in its hands or on it.
      *
      * @param entity The thing.

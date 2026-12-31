@@ -7,6 +7,7 @@ import com.ikalagaming.rpg.content.State;
 import com.ikalagaming.rpg.content.Units;
 import com.ikalagaming.rpg.map.GameMap;
 import com.ikalagaming.rpg.map.Point;
+import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.space.Layout;
 import com.ikalagaming.rpg.space.Sight;
 import com.ikalagaming.rpg.space.Solid;
@@ -286,9 +287,38 @@ final class Surroundings {
     }
 
     /**
+     * How much something weighs with everything in and on it.
+     *
+     * @param thing The thing.
+     * @return Its weight, in thousandths, or 0 if the rules don't care.
+     */
+    long weight(long thing) {
+        final Rules rules = state.getPacks().rules();
+        return rules.hands() == null
+                ? 0
+                : rules.hands().weight(rules, state.blueprint(thing)) + carried(thing);
+    }
+
+    /**
+     * How much everything on something weighs.
+     *
+     * @param holder What it is on.
+     * @return The weight, in thousandths.
+     */
+    long carried(long holder) {
+        return state.on(holder).stream().mapToLong(this::weight).sum();
+    }
+
+    /** Whether someone shows a creature what they have, since the two trade. */
+    private boolean isShown(long who, long holder) {
+        final Bargain bargain = state.get(Parts.BARGAIN, who);
+        return bargain != null && bargain.with().equals(id(holder));
+    }
+
+    /**
      * Whether a creature can look into what a thing is in. It has to be next to it, or carry it,
-     * and all of it has to be open. What someone has put away is only for them and the party to
-     * see.
+     * and all of it has to be open. What someone has put away is only for them, the party and
+     * whoever trades with them to see.
      *
      * @param who The creature.
      * @param entity The thing, which is inside something.
@@ -298,6 +328,7 @@ final class Surroundings {
         final Held held = state.get(GameState.HELD, entity);
         if (held.relation() == Relation.CARRIED_BY) {
             return held.holder() == who
+                    || isShown(who, held.holder())
                     || state.get(Parts.CONTROL, who) != null
                             && state.get(Parts.CONTROL, held.holder()) != null;
         }

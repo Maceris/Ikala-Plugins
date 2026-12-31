@@ -92,6 +92,12 @@ public final class Game {
     /** Has characters talk to people. */
     private final Conversations conversations;
 
+    /** Has characters trade with people. */
+    private final Trades trades;
+
+    /** Has people attack someone. */
+    private final Fights fights;
+
     /** Has characters do things. */
     private final Actions actions;
 
@@ -142,8 +148,29 @@ public final class Game {
         turns = new Turns(state, surroundings, party, stepsPerRound);
         happenings = new Happenings(state, surroundings, party, stepsPerRound);
         stories = new Stories(state, surroundings, party);
-        conversations = new Conversations(state, surroundings, party, happenings, stories);
-        actions = new Actions(state, surroundings, party, happenings, conversations, stepsPerRound);
+        fights = new Fights(state, surroundings, happenings, this::awaken);
+        final Scripts scripts = new Scripts(state, surroundings, party, happenings, this::prepare);
+        conversations =
+                new Conversations(
+                        state,
+                        surroundings,
+                        party,
+                        stories,
+                        new Consequences(
+                                state, surroundings, party, happenings, stories, fights, turns),
+                        happenings,
+                        scripts);
+        trades =
+                new Trades(state, surroundings, party, happenings, stories, conversations, scripts);
+        actions =
+                new Actions(
+                        state,
+                        surroundings,
+                        party,
+                        happenings,
+                        conversations,
+                        trades,
+                        stepsPerRound);
         perception = new Perception(state, surroundings);
     }
 
@@ -423,6 +450,19 @@ public final class Game {
     }
 
     /**
+     * Make sure a creature can do something to a thing it may not have seen yet.
+     *
+     * @param who The creature.
+     * @param thing The thing, or {@link Names#NOBODY}.
+     */
+    private void prepare(long who, long thing) {
+        awaken(who);
+        if (thing != Names.NOBODY) {
+            perception.learn(who, thing, session().time());
+        }
+    }
+
+    /**
      * Tell a creature to do something, for those the computer runs. Players use {@link #receive}.
      *
      * @param who The creature.
@@ -447,7 +487,8 @@ public final class Game {
      */
     public void join(@NonNull String player, @NonNull Client client) {
         final Teller teller =
-                new Teller(state, surroundings, party, conversations, stories, player, client);
+                new Teller(
+                        state, surroundings, party, conversations, trades, stories, player, client);
         final boolean isNew = players.put(player, teller) == null;
         teller.send(new ToClient.Welcome(player, session().host()));
         if (isNew) {
@@ -586,6 +627,12 @@ public final class Game {
                     conversations.end(entity, true);
                 }
             }
+            case ToServer.Deal deal -> {
+                final Long entity = own(player, deal.who());
+                if (entity != null) {
+                    trades.offer(entity, deal);
+                }
+            }
             case ToServer.Pause(boolean on) -> pause(player, on);
             case ToServer.KeepPausing(boolean hostOnly) -> keepPausing(player, hostOnly);
             case ToServer.Give(ThingId who, String to) -> give(player, who, to);
@@ -638,6 +685,7 @@ public final class Game {
                     case Step.GoTo(ThingId to) -> to;
                     case Step.Follow(ThingId whom) -> whom;
                     case Step.Talk(ThingId whom) -> whom;
+                    case Step.Trade(ThingId whom) -> whom;
                     case Step.Act act -> act.patient();
                     case Step.ActAt act -> act.instrument();
                     case Step.WalkTo walk -> null;
@@ -748,6 +796,7 @@ public final class Game {
         turns.gather();
         turns.passTurns();
         final Session now = session();
+        fights.pass(now.time());
         // Before anyone does anything, so what starts now has a whole round
         final Map<Integer, List<Long>> things = new HashMap<>();
         for (long thing : happenings.counted()) {
@@ -788,6 +837,7 @@ public final class Game {
         }
         stories.refresh();
         conversations.pass();
+        trades.pass();
         state.share(
                 Parts.SESSION,
                 new Session(now.host(), now.time() + 1, now.paused(), now.hostPauses()));
@@ -834,7 +884,8 @@ public final class Game {
                                 0,
                                 0,
                                 false,
-                                isWaitingForDice(who)));
+                                isWaitingForDice(who),
+                                Purse.of(state, who).amount()));
                 continue;
             }
             final Encounter encounter = turns.encounter(own.encounter());
@@ -856,7 +907,8 @@ public final class Game {
                             own.moveLeft(),
                             own.actionsLeft(),
                             own.ended(),
-                            isWaitingForDice(who)));
+                            isWaitingForDice(who),
+                            Purse.of(state, who).amount()));
         }
         return new ToClient.Situation(session().paused(), session().hostPauses(), members);
     }

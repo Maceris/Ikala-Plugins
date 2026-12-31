@@ -63,6 +63,7 @@ public final class DialogReader<T, E> {
     private static final String KEY_DO = "do";
     private static final String KEY_ONCE = "once";
     private static final String KEY_NEEDS = "needs";
+    private static final String KEY_PRICE = "price";
     private static final String KEY_TEST = "test";
     private static final String KEY_SAY = "say";
     private static final String KEY_TODO = "todo";
@@ -76,6 +77,9 @@ public final class DialogReader<T, E> {
     /** What only means something with a check. */
     private static final List<String> TRIAL =
             List.of(KEY_DIFFICULTY, KEY_HELPS, KEY_HURTS, KEY_RETRY, KEY_THEN);
+
+    /** The most a number can be. */
+    private static final int MOST = 1_000_000;
 
     /** What roles, lines and replies can be called. */
     private static final String NAME_FORMAT = "[a-z][a-z0-9_]*";
@@ -152,12 +156,9 @@ public final class DialogReader<T, E> {
                                         Field.textList(KEY_WITH, null, "Who has to be there"),
                                         Field.flag(KEY_ONCE, false, "Gone once it is picked"),
                                         needs(KEY_NEEDS, "What it takes to pick it", "if not"),
+                                        amount(KEY_PRICE, "What it costs to pick it"),
                                         Field.text(KEY_CHECK, null, "What is tried"),
-                                        Field.union(
-                                                KEY_DIFFICULTY,
-                                                "How hard that is",
-                                                Field.number("number", 0, 0, 1000, "It"),
-                                                Field.text("formula", null, "How to work it out")),
+                                        amount(KEY_DIFFICULTY, "How hard that is"),
                                         needs(KEY_HELPS, "What makes it easier", "then"),
                                         needs(KEY_HURTS, "What makes it harder", "then"),
                                         Field.flag(KEY_RETRY, false, "Can be tried again"),
@@ -179,6 +180,33 @@ public final class DialogReader<T, E> {
                 "Where it leads",
                 Field.text("line", null, "A line"),
                 Field.list("ways", branch, "The first that fits"));
+    }
+
+    /**
+     * A field for a number, or for how to work one out.
+     *
+     * @param key The key of the field.
+     * @param description What it is for.
+     * @return The field.
+     */
+    public static Field amount(@NonNull String key, @NonNull String description) {
+        return Field.union(
+                key,
+                description,
+                Field.number("number", 0, 0, MOST, "It"),
+                Field.text("formula", null, "How to work it out"));
+    }
+
+    /**
+     * What a file says in an {@link #amount}, as text.
+     *
+     * @param given A number or a text.
+     * @return The text.
+     */
+    public static String amountText(@NonNull Object given) {
+        return given instanceof Number number
+                ? BigDecimal.valueOf(number.doubleValue()).stripTrailingZeros().toPlainString()
+                : String.valueOf(given);
     }
 
     private static Field needs(
@@ -302,6 +330,7 @@ public final class DialogReader<T, E> {
                         .toList(),
                 Boolean.TRUE.equals(given.get(KEY_ONCE)),
                 needs(field + KEY_NEEDS, given.get(KEY_NEEDS), roles),
+                number(field + KEY_PRICE, given.get(KEY_PRICE), roles),
                 trial(field, given, roles),
                 effects(field, given, roles),
                 branches(field + KEY_GO, given.get(KEY_GO), roles),
@@ -347,16 +376,7 @@ public final class DialogReader<T, E> {
         if (given.get(KEY_DIFFICULTY) == null) {
             told.error(id, field + KEY_DIFFICULTY, "TRIAL_NO_DIFFICULTY");
         }
-        final Object hard = given.get(KEY_DIFFICULTY);
-        final T difficulty =
-                test(
-                        field + KEY_DIFFICULTY,
-                        hard instanceof Number number
-                                ? BigDecimal.valueOf(number.doubleValue())
-                                        .stripTrailingZeros()
-                                        .toPlainString()
-                                : hard,
-                        roles);
+        final T difficulty = number(field + KEY_DIFFICULTY, given.get(KEY_DIFFICULTY), roles);
         final List<String> results = game.check(field + KEY_CHECK, check);
         final Map<String, Object> ways = fields(given.get(KEY_THEN));
         if (results.isEmpty()) {
@@ -406,6 +426,10 @@ public final class DialogReader<T, E> {
         return given == null ? null : game.test(field, String.valueOf(given), roles);
     }
 
+    private T number(@NonNull String field, Object given, @NonNull Set<String> roles) {
+        return given == null ? null : game.test(field, amountText(given), roles);
+    }
+
     private List<E> effects(
             @NonNull String field, @NonNull Map<String, Object> given, @NonNull Set<String> roles) {
         final Object raw = given.get(KEY_DO);
@@ -417,8 +441,20 @@ public final class DialogReader<T, E> {
                             field + KEY_DO + (raw instanceof List<?> ? "[" + i + "]" : ""),
                             fields(all.get(i)),
                             roles);
-            if (effect != null) {
-                out.add(effect);
+            if (effect == null) {
+                continue;
+            }
+            out.add(effect);
+            final DialogGame.After after = game.after(effect);
+            if (after != DialogGame.After.ANYTHING && i < all.size() - 1) {
+                told.error(id, field + KEY_DO + "[" + i + "]", "EFFECT_LAST");
+            }
+            if (after == DialogGame.After.NOTHING) {
+                for (String key : List.of(KEY_GO, KEY_REPLIES, KEY_CHECK)) {
+                    if (given.get(key) != null) {
+                        told.error(id, field + key, "EFFECT_ENDS");
+                    }
+                }
             }
         }
         return out;

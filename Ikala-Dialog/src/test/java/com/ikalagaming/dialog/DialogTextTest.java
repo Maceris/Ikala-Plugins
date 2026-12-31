@@ -39,7 +39,7 @@ class DialogTextTest {
                 SMITH  hello
                     "Hello."
                     (again) "What is it?"
-                    - Buy a nail  [if rich; needs strong; once]
+                    - Buy a nail  [if rich; needs strong; costs 5; once]
                         "One nail, please."
                         does: give coin
                         SMITH  sold
@@ -71,7 +71,7 @@ class DialogTextTest {
                           lost: {}
                         replies:
                           buy:
-                            { if: rich, needs: [{ test: strong, say: weak }], once: true, do: { give: coin }, go: sold }
+                            { if: rich, needs: [{ test: strong, say: weak }], price: 5, once: true, do: { give: coin }, go: sold }
                           ask: { with: [wife], go: [{ if: late, go: hello }, { go: answer }] }
                           haggle:
                             check: talking
