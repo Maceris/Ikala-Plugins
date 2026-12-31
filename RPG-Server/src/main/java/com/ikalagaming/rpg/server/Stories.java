@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.rpg.talk.Owner;
 import com.ikalagaming.rpg.talk.Quest;
 import com.ikalagaming.rpg.talk.TalkFacts;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -81,6 +82,18 @@ final class Stories {
             final long one = entity(who);
             return one != NOBODY
                     && Purse.of(Stories.this.state, one).amount() * (long) Formula.ONE >= amount;
+        }
+    }
+
+    /** Forget what nobody can know any more, now that people talk about something else. */
+    void forget() {
+        final Talks talks = state.getPacks().talks();
+        final Memory shared = state.shared(Parts.STORY);
+        if (shared != null) {
+            state.share(Parts.STORY, shared.without(talks));
+        }
+        for (long who : surroundings.sorted(state.having(Parts.MEMORY))) {
+            state.attach(Parts.MEMORY, who, state.get(Parts.MEMORY, who).without(talks));
         }
     }
 

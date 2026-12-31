@@ -65,7 +65,10 @@ final class Conversations {
     private final Scripts scripts;
 
     /** Knows how conversations go. */
-    private final DialogRunner<Formula, Consequence> runner;
+    private DialogRunner<Formula, Consequence> runner;
+
+    /** What it goes through. */
+    private Map<String, Dialog<Formula, Consequence>> dialogs;
 
     Conversations(
             @NonNull GameState state,
@@ -82,10 +85,34 @@ final class Conversations {
         this.consequences = consequences;
         this.happenings = happenings;
         this.scripts = scripts;
-        runner = new DialogRunner<>(state.getPacks().talks().dialogs());
+        dialogs = state.getPacks().talks().dialogs();
+        runner = new DialogRunner<>(dialogs);
     }
 
     /** Who has which part in a dialog, and how things are for them. */
+    /** Go on with what people talk about now, from the lines that are still there. */
+    void refresh() {
+        final Map<String, Dialog<Formula, Consequence>> before = dialogs;
+        dialogs = state.getPacks().talks().dialogs();
+        runner = new DialogRunner<>(dialogs);
+        for (long who : surroundings.sorted(state.having(Parts.TALK))) {
+            final Talk talk = state.get(Parts.TALK, who);
+            if (!runner.has(talk.place())) {
+                end(who, true);
+            } else if (talk.picked() != null && !isSame(before, talk)) {
+                // The player picked something else than what it is now
+                state.attach(Parts.TALK, who, talk.pick(null));
+            }
+        }
+    }
+
+    private boolean isSame(
+            @NonNull Map<String, Dialog<Formula, Consequence>> before, @NonNull Talk talk) {
+        final String name = DialogRunner.named(talk.picked());
+        final Dialog.Reply<Formula, Consequence> now = reply(talk);
+        return now != null && now.equals(before.get(talk.dialog()).replies().get(name));
+    }
+
     private final class Stage implements DialogRunner.Stage<Formula> {
         private final String dialog;
         private final long who;

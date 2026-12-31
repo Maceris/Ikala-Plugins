@@ -5,7 +5,6 @@ import com.ikalagaming.rpg.message.RecordTrees;
 import com.ikalagaming.rpg.message.ThingView;
 import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.ThingId;
-import com.ikalagaming.rpg.talk.Quest;
 import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
@@ -16,7 +15,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
@@ -135,20 +133,14 @@ record SavedGame(
         private Memory restore(@NonNull Talks talks) {
             final Map<String, Memory.Progress> known = new LinkedHashMap<>();
             for (SavedQuest one : quests) {
-                final Quest quest = talks.quests().get(one.quest());
-                if (quest != null && quest.states().contains(one.progress().state())) {
-                    final List<String> past = new ArrayList<>(one.progress().past());
-                    past.retainAll(quest.states());
-                    known.put(
-                            one.quest(),
-                            new Memory.Progress(
-                                    one.progress().state(), one.progress().isAchieved(), past));
-                }
+                known.put(one.quest(), one.progress());
             }
-            final Set<String> remembered = new LinkedHashSet<>(facts);
-            remembered.retainAll(talks.memories().keySet());
             return new Memory(
-                    known, remembered, new LinkedHashSet<>(heard), new LinkedHashSet<>(introduced));
+                            known,
+                            new LinkedHashSet<>(facts),
+                            new LinkedHashSet<>(heard),
+                            new LinkedHashSet<>(introduced))
+                    .without(talks);
         }
     }
 

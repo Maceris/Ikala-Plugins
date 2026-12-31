@@ -13,6 +13,7 @@ import com.ikalagaming.rpg.pack.PackLibrary;
 import com.ikalagaming.rpg.pack.Problems;
 import com.ikalagaming.rpg.pack.TrustedPacks;
 import com.ikalagaming.rpg.state.SaveFolder;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
 
@@ -28,6 +29,7 @@ final class Table implements Lobby.Stage, AutoCloseable {
     private final Lobby lobby =
             new Lobby(this, PackLibrary::ofGame, SaveFolder.ofHome(), TrustedPacks.ofHome());
     private final MenuWindow menu;
+    private final DebugNote note = new DebugNote();
 
     /** The game that is shown, or null. */
     private OpenGame game;
@@ -42,6 +44,7 @@ final class Table implements Lobby.Stage, AutoCloseable {
         this.graphics = graphics;
         menu = new MenuWindow(graphics, lobby, options, this::apply);
         GraphicsManager.getWindowManager().addWindow(graphics, MenuWindow.WINDOW_NAME, menu);
+        GraphicsManager.getWindowManager().addWindow(graphics, DebugNote.WINDOW_NAME, note);
         lobby.refresh();
     }
 
@@ -78,7 +81,7 @@ final class Table implements Lobby.Stage, AutoCloseable {
         view =
                 new GameView(
                         graphics,
-                        next.packs(),
+                        next.packs().copy(),
                         PackLanguage.read(next.packs(), PackLanguage.SOURCE, new Problems())
                                 .map(List::of)
                                 .orElseThrow());
@@ -121,6 +124,7 @@ final class Table implements Lobby.Stage, AutoCloseable {
             return;
         }
         keep();
+        note.clear();
         player = null;
         view.close();
         view = null;
@@ -133,10 +137,23 @@ final class Table implements Lobby.Stage, AutoCloseable {
     }
 
     @Override
+    public void refresh(@NonNull Talks talks, @NonNull PackLanguage language) {
+        final TextPlayer now = player;
+        if (now != null) {
+            now.refresh(talks, List.of(language));
+        }
+    }
+
+    @Override
     public void tell(@NonNull String text) {
         if (view != null) {
             view.tell(text);
         }
+    }
+
+    @Override
+    public void debug(@NonNull List<String> lines, boolean isKept) {
+        note.show(lines, isKept);
     }
 
     @Override

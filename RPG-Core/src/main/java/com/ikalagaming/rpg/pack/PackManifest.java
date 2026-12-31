@@ -203,6 +203,17 @@ public record PackManifest(
     }
 
     /**
+     * Where in a pack a file's own kind of folder is. What replaces another pack's files is laid
+     * out like a pack, two folders down.
+     *
+     * @param path The path of the file in its pack.
+     * @return How many folders come before it.
+     */
+    public static int rootOf(@NonNull Path path) {
+        return ContentFolders.OVERRIDES_FOLDER.equals(path.getName(0).toString()) ? 2 : 0;
+    }
+
+    /**
      * The manifest's file.
      *
      * @return The file.

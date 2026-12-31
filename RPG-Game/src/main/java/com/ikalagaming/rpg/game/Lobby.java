@@ -1,6 +1,7 @@
 package com.ikalagaming.rpg.game;
 
 import com.ikalagaming.rpg.LoadedPacks;
+import com.ikalagaming.rpg.check.ChangedTalks;
 import com.ikalagaming.rpg.client.PartingException;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.message.ToClient;
@@ -15,6 +16,7 @@ import com.ikalagaming.rpg.pack.Problem;
 import com.ikalagaming.rpg.pack.TrustedPacks;
 import com.ikalagaming.rpg.state.SaveFile;
 import com.ikalagaming.rpg.state.SaveFolder;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -56,6 +58,12 @@ final class Lobby implements AutoCloseable {
     /** How long to wait for the last things to be done when everything ends, in seconds. */
     private static final int PATIENCE = 10;
 
+    /** How long to wait between looks for changed files, in nanoseconds. */
+    private static final long LOOKING = TimeUnit.MILLISECONDS.toNanos(500);
+
+    /** How many things that are wrong with changed files are told at once. */
+    private static final int MOST_PROBLEMS = 3;
+
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT);
 
@@ -86,6 +94,14 @@ final class Lobby implements AutoCloseable {
          */
         Consumer<ToClient> show(@NonNull OpenGame game);
 
+        /**
+         * Go on with what people talk about now. The game's thread calls this.
+         *
+         * @param talks What they talk about.
+         * @param language The words for it.
+         */
+        void refresh(@NonNull Talks talks, @NonNull PackLanguage language);
+
         /** Show no game. */
         void clear();
 
@@ -95,6 +111,15 @@ final class Lobby implements AutoCloseable {
          * @param text What.
          */
         void tell(@NonNull String text);
+
+        /**
+         * Show something for whoever is making the game, instead of what was shown before. Players
+         * have no use for it, so it doesn't belong with what {@link #tell} tells.
+         *
+         * @param lines What.
+         * @param isKept Whether it stays until there is something else to show.
+         */
+        void debug(@NonNull List<String> lines, boolean isKept);
 
         /**
          * Tell the player whether the game was saved. This is called from any thread.
@@ -202,6 +227,15 @@ final class Lobby implements AutoCloseable {
     /** When the game was last saved by itself. */
     private long saved;
 
+    /** Notices when files change that the game was made from. Only the worker uses it. */
+    private ChangedTalks changed;
+
+    /** When it looked last. */
+    private long looked;
+
+    /** Whether it still does. */
+    private boolean isLooking;
+
     /**
      * Which page is open.
      *
@@ -225,10 +259,66 @@ final class Lobby implements AutoCloseable {
         final boolean isHeld = !pages.isEmpty() && local.guests().isEmpty();
         local.hold(isHeld);
         final long now = System.nanoTime();
+        lookForChanges(local, now);
         if (!isHeld && now - saved > SAVING.toNanos()) {
             saved = now;
             local.saveByItself();
         }
+    }
+
+    /**
+     * Look now and then whether someone saved a file with conversations. While others can join,
+     * they have to stay as they are, since everyone needs the same.
+     */
+    private void lookForChanges(@NonNull LocalGame local, long now) {
+        if (isLooking || busy != null || local.getHosting() != null || now - looked < LOOKING) {
+            return;
+        }
+        looked = now;
+        isLooking = true;
+        work(() -> changed.look().ifPresent(change -> refresh(local, change)));
+    }
+
+    private void work(@NonNull Runnable look) {
+        worker.submit(
+                () -> {
+                    try {
+                        look.run();
+                    } catch (RuntimeException e) {
+                        log.warn("Can't look for changed files", e);
+                    } finally {
+                        waiting.add(() -> isLooking = false);
+                    }
+                });
+    }
+
+    private void refresh(@NonNull LocalGame local, @NonNull ChangedTalks.Change change) {
+        final List<String> told = new ArrayList<>();
+        boolean isDone = false;
+        if (change.isRestChanged()) {
+            told.add(GameStrings.format("CHANGED_REST"));
+        } else if (change.talks() == null) {
+            told.add(GameStrings.format("CHANGED_BROKEN"));
+        } else if (!trusted.unknown(local.packs().packs()).isEmpty()) {
+            // Nobody was asked about scripts that weren't there when the game began
+            told.add(GameStrings.format("CHANGED_SCRIPTS"));
+        } else {
+            local.refresh(change.talks(), () -> stage.refresh(change.talks(), change.language()));
+            told.add(GameStrings.format("CHANGED"));
+            isDone = change.problems().isEmpty();
+        }
+        change.problems().stream().limit(MOST_PROBLEMS).map(Problem::toString).forEach(told::add);
+        final int more = change.problems().size() - MOST_PROBLEMS;
+        if (more > 0) {
+            told.add(GameStrings.format("CHANGED_MORE", String.valueOf(more)));
+        }
+        final boolean isKept = !isDone;
+        waiting.add(
+                () -> {
+                    if (game == local) {
+                        stage.debug(told, isKept);
+                    }
+                });
     }
 
     /**
@@ -644,6 +734,11 @@ final class Lobby implements AutoCloseable {
         pages.clear();
         saved = System.nanoTime();
         next.enter(stage.show(next));
+        if (next instanceof LocalGame local) {
+            looked = System.nanoTime();
+            isLooking = true;
+            work(() -> changed = new ChangedTalks(local.packs(), PackLanguage.SOURCE));
+        }
         if (next instanceof GuestGame guest) {
             guest.onEnd(why -> waiting.add(() -> ended(guest, why)));
         }

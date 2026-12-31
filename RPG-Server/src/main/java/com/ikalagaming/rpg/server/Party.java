@@ -199,6 +199,41 @@ final class Party {
     }
 
     /**
+     * Have the other characters of the same player tell one of them about a thing. The player is
+     * shown what all of them know, so any of them can be sent there.
+     *
+     * @param who The character.
+     * @param thing What the thing is called.
+     * @param isRemembered Whether they also tell what they only remember, and not just what they
+     *     see right now.
+     */
+    void inform(long who, @NonNull ThingId thing, boolean isRemembered) {
+        final Control control = state.get(Parts.CONTROL, who);
+        if (control == null) {
+            return;
+        }
+        final Knowledge own = state.get(Parts.KNOWLEDGE, who);
+        ThingView best = own.view(thing);
+        if (best != null && best.inSight()) {
+            return;
+        }
+        Knowledge source = own;
+        for (long other : of(control.player())) {
+            final Knowledge knowledge = state.get(Parts.KNOWLEDGE, other);
+            final ThingView view = knowledge.view(thing);
+            if (view != null
+                    && (isRemembered || view.inSight())
+                    && (best == null || Knowledge.better(best, view) != best)) {
+                best = view;
+                source = knowledge;
+            }
+        }
+        if (source != own) {
+            state.attach(Parts.KNOWLEDGE, who, own.told(source, thing, time()));
+        }
+    }
+
+    /**
      * Whether a character sees something.
      *
      * @param who The character.

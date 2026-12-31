@@ -1,6 +1,5 @@
 package com.ikalagaming.rpg.network;
 
-import com.ikalagaming.content.ContentFolders;
 import com.ikalagaming.rpg.language.PackLanguage;
 import com.ikalagaming.rpg.look.Looks;
 import com.ikalagaming.rpg.pack.PackException;
@@ -132,8 +131,7 @@ public record PackPrint(@NonNull String id, @NonNull String version, @NonNull St
     }
 
     private static boolean counts(@NonNull Path path) {
-        // What replaces another pack's files is laid out like a pack, two folders down
-        final int root = ContentFolders.OVERRIDES_FOLDER.equals(path.getName(0).toString()) ? 2 : 0;
+        final int root = PackManifest.rootOf(path);
         if (path.getNameCount() > root && OWN_WAY.contains(path.getName(root).toString())) {
             return false;
         }

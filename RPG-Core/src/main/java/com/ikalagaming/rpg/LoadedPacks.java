@@ -16,7 +16,9 @@ import com.ikalagaming.rpg.rules.Rules;
 import com.ikalagaming.rpg.talk.TalkReader;
 import com.ikalagaming.rpg.talk.Talks;
 
+import lombok.Getter;
 import lombok.NonNull;
+import lombok.experimental.Accessors;
 
 import java.util.Collections;
 import java.util.Set;
@@ -25,24 +27,68 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * What a playthrough's packs hold, read and ready to use. None of it ever changes.
- *
- * @param packs The packs.
- * @param definitions What things can be.
- * @param maps The maps by ID.
- * @param rules How things work.
- * @param talks What people talk about.
+ * What a playthrough's packs hold, read and ready to use. Only what people talk about can ever
+ * change, when whoever writes it saves a file while the game goes on.
  */
-public record LoadedPacks(
-        @NonNull PackSet packs,
-        @NonNull Definitions definitions,
-        @NonNull SortedMap<String, GameMap> maps,
-        @NonNull Rules rules,
-        @NonNull Talks talks) {
+@Getter
+@Accessors(fluent = true)
+public final class LoadedPacks {
 
-    /** Makes the maps unchangeable. */
-    public LoadedPacks {
-        maps = Collections.unmodifiableSortedMap(new TreeMap<>(maps));
+    /** The packs. */
+    private final PackSet packs;
+
+    /** What things can be. */
+    private final Definitions definitions;
+
+    /** The maps by ID. */
+    private final SortedMap<String, GameMap> maps;
+
+    /** How things work. */
+    private final Rules rules;
+
+    /** What people talk about. */
+    private volatile Talks talks;
+
+    /**
+     * Put together what was read.
+     *
+     * @param packs The packs.
+     * @param definitions What things can be.
+     * @param maps The maps by ID.
+     * @param rules How things work.
+     * @param talks What people talk about.
+     */
+    public LoadedPacks(
+            @NonNull PackSet packs,
+            @NonNull Definitions definitions,
+            @NonNull SortedMap<String, GameMap> maps,
+            @NonNull Rules rules,
+            @NonNull Talks talks) {
+        this.packs = packs;
+        this.definitions = definitions;
+        this.maps = Collections.unmodifiableSortedMap(new TreeMap<>(maps));
+        this.rules = rules;
+        this.talks = talks;
+    }
+
+    /**
+     * The same, for someone else. The game and each player need their own, so that conversations
+     * change for each of them between two steps, and not in the middle of one.
+     *
+     * @return A copy, which shares all that never changes.
+     */
+    public LoadedPacks copy() {
+        return new LoadedPacks(packs, definitions, maps, rules, talks);
+    }
+
+    /**
+     * Go on with other conversations.
+     *
+     * @param now What people talk about, read from the same packs with the same maps, things and
+     *     rules.
+     */
+    public void take(@NonNull Talks now) {
+        talks = now;
     }
 
     /**

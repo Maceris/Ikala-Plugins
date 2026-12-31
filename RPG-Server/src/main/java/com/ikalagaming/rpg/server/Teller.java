@@ -170,26 +170,9 @@ final class Teller {
         final Map<ThingId, ThingView> out = new LinkedHashMap<>();
         for (long who : party.of(player)) {
             for (Knowledge.Known known : state.get(Parts.KNOWLEDGE, who).things().values()) {
-                out.merge(known.view().id(), known.view(), Teller::better);
+                out.merge(known.view().id(), known.view(), Knowledge::better);
             }
         }
         return out;
-    }
-
-    /**
-     * The more useful of what two characters know about the same thing.
-     *
-     * @param one What one knows.
-     * @param other What the other knows.
-     * @return The newer, or the one who knows what it is on.
-     */
-    private static ThingView better(@NonNull ThingView one, @NonNull ThingView other) {
-        if (one.lostAt() == other.lostAt()) {
-            return one.holder() == null ? other : one;
-        }
-        if (one.inSight() || other.inSight()) {
-            return one.inSight() ? one : other;
-        }
-        return one.lostAt() > other.lostAt() ? one : other;
     }
 }

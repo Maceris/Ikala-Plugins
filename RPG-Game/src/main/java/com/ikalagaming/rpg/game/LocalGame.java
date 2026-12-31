@@ -11,6 +11,7 @@ import com.ikalagaming.rpg.server.Game;
 import com.ikalagaming.rpg.server.GameHost;
 import com.ikalagaming.rpg.server.GameLoop;
 import com.ikalagaming.rpg.state.SaveFolder;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -260,6 +261,22 @@ final class LocalGame implements OpenGame {
         if (now != null) {
             now.sendAway(guest);
         }
+    }
+
+    /**
+     * Go on with what people talk about now.
+     *
+     * @param talks What they talk about.
+     * @param tell Lets the player's side know, between two steps of the game.
+     */
+    void refresh(@NonNull Talks talks, @NonNull Runnable tell) {
+        submit(
+                () -> {
+                    // They have to know a line before somebody says it
+                    tell.run();
+                    game.refresh(talks);
+                    return null;
+                });
     }
 
     /**

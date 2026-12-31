@@ -21,6 +21,7 @@ import com.ikalagaming.rpg.state.GameState;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.SaveFile;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.Getter;
 import lombok.NonNull;
@@ -257,6 +258,18 @@ public final class Game {
         final String playthrough = loaded.root().get(SaveFile.KEY_PLAYTHROUGH);
         return new Game(
                 loaded.state(), playthrough == null ? UUID.randomUUID().toString() : playthrough);
+    }
+
+    /**
+     * Go on with what people talk about now. Whoever is in the middle of a line that is still there
+     * stays there.
+     *
+     * @param talks What they talk about, from the same packs with the same maps, things and rules.
+     */
+    public void refresh(@NonNull Talks talks) {
+        state.getPacks().take(talks);
+        stories.forget();
+        conversations.refresh();
     }
 
     /**
@@ -725,10 +738,13 @@ public final class Game {
             party.tell(who, MessageIds.ACTION_HELPLESS);
             return;
         }
+        if (thing != null) {
+            party.inform(who, thing, true);
+        }
         if (thing != null
                 && (thing.equals(surroundings.id(who)) && !isForOneself(step)
                         || state.get(Parts.KNOWLEDGE, who).view(thing) == null)) {
-            // Says the same about what isn't there and what the character hasn't noticed
+            // Says the same about what isn't there and what none of the player's has noticed
             party.tell(
                     who,
                     MessageIds.THING_UNKNOWN,

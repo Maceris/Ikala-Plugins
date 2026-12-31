@@ -2,6 +2,7 @@ package com.ikalagaming.rpg.server;
 
 import com.ikalagaming.rpg.state.ThingId;
 import com.ikalagaming.rpg.talk.Quest;
+import com.ikalagaming.rpg.talk.Talks;
 
 import lombok.NonNull;
 
@@ -96,6 +97,28 @@ record Memory(
      * @param name The name of the line, or of the reply that was picked.
      */
     record Heard(@NonNull ThingId with, @NonNull String dialog, @NonNull String name) {}
+
+    /**
+     * This without what the packs no longer have.
+     *
+     * @param talks What they have.
+     * @return What is left.
+     */
+    Memory without(@NonNull Talks talks) {
+        final Map<String, Progress> known = new LinkedHashMap<>();
+        quests.forEach(
+                (id, progress) -> {
+                    final Quest quest = talks.quests().get(id);
+                    if (quest != null && quest.states().contains(progress.state())) {
+                        final List<String> past = new ArrayList<>(progress.past());
+                        past.retainAll(quest.states());
+                        known.put(id, new Progress(progress.state(), progress.isAchieved(), past));
+                    }
+                });
+        final Set<String> remembered = new LinkedHashSet<>(facts);
+        remembered.retainAll(talks.memories().keySet());
+        return new Memory(known, remembered, heard, introduced);
+    }
 
     /**
      * This with a quest somewhere else.

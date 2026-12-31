@@ -122,7 +122,7 @@ public final class Narration {
     private final LoadedPacks packs;
 
     /** The languages, the wanted one first. */
-    private final List<Sayings> languages;
+    private List<Sayings> languages;
 
     /** The lines that were said, by what they are about. */
     private final Map<String, SequencedSet<Line>> said = new HashMap<>();
@@ -161,7 +161,16 @@ public final class Narration {
      */
     public Narration(@NonNull LoadedPacks packs, @NonNull List<PackLanguage> languages) {
         this.packs = packs;
-        this.languages = languages.stream().map(PackLanguage::getSayings).toList();
+        use(languages);
+    }
+
+    /**
+     * Go on with other words.
+     *
+     * @param now The languages to use, the wanted one first.
+     */
+    public void use(@NonNull List<PackLanguage> now) {
+        languages = now.stream().map(PackLanguage::getSayings).toList();
     }
 
     /**

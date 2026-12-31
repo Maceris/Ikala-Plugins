@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Going on with changed conversations in the middle of a game (`Game.refresh`)
 - People who notice characters where they shouldn't be, walk up to them and go back, and characters who hide from them
 - Creatures look where they walk, and at whom they talk to
 - What people think of characters, in conversations, prices and saves
@@ -28,4 +29,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A loop that runs a game at its own speed (`GameLoop`)
 - Hosting: players on other computers can join a running game, and get their characters back by their key (`GameHost`), with a password if the host wants one
 ### Changed
+- A player's characters tell each other where things are, so any of them can be sent to what the player sees
 - Turns no longer wait for players who left

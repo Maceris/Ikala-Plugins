@@ -353,6 +353,7 @@ final class Actions {
      */
     private boolean reach(long who, @NonNull ThingId thing, long time) {
         final ToClient.Value value = new ToClient.Value(MessageIds.THING, thing.toString());
+        party.inform(who, thing, false);
         final Knowledge knowledge = state.get(Parts.KNOWLEDGE, who);
         final ThingView root = root(knowledge, thing);
         if (root == null) {
@@ -738,6 +739,7 @@ final class Actions {
         if (state.get(Parts.IN_TURNS, who) != null) {
             return;
         }
+        party.inform(who, whom, false);
         final ThingView root = root(state.get(Parts.KNOWLEDGE, who), whom);
         final Position at = state.whereIs(who);
         if (root == null || !at.map().equals(root.at().map())) {

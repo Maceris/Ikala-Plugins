@@ -590,6 +590,20 @@ public final class TestPacks {
     }
 
     /**
+     * Read a file.
+     *
+     * @param file Which, from the folder with the packs.
+     * @return What it says.
+     */
+    public String read(@NonNull String file) {
+        try {
+            return Files.readString(folder.resolve(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
      * Take a file away.
      *
      * @param file Which, from the folder with the packs.

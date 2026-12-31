@@ -21,6 +21,7 @@ import com.ikalagaming.rpg.rules.Check;
 import com.ikalagaming.rpg.rules.Info;
 import com.ikalagaming.rpg.state.Position;
 import com.ikalagaming.rpg.state.ThingId;
+import com.ikalagaming.rpg.talk.Talks;
 import com.ikalagaming.textcommand.Answer;
 import com.ikalagaming.textcommand.Reply;
 
@@ -68,10 +69,16 @@ public final class TextPlayer {
     private final Conversations talks;
 
     /** The language the player types in. */
-    private final PackLanguage language;
+    private PackLanguage language;
 
     private final Narration narration;
     private final Surface surface;
+
+    /** What the server said last about the quests, or null. */
+    private ToClient.Quests quests;
+
+    /** What the server said last about conversations, or null. */
+    private ToClient.Talking talking;
 
     /** What the player's characters trade in, by who does. */
     private final Map<ThingId, Bargain> bargains = new LinkedHashMap<>();
@@ -177,6 +184,30 @@ public final class TextPlayer {
     }
 
     /**
+     * Go on with what people talk about now, and in other words.
+     *
+     * @param talks What they talk about, from the same packs with the same maps, things and rules.
+     * @param languages The languages to use, the wanted one first.
+     */
+    public void refresh(@NonNull Talks talks, @NonNull List<PackLanguage> languages) {
+        lock.lock();
+        try {
+            packs.take(talks);
+            language = languages.getFirst();
+            narration.use(languages);
+            if (talking != null) {
+                this.talks.update(talking.all(), known(), own());
+            }
+            if (quests != null) {
+                this.talks.update(quests.all());
+            }
+            ++version;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * Take in something the server says.
      *
      * @param message What.
@@ -212,16 +243,18 @@ public final class TextPlayer {
                 case ToClient.Barked barked -> talks.hear(barked, known()).forEach(surface::print);
                 case ToClient.Talking now -> converse(now);
                 case ToClient.Trades now -> trade(now);
-                case ToClient.Quests now ->
-                        talks.update(now.all())
-                                .forEach(
-                                        task ->
-                                                surface.print(
-                                                        new Line(
-                                                                talks.written(task, known()),
-                                                                Line.Kind.QUEST,
-                                                                List.of(),
-                                                                null)));
+                case ToClient.Quests now -> {
+                    quests = now;
+                    talks.update(now.all())
+                            .forEach(
+                                    task ->
+                                            surface.print(
+                                                    new Line(
+                                                            talks.written(task, known()),
+                                                            Line.Kind.QUEST,
+                                                            List.of(),
+                                                            null)));
+                }
                 case ToClient.Checked now -> checked = now.number();
             }
             ++version;
@@ -244,6 +277,7 @@ public final class TextPlayer {
     }
 
     private void converse(@NonNull ToClient.Talking now) {
+        talking = now;
         final Conversation before = talk();
         for (Conversation talk : talks.update(now.all(), known(), own())) {
             tellAnswers(talk);
